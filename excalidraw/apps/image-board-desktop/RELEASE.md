@@ -22,10 +22,10 @@ excalidraw/apps/image-board-desktop/package.json
 
 维护规则以 [接入文档维护链条](docs/agent-integration-maintenance.md) 为准。文档不能仅在本地修改后就认定已交付。
 
-1. 修改公共 Skill、对应宿主说明及受影响的用户指南；若官网的步骤或能力声明变化，修改唯一内容源 `docs/agent-integration/content.mjs`，运行 `node docs/agent-integration/generate.mjs` 同步官网、仓库指南和随包指南。不得直接改生成输出。
+1. 修改公共 Skill 和受影响的用户指南；若官网的步骤或能力声明变化，修改唯一内容源 `docs/agent-integration/content.mjs`，运行 `node docs/agent-integration/generate.mjs` 同步官网、仓库指南和随包指南。不得直接改生成输出。
 2. 运行接入文档、安装器和服务的定向测试。打包从同一份已确认源码生成；安装器使用包内资源，不下载线上脚本。
 3. 合并并推送文档和安装资源到 main，等待官网部署完成。正式交付前从桌面应用目录执行 `corepack yarn check:agent-docs:online`，核对本地文件与 GitHub main 的内容哈希，以及中英文官网的实际响应。任何缺失、不同或网络失败均不得记为通过；保留命令输出作为交付证据。此检查用于交付，不阻止尚未合并代码的本地开发打包。
-4. 对交付包执行现有 packaged smoke；若改动安装资源，用临时 HOME 验证安装后 Skill 和宿主参考文件，并检查集成更新状态。源码测试不能替代包内资源验收。
+4. 对交付包执行现有 packaged smoke；若改动安装资源，用临时 HOME 验证通用 Skill、旧版迁移及本地 MCP，并检查集成更新状态。源码测试不能替代包内资源验收。
 5. 同版本替换必须在 Release 说明记录实际源码提交、替换时间和 DMG SHA-256；保留原版本标签，不强推标签来追赶说明。持续维护的指南走 main，版本标签仅提供历史快照。
 6. 分别报告源码、线上文档、官网、安装包与 Release 附件的状态。旧客户端若仍显示 `blob/v版本号` 链接，需安装含新链接逻辑的构建；更新 main 不能改变旧包中的链接。
 
@@ -1289,3 +1289,11 @@ sha256: c9f4565fee75fb87de2c5672ff6efb7c5fa22585b4ffaf59ac2f145f3e4fc673
 - [主线 CI](https://github.com/walnut-a/CoreStudio/actions/runs/46941432257) 通过。本地完整桌面测试 38 个文件、155 项通过。签名包内 140 份 JS、CSS、HTML 与构建输出逐字节一致。包体预算、产物扫描、隔离正式模式与 QA 模式 packaged smoke、多宿主 Agent 安装冒烟通过。23 个 Agent 接入源码文件及中英文官网接入内容已在线核验。
 - Apple 公证 `e05e37ae-3376-41d7-a40e-c014e4f7ad99` 已获 Accepted。App 与 DMG 票据、Gatekeeper 以及 DMG 完整性通过。
 - [公开 Release](https://github.com/walnut-a/CoreStudio/releases/tag/v1.1.64) 于 2026-12-03 02:36（北京时间）发布。公开下载的 DMG 与本地公证包逐字节相同，共 136750813 字节，SHA-256 为 `f60d8e822cae67cd0204697b8c5ad350fdc733df02a8e62e49050a0874d5419a`。
+
+## 1.1.65 发布说明
+
+- 设置页统一使用「Agent 集成」。安装一次即可共享 Skill 和 CLI，支持本地 stdio MCP 的客户端可配置 `corestudio mcp`。
+- MCP 可以连接本地项目、读取上下文和原图、写入及修订讲解图、读取 PNG 预览。各任务独立建立会话。
+- 升级时将可确认归属的旧版 Skill 链接到通用 Skill，保留用户改过的副本。付费生图使用统一开关，升级后需要按需重新开启。
+
+适用于 Apple Silicon Mac，最低系统版本为 macOS 13。

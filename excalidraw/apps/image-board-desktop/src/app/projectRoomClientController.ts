@@ -35,10 +35,14 @@ export interface ProjectRoomClientTransport {
   ): () => void;
 }
 
-export interface ApplyAuthoritativeProjectRoomSceneInput
-  extends ProjectRoomScene {
+export interface ApplyAuthoritativeProjectRoomSceneInput extends ProjectRoomScene {
   sequence: number;
-  origin: "snapshot" | "remote" | "confirmation" | "intake";
+  origin:
+    | "snapshot"
+    | "remote"
+    | "confirmation"
+    | "intake"
+    | "diagram-replacement";
 }
 
 export interface CreateProjectRoomClientControllerInput {
@@ -508,6 +512,8 @@ export class ProjectRoomClientController {
       this.applyScene(
         confirmation
           ? "confirmation"
+          : event.diagramReplacement
+          ? "diagram-replacement"
           : event.originActorId === "corestudio:external-intake"
           ? "intake"
           : "remote",

@@ -134,10 +134,76 @@ Write an existing local generated image and its actual final prompt through Core
 corestudio write image /absolute/path/result.png --source-type generated --request-id <requestId> --origin agent-board --prompt "<finalPrompt>" --agent-session <sessionRef> --json
 ```
 
+Inspect a PNG preview of the diagram.
+
+```sh
+corestudio read preview --diagram-id <diagramId> --agent-session <sessionRef> --json
+```
+
 Convert Mermaid input into native editable Excalidraw elements in the project.
 
 ```sh
 corestudio write diagram --format mermaid --file /absolute/path/process.mmd --request-id <requestId> --anchor auto --agent-session <sessionRef> --json
+```
+
+Use Mermaid for simple flowcharts and sequences. Use skeleton for callouts, comparisons, matrices, timelines and concept diagrams. Read registered file IDs with read image-paths --selection and preserve the source aspect ratio. Use roughness 0, strokes of 1.5–2 px, sans-serif text, clear type levels and space for labels. Write the diagram, inspect its PNG with read preview --diagram-id, and revise with write diagram --replace using the same diagram ID and a new request ID. Pass the claimed --agent-session on each command.
+
+#### Image callout
+
+```json
+[
+  {"id":"product","type":"image","x":0,"y":0,"width":180,"height":180,"fileId":"<fileId>"},
+  {"type":"line","x":115,"y":65,"points":[[0,0],[90,-30],[135,-30]],"roughness":0},
+  {"type":"text","x":260,"y":18,"text":"快拆拨杆","fontFamily":2,"fontSize":24,"strokeColor":"#263238"},
+  {"type":"text","x":260,"y":60,"text":"推至止点后取出模块","fontFamily":2,"fontSize":16,"strokeColor":"#263238"}
+]
+```
+
+#### Comparison
+
+```json
+[
+  {"id":"a","type":"rectangle","x":0,"y":0,"width":180,"height":76,"roughness":0,"strokeWidth":1.5,"backgroundColor":"#f4f6f5","label":{"text":"方案 A","fontFamily":2,"fontSize":18}},
+  {"id":"b","type":"rectangle","x":220,"y":0,"width":180,"height":76,"roughness":0,"strokeWidth":1.5,"backgroundColor":"#f4f6f5","label":{"text":"方案 B","fontFamily":2,"fontSize":18}},
+  {"type":"text","x":0,"y":100,"text":"卡扣固定","fontFamily":2,"fontSize":20,"strokeColor":"#263238"},
+  {"type":"text","x":220,"y":100,"text":"旋钮固定","fontFamily":2,"fontSize":20,"strokeColor":"#263238"}
+]
+```
+
+#### 2×2 matrix
+
+```json
+[
+  {"type":"text","x":0,"y":0,"text":"成本 × 维护频率","fontFamily":2,"fontSize":28,"strokeColor":"#263238"},
+  {"id":"a","type":"rectangle","x":0,"y":60,"width":180,"height":76,"roughness":0,"strokeWidth":1.5,"backgroundColor":"#f4f6f5","label":{"text":"低成本／低频","fontFamily":2,"fontSize":18}},
+  {"id":"b","type":"rectangle","x":204,"y":60,"width":180,"height":76,"roughness":0,"strokeWidth":1.5,"backgroundColor":"#f4f6f5","label":{"text":"高成本／低频","fontFamily":2,"fontSize":18}},
+  {"id":"c","type":"rectangle","x":0,"y":156,"width":180,"height":76,"roughness":0,"strokeWidth":1.5,"backgroundColor":"#f4f6f5","label":{"text":"低成本／高频","fontFamily":2,"fontSize":18}},
+  {"id":"d","type":"rectangle","x":204,"y":156,"width":180,"height":76,"roughness":0,"strokeWidth":1.5,"backgroundColor":"#f4f6f5","label":{"text":"高成本／高频","fontFamily":2,"fontSize":18}}
+]
+```
+
+#### Timeline
+
+```json
+[
+  {"id":"a","type":"rectangle","x":0,"y":0,"width":180,"height":76,"roughness":0,"strokeWidth":1.5,"backgroundColor":"#f4f6f5","label":{"text":"需求确认","fontFamily":2,"fontSize":18}},
+  {"id":"b","type":"rectangle","x":250,"y":0,"width":180,"height":76,"roughness":0,"strokeWidth":1.5,"backgroundColor":"#f4f6f5","label":{"text":"试制","fontFamily":2,"fontSize":18}},
+  {"id":"c","type":"rectangle","x":500,"y":0,"width":180,"height":76,"roughness":0,"strokeWidth":1.5,"backgroundColor":"#f4f6f5","label":{"text":"验收","fontFamily":2,"fontSize":18}},
+  {"type":"arrow","x":180,"y":38,"width":70,"height":0,"start":{"id":"a"},"end":{"id":"b"},"roughness":0,"strokeWidth":1.5,"strokeColor":"#52716b"},
+  {"type":"arrow","x":430,"y":38,"width":70,"height":0,"start":{"id":"b"},"end":{"id":"c"},"roughness":0,"strokeWidth":1.5,"strokeColor":"#52716b"}
+]
+```
+
+#### Mind map
+
+```json
+[
+  {"id":"root","type":"rectangle","x":0,"y":70,"width":180,"height":76,"roughness":0,"strokeWidth":1.5,"backgroundColor":"#f4f6f5","label":{"text":"设计验证","fontFamily":2,"fontSize":18}},
+  {"id":"fit","type":"rectangle","x":290,"y":0,"width":180,"height":76,"roughness":0,"strokeWidth":1.5,"backgroundColor":"#f4f6f5","label":{"text":"装配间隙","fontFamily":2,"fontSize":18}},
+  {"id":"life","type":"rectangle","x":290,"y":140,"width":180,"height":76,"roughness":0,"strokeWidth":1.5,"backgroundColor":"#f4f6f5","label":{"text":"使用寿命","fontFamily":2,"fontSize":18}},
+  {"type":"arrow","x":180,"y":100,"width":110,"height":-60,"start":{"id":"root"},"end":{"id":"fit"},"roughness":0,"strokeWidth":1.5,"strokeColor":"#52716b"},
+  {"type":"arrow","x":180,"y":110,"width":110,"height":60,"start":{"id":"root"},"end":{"id":"life"},"roughness":0,"strokeWidth":1.5,"strokeColor":"#52716b"}
+]
 ```
 
 ### The Skill is installed, but browser tools are missing or QwenWork is waiting for its extension.
@@ -376,10 +442,76 @@ corestudio read board-url --json
 corestudio write image /absolute/path/result.png --source-type generated --request-id <requestId> --origin agent-board --prompt "<finalPrompt>" --agent-session <sessionRef> --json
 ```
 
+预览讲解图并检查文字和引线。
+
+```sh
+corestudio read preview --diagram-id <diagramId> --agent-session <sessionRef> --json
+```
+
 把 Mermaid 输入转换为项目中的原生可编辑 Excalidraw 图元。
 
 ```sh
 corestudio write diagram --format mermaid --file /absolute/path/process.mmd --request-id <requestId> --anchor auto --agent-session <sessionRef> --json
+```
+
+简单流程和时序图用 Mermaid。图文引线、对比板、矩阵、时间线和概念图用 skeleton。先用 read image-paths --selection 读取已登记的 fileId，替换示例中的占位符并保持原图比例。用 roughness: 0、1.5–2 像素线宽和无衬线字体，标题、正文和注释按层级排布，留出中文换行和引线空间。用 write diagram --format skeleton 写入，再用 read preview --diagram-id 检查 PNG。需要修正时，带同一 diagramId 和新的 requestId 执行 write diagram --replace。每一步沿用已认领项目的 --agent-session。
+
+#### 图文引线
+
+```json
+[
+  {"id":"product","type":"image","x":0,"y":0,"width":180,"height":180,"fileId":"<fileId>"},
+  {"type":"line","x":115,"y":65,"points":[[0,0],[90,-30],[135,-30]],"roughness":0},
+  {"type":"text","x":260,"y":18,"text":"快拆拨杆","fontFamily":2,"fontSize":24,"strokeColor":"#263238"},
+  {"type":"text","x":260,"y":60,"text":"推至止点后取出模块","fontFamily":2,"fontSize":16,"strokeColor":"#263238"}
+]
+```
+
+#### 方案对比
+
+```json
+[
+  {"id":"a","type":"rectangle","x":0,"y":0,"width":180,"height":76,"roughness":0,"strokeWidth":1.5,"backgroundColor":"#f4f6f5","label":{"text":"方案 A","fontFamily":2,"fontSize":18}},
+  {"id":"b","type":"rectangle","x":220,"y":0,"width":180,"height":76,"roughness":0,"strokeWidth":1.5,"backgroundColor":"#f4f6f5","label":{"text":"方案 B","fontFamily":2,"fontSize":18}},
+  {"type":"text","x":0,"y":100,"text":"卡扣固定","fontFamily":2,"fontSize":20,"strokeColor":"#263238"},
+  {"type":"text","x":220,"y":100,"text":"旋钮固定","fontFamily":2,"fontSize":20,"strokeColor":"#263238"}
+]
+```
+
+#### 2×2 矩阵
+
+```json
+[
+  {"type":"text","x":0,"y":0,"text":"成本 × 维护频率","fontFamily":2,"fontSize":28,"strokeColor":"#263238"},
+  {"id":"a","type":"rectangle","x":0,"y":60,"width":180,"height":76,"roughness":0,"strokeWidth":1.5,"backgroundColor":"#f4f6f5","label":{"text":"低成本／低频","fontFamily":2,"fontSize":18}},
+  {"id":"b","type":"rectangle","x":204,"y":60,"width":180,"height":76,"roughness":0,"strokeWidth":1.5,"backgroundColor":"#f4f6f5","label":{"text":"高成本／低频","fontFamily":2,"fontSize":18}},
+  {"id":"c","type":"rectangle","x":0,"y":156,"width":180,"height":76,"roughness":0,"strokeWidth":1.5,"backgroundColor":"#f4f6f5","label":{"text":"低成本／高频","fontFamily":2,"fontSize":18}},
+  {"id":"d","type":"rectangle","x":204,"y":156,"width":180,"height":76,"roughness":0,"strokeWidth":1.5,"backgroundColor":"#f4f6f5","label":{"text":"高成本／高频","fontFamily":2,"fontSize":18}}
+]
+```
+
+#### 时间线
+
+```json
+[
+  {"id":"a","type":"rectangle","x":0,"y":0,"width":180,"height":76,"roughness":0,"strokeWidth":1.5,"backgroundColor":"#f4f6f5","label":{"text":"需求确认","fontFamily":2,"fontSize":18}},
+  {"id":"b","type":"rectangle","x":250,"y":0,"width":180,"height":76,"roughness":0,"strokeWidth":1.5,"backgroundColor":"#f4f6f5","label":{"text":"试制","fontFamily":2,"fontSize":18}},
+  {"id":"c","type":"rectangle","x":500,"y":0,"width":180,"height":76,"roughness":0,"strokeWidth":1.5,"backgroundColor":"#f4f6f5","label":{"text":"验收","fontFamily":2,"fontSize":18}},
+  {"type":"arrow","x":180,"y":38,"width":70,"height":0,"start":{"id":"a"},"end":{"id":"b"},"roughness":0,"strokeWidth":1.5,"strokeColor":"#52716b"},
+  {"type":"arrow","x":430,"y":38,"width":70,"height":0,"start":{"id":"b"},"end":{"id":"c"},"roughness":0,"strokeWidth":1.5,"strokeColor":"#52716b"}
+]
+```
+
+#### 思维导图
+
+```json
+[
+  {"id":"root","type":"rectangle","x":0,"y":70,"width":180,"height":76,"roughness":0,"strokeWidth":1.5,"backgroundColor":"#f4f6f5","label":{"text":"设计验证","fontFamily":2,"fontSize":18}},
+  {"id":"fit","type":"rectangle","x":290,"y":0,"width":180,"height":76,"roughness":0,"strokeWidth":1.5,"backgroundColor":"#f4f6f5","label":{"text":"装配间隙","fontFamily":2,"fontSize":18}},
+  {"id":"life","type":"rectangle","x":290,"y":140,"width":180,"height":76,"roughness":0,"strokeWidth":1.5,"backgroundColor":"#f4f6f5","label":{"text":"使用寿命","fontFamily":2,"fontSize":18}},
+  {"type":"arrow","x":180,"y":100,"width":110,"height":-60,"start":{"id":"root"},"end":{"id":"fit"},"roughness":0,"strokeWidth":1.5,"strokeColor":"#52716b"},
+  {"type":"arrow","x":180,"y":110,"width":110,"height":60,"start":{"id":"root"},"end":{"id":"life"},"roughness":0,"strokeWidth":1.5,"strokeColor":"#52716b"}
+]
 ```
 
 ### 已安装 Skill，但任务没有浏览器工具或千问仍在等待扩展连接。

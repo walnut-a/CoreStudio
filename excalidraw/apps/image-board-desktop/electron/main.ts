@@ -125,7 +125,7 @@ import { createAgentImageGenerationService } from "./agent/agentImageGenerationS
 import { createLocalAgentSessionStore } from "./agent/localAgentSessionStore";
 import { createAgentProjectLifecycle } from "./agent/agentProjectLifecycle";
 import { createPrepareAgentWriterCommand } from "./agent/prepareAgentWriterCommand";
-import { createAgentDiagramRendererParser } from "./agent/agentDiagramRenderer";
+import { createAgentDiagramRenderer } from "./agent/agentDiagramRenderer";
 import { buildDesktopAgentActiveProjects } from "./agent/agentActiveProjects";
 import { createReadAgentProjectCommand } from "./agent/readAgentProjectCommand";
 import { buildAgentBoardUrl } from "./agent/agentBoardUrl";
@@ -368,7 +368,7 @@ const projectRoomService = createProjectRoomService({
   writeProjectScene,
   projectProcessLeaseRegistry,
 });
-const parseAgentMermaidDiagram = createAgentDiagramRendererParser({
+const diagramRenderer = createAgentDiagramRenderer({
   createWindow: () =>
     new BrowserWindow({
       show: false,
@@ -384,7 +384,7 @@ const parseAgentMermaidDiagram = createAgentDiagramRendererParser({
 });
 const prepareAgentWriterCommand = createPrepareAgentWriterCommand({
   readProjectBundle,
-  parseMermaidDiagram: parseAgentMermaidDiagram,
+  parseDiagram: diagramRenderer.parse,
 });
 const agentReferenceImages = createAgentReferenceImages({
   getRoomScene: async (projectPath) =>
@@ -403,6 +403,11 @@ const agentReferenceImages = createAgentReferenceImages({
 });
 const readAgentProjectCommand = createReadAgentProjectCommand({
   readVisibleImagePaths: agentReferenceImages.paths,
+  preview: {
+    render: diagramRenderer.preview,
+    readAssets: readProjectAssetPayloads,
+    save: agentReferenceImages.savePreview,
+  },
   readProjectBundle,
   getRoomScene: async (projectPath) =>
     (await projectRoomService.openProject(projectPath)).getSnapshot().scene,
@@ -443,8 +448,20 @@ const validateProjectRoomOperationAssets = async (
     );
     verifiedProjectRoomAssetFileIds.set(room, verifiedAssetFileIds);
   }
+  const diagramImages = new Set(
+    operation.elements
+      .filter(
+        (e) =>
+          e.type === "image" &&
+          !e.isDeleted &&
+          e.customData &&
+          typeof e.customData === "object" &&
+          "corestudioDiagram" in e.customData,
+      )
+      .map((e) => e.fileId),
+  );
   const unknownFileIds = referencedFileIds.filter(
-    (fileId) => !verifiedAssetFileIds.has(fileId),
+    (fileId) => diagramImages.has(fileId) || !verifiedAssetFileIds.has(fileId),
   );
   if (unknownFileIds.length === 0) {
     return;

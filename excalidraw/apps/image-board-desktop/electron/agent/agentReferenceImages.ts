@@ -1,4 +1,4 @@
-import { createHash } from "node:crypto";
+import { createHash, randomUUID } from "node:crypto";
 import { mkdtemp, writeFile, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
@@ -171,5 +171,17 @@ export const createAgentReferenceImages = ({
     if (directory) await rm(await directory, { recursive: true, force: true });
     writes.clear();
   };
-  return { read, paths, dispose };
+  const savePreview = (bytes: Buffer) => {
+    if (disposed) throw new Error("预览服务已关闭。");
+    directory ??= mkdtemp(path.join(tmpdir(), "corestudio-agent-references-"));
+    const job = directory.then(async (root) => {
+      const output = path.join(root, `preview-${randomUUID()}.png`);
+      await writeFile(output, bytes, { mode: 0o600 });
+      return output;
+    });
+    pending.add(job);
+    void job.finally(() => pending.delete(job)).catch(() => undefined);
+    return job;
+  };
+  return { read, paths, dispose, savePreview };
 };

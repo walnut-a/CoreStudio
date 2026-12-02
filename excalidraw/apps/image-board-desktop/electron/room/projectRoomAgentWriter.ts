@@ -192,6 +192,10 @@ export const executeProjectRoomAgentWriterCommand = async ({
       };
       await validateOperation?.(operation);
       assertActorActive();
+      const replacement =
+        typeof command.result?.replacedElementCount === "number";
+      if (replacement && room.sequence !== snapshot.sequence)
+        throw requestError("Scene changed while replacing the diagram.");
       if (dryRun) {
         return {
           ...(command.result ?? {}),
@@ -204,7 +208,11 @@ export const executeProjectRoomAgentWriterCommand = async ({
           elementIds: command.elements.map((element) => element.id),
         };
       }
-      const result = room.applyAgentCommandOperation(sessionId, operation);
+      const result = room.applyAgentCommandOperation(
+        sessionId,
+        operation,
+        replacement,
+      );
       const receipt: AgentWriteReceipt = {
         ...(command.result ?? {}),
         ...(request ? { requestId: request.id } : {}),

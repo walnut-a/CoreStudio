@@ -1,8 +1,8 @@
 {
   "schemaVersion": 2,
-  "integrationVersion": "2.2.2",
+  "integrationVersion": "2.3.0",
   "bridgeProtocolVersion": 7,
-  "skillVersion": 26,
+  "skillVersion": 27,
   "cliWrapperVersion": 2,
   "hosts": ["codex", "cursor", "claude-code", "workbuddy", "qwenwork", "doubaowork"]
 }

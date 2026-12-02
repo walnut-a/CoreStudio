@@ -1,4 +1,5 @@
-import type { ParseMermaidDiagram } from "../../src/app/agent/agentDiagramCompiler";
+import type { RenderAgentPreview } from "../../src/shared/agentDiagramPreview";
+import type { ParseAgentDiagram } from "../../src/app/agent/agentDiagramCompiler";
 
 interface AgentDiagramRendererWindow {
   loadURL: (url: string) => Promise<unknown>;
@@ -10,24 +11,9 @@ interface AgentDiagramRendererWindow {
   destroy: () => void;
 }
 
-const buildWorkerExpression = (
-  source: string,
-  options?: { diagramId: string },
-) => `
-  (() => {
-    const parse = globalThis.__corestudioParseMermaid;
-    if (typeof parse !== "function") {
-      throw new Error("CoreStudio diagram worker is not ready.");
-    }
-    return parse(${JSON.stringify(source)}, ${JSON.stringify(
-  options?.diagramId ?? null,
-)});
-  })()
-`;
-
 const assertParsedDiagram = (
   value: unknown,
-): Awaited<ReturnType<ParseMermaidDiagram>> => {
+): Awaited<ReturnType<ParseAgentDiagram>> => {
   if (
     !value ||
     typeof value !== "object" ||
@@ -36,10 +22,10 @@ const assertParsedDiagram = (
   ) {
     throw new Error("CoreStudio diagram worker returned invalid data.");
   }
-  return value as Awaited<ReturnType<ParseMermaidDiagram>>;
+  return value as Awaited<ReturnType<ParseAgentDiagram>>;
 };
 
-export const createAgentDiagramRendererParser = ({
+export const createAgentDiagramRenderer = ({
   createWindow,
   rendererUrl,
   packagedWorkerPath,
@@ -47,8 +33,14 @@ export const createAgentDiagramRendererParser = ({
   createWindow: () => AgentDiagramRendererWindow;
   rendererUrl: string | null;
   packagedWorkerPath: string;
-}): ParseMermaidDiagram => {
-  return async (source, options) => {
+}) => {
+  const execute = async (
+    method:
+      | "__corestudioParseMermaid"
+      | "__corestudioCompileSkeleton"
+      | "__corestudioRenderPreview",
+    ...args: unknown[]
+  ) => {
     const worker = createWindow();
     try {
       if (rendererUrl) {
@@ -58,11 +50,11 @@ export const createAgentDiagramRendererParser = ({
       } else {
         await worker.loadFile(packagedWorkerPath);
       }
-      return assertParsedDiagram(
-        await worker.webContents.executeJavaScript(
-          buildWorkerExpression(source, options),
-          true,
-        ),
+      return await worker.webContents.executeJavaScript(
+        `globalThis.${method}(...JSON.parse(${JSON.stringify(
+          JSON.stringify(args),
+        )}))`,
+        true,
       );
     } finally {
       if (!worker.isDestroyed()) {
@@ -70,4 +62,21 @@ export const createAgentDiagramRendererParser = ({
       }
     }
   };
+  const parse: ParseAgentDiagram = async (source, options) =>
+    assertParsedDiagram(
+      await execute(
+        options?.format === "skeleton"
+          ? "__corestudioCompileSkeleton"
+          : "__corestudioParseMermaid",
+        source,
+        options?.diagramId ?? null,
+      ),
+    );
+  const preview: RenderAgentPreview = async (input) => {
+    const bytes = await execute("__corestudioRenderPreview", input);
+    if (typeof bytes !== "string")
+      throw new Error("Invalid preview worker response.");
+    return bytes;
+  };
+  return { parse, preview };
 };

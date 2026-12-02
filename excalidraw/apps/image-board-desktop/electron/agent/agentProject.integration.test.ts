@@ -1,9 +1,11 @@
+import { createReadAgentProjectCommand } from "./readAgentProjectCommand";
 import fs from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
 import { randomUUID } from "node:crypto";
 import { afterEach, describe, expect, it } from "vitest";
 import {
+  readProjectAssetPayloads,
   createProjectStructure,
   ensureProjectStableBoardId,
   readProjectManifestSnapshot,
@@ -103,6 +105,26 @@ const harness = async () => {
         throw new Error("This suite must never use a desktop renderer");
       },
     },
+    readAgentProjectCommand: createReadAgentProjectCommand({
+      readProjectBundle,
+      inspectProjectHealth: async () => ({}),
+      getRoomScene: async (projectPath) =>
+        (await rooms.openProject(projectPath)).getSnapshot().scene,
+      preview: {
+        readAssets: readProjectAssetPayloads,
+        render: async ({ assets }) => {
+          // Electron rasterization is exercised by the desktop smoke. Use the actual
+          // registered PNG bytes here so missing project assets fail the Node test.
+          expect(assets).toHaveLength(1);
+          return assets[0].dataBase64;
+        },
+        save: async (bytes) => {
+          const out = path.join(root, "preview.png");
+          await fs.writeFile(out, bytes);
+          return out;
+        },
+      },
+    }),
     prepareAgentWriterCommand: createPrepareAgentWriterCommand({
       readProjectBundle,
     }),
@@ -234,6 +256,7 @@ const harness = async () => {
     cli,
     image,
     read,
+    root,
     pauseNextSave: () => {
       let entered!: () => void;
       let release!: () => void;
@@ -408,4 +431,98 @@ describe("CLI to project lifecycle integration", () => {
       (await h.read(1)).elements.filter((e) => e.type === "image"),
     ).toHaveLength(1);
   });
+});
+
+it("writes and replaces a native image diagram as one room operation without a desktop tab", async () => {
+  const h = await harness();
+  const session = await h.connect("讲解图");
+  await h.claim(session, 0);
+  h.home();
+  const image = await h.image(session, "asset");
+  const source = path.join(h.root, "diagram.json");
+  const fileId = image.data.fileIds[0];
+  const save = (id: string) =>
+    fs.writeFile(
+      source,
+      JSON.stringify([
+        {
+          id: "product",
+          type: "image",
+          x: 0,
+          y: 0,
+          width: 120,
+          height: 80,
+          fileId: id,
+        },
+      ]),
+    );
+  const write = (...args: string[]) =>
+    h.cli(
+      ["write", "diagram", "--format", "skeleton", "--file", source, ...args],
+      session,
+    );
+  await save("unregistered");
+  expect(await write("--dry-run")).toMatchObject({
+    ok: false,
+    error: { code: "BAD_REQUEST" },
+  });
+  await save(fileId);
+  const first = await write("--request-id", "diagram-v1");
+  expect(first).toMatchObject({
+    ok: true,
+    data: { elementCount: 1, persisted: true },
+  });
+  const replace = ["--replace", first.data.diagramId];
+  expect(await write(...replace, "--dry-run")).toMatchObject({
+    ok: true,
+    data: {
+      replacedElementCount: 1,
+      bounds: first.data.bounds,
+      persisted: false,
+    },
+  });
+  const next = await write(...replace, "--request-id", "diagram-v2");
+  expect(next).toMatchObject({
+    ok: true,
+    data: {
+      diagramId: first.data.diagramId,
+      roomSequence: first.data.roomSequence + 1,
+      persisted: true,
+      bounds: first.data.bounds,
+    },
+  });
+  expect(
+    (await write(...replace, "--request-id", "diagram-v2")).data.operationId,
+  ).toBe(next.data.operationId);
+  expect(await write("--replace", "unknown")).toMatchObject({
+    ok: false,
+    error: { code: "BAD_REQUEST" },
+  });
+  const room = await h.rooms.openProject(h.projects[0].projectPath);
+  const scene = room.getSnapshot().scene.elements;
+  expect(scene.find((e) => e.id === first.data.elementIds[0])?.isDeleted).toBe(
+    true,
+  );
+  expect(scene.filter((e) => !e.isDeleted && e.type === "image")).toHaveLength(
+    2,
+  );
+  const preview = await h.cli(
+    [
+      "read",
+      "preview",
+      "--diagram-id",
+      first.data.diagramId,
+      "--max-dimension",
+      "100",
+    ],
+    session,
+  );
+  expect(preview).toMatchObject({
+    ok: true,
+    data: { elementCount: 1, bounds: first.data.bounds },
+  });
+  expect(preview.data.width).toBeLessThanOrEqual(100);
+  expect((await fs.readFile(preview.data.path)).subarray(1, 4).toString()).toBe(
+    "PNG",
+  );
 });

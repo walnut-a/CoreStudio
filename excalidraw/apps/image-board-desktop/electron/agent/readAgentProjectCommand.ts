@@ -1,3 +1,7 @@
+import {
+  readScenePreview,
+  type AgentPreviewServices,
+} from "./agentScenePreview";
 import type { createAgentReferenceImages } from "./agentReferenceImages";
 import {
   getAgentBoardSelectedElementIds,
@@ -16,6 +20,7 @@ const AGENT_AVAILABLE_COMMANDS = [
   "scene.snapshot",
   "scene.selection",
   "scene.imagePaths",
+  "scene.preview",
   "scene.addImage",
   "scene.addCoreStudioGenerationPlaceholders",
   "scene.addCoreStudioGeneratedImage",
@@ -281,12 +286,14 @@ export const createReadAgentProjectCommand =
     getRoomScene,
     inspectProjectHealth,
     readVisibleImagePaths,
+    preview,
   }: {
     readProjectBundle: (
       projectPath: string,
     ) => Promise<Omit<DesktopProjectBundle, "projectPath">>;
     getRoomScene: (projectPath: string) => Promise<ProjectRoomScene>;
     inspectProjectHealth: (projectPath: string) => Promise<unknown>;
+    preview?: AgentPreviewServices;
     readVisibleImagePaths?: ReturnType<
       typeof createAgentReferenceImages
     >["paths"];
@@ -314,6 +321,18 @@ export const createReadAgentProjectCommand =
         return buildProjectRecords(project.projectPath, bundle, scene);
       case "scene.selection":
         return buildSelectionContext(scene, selectedElementIds);
+      case "scene.preview":
+        if (!preview)
+          throw Object.assign(new Error("Preview unavailable."), {
+            code: "CAPABILITY_UNAVAILABLE",
+          });
+        return readScenePreview(
+          scene,
+          project.projectPath,
+          payload,
+          selectedElementIds,
+          preview,
+        );
       case "scene.imagePaths": {
         const parsed = parseImagePathPayload(payload);
         if (parsed.visible) {

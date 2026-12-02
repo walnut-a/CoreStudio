@@ -16,7 +16,7 @@ import type {
   ImageRecordMap,
 } from "../../shared/projectTypes";
 import type { ProjectImageWritebackHandle } from "../projectImageWritebackController";
-import type { ParseMermaidDiagram } from "./agentDiagramCompiler";
+import type { ParseAgentDiagram } from "./agentDiagramCompiler";
 
 export type AgentCommandSceneSnapshot = {
   elements: readonly ExcalidrawElement[];
@@ -31,7 +31,7 @@ export type AgentCommandPlacementViewport = {
 };
 
 export interface AgentCommandRuntimeDeps {
-  parseMermaidDiagram?: ParseMermaidDiagram;
+  parseDiagram?: ParseAgentDiagram;
   desktopBridge: DesktopBridgeApi;
   getProject: () => DesktopProjectBundle | null;
   getScene: () => AgentCommandSceneSnapshot | null;

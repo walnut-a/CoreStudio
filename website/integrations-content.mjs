@@ -6,7 +6,7 @@ export const INSTALL_NOTES = {
   "zh-CN": "命令只安装所选宿主。安装多个时，在命令末尾依次写需要的 ID，例如 workbuddy qwenwork doubaowork。应用在其他目录时使用实际路径。旧包缺少 setup.sh 时，更新 CoreStudio 或请用户在设置中安装，不要直接执行底层 install.sh，也不要下载替代脚本。安装不授权生图。需要访问项目时可用 open -b com.corestudio.desktop 启动 CoreStudio；登录、浏览器授权和新建宿主任务仍可能需要用户操作。",
 };
 
-export const CONTENT_REVISION = "20260907-2";
+export const CONTENT_REVISION = "20261202-1";
 export const SUPPORTED_HOSTS = [
   "codex",
   "cursor",
@@ -475,6 +475,11 @@ const CLI_TASKS = {
         "通过 CoreStudio 校验和持久化写回本地生成图片及其实际最终提示词；确实没有提示词时可以省略。",
     },
   },
+  "read-preview": {
+    command: "corestudio read preview --diagram-id <diagramId> --agent-session <sessionRef> --json",
+    requiresCoreStudioRunning:true, requiresOpenProject:false, requiresAgentSession:true,
+    purpose:{en:"Inspect a PNG preview of the diagram.", "zh-CN":"预览讲解图并检查文字和引线。"},
+  },
   "write-diagram": {
     command:
       "corestudio write diagram --format mermaid --file /absolute/path/process.mmd --request-id <requestId> --anchor auto --agent-session <sessionRef> --json",
@@ -893,3 +898,22 @@ export const getTroubleshootingGuide = ({
 
 export const CLI_TASK_IDS = Object.keys(CLI_TASKS);
 export const TROUBLESHOOTING_IDS = Object.keys(TROUBLESHOOTING);
+
+// Each example serializes directly to an ExcalidrawElementSkeleton array.
+const text = (x, y, value, fontSize = 20) => ({type:"text", x, y, text:value, fontFamily:2, fontSize, strokeColor:"#263238"});
+const card = (id, x, y, value) => ({id, type:"rectangle", x, y, width:180, height:76, roughness:0, strokeWidth:1.5, backgroundColor:"#f4f6f5", label:{text:value,fontFamily:2,fontSize:18}});
+const edge = (x,y,width,height,start,end) => ({type:"arrow",x,y,width,height,start:{id:start},end:{id:end},roughness:0,strokeWidth:1.5,strokeColor:"#52716b"});
+export const DIAGRAM_EXAMPLES = [
+  {title:["图文引线","Image callout"],elements:[
+    {id:"product",type:"image",x:0,y:0,width:180,height:180,fileId:"<fileId>"},
+    {type:"line",x:115,y:65,points:[[0,0],[90,-30],[135,-30]],roughness:0},
+    text(260,18,"快拆拨杆",24),text(260,60,"推至止点后取出模块",16)]},
+  {title:["方案对比","Comparison"],elements:[card("a",0,0,"方案 A"),card("b",220,0,"方案 B"),text(0,100,"卡扣固定"),text(220,100,"旋钮固定")]},
+  {title:["2×2 矩阵","2×2 matrix"],elements:[text(0,0,"成本 × 维护频率",28),card("a",0,60,"低成本／低频"),card("b",204,60,"高成本／低频"),card("c",0,156,"低成本／高频"),card("d",204,156,"高成本／高频")]},
+  {title:["时间线","Timeline"],elements:[card("a",0,0,"需求确认"),card("b",250,0,"试制"),card("c",500,0,"验收"),edge(180,38,70,0,"a","b"),edge(430,38,70,0,"b","c")]},
+  {title:["思维导图","Mind map"],elements:[card("root",0,70,"设计验证"),card("fit",290,0,"装配间隙"),card("life",290,140,"使用寿命"),edge(180,100,110,-60,"root","fit"),edge(180,110,110,60,"root","life")]},
+];
+export const DIAGRAM_GUIDE = {
+  "zh-CN": "简单流程和时序图用 Mermaid。图文引线、对比板、矩阵、时间线和概念图用 skeleton。先用 read image-paths --selection 读取已登记的 fileId，替换示例中的占位符并保持原图比例。用 roughness: 0、1.5–2 像素线宽和无衬线字体，标题、正文和注释按层级排布，留出中文换行和引线空间。用 write diagram --format skeleton 写入，再用 read preview --diagram-id 检查 PNG。需要修正时，带同一 diagramId 和新的 requestId 执行 write diagram --replace。每一步沿用已认领项目的 --agent-session。",
+  en: "Use Mermaid for simple flowcharts and sequences. Use skeleton for callouts, comparisons, matrices, timelines and concept diagrams. Read registered file IDs with read image-paths --selection and preserve the source aspect ratio. Use roughness 0, strokes of 1.5–2 px, sans-serif text, clear type levels and space for labels. Write the diagram, inspect its PNG with read preview --diagram-id, and revise with write diagram --replace using the same diagram ID and a new request ID. Pass the claimed --agent-session on each command.",
+};

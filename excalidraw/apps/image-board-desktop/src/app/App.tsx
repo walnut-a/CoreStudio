@@ -2017,7 +2017,7 @@ const App = ({
               sharedSceneConfig,
             ),
             captureUpdate:
-              origin === "intake"
+              origin === "intake" || origin === "diagram-replacement"
                 ? CaptureUpdateAction.IMMEDIATELY
                 : CaptureUpdateAction.NEVER,
           });

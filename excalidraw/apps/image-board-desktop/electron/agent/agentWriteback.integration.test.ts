@@ -80,7 +80,7 @@ const createAgentWritebackHarness = async () => {
           getProject: () => activeProject,
           getScene: () => null,
           getExcalidrawAPI: () => null,
-          parseMermaidDiagram: async () => ({
+          parseDiagram: async () => ({
             elements: [
               {
                 id: "start",

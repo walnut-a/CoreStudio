@@ -1,7 +1,10 @@
 import {
-  convertToExcalidrawElements,
-  type ExcalidrawElementSkeleton,
-} from "@excalidraw/element/transform";
+  convertDiagramSkeletons,
+  parseDiagramSkeleton,
+  MAX_DIAGRAM_ELEMENTS,
+  type DiagramFormat,
+} from "./agentDiagramSkeleton";
+import type { ExcalidrawElementSkeleton } from "@excalidraw/element/transform";
 import type { ExcalidrawElement } from "@excalidraw/element/types";
 
 import { findNearestOpenScenePlacement } from "../project/imagePlacement";
@@ -11,19 +14,21 @@ import {
   type SceneBounds,
 } from "../sceneGeometry";
 
-export type ParseMermaidDiagram = (
+export type ParseAgentDiagram = (
   source: string,
-  options?: { diagramId: string },
+  options?: { diagramId: string; format?: DiagramFormat },
 ) => Promise<{
   elements: ExcalidrawElementSkeleton[];
   files?: Record<string, unknown>;
   nativeElements?: ExcalidrawElement[];
 }>;
 
-const DEFAULT_DIAGRAM_GAP = 64;
-const MAX_DIAGRAM_ELEMENTS = 500;
 
-const parseMermaidDiagram: ParseMermaidDiagram = async (source) => {
+
+const DEFAULT_DIAGRAM_GAP = 64;
+
+
+const parseMermaidDiagram: ParseAgentDiagram = async (source) => {
   const { parseMermaidToExcalidraw } = await import(
     "@excalidraw/mermaid-to-excalidraw"
   );
@@ -47,61 +52,56 @@ const translateElements = (
       } as ExcalidrawElement),
   );
 
-export const compileAgentMermaidDiagram = async ({
+export const compileAgentDiagram = async ({
   source,
   diagramId,
   anchorBounds,
   viewportCenter,
   existingElements,
-  parseMermaid = parseMermaidDiagram,
+  format,
+  replaceBounds,
+  parseDiagram,
 }: {
   source: string;
+  format: DiagramFormat;
+  replaceBounds?: SceneBounds | null;
   diagramId: string;
   anchorBounds: SceneBounds | null;
   viewportCenter: { x: number; y: number };
   existingElements: readonly ExcalidrawElement[];
-  parseMermaid?: ParseMermaidDiagram;
+  parseDiagram?: ParseAgentDiagram;
 }) => {
-  const parsed = await parseMermaid(source, { diagramId });
+  const parsed = parseDiagram
+    ? await parseDiagram(source, { diagramId, format })
+    : format === "skeleton"
+    ? { elements: parseDiagramSkeleton(source) }
+    : await parseMermaidDiagram(source);
+
   if (hasBinaryFiles(parsed.files)) {
     throw new Error(
-      "Mermaid diagram requires binary image assets and is not supported.",
+      "Diagram requires binary image assets and is not supported.",
     );
   }
   if (!parsed.elements.length) {
-    throw new Error("Mermaid diagram did not produce any native elements.");
+    throw new Error("Diagram did not produce any native elements.");
   }
   if (parsed.elements.length > MAX_DIAGRAM_ELEMENTS) {
     throw new Error(
-      `Mermaid diagram exceeds the ${MAX_DIAGRAM_ELEMENTS}-element limit.`,
+      `Diagram exceeds the ${MAX_DIAGRAM_ELEMENTS}-element limit.`,
     );
   }
 
-  const skeletons = parsed.elements.map((element, index) => ({
-    ...element,
-    customData: {
-      ...element.customData,
-      corestudioDiagram: {
-        schemaVersion: 1,
-        diagramId,
-        format: "mermaid",
-        semanticId: element.id ?? `${element.type}-${index + 1}`,
-      },
-    },
-  }));
   const converted =
     parsed.nativeElements ??
-    convertToExcalidrawElements(skeletons, {
-      regenerateIds: true,
-    });
+    convertDiagramSkeletons(parsed.elements, diagramId, format);
   if (converted.length > MAX_DIAGRAM_ELEMENTS) {
     throw new Error(
-      `Mermaid diagram exceeds the ${MAX_DIAGRAM_ELEMENTS}-element limit.`,
+      `Diagram exceeds the ${MAX_DIAGRAM_ELEMENTS}-element limit.`,
     );
   }
   const sourceBounds = getElementsSceneBounds(converted);
   if (!sourceBounds) {
-    throw new Error("Mermaid diagram produced invalid element bounds.");
+    throw new Error("Diagram produced invalid element bounds.");
   }
 
   const preferredCenter = anchorBounds
@@ -114,14 +114,16 @@ export const compileAgentMermaidDiagram = async ({
         y: anchorBounds.y + anchorBounds.height / 2,
       }
     : viewportCenter;
-  const openStart = findNearestOpenScenePlacement({
-    startX: preferredCenter.x - sourceBounds.width / 2,
-    startY: preferredCenter.y - sourceBounds.height / 2,
-    totalWidth: sourceBounds.width,
-    totalHeight: sourceBounds.height,
-    occupiedBounds: getSceneOccupiedBounds(existingElements),
-    gap: DEFAULT_DIAGRAM_GAP,
-  });
+  const openStart =
+    replaceBounds ??
+    findNearestOpenScenePlacement({
+      startX: preferredCenter.x - sourceBounds.width / 2,
+      startY: preferredCenter.y - sourceBounds.height / 2,
+      totalWidth: sourceBounds.width,
+      totalHeight: sourceBounds.height,
+      occupiedBounds: getSceneOccupiedBounds(existingElements),
+      gap: DEFAULT_DIAGRAM_GAP,
+    });
   const elements = translateElements(
     converted,
     openStart.x - sourceBounds.x,
@@ -129,7 +131,7 @@ export const compileAgentMermaidDiagram = async ({
   );
   const bounds = getElementsSceneBounds(elements);
   if (!bounds) {
-    throw new Error("Mermaid diagram placement produced invalid bounds.");
+    throw new Error("Diagram placement produced invalid bounds.");
   }
 
   return { elements, bounds };

@@ -2027,7 +2027,7 @@ export const createLocalBridgeServer = async (
           trustedParticipant && options.getProjectRoomParticipantState
             ? await options.getProjectRoomParticipantState({
                 project: currentProject,
-                threadId: trustedParticipant.threadId,
+                ...trustedParticipant,
               })
             : null;
         if (roomRuntimeState?.selection !== undefined) {
@@ -2082,7 +2082,7 @@ export const createLocalBridgeServer = async (
             trustedParticipant && options.getProjectRoomParticipantState
               ? await options.getProjectRoomParticipantState({
                   project: currentProject,
-                  threadId: trustedParticipant.threadId,
+                  ...trustedParticipant,
                 })
               : null;
           const result = options.readAgentProjectCommand
@@ -2326,7 +2326,7 @@ export const createLocalBridgeServer = async (
             trustedParticipant && options.getProjectRoomParticipantState
               ? await options.getProjectRoomParticipantState({
                   project: currentProject,
-                  threadId: trustedParticipant.threadId,
+                  ...trustedParticipant,
                 })
               : null;
           const payload = createRendererPayload(
@@ -2420,7 +2420,7 @@ export const createLocalBridgeServer = async (
           trustedParticipant && options.getProjectRoomParticipantState
             ? await options.getProjectRoomParticipantState({
                 project: currentProject,
-                threadId: trustedParticipant.threadId,
+                ...trustedParticipant,
               })
             : null;
         await handleWriteCommand(

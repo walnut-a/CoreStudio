@@ -1275,3 +1275,9 @@ sha256: c9f4565fee75fb87de2c5672ff6efb7c5fa22585b4ffaf59ac2f145f3e4fc673
 - Apple 公证 `21933904-951a-483f-b95e-981cb6c9ae30` 已获 Accepted，App 与 DMG 票据和 Gatekeeper 均通过，DMG 完整性有效。隔离正式模式、QA 模式和多宿主 Agent 安装冒烟通过，临时进程已退出。
 - [公开 Release](https://github.com/walnut-a/CoreStudio/releases/tag/v1.1.63) 于 2026-12-02 20:58（北京时间）发布。DMG 为 136661351 字节，SHA-256 为 `03a3e72f84b9cddbee1fd7b2c65d5357b41f36e8694ebcb945014edddc52e390`，公开下载与本地公证包逐字节一致。
 - 模型目录已发布到 [a1a79dc](https://github.com/walnut-a/CoreStudio-Model-Catalog/commit/a1a79dc)，新旧客户端对应的两个 revision 7 入口均通过公开下载校验。
+
+## 1.1.64 发布说明
+
+- Agent 可用原生图元和项目原图创建讲解图，读取 PNG 预览并原地修订。桌面端可单步撤销整图替换。修复了 Agent Board 已选中图片时，部分 CLI 命令按错误身份读取选区的问题。
+- 桌面项目菜单支持导出 PNG 与 SVG。单个 Frame 使用自己的名称，导出读取所选原图，保留裁切并隐藏 Frame 标题与边框。
+- 同步 Excalidraw 上游至 `4a12effe`，包含折线箭头绑定、Frame 分组拖动和文字自动缩放修复。适用于 Apple Silicon Mac，最低 macOS 13。

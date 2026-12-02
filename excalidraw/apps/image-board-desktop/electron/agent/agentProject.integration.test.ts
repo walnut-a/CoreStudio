@@ -92,6 +92,10 @@ const harness = async () => {
     grants: createTaskGrantStore(),
     issueAgentSession: (input) => sessions.issue(input),
     resolveAgentSession: (ref) => sessions.resolve(ref),
+    getProjectRoomParticipantState: async ({ project, actorId, threadId }) =>
+      (
+        await rooms.findOpenRoom(project.projectPath)
+      )?.getParticipantSelectionByActor(actorId ?? `codex:${threadId}`) ?? null,
     resolveAgentProject: (identity) =>
       lifecycle.resolveTarget(identity.actorId!),
     claimStableBoardSession: (input) =>
@@ -251,6 +255,7 @@ const harness = async () => {
     projects,
     rooms,
     lifecycle,
+    sessions,
     connect,
     claim,
     cli,
@@ -525,4 +530,35 @@ it("writes and replaces a native image diagram as one room operation without a d
   expect((await fs.readFile(preview.data.path)).subarray(1, 4).toString()).toBe(
     "PNG",
   );
+});
+
+it("reads only the claimed actor’s selected originals through the CLI", async () => {
+  const h = await harness();
+  const first = await h.connect("选区甲"),
+    second = await h.connect("选区乙");
+  await h.claim(first, 0);
+  await h.claim(second, 0);
+  const image = await h.image(first, "selected-product");
+  const { projectPath } = h.projects[0];
+  const room = await h.rooms.openProject(projectPath);
+  room.join({
+    actorId: h.sessions.resolve(first).actorId,
+    sessionId: "board-a",
+    role: "board-editor",
+    transport: "websocket",
+    displayLabel: "选区甲",
+  });
+  room.updateParticipantSelection("board-a", {
+    source: "agent-board",
+    projectPath: room.identity.canonicalProjectPath,
+    updatedAt: new Date().toISOString(),
+    scene: { selectedElementIds: image.data.elementIds },
+  });
+  const args = ["read", "image-paths", "--selection"];
+  expect(
+    (await h.cli(args, first)).data.items.map(
+      (item: { fileId: string }) => item.fileId,
+    ),
+  ).toEqual(image.data.fileIds);
+  expect((await h.cli(args, second)).data.items).toEqual([]);
 });

@@ -3257,10 +3257,14 @@ const registerIpcHandlers = () => {
 
   ipcMain.handle(IPC_CHANNELS.saveProjectImageExport, async (event, input) => {
     const { projectPath } = requireProjectRendererSender(event.sender);
+    if (!input || typeof input !== "object" || Array.isArray(input)) {
+      throw new Error("Invalid image export.");
+    }
     const { format, name, bytes, embedScene } = input;
     if (
       (format !== "png" && format !== "svg") ||
       typeof name !== "string" ||
+      typeof embedScene !== "boolean" ||
       !(bytes instanceof Uint8Array) ||
       !bytes.length
     ) {
@@ -3273,12 +3277,10 @@ const registerIpcHandlers = () => {
       (embedScene ? ".excalidraw" : "") +
       "." +
       format;
+    const exportsDir = path.join(projectPath, PROJECT_FILENAMES.exportsDir);
+    await fs.mkdir(exportsDir, { recursive: true });
     const result = await dialog.showSaveDialog(owner, {
-      defaultPath: path.join(
-        projectPath,
-        PROJECT_FILENAMES.exportsDir,
-        filename,
-      ),
+      defaultPath: path.join(exportsDir, filename),
       filters: [{ name: format.toUpperCase(), extensions: [format] }],
     });
     if (!result.canceled && result.filePath)

@@ -1,4 +1,4 @@
-import { randomId } from "@excalidraw/common";
+import { randomId, ROUNDNESS } from "@excalidraw/common";
 import {
   convertToExcalidrawElements,
   type ExcalidrawElementSkeleton,
@@ -41,6 +41,16 @@ const forbidden = new Set([
 const object = (v: unknown): v is Record<string, unknown> =>
   !!v && typeof v === "object" && !Array.isArray(v);
 
+function isValidRoundness(value: unknown): boolean {
+  return (
+    value === null ||
+    (object(value) &&
+      Object.values(ROUNDNESS).some((type) => type === value.type) &&
+      (value.value === undefined || Number.isFinite(value.value)) &&
+      Object.keys(value).every((key) => key === "type" || key === "value"))
+  );
+}
+
 function checkFields(value: unknown, depth = 0): void {
   if (depth > 16) throw new Error("Skeleton nesting exceeds the limit.");
   if (Array.isArray(value)) {
@@ -49,7 +59,18 @@ function checkFields(value: unknown, depth = 0): void {
   }
   if (!object(value)) return;
   for (const [key, item] of Object.entries(value)) {
-    if (forbidden.has(key) || (key === "type" && !types.has(String(item)))) {
+    if (key === "roundness" && !isValidRoundness(item)) {
+      throw new Error("Invalid skeleton roundness.");
+    }
+    if (
+      (key === "start" || key === "end") &&
+      object(item) &&
+      item.type !== undefined &&
+      !types.has(String(item.type))
+    ) {
+      throw new Error("Unsupported skeleton endpoint type.");
+    }
+    if (forbidden.has(key)) {
       throw new Error(`Unsupported skeleton field or type: ${key}`);
     }
     if (typeof item === "number" && !Number.isFinite(item))

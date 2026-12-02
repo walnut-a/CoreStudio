@@ -45,6 +45,10 @@ export interface ApplyAuthoritativeProjectRoomSceneInput extends ProjectRoomScen
     | "diagram-replacement";
 }
 
+export const shouldCaptureRoomChange = (
+  origin: ApplyAuthoritativeProjectRoomSceneInput["origin"],
+) => origin === "intake" || origin === "diagram-replacement";
+
 export interface CreateProjectRoomClientControllerInput {
   projectPath: string;
   sessionId: string;

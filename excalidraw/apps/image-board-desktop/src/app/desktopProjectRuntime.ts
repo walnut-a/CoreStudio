@@ -14,6 +14,7 @@ import type {
 import type { ImageRecordMap } from "../shared/projectTypes";
 import {
   createProjectRoomClientController,
+  shouldCaptureRoomChange,
   type ApplyAuthoritativeProjectRoomSceneInput,
   type ProjectRoomClientController,
   type ProjectRoomClientTransport,
@@ -96,7 +97,7 @@ export class DesktopProjectRuntime {
         ...scene.sharedSceneConfig,
       } as AppState,
       captureUpdate:
-        scene.origin === "intake"
+        shouldCaptureRoomChange(scene.origin)
           ? CaptureUpdateAction.IMMEDIATELY
           : CaptureUpdateAction.NEVER,
     });

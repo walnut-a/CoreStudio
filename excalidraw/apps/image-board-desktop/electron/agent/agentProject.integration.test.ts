@@ -1,3 +1,7 @@
+import { Client } from "@modelcontextprotocol/sdk/client/index.js";
+import { InMemoryTransport } from "@modelcontextprotocol/sdk/inMemory.js";
+import { createAgentMcpServer } from "./mcpServer";
+import { normalizeAgentAccessSettings } from "./agentAccessStore";
 import { createReadAgentProjectCommand } from "./readAgentProjectCommand";
 import fs from "node:fs/promises";
 import os from "node:os";
@@ -188,14 +192,7 @@ const harness = async () => {
     return { code, ...JSON.parse(stdout) };
   };
   const connect = async (label: string) => {
-    const result = await cli([
-      "agent",
-      "connect",
-      "--host",
-      "codex",
-      "--label",
-      label,
-    ]);
+    const result = await cli(["agent", "connect", "--label", label]);
     expect(result.ok).toBe(true);
     return result.data.sessionRef as string;
   };
@@ -561,4 +558,95 @@ it("reads only the claimed actor’s selected originals through the CLI", async 
     ),
   ).toEqual(image.data.fileIds);
   expect((await h.cli(args, second)).data.items).toEqual([]);
+});
+
+it("requires an explicit global opt-in when migrating individual generation permissions", () => {
+  expect(
+    normalizeAgentAccessSettings({
+      enabled: true,
+      integrations: { codex: { allowImageGeneration: true } },
+    }),
+  ).toEqual({ enabled: true, allowImageGeneration: false });
+  expect(
+    normalizeAgentAccessSettings({ enabled: true, allowImageGeneration: true })
+      .allowImageGeneration,
+  ).toBe(true);
+});
+
+it("connects a standard MCP client, writes and previews a native diagram using the claimed session", async () => {
+  const h = await harness();
+  const server = createAgentMcpServer({
+    env: {
+      CORESTUDIO_AGENT_SESSION_FILE: path.join(h.root, "agent-session.json"),
+    },
+  });
+  const client = new Client({ name: "unlisted-local-client", version: "1" });
+  const [left, right] = InMemoryTransport.createLinkedPair();
+  await server.connect(right);
+  await client.connect(left);
+  try {
+    const call = async (name: string, args: Record<string, unknown>) => {
+      const result = await client.callTool({ name, arguments: args });
+      const content = result.content as {
+        type: string;
+        text?: string;
+        mimeType?: string;
+      }[];
+      return { reply: JSON.parse(content[0].text!), content };
+    };
+    const { reply: connected } = await call("agent_connect", {});
+    const sessionRef = connected.data.sessionRef;
+    expect(h.sessions.resolve(sessionRef).actorId).not.toContain(sessionRef);
+    expect(
+      (await call("read_context", { sessionRef, view: "project" })).reply.ok,
+    ).toBe(false);
+    const { reply: claim } = await call("board_claim", {
+      sessionRef,
+      stableBoardId: h.projects[0].stableBoardId,
+      pageNonce: randomUUID(),
+    });
+    expect(claim.ok).toBe(true);
+    const asset = await h.image(sessionRef, "mcp-product");
+    const elements = [
+      {
+        id: "product",
+        type: "image",
+        fileId: asset.data.fileIds[0],
+        x: 0,
+        y: 0,
+        width: 100,
+        height: 90,
+      },
+    ];
+    const { reply: written } = await call("write_diagram", {
+      sessionRef,
+      elements,
+      requestId: "native",
+    });
+    expect(written).toMatchObject({
+      ok: true,
+      data: { elementCount: 1, persisted: true },
+    });
+    const diagramId = written.data.diagramId;
+    expect(
+      (await call("read_preview", { sessionRef, diagramId })).content[1],
+    ).toMatchObject({ type: "image", mimeType: "image/png" });
+    expect(
+      (
+        await call("write_diagram", {
+          sessionRef,
+          elements: [{ ...elements[0], x: 20 }],
+          requestId: "revision",
+          replaceDiagramId: diagramId,
+        })
+      ).reply,
+    ).toMatchObject({ ok: true, data: { diagramId, replacedElementCount: 1 } });
+    const other = (await call("agent_connect", {})).reply.data.sessionRef;
+    expect(
+      (await call("read_preview", { sessionRef: other, diagramId })).reply.ok,
+    ).toBe(false);
+  } finally {
+    await client.close();
+    await server.close();
+  }
 });

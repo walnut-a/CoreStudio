@@ -1,18 +1,17 @@
 import {
   CLI_TASK_IDS,
   LOCALES,
-  SUPPORTED_HOSTS,
   TROUBLESHOOTING_IDS,
   getCliExample,
   getIntegrationGuide,
   getTroubleshootingGuide,
-} from "./integrations-content.mjs?v=20260907-2";
+} from "./integrations-content.mjs?v=20261203-1";
 
 const localizedMetadata = {
   en: {
     guideTitle: "CoreStudio integration guide",
     guideDescription:
-      "Return read-only installation and first-use instructions for a supported local Agent host. This does not inspect or modify the user's Mac.",
+      "Return read-only installation and first-use instructions for a local Agent. This does not inspect or modify the user's Mac.",
     cliTitle: "CoreStudio CLI example",
     cliDescription:
       "Return one read-only CoreStudio CLI example with its runtime and safety requirements. This does not execute the command.",
@@ -23,7 +22,7 @@ const localizedMetadata = {
   "zh-CN": {
     guideTitle: "CoreStudio 集成指南",
     guideDescription:
-      "返回受支持本地 Agent 宿主的只读安装与首次使用说明，不检测或修改用户的 Mac。",
+      "返回本地 Agent的只读安装与首次使用说明，不检测或修改用户的 Mac。",
     cliTitle: "CoreStudio CLI 示例",
     cliDescription:
       "返回一条 CoreStudio CLI 示例及其运行和安全前提，不执行命令。",
@@ -61,14 +60,13 @@ export const createWebMcpToolDefinitions = (pageLocale = "en") => {
       description: metadata.guideDescription,
       inputSchema: schema(
         {
-          host: enumString(SUPPORTED_HOSTS, "Supported local Agent host."),
           locale: enumString(LOCALES, "Response language."),
           stage: enumString(
             ["overview", "install", "verify", "first-use"],
             "Guide stage to return."
           ),
         },
-        ["host", "locale", "stage"]
+        ["locale", "stage"]
       ),
       annotations,
       execute: async (input) => getIntegrationGuide(input),
@@ -80,10 +78,9 @@ export const createWebMcpToolDefinitions = (pageLocale = "en") => {
       inputSchema: schema(
         {
           task: enumString(CLI_TASK_IDS, "Supported CLI task."),
-          host: enumString(SUPPORTED_HOSTS, "Supported local Agent host."),
           locale: enumString(LOCALES, "Response language."),
         },
-        ["task", "host", "locale"]
+        ["task", "locale"]
       ),
       annotations,
       execute: async (input) => getCliExample(input),
@@ -94,14 +91,13 @@ export const createWebMcpToolDefinitions = (pageLocale = "en") => {
       description: metadata.troubleshootDescription,
       inputSchema: schema(
         {
-          host: enumString(SUPPORTED_HOSTS, "Supported local Agent host."),
           symptom: enumString(
             TROUBLESHOOTING_IDS,
             "Known integration symptom to explain."
           ),
           locale: enumString(LOCALES, "Response language."),
         },
-        ["host", "symptom", "locale"]
+        ["symptom", "locale"]
       ),
       annotations,
       execute: async (input) => getTroubleshootingGuide(input),

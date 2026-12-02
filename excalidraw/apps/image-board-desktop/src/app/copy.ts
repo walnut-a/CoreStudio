@@ -211,7 +211,7 @@ const zhCnCopy = {
       "选中一张 AI 生成图片，或一个生成任务占位框，查看提示词、模型、尺寸和任务状态。",
     generatedImageTitle: "AI 生成图片",
     importedImageTitle: "导入图片",
-    coreStudioGenerationByCodex: "CoreStudio 图片生成 · 由 Codex 发起",
+    coreStudioGenerationByCodex: "CoreStudio 图片生成 · 由 Agent 发起",
     coreStudioGenerationByApp: "CoreStudio 图片生成 · 由 CoreStudio 发起",
     taskTitle: "生成任务",
     taskPending: "生成中",
@@ -355,10 +355,10 @@ const zhCnCopy = {
     exportImage: "导出图片…",
     switchProject: "切换项目...",
     copyBoardAddress: "复制画布地址",
-    boardAddressCopied: "画布地址已复制，可粘贴到 Codex 中打开",
+    boardAddressCopied: "画布地址已复制，可粘贴到 Agent 中打开",
     copyBoardLinkInstruction: "复制画布链接指令",
-    boardLinkInstruction: "请在 Codex 中打开并连接这个 CoreStudio 画布：",
-    boardLinkInstructionCopied: "画布链接指令已复制，可直接粘贴并发送给 Codex",
+    boardLinkInstruction: "请在 Agent 中打开并连接这个 CoreStudio 画布：",
+    boardLinkInstructionCopied: "画布链接指令已复制，可直接粘贴并发送给 Agent",
     boardAddressUnavailable:
       "当前无法生成画布地址，请确认 Agent Bridge 已开启。",
     openProjectSafe: "安全模式打开项目",
@@ -391,7 +391,7 @@ const zhCnCopy = {
     categoriesLabel: "设置分类",
     general: "通用",
     imageGeneration: "图片集成",
-    codexIntegration: "Agent 集成",
+    agentIntegration: "Agent 集成",
     experimental: "实验性功能",
     about: "关于",
     language: "语言",
@@ -547,45 +547,36 @@ const zhCnCopy = {
         "openrouter-chat-image": "OpenRouter Chat 图像接口",
       },
     },
-    codexPage: {
-      hostStartPrompts: {
-        workbuddy:
-          "在 WorkBuddy 本地任务中使用 CoreStudio Skill，先读取 Skill 目录中的 references/host.md，检查当前工具并连接我选择的项目，验证画布与选区。能够完成的接入步骤由你执行；只有遇到登录、权限或必须手动连接的阻碍时，再告诉我具体需要做什么。暂不生成图片。",
-        qwenwork:
-          "在 千问办公 本地任务中使用 CoreStudio Skill，先读取 Skill 目录中的 references/host.md，检查当前工具并连接我选择的项目，验证画布与选区。能够完成的接入步骤由你执行；只有遇到登录、权限或必须手动连接的阻碍时，再告诉我具体需要做什么。暂不生成图片。",
-        doubaowork:
-          "在 豆包工作 本地任务中使用 CoreStudio Skill，先读取 Skill 目录中的 references/host.md，检查当前工具并连接我选择的项目，验证画布与选区。能够完成的接入步骤由你执行；只有遇到登录、权限或必须手动连接的阻碍时，再告诉我具体需要做什么。暂不生成图片。",
-      },
-      description:
-        "为你使用的本地 Agent 安装集成，并分别管理 CoreStudio 图片生成权限。",
+    agentPage: {
+
+      description: "安装通用 Skill 和 CLI，或通过本地 MCP 接入。",
       refresh: "重新检测",
-      loading: "正在检测 Codex 集成...",
+      loading: "正在检测 Agent 集成...",
       detectionFailed: "无法完成检测",
       readStatusFailed: "无法读取本机集成状态",
       installOnDevice: "在本机安装",
-      repairWithCodex: "遇到问题时交给 Codex",
+      repairWithAgent: "遇到问题时交给 Agent",
       stateTitle: {
-        install: "安装 Codex 集成",
-        update: "更新 Codex 集成",
-        repair: "修复 Codex 集成",
+        install: "安装 Agent 集成",
+        update: "更新 Agent 集成",
+        repair: "修复 Agent 集成",
         ready: "Skill 与 CLI 已就绪",
         error: "无法完成检测",
       },
-      copyToCodex: "复制给 Codex",
+      copyToAgent: "复制给 Agent",
       installAction: {
-        install: "安装 Codex 集成",
-        update: "更新 Codex 集成",
-        repair: "修复 Codex 集成",
+        install: "安装 Agent 集成",
+        update: "更新 Agent 集成",
+        repair: "修复 Agent 集成",
         ready: "重新安装",
         error: "重新安装",
       },
       installing: "正在安装...",
-      installFailed: "Codex 集成安装失败",
-      removeAction: "移除 Codex 集成",
+      installFailed: "Agent 集成安装失败",
+      removeAction: "移除 Agent 集成",
       removing: "正在移除...",
-      removeFailed: "Codex 集成移除失败",
-      removeDescription:
-        "只移除当前 Agent 的 CoreStudio Skill；共享 CLI、其他 Agent 和已保存权限不受影响。",
+      removeFailed: "Agent 集成移除失败",
+      removeDescription: "移除通用 Skill 和旧安装链接，保留 CLI。",
       readyDescription:
         "本机安装文件与版本检查通过；尚未检测宿主登录、技能加载或浏览器连接。",
       actionDescription: "CoreStudio 将使用当前应用包内的固定安装器完成操作。",
@@ -608,8 +599,8 @@ const zhCnCopy = {
         cliReady: (executablePath: string) => `可执行：${executablePath}`,
         cliMissing: (executablePath: string) =>
           `未找到可执行文件：${executablePath}`,
-        skillReady: "已找到 Codex 的 CoreStudio Skill 文件；新建任务后加载",
-        skillMissing: "Codex Skill 尚未安装",
+        skillReady: "已找到 Agent 的 CoreStudio Skill 文件；新建任务后加载",
+        skillMissing: "Agent Skill 尚未安装",
         compatibilityReady: (integrationVersion: string) =>
           `集成 ${integrationVersion}，支持发现本机 CoreStudio 会话`,
         compatibilityOutdated: (
@@ -620,32 +611,23 @@ const zhCnCopy = {
         compatibilityMissing: "尚未找到集成安装记录",
         unknownVersion: "未知版本",
       },
-      startInCodex: "在 Codex 中开始",
+      startInAgent: "在 Agent 中开始",
       openCurrentProject: "打开当前 CoreStudio 项目",
       startDescription:
-        "复制指令，粘贴到安装后新建的 Codex 本地任务中；由该任务连接你选择的项目。",
+        "复制指令，粘贴到安装后新建的 Agent 本地任务中；由该任务连接你选择的项目。",
       copyInstructions: "复制使用指令",
       agentPermissions: "Agent 权限",
-      imageGenerationPermissionTitle: "允许 Codex 使用 CoreStudio 图片生成",
-      imageGenerationPermissionDescription:
-        "开启后，Codex 可以通过 CoreStudio CLI 使用你当前在“图片集成”中选定的服务、模型和 API Key，生成会消耗对应服务商的额度。Codex 不能查看凭证、切换模型或修改图片集成配置。关闭后不影响 Codex 读取画布或向项目写入内容。Codex 自身提供较宽松的图片生成额度，通常建议保持关闭。",
-      imageGenerationPermissionDescriptionForHost: (
-        hostLabel: string,
-        preferNativeGeneration: boolean,
-      ) =>
-        `开启后，${hostLabel} 可以通过 CoreStudio CLI 使用你当前在“图片集成”中选定的服务、模型和 API Key，生成会消耗对应服务商的额度。${hostLabel} 不能查看凭证、切换模型或修改图片集成配置。关闭后不影响 ${hostLabel} 读取画布或向项目写入内容。${
-          preferNativeGeneration
-            ? `${hostLabel} 自身提供较宽松的图片生成额度，通常建议保持关闭。`
-            : `如果 ${hostLabel} 自身具备合适的图片生成能力，建议优先使用自身能力；否则可以按需开启。`
-        }`,
-      imageGenerationPermissionLabel: "允许 Codex 使用 CoreStudio 图片生成",
-      imageGenerationPermissionSaveFailed: "无法保存 Codex 图片生成权限",
+      imageGenerationPermissionTitle: "允许 Agent 使用 CoreStudio 图片生成",
+      imageGenerationPermissionDescription: "开启后，所有已连接任务都可使用选定的图片服务，生成会消耗服务商额度。",
+      imageGenerationPermissionLabel: "允许 Agent 使用 CoreStudio 图片生成",
+      imageGenerationPermissionSaveFailed: "无法保存 Agent 图片生成权限",
       imageGenerationNotConfigured:
         "尚未配置图片生成服务。开启权限后仍需前往“图片集成”配置并选定服务和模型。",
       openImageIntegrations: "前往图片集成",
       bridgeDisabledPermissionNote: "权限已保存，开启 Agent Bridge 后生效。",
-      installPrompt: (appVersion: string, guideUrl: string) =>
-        `请为 Codex 安装本机 CoreStudio ${appVersion} 集成。先读取接入指南 ${guideUrl}，优先使用应用包内 setup.sh 的无界面安装入口，不依赖 Computer Use，也不要从网络下载或重写安装脚本。若旧包没有该入口，再请用户在“应用设置 → Agent 集成”安装。完成后只验证 CLI、Skill 和兼容性记录，暂不访问项目或生成图片。`,
+
+      copyMcp: "复制 MCP 配置",
+      copySkill: "复制 Skill 路径",
     },
   },
   agentUi: {
@@ -683,12 +665,12 @@ const zhCnCopy = {
       collaboration: {
         disabledStatus: "尚未开启",
         disabledDescription:
-          "开启后，可在 Codex 中查看当前画布并安全写回结果。",
+          "开启后，可在 Agent 中查看当前画布并安全写回结果。",
         readyStatus: "已可用",
-        readyDescription: "Codex 可以访问当前项目。",
+        readyDescription: "Agent 可以访问当前项目。",
         waitingProjectStatus: "请先打开项目",
         waitingProjectDescription:
-          "连接已经开启，打开项目后即可在 Codex 中使用。",
+          "连接已经开启，打开项目后即可在 Agent 中使用。",
         unavailableStatus: "暂不可用",
         unavailableDescription: "连接尚未就绪，请稍后重试或查看连接详情。",
       },
@@ -789,7 +771,7 @@ const zhCnCopy = {
       snapshotInstruction: "请使用 CoreStudio Skill 处理以下固定画布选区引用。",
       copyReference: "复制引用",
       clearSelection: "清除选择",
-      copySucceeded: "已复制，粘贴到 Codex 输入框即可使用",
+      copySucceeded: "已复制，粘贴到 Agent 输入框即可使用",
       copyFailed: "复制失败，请重试",
       imageSummary: (count: number) => `${count} 张图片`,
       textSummary: (count: number) => `${count} 段文字`,
@@ -856,7 +838,7 @@ const zhCnCopy = {
     },
     imageGenerationOrigin: {
       corestudio: "CoreStudio 生成",
-      "agent-board": "Codex",
+      "agent-board": "Agent",
     },
     providerStatus: {
       success: "已连接",

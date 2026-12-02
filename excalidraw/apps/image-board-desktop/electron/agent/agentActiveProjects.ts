@@ -51,7 +51,6 @@ export const buildDesktopAgentActiveProjects = ({
     const agent = {
       actorId: binding.actorId,
       displayLabel: binding.displayLabel,
-      ...(binding.host ? { host: binding.host } : {}),
       status,
     };
     if (current) {

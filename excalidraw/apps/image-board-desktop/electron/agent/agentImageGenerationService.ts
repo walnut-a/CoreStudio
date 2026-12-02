@@ -13,7 +13,7 @@ import { buildCoreStudioGeneratedImageAssetInputs } from "../../src/app/generati
 
 import type { AgentAccessSettings } from "./agentAccessStore";
 import type {
-  AgentHost,
+
   AgentImageGenerationCapability,
 } from "../../src/shared/agentBridgeTypes";
 import type {
@@ -144,7 +144,7 @@ export const createAgentImageGenerationService = ({
   randomId?: () => string;
 }) => {
   const getCapability = async (
-    host: AgentHost = "codex",
+
   ): Promise<AgentImageGenerationCapability> => {
     const [access, configuration] = await Promise.all([
       loadAgentAccessSettings(),
@@ -153,7 +153,7 @@ export const createAgentImageGenerationService = ({
     const current = getCurrentProviderSnapshot(configuration);
     return {
       supported: true,
-      authorized: access.integrations[host].allowImageGeneration,
+      authorized: access.allowImageGeneration,
       configured: Boolean(current),
       currentProvider: current?.provider ?? null,
       currentModel: current?.model ?? null,
@@ -178,7 +178,6 @@ export const createAgentImageGenerationService = ({
     referenceElementIds,
     threadId,
     actorId,
-    host = "codex",
     displayLabel,
   }: {
     projectPath: string;
@@ -188,11 +187,11 @@ export const createAgentImageGenerationService = ({
     referenceElementIds: string[];
     threadId?: string;
     actorId?: string;
-    host?: AgentHost;
+
     displayLabel?: string;
   }) => {
     const access = await loadAgentAccessSettings();
-    if (!access.integrations[host].allowImageGeneration) {
+    if (!access.allowImageGeneration) {
       throw createAgentImageGenerationError(
         "IMAGE_GENERATION_DISABLED",
         "This Agent integration is not allowed to use CoreStudio image generation.",

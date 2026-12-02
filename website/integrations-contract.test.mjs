@@ -5,12 +5,10 @@ import test from "node:test";
 import {
   CONTENT_REVISION,
   LOCALES,
-  SUPPORTED_HOSTS,
   getCliExample,
   getIntegrationGuide,
   getLocalizedContent,
   getTroubleshootingGuide,
-  normalizeHost,
 } from "./integrations-content.mjs";
 import {
   createWebMcpToolDefinitions,
@@ -26,20 +24,10 @@ const normalizeVisibleText = (value) =>
     .replace(/\s+/g, " ")
     .trim();
 
-test("integration content supports all six local agent hosts", () => {
-  assert.deepEqual(SUPPORTED_HOSTS, [
-    "codex",
-    "cursor",
-    "claude-code",
-    "workbuddy",
-    "qwenwork",
-    "doubaowork",
-  ]);
-  assert.deepEqual(LOCALES, ["en", "zh-CN"]);
+test("integration content exposes one local interface", () => {
+  assert.deepEqual(LOCALES, ["en","zh-CN"]);
   assert.match(CONTENT_REVISION, /^\d{8}-\d+$/);
-
-  assert.equal(normalizeHost("cursor"), "cursor");
-  assert.equal(normalizeHost("unknown"), "codex");
+  assert.deepEqual(getIntegrationGuide({host:"future-client"}), getIntegrationGuide());
 });
 
 test("localized content stays structurally aligned and links to exact GitHub sources", () => {
@@ -47,7 +35,7 @@ test("localized content stays structurally aligned and links to exact GitHub sou
   const chinese = getLocalizedContent("zh-CN");
 
   assert.deepEqual(Object.keys(english), Object.keys(chinese));
-  assert.deepEqual(Object.keys(english.hosts), Object.keys(chinese.hosts));
+  assert.equal(english.facts.skill.value, chinese.facts.skill.value);
 
   for (const locale of LOCALES) {
     const content = getLocalizedContent(locale);
@@ -71,18 +59,18 @@ test("installation guides describe the signed-app path without claiming local su
     stage: "install",
   });
 
-  assert.equal(guide.host, "cursor");
+  assert.ok(!("host" in guide));
   assert.equal(guide.stage, "install");
   assert.equal(guide.artifacts.length, 2);
   assert.ok(
     guide.artifacts.some(({ path }) => path === "~/.local/bin/corestudio")
   );
   assert.ok(
-    guide.artifacts.some(({ path }) => path === "~/.cursor/skills/corestudio/")
+    guide.artifacts.some(({ path }) => path === "~/.agents/skills/corestudio/SKILL.md")
   );
   assert.equal(guide.status, "instructions-only");
   assert.ok(guide.warnings.some((warning) => warning.includes("网络安装脚本")));
-  assert.match(guide.pageUrl, /\/zh\/integrations\/\?host=cursor#install$/);
+  assert.match(guide.pageUrl, /\/zh\/integrations\/#install$/);
 });
 
 test("CLI examples state their runtime requirements", () => {
@@ -212,7 +200,7 @@ test("localized integration pages keep semantic fallbacks and progressive enhanc
     const visibleText = normalizeVisibleText(html);
     const content = getLocalizedContent(locale);
     assert.match(html, /<main[^>]+id="main"/);
-    assert.match(html, /data-host-tabs/);
+    assert.doesNotMatch(html, /data-host-tabs/);
     assert.match(html, /data-integration-guide/);
     assert.match(html, /<noscript>/);
     assert.match(html, /integrations\.mjs\?v=/);
@@ -246,8 +234,7 @@ test("localized integration pages keep semantic fallbacks and progressive enhanc
       content.verify.connectionTitle,
       content.verify.connectionBody,
       content.verify.connectionCommand,
-      content.prompts.codex,
-      content.hostNotes.codex,
+      content.prompt,
       content.noScript,
     ];
 
@@ -282,44 +269,13 @@ test("localized homepages register WebMCP and expose both integration routes", a
   assert.match(sitemap, /https:\/\/getcorestudio\.com\/zh\/integrations\//);
 });
 
-test("new hosts retain their own onboarding in both page and WebMCP guides", async () => {
+test("local installation and read-only website tools are vendor independent", async () => {
+  const contract = JSON.parse(await readFile(new URL("../excalidraw/apps/image-board-desktop/resources/agent-integration/contract.json",import.meta.url),"utf8"));
   for (const locale of LOCALES) {
-    for (const host of ["workbuddy", "qwenwork", "doubaowork"]) {
-      const guide = getIntegrationGuide({ host, locale, stage: "first-use" });
-      assert.equal(guide.host, host);
-      assert.ok(guide.hostSetup.steps.length >= 3);
-      assert.ok(guide.hostSetup.browser.length > 0);
-      assert.ok(guide.hostSetup.images.length > 0);
-      const tools = createWebMcpToolDefinitions(locale);
-      const result = await tools[0].execute({
-        host,
-        locale,
-        stage: "first-use",
-      });
-      assert.deepEqual(result.hostSetup, guide.hostSetup);
-      assert.ok(
-        tools.every((t) => t.inputSchema.properties.host.enum.includes(host))
-      );
-      const html = await readWebsiteFile(
-        locale === "en"
-          ? "integrations/index.html"
-          : "zh/integrations/index.html"
-      );
-      assert.ok(html.includes(`data-host-tab="${host}"`));
-      assert.ok(
-        normalizeVisibleText(html).includes(
-          normalizeVisibleText(guide.hostSetup.browser)
-        )
-      );
-    }
-  }
-});
-
-test("website supported hosts stay aligned with the packaged integration contract", async () => {
-  const contract = JSON.parse(await readFile(new URL("../excalidraw/apps/image-board-desktop/resources/agent-integration/contract.json", import.meta.url), "utf8"));
-  assert.deepEqual(SUPPORTED_HOSTS, contract.hosts);
-  for (const host of ["workbuddy", "qwenwork", "doubaowork"]) {
-    const setup = getTroubleshootingGuide({host, locale: "zh-CN", symptom: "browser-tools-missing"});
-    assert.deepEqual(setup.hostSetup, getIntegrationGuide({host, locale: "zh-CN"}).hostSetup);
+    const guide = getIntegrationGuide({locale});
+    assert.equal(guide.artifacts[0].path, "~/" + contract.skillDirectory + "/SKILL.md");
+    assert.match(guide.installCommand, /setup\.sh"$/);
+    assert.deepEqual(contract.mcp, {args:["mcp"],transport:"stdio"});
+    for(const tool of createWebMcpToolDefinitions(locale)) assert.equal(tool.inputSchema.properties.host, undefined);
   }
 });

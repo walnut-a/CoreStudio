@@ -207,7 +207,7 @@ export const enCopy: DesktopCopy = {
     generatedImageTitle: "AI-generated image",
     importedImageTitle: "Imported image",
     coreStudioGenerationByCodex:
-      "CoreStudio image generation · Initiated by Codex",
+      "CoreStudio image generation · Initiated by Agent",
     coreStudioGenerationByApp:
       "CoreStudio image generation · Initiated by CoreStudio",
     taskTitle: "Generation task",
@@ -359,11 +359,11 @@ export const enCopy: DesktopCopy = {
     switchProject: "Switch Project...",
     copyBoardAddress: "Copy Board Address",
     boardAddressCopied:
-      "Board address copied. Paste it into Codex to open the canvas.",
+      "Board address copied. Paste it into Agent to open the canvas.",
     copyBoardLinkInstruction: "Copy Board Link Instruction",
-    boardLinkInstruction: "Open and connect this CoreStudio board in Codex:",
+    boardLinkInstruction: "Open and connect this CoreStudio board in Agent:",
     boardLinkInstructionCopied:
-      "Board link instruction copied. Paste and send it to Codex.",
+      "Board link instruction copied. Paste and send it to Agent.",
     boardAddressUnavailable:
       "The Board address is unavailable. Make sure Agent Bridge is enabled.",
     openProjectSafe: "Open Project in Safe Mode",
@@ -396,7 +396,7 @@ export const enCopy: DesktopCopy = {
     categoriesLabel: "Settings categories",
     general: "General",
     imageGeneration: "Image Integrations",
-    codexIntegration: "Agent Integrations",
+    agentIntegration: "Agent Integrations",
     experimental: "Experimental Features",
     about: "About",
     language: "Language",
@@ -567,45 +567,36 @@ export const enCopy: DesktopCopy = {
         "openrouter-chat-image": "OpenRouter Chat image API",
       },
     },
-    codexPage: {
-      hostStartPrompts: {
-        workbuddy:
-          "Use the CoreStudio Skill in a local WorkBuddy task. First read references/host.md in the Skill directory, inspect the available tools, connect my chosen project, and verify the canvas and selection. Perform the setup you can; ask me for a specific action only if login, permission, or manual connection blocks progress. Do not generate images yet.",
-        qwenwork:
-          "Use the CoreStudio Skill in a local QwenWork task. First read references/host.md in the Skill directory, inspect the available tools, connect my chosen project, and verify the canvas and selection. Perform the setup you can; ask me for a specific action only if login, permission, or manual connection blocks progress. Do not generate images yet.",
-        doubaowork:
-          "Use the CoreStudio Skill in a local DoubaoWork task. First read references/host.md in the Skill directory, inspect the available tools, connect my chosen project, and verify the canvas and selection. Perform the setup you can; ask me for a specific action only if login, permission, or manual connection blocks progress. Do not generate images yet.",
-      },
-      description:
-        "Install the integration for each local Agent you use and manage CoreStudio image generation access separately.",
+    agentPage: {
+
+      description: "Use the shared Skill, CLI, or local MCP connection.",
       refresh: "Check Again",
-      loading: "Checking Codex integration...",
+      loading: "Checking Agent integration...",
       detectionFailed: "Unable to complete the check",
       readStatusFailed: "Could not read the local integration status.",
       installOnDevice: "Install on this Mac",
-      repairWithCodex: "Hand off to Codex if needed",
+      repairWithAgent: "Hand off to Agent if needed",
       stateTitle: {
-        install: "Install Codex Integration",
-        update: "Update Codex Integration",
-        repair: "Repair Codex Integration",
+        install: "Install Agent Integration",
+        update: "Update Agent Integration",
+        repair: "Repair Agent Integration",
         ready: "Skill and CLI ready",
         error: "Unable to complete the check",
       },
-      copyToCodex: "Copy for Codex",
+      copyToAgent: "Copy for Agent",
       installAction: {
-        install: "Install Codex Integration",
-        update: "Update Codex Integration",
-        repair: "Repair Codex Integration",
+        install: "Install Agent Integration",
+        update: "Update Agent Integration",
+        repair: "Repair Agent Integration",
         ready: "Reinstall",
         error: "Reinstall",
       },
       installing: "Installing...",
-      installFailed: "Codex integration installation failed",
-      removeAction: "Remove Codex Integration",
+      installFailed: "Agent integration installation failed",
+      removeAction: "Remove Agent Integration",
       removing: "Removing...",
-      removeFailed: "Could not remove the Codex integration",
-      removeDescription:
-        "Only the CoreStudio Skill for this Agent is removed. The shared CLI, other Agents, and saved permissions are preserved.",
+      removeFailed: "Could not remove the Agent integration",
+      removeDescription: "Removes the managed Skill and its legacy links. The CLI remains available.",
       readyDescription:
         "Local installation files and versions passed. Host login, Skill loading, and browser connectivity have not been checked.",
       actionDescription:
@@ -630,8 +621,8 @@ export const enCopy: DesktopCopy = {
         cliMissing: (executablePath: string) =>
           `Executable not found: ${executablePath}`,
         skillReady:
-          "The CoreStudio Skill file for Codex exists; start a new task to load it.",
-        skillMissing: "The CoreStudio Skill is not installed for Codex.",
+          "The CoreStudio Skill file for Agent exists; start a new task to load it.",
+        skillMissing: "The CoreStudio Skill is not installed for Agent.",
         compatibilityReady: (integrationVersion: string) =>
           `Integration ${integrationVersion}; local CoreStudio session discovery is available.`,
         compatibilityOutdated: (
@@ -644,35 +635,26 @@ export const enCopy: DesktopCopy = {
         compatibilityMissing: "No integration installation record was found.",
         unknownVersion: "unknown version",
       },
-      startInCodex: "Start in Codex",
+      startInAgent: "Start in Agent",
       openCurrentProject: "Open the current CoreStudio project",
-      startDescription: "Copy this instruction into any Codex conversation.",
+      startDescription: "Copy this instruction into any Agent conversation.",
       copyInstructions: "Copy Instructions",
       agentPermissions: "Agent Permissions",
       imageGenerationPermissionTitle:
-        "Allow Codex to use CoreStudio image generation",
-      imageGenerationPermissionDescription:
-        "When enabled, Codex can use the provider, model, and API key currently selected in Image Integrations through the CoreStudio CLI. This consumes the corresponding provider quota. Codex cannot view credentials, switch models, or change image integration settings. Turning this off does not affect board access or project writes. Codex already includes a generous image generation allowance, so keeping this off is usually recommended.",
-      imageGenerationPermissionDescriptionForHost: (
-        hostLabel: string,
-        preferNativeGeneration: boolean,
-      ) =>
-        `When enabled, ${hostLabel} can use the provider, model, and API key currently selected in Image Integrations through the CoreStudio CLI. This consumes the corresponding provider quota. ${hostLabel} cannot view credentials, switch models, or change image integration settings. Turning this off does not affect board access or project writes. ${
-          preferNativeGeneration
-            ? `${hostLabel} already includes a generous image generation allowance, so keeping this off is usually recommended.`
-            : `If ${hostLabel} has suitable native image generation, prefer that capability; otherwise enable this as needed.`
-        }`,
+        "Allow Agent to use CoreStudio image generation",
+      imageGenerationPermissionDescription: "All connected tasks can use the selected image service. Generated images consume provider quota.",
       imageGenerationPermissionLabel:
-        "Allow Codex to use CoreStudio image generation",
+        "Allow Agent to use CoreStudio image generation",
       imageGenerationPermissionSaveFailed:
-        "Could not save the Codex image generation permission.",
+        "Could not save the Agent image generation permission.",
       imageGenerationNotConfigured:
         "No image generation service is configured. After enabling permission, select a service and model in Image Integrations.",
       openImageIntegrations: "Open Image Integrations",
       bridgeDisabledPermissionNote:
         "Permission is saved and will take effect after Agent Bridge is enabled.",
-      installPrompt: (appVersion: string, guideUrl: string) =>
-        `Install the local CoreStudio ${appVersion} integration for Codex. Read ${guideUrl} first and prefer the bundled setup.sh headless installer; Computer Use is not required. Do not download or rewrite installers. If this entry is absent in an older build, ask the user to install through Agent integration settings. Verify only the CLI, Skill and compatibility record; do not access projects or generate images yet.`,
+
+      copyMcp: "Copy MCP configuration",
+      copySkill: "Copy Skill path",
     },
   },
   agentUi: {
@@ -710,12 +692,12 @@ export const enCopy: DesktopCopy = {
       collaboration: {
         disabledStatus: "Not enabled",
         disabledDescription:
-          "Once enabled, Codex can view the current canvas and safely write back results.",
+          "Once enabled, Agent can view the current canvas and safely write back results.",
         readyStatus: "Available",
-        readyDescription: "Codex can access the current project.",
+        readyDescription: "Agent can access the current project.",
         waitingProjectStatus: "Open a project first",
         waitingProjectDescription:
-          "The connection is enabled. Open a project to use it in Codex.",
+          "The connection is enabled. Open a project to use it in Agent.",
         unavailableStatus: "Temporarily unavailable",
         unavailableDescription:
           "The connection is not ready. Try again shortly or view connection details.",
@@ -825,7 +807,7 @@ export const enCopy: DesktopCopy = {
         "Use the CoreStudio Skill to process the following fixed canvas selection reference.",
       copyReference: "Copy reference",
       clearSelection: "Clear selection",
-      copySucceeded: "Copied. Paste into the Codex composer to use it.",
+      copySucceeded: "Copied. Paste into the Agent composer to use it.",
       copyFailed: "Copy failed. Try again.",
       imageSummary: (count: number) =>
         `${count} ${count === 1 ? "image" : "images"}`,
@@ -897,7 +879,7 @@ export const enCopy: DesktopCopy = {
     },
     imageGenerationOrigin: {
       corestudio: "Generated by CoreStudio",
-      "agent-board": "Codex",
+      "agent-board": "Agent",
     },
     providerStatus: {
       success: "Connected",

@@ -1,16 +1,16 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 
-import type { CodexIntegrationStatus } from "../shared/desktopBridgeTypes";
+import type { AgentIntegrationStatus } from "../shared/desktopBridgeTypes";
 import { copy } from "./copy";
 
-export const useCodexIntegrationStatus = ({
+export const useAgentIntegrationStatus = ({
   open,
   inspect,
 }: {
   open: boolean;
-  inspect: () => Promise<CodexIntegrationStatus>;
+  inspect: () => Promise<AgentIntegrationStatus>;
 }) => {
-  const [status, setStatus] = useState<CodexIntegrationStatus | null>(null);
+  const [status, setStatus] = useState<AgentIntegrationStatus | null>(null);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const requestSequence = useRef(0);
@@ -32,7 +32,7 @@ export const useCodexIntegrationStatus = ({
         setError(
           nextError instanceof Error && nextError.message
             ? nextError.message
-            : copy.applicationSettings.codexPage.readStatusFailed,
+            : copy.applicationSettings.agentPage.readStatusFailed,
         );
       }
     } finally {

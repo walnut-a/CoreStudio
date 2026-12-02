@@ -1,40 +1,24 @@
-import { useCallback, useEffect, useState } from "react";
-
-import { AGENT_HOST_LABELS } from "../../shared/agentIntegrationContract";
-import type { AgentHost } from "../../shared/agentBridgeTypes";
+import { useEffect, useState } from "react";
 
 import type {
-  CodexIntegrationCheck,
-  CodexIntegrationInstallResult,
-  CodexIntegrationStatus,
+  AgentIntegrationCheck,
+  AgentIntegrationInstallResult,
   AgentIntegrationStatus,
   DesktopAgentBridgeStatus,
   DesktopAgentIntegrationSettings,
 } from "../../shared/desktopBridgeTypes";
 import { copy } from "../copy";
-import { useCodexIntegrationStatus } from "../useCodexIntegrationStatus";
+import { useAgentIntegrationStatus } from "../useAgentIntegrationStatus";
 import { DesktopButton } from "./DesktopButton";
 
-export interface CodexIntegrationSettingsProps {
+export interface AgentIntegrationSettingsProps {
   open: boolean;
-  inspect: () => Promise<CodexIntegrationStatus>;
-  install: () => Promise<CodexIntegrationInstallResult>;
-  inspectAgentIntegration?: (
-    host: AgentHost,
-  ) => Promise<AgentIntegrationStatus>;
-  installAgentIntegration?: (
-    host: AgentHost,
-  ) => Promise<CodexIntegrationInstallResult>;
-  removeAgentIntegration?: (
-    host: AgentHost,
-  ) => Promise<CodexIntegrationInstallResult>;
+  inspect: () => Promise<AgentIntegrationStatus>;
+  install: () => Promise<AgentIntegrationInstallResult>;
+  removeAgentIntegration?: () => Promise<AgentIntegrationInstallResult>;
   copyText: (text: string) => Promise<boolean | void>;
   loadAgentIntegrationSettings?: () => Promise<DesktopAgentIntegrationSettings>;
-  setCodexImageGenerationEnabled?: (
-    enabled: boolean,
-  ) => Promise<DesktopAgentIntegrationSettings>;
   setAgentImageGenerationEnabled?: (
-    host: AgentHost,
     enabled: boolean,
   ) => Promise<DesktopAgentIntegrationSettings>;
   providerConfigured?: boolean;
@@ -43,24 +27,18 @@ export interface CodexIntegrationSettingsProps {
   onOpenImageIntegrations?: () => void;
 }
 
-export const CODEX_INSTALL_PROMPT = ({
-  appVersion,
-  guideUrl,
-}: Pick<CodexIntegrationStatus, "appVersion" | "guideUrl">) =>
-  copy.applicationSettings.codexPage.installPrompt(appVersion, guideUrl);
-
 const getCheckPresentation = (
-  check: CodexIntegrationCheck,
+  check: AgentIntegrationCheck,
   integrationVersion: string,
 ) => {
-  const { checkDetail, checkLabel } = copy.applicationSettings.codexPage;
+  const { checkDetail, checkLabel } = copy.applicationSettings.agentPage;
 
   if (check.id === "cli") {
     const executablePath = check.executablePath ?? "corestudio";
     return {
       label: checkLabel.cli,
       detail:
-        check.status === "ready"
+        check.status !== "missing"
           ? checkDetail.cliReady(executablePath)
           : checkDetail.cliMissing(executablePath),
     };
@@ -96,48 +74,26 @@ const getCheckPresentation = (
   };
 };
 
-export const CodexIntegrationSettings = ({
+export const AgentIntegrationSettings = ({
   open,
   inspect,
   install,
-  inspectAgentIntegration,
-  installAgentIntegration,
   removeAgentIntegration,
   copyText,
   loadAgentIntegrationSettings,
-  setCodexImageGenerationEnabled,
   setAgentImageGenerationEnabled,
   providerConfigured = false,
   agentBridgeEnabled = true,
   loadAgentBridgeStatus,
   onOpenImageIntegrations,
-}: CodexIntegrationSettingsProps) => {
-  const [activeHost, setActiveHost] = useState<AgentHost>("codex");
-  const hostLabel = AGENT_HOST_LABELS[activeHost];
-  const firstPrompt =
-    activeHost === "workbuddy" ||
-    activeHost === "qwenwork" ||
-    activeHost === "doubaowork"
-      ? copy.applicationSettings.codexPage.hostStartPrompts[activeHost]
-      : copy.applicationSettings.codexPage.openCurrentProject;
-  const hostText = useCallback(
-    (value: string) => value.replaceAll("Codex", hostLabel),
-    [hostLabel],
-  );
-  const inspectCurrentHost = useCallback(
-    () =>
-      inspectAgentIntegration
-        ? inspectAgentIntegration(activeHost)
-        : activeHost === "codex"
-        ? inspect()
-        : Promise.reject(new Error(`${hostLabel} 集成检测暂不可用。`)),
-    [activeHost, hostLabel, inspect, inspectAgentIntegration],
-  );
-  const { status, loading, error, refresh } = useCodexIntegrationStatus({
+}: AgentIntegrationSettingsProps) => {
+  const { status, loading, error, refresh } = useAgentIntegrationStatus({
     open,
-    inspect: inspectCurrentHost,
+    inspect,
   });
-  const [copied, setCopied] = useState<"install" | "prompt" | null>(null);
+  const [copied, setCopied] = useState<"install" | "prompt" | "skill" | null>(
+    null,
+  );
   const [integrationAction, setIntegrationAction] = useState<
     "install" | "remove" | null
   >(null);
@@ -146,10 +102,18 @@ export const CodexIntegrationSettings = ({
     message: string;
   } | null>(null);
   const [imageGenerationAllowed, setImageGenerationAllowed] = useState(false);
+  const [notice, setNotice] = useState("");
   const [permissionSaving, setPermissionSaving] = useState(false);
   const [permissionError, setPermissionError] = useState<string | null>(null);
   const [bridgeEnabled, setBridgeEnabled] = useState(agentBridgeEnabled);
-  const installPrompt = status ? hostText(CODEX_INSTALL_PROMPT(status)) : "";
+  const cliPath = status?.checks.find(
+    (check) => check.id === "cli",
+  )?.executablePath;
+  const skillPath = status?.skillPath ?? "";
+  const connectionInfo = cliPath
+    ? JSON.stringify({ command: cliPath, args: ["mcp"] }, null, 2)
+    : "";
+  const firstPrompt = copy.applicationSettings.agentPage.openCurrentProject;
 
   useEffect(() => {
     if (!open || !loadAgentIntegrationSettings) {
@@ -160,9 +124,7 @@ export const CodexIntegrationSettings = ({
     void loadAgentIntegrationSettings()
       .then((settings) => {
         if (active) {
-          setImageGenerationAllowed(
-            settings[activeHost].allowImageGeneration === true,
-          );
+          setImageGenerationAllowed(settings.allowImageGeneration === true);
         }
       })
       .catch((error) => {
@@ -170,23 +132,15 @@ export const CodexIntegrationSettings = ({
           setPermissionError(
             error instanceof Error
               ? error.message
-              : hostText(
-                  copy.applicationSettings.codexPage
-                    .imageGenerationPermissionSaveFailed,
-                ),
+              : copy.applicationSettings.agentPage
+                  .imageGenerationPermissionSaveFailed,
           );
         }
       });
     return () => {
       active = false;
     };
-  }, [activeHost, hostText, loadAgentIntegrationSettings, open]);
-
-  useEffect(() => {
-    setCopied(null);
-    setIntegrationError(null);
-    setPermissionError(null);
-  }, [activeHost]);
+  }, [loadAgentIntegrationSettings, open]);
 
   useEffect(() => {
     if (!open || !loadAgentBridgeStatus) {
@@ -207,11 +161,11 @@ export const CodexIntegrationSettings = ({
   }, [agentBridgeEnabled, loadAgentBridgeStatus, open]);
 
   return (
-    <section className="settings-page settings-codex-page">
+    <section className="settings-page settings-agent-page">
       <header className="settings-page__header">
         <div>
-          <h3>{copy.applicationSettings.codexIntegration}</h3>
-          <p>{copy.applicationSettings.codexPage.description}</p>
+          <h3>{copy.applicationSettings.agentIntegration}</h3>
+          <p>{copy.applicationSettings.agentPage.description}</p>
         </div>
         <DesktopButton
           type="button"
@@ -219,35 +173,17 @@ export const CodexIntegrationSettings = ({
           disabled={loading}
           onClick={() => void refresh()}
         >
-          {copy.applicationSettings.codexPage.refresh}
+          {copy.applicationSettings.agentPage.refresh}
         </DesktopButton>
       </header>
 
-      <div className="settings-agent-host-selector" role="group">
-        {(Object.keys(AGENT_HOST_LABELS) as AgentHost[]).map((host) => (
-          <button
-            key={host}
-            type="button"
-            className={`settings-agent-host-selector__item${
-              activeHost === host
-                ? " settings-agent-host-selector__item--active"
-                : ""
-            }`}
-            aria-pressed={activeHost === host}
-            onClick={() => setActiveHost(host)}
-          >
-            {AGENT_HOST_LABELS[host]}
-          </button>
-        ))}
-      </div>
-
       {loading && !status ? (
         <div className="settings-detection-loading">
-          {hostText(copy.applicationSettings.codexPage.loading)}
+          {copy.applicationSettings.agentPage.loading}
         </div>
       ) : error ? (
         <section className="settings-callout settings-callout--error">
-          <strong>{copy.applicationSettings.codexPage.detectionFailed}</strong>
+          <strong>{copy.applicationSettings.agentPage.detectionFailed}</strong>
           <p>{error}</p>
         </section>
       ) : status ? (
@@ -255,27 +191,24 @@ export const CodexIntegrationSettings = ({
           <section className="settings-install-card">
             <div>
               <span className="settings-section-label">
-                {copy.applicationSettings.codexPage.installOnDevice}
+                {copy.applicationSettings.agentPage.installOnDevice}
               </span>
               <h4>
-                {hostText(
-                  copy.applicationSettings.codexPage.stateTitle[status.state],
-                )}
+                {copy.applicationSettings.agentPage.stateTitle[status.state]}
               </h4>
               <p>
                 {status.state === "ready"
-                  ? copy.applicationSettings.codexPage.readyDescription
-                  : copy.applicationSettings.codexPage.actionDescription}
+                  ? copy.applicationSettings.agentPage.readyDescription
+                  : copy.applicationSettings.agentPage.actionDescription}
               </p>
             </div>
+            {notice && <p role="status">{notice}</p>}
             {integrationError ? (
               <section className="settings-callout settings-callout--error">
                 <strong>
-                  {hostText(
-                    integrationError.action === "remove"
-                      ? copy.applicationSettings.codexPage.removeFailed
-                      : copy.applicationSettings.codexPage.installFailed,
-                  )}
+                  {integrationError.action === "remove"
+                    ? copy.applicationSettings.agentPage.removeFailed
+                    : copy.applicationSettings.agentPage.installFailed}
                 </strong>
                 <p>{integrationError.message}</p>
               </section>
@@ -289,16 +222,9 @@ export const CodexIntegrationSettings = ({
                 onClick={async () => {
                   setIntegrationAction("install");
                   setIntegrationError(null);
+                  setNotice("");
                   try {
-                    const result = installAgentIntegration
-                      ? await installAgentIntegration(activeHost)
-                      : activeHost === "codex"
-                      ? await install()
-                      : {
-                          ok: false as const,
-                          error: `${hostLabel} 集成安装暂不可用。`,
-                          details: "",
-                        };
+                    const result = await install();
                     if (!result.ok) {
                       setIntegrationError({
                         action: "install",
@@ -306,6 +232,7 @@ export const CodexIntegrationSettings = ({
                       });
                       return;
                     }
+                    if (result.warning) setNotice(result.warning);
                     await refresh();
                   } catch (nextError) {
                     setIntegrationError({
@@ -313,9 +240,7 @@ export const CodexIntegrationSettings = ({
                       message:
                         nextError instanceof Error
                           ? nextError.message
-                          : hostText(
-                              copy.applicationSettings.codexPage.installFailed,
-                            ),
+                          : copy.applicationSettings.agentPage.installFailed,
                     });
                   } finally {
                     setIntegrationAction(null);
@@ -323,24 +248,22 @@ export const CodexIntegrationSettings = ({
                 }}
               >
                 {integrationAction === "install"
-                  ? copy.applicationSettings.codexPage.installing
-                  : hostText(
-                      copy.applicationSettings.codexPage.installAction[
-                        status.state
-                      ],
-                    )}
+                  ? copy.applicationSettings.agentPage.installing
+                  : copy.applicationSettings.agentPage.installAction[
+                      status.state
+                    ]}
               </DesktopButton>
               <DesktopButton
                 type="button"
                 size="small"
                 onClick={async () => {
-                  await copyText(installPrompt);
+                  await copyText(connectionInfo);
                   setCopied("install");
                 }}
               >
                 {copied === "install"
-                  ? copy.applicationSettings.codexPage.copied
-                  : hostText(copy.applicationSettings.codexPage.copyToCodex)}
+                  ? copy.applicationSettings.agentPage.copied
+                  : copy.applicationSettings.agentPage.copyMcp}
               </DesktopButton>
               {"canRemove" in status &&
               status.canRemove &&
@@ -352,8 +275,9 @@ export const CodexIntegrationSettings = ({
                   onClick={async () => {
                     setIntegrationAction("remove");
                     setIntegrationError(null);
+                    setNotice("");
                     try {
-                      const result = await removeAgentIntegration(activeHost);
+                      const result = await removeAgentIntegration();
                       if (!result.ok) {
                         setIntegrationError({
                           action: "remove",
@@ -361,6 +285,7 @@ export const CodexIntegrationSettings = ({
                         });
                         return;
                       }
+                      if (result.warning) setNotice(result.warning);
                       await refresh();
                     } catch (nextError) {
                       setIntegrationError({
@@ -368,9 +293,7 @@ export const CodexIntegrationSettings = ({
                         message:
                           nextError instanceof Error
                             ? nextError.message
-                            : hostText(
-                                copy.applicationSettings.codexPage.removeFailed,
-                              ),
+                            : copy.applicationSettings.agentPage.removeFailed,
                       });
                     } finally {
                       setIntegrationAction(null);
@@ -378,31 +301,42 @@ export const CodexIntegrationSettings = ({
                   }}
                 >
                   {integrationAction === "remove"
-                    ? copy.applicationSettings.codexPage.removing
-                    : hostText(copy.applicationSettings.codexPage.removeAction)}
+                    ? copy.applicationSettings.agentPage.removing
+                    : copy.applicationSettings.agentPage.removeAction}
                 </DesktopButton>
               ) : null}
             </div>
             {"canRemove" in status && status.canRemove ? (
               <p className="settings-inline-note">
-                {copy.applicationSettings.codexPage.removeDescription}
+                {copy.applicationSettings.agentPage.removeDescription}
               </p>
             ) : null}
             <div className="settings-agent-prompt">
-              <span className="settings-section-label">
-                {hostText(copy.applicationSettings.codexPage.repairWithCodex)}
-              </span>
-              <p>{installPrompt}</p>
+              <span className="settings-section-label">{"MCP · stdio"}</span>
+              <pre>{connectionInfo}</pre>
+              <p>{skillPath}</p>
+              <DesktopButton
+                type="button"
+                size="small"
+                onClick={async () => {
+                  await copyText(skillPath);
+                  setCopied("skill");
+                }}
+              >
+                {copied === "skill"
+                  ? copy.applicationSettings.agentPage.copied
+                  : copy.applicationSettings.agentPage.copySkill}
+              </DesktopButton>
             </div>
           </section>
 
           <section>
             <div className="settings-list-header">
               <div>
-                <h4>{copy.applicationSettings.codexPage.environmentChecks}</h4>
+                <h4>{copy.applicationSettings.agentPage.environmentChecks}</h4>
                 <p>
                   {
-                    copy.applicationSettings.codexPage
+                    copy.applicationSettings.agentPage
                       .environmentChecksDescription
                   }
                 </p>
@@ -423,15 +357,15 @@ export const CodexIntegrationSettings = ({
                       {check.status === "ready" ? "✓" : "!"}
                     </span>
                     <span>
-                      <strong>{hostText(presentation.label)}</strong>
-                      <small>{hostText(presentation.detail)}</small>
+                      <strong>{presentation.label}</strong>
+                      <small>{presentation.detail}</small>
                       {check.id === "skill" && "skillPath" in status ? (
                         <small>{String(status.skillPath)}</small>
                       ) : null}
                     </span>
                     <em>
                       {
-                        copy.applicationSettings.codexPage.checkStatus[
+                        copy.applicationSettings.agentPage.checkStatus[
                           check.status
                         ]
                       }
@@ -447,27 +381,27 @@ export const CodexIntegrationSettings = ({
       <section>
         <div className="settings-list-header">
           <div>
-            <h4>{copy.applicationSettings.codexPage.agentPermissions}</h4>
+            <h4>{copy.applicationSettings.agentPage.agentPermissions}</h4>
           </div>
         </div>
         <div className="app-settings-section">
           <div className="app-settings-section__copy">
             <span>
-              {hostText(
-                copy.applicationSettings.codexPage
-                  .imageGenerationPermissionTitle,
-              )}
+              {
+                copy.applicationSettings.agentPage
+                  .imageGenerationPermissionTitle
+              }
             </span>
             <p>
-              {copy.applicationSettings.codexPage.imageGenerationPermissionDescriptionForHost(
-                hostLabel,
-                activeHost === "codex",
-              )}
+              {
+                copy.applicationSettings.agentPage
+                  .imageGenerationPermissionDescription
+              }
             </p>
             {!providerConfigured ? (
               <p className="settings-inline-note">
                 {
-                  copy.applicationSettings.codexPage
+                  copy.applicationSettings.agentPage
                     .imageGenerationNotConfigured
                 }{" "}
                 {onOpenImageIntegrations ? (
@@ -476,7 +410,7 @@ export const CodexIntegrationSettings = ({
                     className="settings-about-link"
                     onClick={onOpenImageIntegrations}
                   >
-                    {copy.applicationSettings.codexPage.openImageIntegrations}
+                    {copy.applicationSettings.agentPage.openImageIntegrations}
                   </button>
                 ) : null}
               </p>
@@ -484,7 +418,7 @@ export const CodexIntegrationSettings = ({
             {!bridgeEnabled && imageGenerationAllowed ? (
               <p className="settings-inline-note">
                 {
-                  copy.applicationSettings.codexPage
+                  copy.applicationSettings.agentPage
                     .bridgeDisabledPermissionNote
                 }
               </p>
@@ -499,22 +433,13 @@ export const CodexIntegrationSettings = ({
             type="button"
             role="switch"
             className="app-settings-section__switch"
-            aria-label={hostText(
-              copy.applicationSettings.codexPage.imageGenerationPermissionLabel,
-            )}
-            aria-checked={imageGenerationAllowed}
-            disabled={
-              permissionSaving ||
-              (!setAgentImageGenerationEnabled &&
-                (activeHost !== "codex" || !setCodexImageGenerationEnabled))
+            aria-label={
+              copy.applicationSettings.agentPage.imageGenerationPermissionLabel
             }
+            aria-checked={imageGenerationAllowed}
+            disabled={permissionSaving || !setAgentImageGenerationEnabled}
             onClick={() => {
-              const savePermission = setAgentImageGenerationEnabled
-                ? (enabled: boolean) =>
-                    setAgentImageGenerationEnabled(activeHost, enabled)
-                : activeHost === "codex" && setCodexImageGenerationEnabled
-                ? setCodexImageGenerationEnabled
-                : null;
+              const savePermission = setAgentImageGenerationEnabled;
               if (!savePermission) {
                 return;
               }
@@ -523,17 +448,15 @@ export const CodexIntegrationSettings = ({
               void savePermission(!imageGenerationAllowed)
                 .then((settings) => {
                   setImageGenerationAllowed(
-                    settings[activeHost].allowImageGeneration === true,
+                    settings.allowImageGeneration === true,
                   );
                 })
                 .catch((error) => {
                   setPermissionError(
                     error instanceof Error
                       ? error.message
-                      : hostText(
-                          copy.applicationSettings.codexPage
-                            .imageGenerationPermissionSaveFailed,
-                        ),
+                      : copy.applicationSettings.agentPage
+                          .imageGenerationPermissionSaveFailed,
                   );
                 })
                 .finally(() => {
@@ -547,10 +470,10 @@ export const CodexIntegrationSettings = ({
       <section className="settings-start-card">
         <div>
           <span className="settings-section-label">
-            {hostText(copy.applicationSettings.codexPage.startInCodex)}
+            {copy.applicationSettings.agentPage.startInAgent}
           </span>
-          <h4>{copy.applicationSettings.codexPage.openCurrentProject}</h4>
-          <p>{hostText(copy.applicationSettings.codexPage.startDescription)}</p>
+          <h4>{copy.applicationSettings.agentPage.openCurrentProject}</h4>
+          <p>{copy.applicationSettings.agentPage.startDescription}</p>
         </div>
         <DesktopButton
           type="button"
@@ -561,8 +484,8 @@ export const CodexIntegrationSettings = ({
           }}
         >
           {copied === "prompt"
-            ? copy.applicationSettings.codexPage.copied
-            : copy.applicationSettings.codexPage.copyInstructions}
+            ? copy.applicationSettings.agentPage.copied
+            : copy.applicationSettings.agentPage.copyInstructions}
         </DesktopButton>
       </section>
     </section>

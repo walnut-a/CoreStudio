@@ -74,7 +74,6 @@ import {
 import {
   AGENT_BRIDGE_PROTOCOL_VERSION,
   AGENT_OPEN_PROJECT_CAPABILITY,
-  isAgentHost,
   type AgentRendererCommandName,
   type AgentRendererCommandResponse,
 } from "../src/shared/agentBridgeTypes";
@@ -120,7 +119,7 @@ import {
 import { createModelCatalogService } from "./modelCatalogService";
 import {
   loadAgentAccessSettings,
-  saveAgentAccessSettings,
+  updateAgentAccessSettings,
 } from "./agent/agentAccessStore";
 import { createAgentImageGenerationService } from "./agent/agentImageGenerationService";
 import { createLocalAgentSessionStore } from "./agent/localAgentSessionStore";
@@ -1362,13 +1361,11 @@ const startLocalBridge = async () => {
         );
       },
       isAgentAccessEnabled: () => agentAccessEnabled,
-      getAgentImageGenerationCapability: (host) =>
-        agentImageGenerationService.getCapability(host),
+      getAgentImageGenerationCapability: () => agentImageGenerationService.getCapability(),
       generateAgentImages: ({
         project,
         threadId,
         actorId,
-        host,
         displayLabel,
         prompt,
         count,
@@ -1379,7 +1376,6 @@ const startLocalBridge = async () => {
           projectPath: project.projectPath,
           threadId,
           actorId,
-          host,
           displayLabel,
           prompt,
           count,
@@ -1439,7 +1435,6 @@ const startLocalBridge = async () => {
         pageNonce,
         threadId,
         actorId,
-        host,
         displayLabel,
       }) => {
         await agentProjectLifecycle.claim({
@@ -1447,7 +1442,6 @@ const startLocalBridge = async () => {
           pageNonce,
           actorId: resolveAgentActorId({ actorId, threadId }),
           sessionRef: threadId,
-          host,
           displayLabel,
         });
       },
@@ -1861,11 +1855,7 @@ const setAgentBridgeEnabled = async (enabled: boolean) => {
   }
 
   const previousEnabled = agentAccessEnabled;
-  const previousSettings = await loadAgentAccessSettings();
-  const settings = await saveAgentAccessSettings({
-    ...previousSettings,
-    enabled,
-  });
+  const settings = await updateAgentAccessSettings({ enabled });
   agentAccessEnabled = settings.enabled;
 
   if (!enabled) {
@@ -1878,8 +1868,7 @@ const setAgentBridgeEnabled = async (enabled: boolean) => {
     await startLocalBridge();
   } catch (error) {
     agentAccessEnabled = previousEnabled;
-    await saveAgentAccessSettings({
-      ...previousSettings,
+    await updateAgentAccessSettings({
       enabled: previousEnabled,
     }).catch((persistError) => {
       console.error("[agent:bridge-enable-rollback-failed]", persistError);
@@ -2606,54 +2595,18 @@ const registerIpcHandlers = () => {
   ipcMain.handle(IPC_CHANNELS.getAgentIntegrationSettings, async (event) => {
     requireShellOrProjectRendererSender(event.sender);
     const settings = await loadAgentAccessSettings();
-    return settings.integrations;
+    return { allowImageGeneration: settings.allowImageGeneration };
   });
 
-  ipcMain.handle(
-    IPC_CHANNELS.setCodexImageGenerationEnabled,
-    async (event, enabled: unknown) => {
-      requireShellOrProjectRendererSender(event.sender);
-      if (typeof enabled !== "boolean") {
-        throw new Error("Codex image generation permission must be a boolean.");
-      }
-      const settings = await loadAgentAccessSettings();
-      const saved = await saveAgentAccessSettings({
-        ...settings,
-        integrations: {
-          ...settings.integrations,
-          codex: {
-            ...settings.integrations.codex,
-            allowImageGeneration: enabled,
-          },
-        },
-      });
-      return saved.integrations;
-    },
-  );
-
-  ipcMain.handle(
-    IPC_CHANNELS.setAgentImageGenerationEnabled,
-    async (event, host: unknown, enabled: unknown) => {
-      requireShellOrProjectRendererSender(event.sender);
-      if (!isAgentHost(host) || typeof enabled !== "boolean") {
-        throw new Error(
-          "Agent host and image generation permission are invalid.",
-        );
-      }
-      const settings = await loadAgentAccessSettings();
-      const saved = await saveAgentAccessSettings({
-        ...settings,
-        integrations: {
-          ...settings.integrations,
-          [host]: {
-            ...settings.integrations[host],
-            allowImageGeneration: enabled,
-          },
-        },
-      });
-      return saved.integrations;
-    },
-  );
+  ipcMain.handle(IPC_CHANNELS.setAgentImageGenerationEnabled, async (event, enabled: unknown) => {
+    requireShellOrProjectRendererSender(event.sender);
+    if (typeof enabled !== "boolean") throw new Error("Expected a boolean image generation permission.");
+    const saved = await updateAgentAccessSettings(
+      { allowImageGeneration: enabled },
+      agentAccessEnabled,
+    );
+    return { allowImageGeneration: saved.allowImageGeneration };
+  });
 
   ipcMain.handle(
     IPC_CHANNELS.projectRoomJoin,
@@ -3078,85 +3031,22 @@ const registerIpcHandlers = () => {
     await shell.openExternal(url.toString());
   });
 
-  ipcMain.handle(IPC_CHANNELS.inspectCodexIntegration, async (event) => {
-    requireShellOrProjectRendererSender(event.sender);
-    return inspectAgentIntegration({
-      host: "codex",
-      homeDir: app.getPath("home"),
-      settingsDirectory: desktopRuntime.settingsDirectory,
-      resourcesPath: process.resourcesPath,
-      appVersion: DESKTOP_APP_VERSION,
-    });
+  const integrationContext = () => ({
+    homeDir: app.getPath("home"),
+    settingsDirectory: desktopRuntime.settingsDirectory,
+    resourcesPath: process.resourcesPath,
+    appVersion: DESKTOP_APP_VERSION,
   });
-
-  ipcMain.handle(
-    IPC_CHANNELS.installCodexIntegration,
-    async (event, ...args) => {
+  for (const [channel, action] of [
+    [IPC_CHANNELS.inspectAgentIntegration, inspectAgentIntegration],
+    [IPC_CHANNELS.installAgentIntegration, installAgentIntegration],
+    [IPC_CHANNELS.removeAgentIntegration, removeAgentIntegration],
+  ] as const) {
+    ipcMain.handle(channel, async (event) => {
       requireShellOrProjectRendererSender(event.sender);
-      if (args.length > 0) {
-        throw new Error(
-          "Codex integration installer does not accept arguments.",
-        );
-      }
-      return installAgentIntegration({
-        host: "codex",
-        homeDir: app.getPath("home"),
-        settingsDirectory: desktopRuntime.settingsDirectory,
-        resourcesPath: process.resourcesPath,
-        appVersion: DESKTOP_APP_VERSION,
-      });
-    },
-  );
-
-  ipcMain.handle(
-    IPC_CHANNELS.inspectAgentIntegration,
-    async (event, host: unknown) => {
-      requireShellOrProjectRendererSender(event.sender);
-      if (!isAgentHost(host)) {
-        throw new Error("Unsupported Agent host.");
-      }
-      return inspectAgentIntegration({
-        host,
-        homeDir: app.getPath("home"),
-        settingsDirectory: desktopRuntime.settingsDirectory,
-        resourcesPath: process.resourcesPath,
-        appVersion: DESKTOP_APP_VERSION,
-      });
-    },
-  );
-
-  ipcMain.handle(
-    IPC_CHANNELS.installAgentIntegration,
-    async (event, host: unknown) => {
-      requireShellOrProjectRendererSender(event.sender);
-      if (!isAgentHost(host)) {
-        throw new Error("Unsupported Agent host.");
-      }
-      return installAgentIntegration({
-        host,
-        homeDir: app.getPath("home"),
-        settingsDirectory: desktopRuntime.settingsDirectory,
-        resourcesPath: process.resourcesPath,
-        appVersion: DESKTOP_APP_VERSION,
-      });
-    },
-  );
-
-  ipcMain.handle(
-    IPC_CHANNELS.removeAgentIntegration,
-    async (event, host: unknown) => {
-      requireShellOrProjectRendererSender(event.sender);
-      if (!isAgentHost(host)) {
-        throw new Error("Unsupported Agent host.");
-      }
-      return removeAgentIntegration({
-        host,
-        homeDir: app.getPath("home"),
-        settingsDirectory: desktopRuntime.settingsDirectory,
-        resourcesPath: process.resourcesPath,
-      });
-    },
-  );
+      return action(integrationContext());
+    });
+  }
 
   ipcMain.handle(IPC_CHANNELS.loadProviderSettings, async (event) => {
     requireShellOrProjectRendererSender(event.sender);

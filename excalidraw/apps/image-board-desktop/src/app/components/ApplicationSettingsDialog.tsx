@@ -8,7 +8,7 @@ import "./ApplicationSettingsDialog.css";
 export type ApplicationSettingsCategory =
   | "general"
   | "image-generation"
-  | "codex-integration"
+  | "agent-integration"
   | "about";
 
 export interface ApplicationSettingsDialogProps {
@@ -21,7 +21,7 @@ export interface ApplicationSettingsDialogProps {
   onClose: () => void;
   generalContent: ReactNode;
   imageGenerationContent: ReactNode;
-  codexIntegrationContent: ReactNode;
+  agentIntegrationContent: ReactNode;
   aboutContent: ReactNode;
 }
 
@@ -42,7 +42,7 @@ export const ApplicationSettingsDialog = ({
   onClose,
   generalContent,
   imageGenerationContent,
-  codexIntegrationContent,
+  agentIntegrationContent,
   aboutContent,
 }: ApplicationSettingsDialogProps) => {
   const [pendingAction, setPendingAction] = useState<(() => void) | null>(null);
@@ -83,8 +83,8 @@ export const ApplicationSettingsDialog = ({
       label: copy.applicationSettings.imageGeneration,
     },
     {
-      id: "codex-integration",
-      label: copy.applicationSettings.codexIntegration,
+      id: "agent-integration",
+      label: copy.applicationSettings.agentIntegration,
     },
     { id: "about", label: copy.applicationSettings.about },
   ];
@@ -94,8 +94,8 @@ export const ApplicationSettingsDialog = ({
       ? generalContent
       : activeCategory === "image-generation"
       ? imageGenerationContent
-      : activeCategory === "codex-integration"
-      ? codexIntegrationContent
+      : activeCategory === "agent-integration"
+      ? agentIntegrationContent
       : aboutContent;
   const activeTabId = `app-settings-tab-${activeCategory}`;
   const activePanelId = `app-settings-panel-${activeCategory}`;

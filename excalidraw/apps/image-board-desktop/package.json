@@ -51,14 +51,18 @@
     "@excalidraw/excalidraw": "0.18.0",
     "@excalidraw/mermaid-to-excalidraw": "3.6.0",
     "@google/genai": "1.49.0",
+    "@modelcontextprotocol/sdk": "1.32.2",
     "@types/node": "^24.8.1",
+    "@types/proper-lockfile": "4.1.4",
     "concurrently": "9.2.1",
     "electron": "44.2.0",
     "electron-builder": "26.8.1",
     "esbuild": "0.28.1",
+    "proper-lockfile": "4.1.2",
     "react": "19.0.0",
     "react-dom": "19.0.0",
-    "wait-on": "9.0.5"
+    "wait-on": "9.0.5",
+    "zod": "4.6.7"
   },
   "build": {
     "appId": "com.corestudio.desktop",

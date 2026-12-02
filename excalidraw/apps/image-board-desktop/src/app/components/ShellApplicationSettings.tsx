@@ -21,7 +21,7 @@ import {
   ApplicationSettingsDialog,
   type ApplicationSettingsCategory,
 } from "./ApplicationSettingsDialog";
-import { CodexIntegrationSettings } from "./CodexIntegrationSettings";
+import { AgentIntegrationSettings } from "./AgentIntegrationSettings";
 import { GeneralSettingsSection } from "./GeneralSettingsSection";
 import { ImageGenerationSettings } from "./ImageGenerationSettings";
 
@@ -206,49 +206,12 @@ export const ShellApplicationSettings = ({
           />
         </>
       }
-      codexIntegrationContent={
-        <CodexIntegrationSettings
-          open={open && activeCategory === "codex-integration"}
-          inspect={() => {
-            if (!bridge.inspectCodexIntegration) {
-              return Promise.reject(
-                new Error("当前版本暂不支持检测 Codex 集成。"),
-              );
-            }
-            return bridge.inspectCodexIntegration();
-          }}
-          install={() => {
-            if (!bridge.installCodexIntegration) {
-              return Promise.reject(
-                new Error("当前版本暂不支持安装 Codex 集成。"),
-              );
-            }
-            return bridge.installCodexIntegration();
-          }}
-          inspectAgentIntegration={(host) => {
-            if (!bridge.inspectAgentIntegration) {
-              return Promise.reject(
-                new Error("当前版本暂不支持检测 Agent 集成。"),
-              );
-            }
-            return bridge.inspectAgentIntegration(host);
-          }}
-          installAgentIntegration={(host) => {
-            if (!bridge.installAgentIntegration) {
-              return Promise.reject(
-                new Error("当前版本暂不支持安装 Agent 集成。"),
-              );
-            }
-            return bridge.installAgentIntegration(host);
-          }}
-          removeAgentIntegration={(host) => {
-            if (!bridge.removeAgentIntegration) {
-              return Promise.reject(
-                new Error("当前版本暂不支持移除 Agent 集成。"),
-              );
-            }
-            return bridge.removeAgentIntegration(host);
-          }}
+      agentIntegrationContent={
+        <AgentIntegrationSettings
+          open={open && activeCategory === "agent-integration"}
+          inspect={() => bridge.inspectAgentIntegration!()}
+          install={() => bridge.installAgentIntegration!()}
+          removeAgentIntegration={() => bridge.removeAgentIntegration!()}
           copyText={copyPlainTextToClipboard}
           loadAgentIntegrationSettings={() => {
             if (!bridge.getAgentIntegrationSettings) {
@@ -258,22 +221,7 @@ export const ShellApplicationSettings = ({
             }
             return bridge.getAgentIntegrationSettings();
           }}
-          setCodexImageGenerationEnabled={(enabled) => {
-            if (!bridge.setCodexImageGenerationEnabled) {
-              return Promise.reject(
-                new Error("当前版本暂不支持保存 Agent 权限。"),
-              );
-            }
-            return bridge.setCodexImageGenerationEnabled(enabled);
-          }}
-          setAgentImageGenerationEnabled={(host, enabled) => {
-            if (!bridge.setAgentImageGenerationEnabled) {
-              return Promise.reject(
-                new Error("当前版本暂不支持保存 Agent 权限。"),
-              );
-            }
-            return bridge.setAgentImageGenerationEnabled(host, enabled);
-          }}
+          setAgentImageGenerationEnabled={(enabled) => bridge.setAgentImageGenerationEnabled!(enabled)}
           loadAgentBridgeStatus={() => {
             if (!bridge.getAgentBridgeStatus) {
               return Promise.reject(

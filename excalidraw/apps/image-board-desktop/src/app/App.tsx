@@ -158,7 +158,7 @@ import { bindCanvasPreferences } from "./canvasInteraction/canvasPreferences";
 import { ImageGenerationSettings } from "./components/ImageGenerationSettings";
 import { GeneralSettingsSection } from "./components/GeneralSettingsSection";
 import { AboutSettingsSection } from "./components/AboutSettingsSection";
-import { CodexIntegrationSettings } from "./components/CodexIntegrationSettings";
+import { AgentIntegrationSettings } from "./components/AgentIntegrationSettings";
 import { AppProjectEntryScreen } from "./components/AppProjectEntryScreen";
 import { EditorLoadingOverlay } from "./components/EditorLoadingOverlay";
 import { ProjectStatusToast } from "./components/ProjectStatusToast";
@@ -2669,51 +2669,14 @@ const App = ({
             }}
           />
         ),
-        codexIntegrationContent: (
-          <CodexIntegrationSettings
+        agentIntegrationContent: (
+          <AgentIntegrationSettings
             open={
-              appSettingsOpen && appSettingsCategory === "codex-integration"
+              appSettingsOpen && appSettingsCategory === "agent-integration"
             }
-            inspect={() => {
-              if (!desktopBridge.inspectCodexIntegration) {
-                return Promise.reject(
-                  new Error("当前版本暂不支持检测 Codex 集成。"),
-                );
-              }
-              return desktopBridge.inspectCodexIntegration();
-            }}
-            install={() => {
-              if (!desktopBridge.installCodexIntegration) {
-                return Promise.reject(
-                  new Error("当前版本暂不支持安装 Codex 集成。"),
-                );
-              }
-              return desktopBridge.installCodexIntegration();
-            }}
-            inspectAgentIntegration={(host) => {
-              if (!desktopBridge.inspectAgentIntegration) {
-                return Promise.reject(
-                  new Error("当前版本暂不支持检测 Agent 集成。"),
-                );
-              }
-              return desktopBridge.inspectAgentIntegration(host);
-            }}
-            installAgentIntegration={(host) => {
-              if (!desktopBridge.installAgentIntegration) {
-                return Promise.reject(
-                  new Error("当前版本暂不支持安装 Agent 集成。"),
-                );
-              }
-              return desktopBridge.installAgentIntegration(host);
-            }}
-            removeAgentIntegration={(host) => {
-              if (!desktopBridge.removeAgentIntegration) {
-                return Promise.reject(
-                  new Error("当前版本暂不支持移除 Agent 集成。"),
-                );
-              }
-              return desktopBridge.removeAgentIntegration(host);
-            }}
+            inspect={() => desktopBridge.inspectAgentIntegration!()}
+            install={() => desktopBridge.installAgentIntegration!()}
+            removeAgentIntegration={() => desktopBridge.removeAgentIntegration!()}
             copyText={clipboardTextRendererActions.copy}
             loadAgentIntegrationSettings={() => {
               if (!desktopBridge.getAgentIntegrationSettings) {
@@ -2723,25 +2686,7 @@ const App = ({
               }
               return desktopBridge.getAgentIntegrationSettings();
             }}
-            setCodexImageGenerationEnabled={(enabled) => {
-              if (!desktopBridge.setCodexImageGenerationEnabled) {
-                return Promise.reject(
-                  new Error("当前版本暂不支持保存 Agent 权限。"),
-                );
-              }
-              return desktopBridge.setCodexImageGenerationEnabled(enabled);
-            }}
-            setAgentImageGenerationEnabled={(host, enabled) => {
-              if (!desktopBridge.setAgentImageGenerationEnabled) {
-                return Promise.reject(
-                  new Error("当前版本暂不支持保存 Agent 权限。"),
-                );
-              }
-              return desktopBridge.setAgentImageGenerationEnabled(
-                host,
-                enabled,
-              );
-            }}
+            setAgentImageGenerationEnabled={(enabled) => desktopBridge.setAgentImageGenerationEnabled!(enabled)}
             loadAgentBridgeStatus={() => {
               if (!desktopBridge.getAgentBridgeStatus) {
                 return Promise.reject(

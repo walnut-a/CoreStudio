@@ -253,52 +253,11 @@ a {
   color: var(--muted);
 }
 
-.host-switcher {
-  padding: 6px;
-  display: grid;
-  gap: 2px;
-  background: var(--surface);
-  border-radius: var(--radius-control);
-  box-shadow: var(--shadow-island);
-}
 
-.host-switcher button {
-  min-height: 42px;
-  padding: 0 11px;
-  display: grid;
-  grid-template-columns: 8px minmax(0, 1fr);
-  align-items: center;
-  gap: 10px;
-  text-align: left;
-  background: transparent;
-  border: 0;
-  border-radius: var(--radius-compact);
-  cursor: pointer;
-  font-size: 0.9rem;
-  font-weight: 600;
-}
 
-.host-switcher button::before {
-  content: "";
-  width: 7px;
-  height: 7px;
-  border: 1px solid var(--line-strong);
-  border-radius: 2px;
-}
 
-.host-switcher button:hover {
-  background: var(--surface-low);
-}
 
-.host-switcher button[aria-selected="true"] {
-  color: var(--primary-hover);
-  background: var(--surface-high);
-}
 
-.host-switcher button[aria-selected="true"]::before {
-  background: var(--primary);
-  border-color: var(--primary);
-}
 
 .section-nav {
   margin-top: 28px;
@@ -867,21 +826,8 @@ a {
     display: none;
   }
 
-  .host-switcher {
-    grid-template-columns: repeat(3, 1fr);
-  }
 
-  .host-switcher button {
-    min-height: 44px;
-    grid-template-columns: 1fr;
-    justify-items: center;
-    gap: 0;
-    text-align: center;
-  }
 
-  .host-switcher button::before {
-    display: none;
-  }
 
   .guide-document {
     width: calc(100% - 36px);

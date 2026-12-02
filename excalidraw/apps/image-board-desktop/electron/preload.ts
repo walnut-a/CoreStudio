@@ -106,16 +106,9 @@ const desktopBridge: DesktopBridgeApi = {
     };
   },
   openExternal: (url) => ipcRenderer.invoke(IPC_CHANNELS.openExternal, url),
-  inspectCodexIntegration: () =>
-    ipcRenderer.invoke(IPC_CHANNELS.inspectCodexIntegration),
-  installCodexIntegration: () =>
-    ipcRenderer.invoke(IPC_CHANNELS.installCodexIntegration),
-  inspectAgentIntegration: (host) =>
-    ipcRenderer.invoke(IPC_CHANNELS.inspectAgentIntegration, host),
-  installAgentIntegration: (host) =>
-    ipcRenderer.invoke(IPC_CHANNELS.installAgentIntegration, host),
-  removeAgentIntegration: (host) =>
-    ipcRenderer.invoke(IPC_CHANNELS.removeAgentIntegration, host),
+  inspectAgentIntegration: () => ipcRenderer.invoke(IPC_CHANNELS.inspectAgentIntegration),
+  installAgentIntegration: () => ipcRenderer.invoke(IPC_CHANNELS.installAgentIntegration),
+  removeAgentIntegration: () => ipcRenderer.invoke(IPC_CHANNELS.removeAgentIntegration),
   loadProviderSettings: () =>
     ipcRenderer.invoke(IPC_CHANNELS.loadProviderSettings),
   saveProviderSettings: (input) =>
@@ -182,12 +175,9 @@ const desktopBridge: DesktopBridgeApi = {
     ipcRenderer.invoke(IPC_CHANNELS.setAgentBridgeEnabled, enabled),
   getAgentIntegrationSettings: () =>
     ipcRenderer.invoke(IPC_CHANNELS.getAgentIntegrationSettings),
-  setCodexImageGenerationEnabled: (enabled) =>
-    ipcRenderer.invoke(IPC_CHANNELS.setCodexImageGenerationEnabled, enabled),
-  setAgentImageGenerationEnabled: (host, enabled) =>
+  setAgentImageGenerationEnabled: (enabled) =>
     ipcRenderer.invoke(
       IPC_CHANNELS.setAgentImageGenerationEnabled,
-      host,
       enabled,
     ),
   joinProjectRoom: (input) =>

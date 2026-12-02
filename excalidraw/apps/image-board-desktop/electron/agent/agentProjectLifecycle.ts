@@ -8,7 +8,7 @@ import { createAgentTargetResolver } from "./agentTargetResolver";
 
 type ClaimInput = Pick<
   AgentProjectBinding,
-  "actorId" | "sessionRef" | "host" | "displayLabel" | "stableBoardId"
+  "actorId" | "sessionRef" | "displayLabel" | "stableBoardId"
 > & { pageNonce: string };
 
 /** CoreStudio-owned state. Desktop views and the Excalidraw canvas do not own it. */

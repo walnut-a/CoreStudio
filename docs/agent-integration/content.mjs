@@ -1,21 +1,7 @@
-
-export const INSTALL_COMMAND = '/bin/bash "/Applications/CoreStudio.app/Contents/Resources/agent-integration/setup.sh" codex';
-export const INSTALL_NOTES = {
-  en: "The command installs only the selected host. To install several hosts, pass their IDs sequentially, for example workbuddy qwenwork doubaowork. Use the actual app path if installed elsewhere. If setup.sh is missing in an older build, update CoreStudio or ask the user to install through Settings; do not run install.sh directly or download a replacement. Installation does not authorize image generation. Start CoreStudio later with open -b com.corestudio.desktop when project access is needed; login, browser authorization and starting a new host task may still require the user.",
-  "zh-CN": "命令只安装所选宿主。安装多个时，在命令末尾依次写需要的 ID，例如 workbuddy qwenwork doubaowork。应用在其他目录时使用实际路径。旧包缺少 setup.sh 时，更新 CoreStudio 或请用户在设置中安装，不要直接执行底层 install.sh，也不要下载替代脚本。安装不授权生图。需要访问项目时可用 open -b com.corestudio.desktop 启动 CoreStudio；登录、浏览器授权和新建宿主任务仍可能需要用户操作。",
-};
-
-export const CONTENT_REVISION = "20261202-1";
-export const SUPPORTED_HOSTS = [
-  "codex",
-  "cursor",
-  "claude-code",
-  "workbuddy",
-  "qwenwork",
-  "doubaowork",
-];
-export const LOCALES = ["en", "zh-CN"];
-
+export const INSTALL_COMMAND = '/bin/bash "/Applications/CoreStudio.app/Contents/Resources/agent-integration/setup.sh"';
+export const INSTALL_NOTES = {en:"These instructions require integration 3.0 or later (check corestudio --version --json). For stdio MCP, configure the absolute path to corestudio and the single argument mcp. If your client does not scan the shared Skill directory, import the Skill path shown in Settings.", "zh-CN":"此流程适用于集成 3.0 及以上版本，可用 corestudio --version --json 查看。本地 MCP 配置使用 corestudio 的绝对路径，启动参数为 mcp。客户端未扫描通用目录时，可从设置复制 Skill 路径并导入。"};
+export const CONTENT_REVISION = "20261203-1";
+export const LOCALES = ["en","zh-CN"];
 const REPOSITORY_BASE = "https://github.com/walnut-a/CoreStudio/blob/main/";
 const SITE_BASE = "https://getcorestudio.com";
 
@@ -24,413 +10,223 @@ const CLI_CONTRACT_URL = `${REPOSITORY_BASE}excalidraw/apps/image-board-desktop/
 const ARCHITECTURE_URL = `${REPOSITORY_BASE}excalidraw/apps/image-board-desktop/docs/agent-integration-architecture-and-principles.md`;
 const RELEASE_URL = "https://github.com/walnut-a/CoreStudio/releases/latest";
 
-const HOSTS = {
-  codex: {
-    name: "Codex",
-    skillPath: "~/.codex/skills/corestudio/",
-    requiresAgentSession: true,
-  },
-  cursor: {
-    name: "Cursor",
-    skillPath: "~/.cursor/skills/corestudio/",
-    requiresAgentSession: true,
-  },
-  "claude-code": {
-    name: "Claude Code",
-    skillPath: "~/.claude/skills/corestudio/",
-    requiresAgentSession: true,
-  },
-  workbuddy: {
-    name: "WorkBuddy",
-    skillPath: "~/.workbuddy-ai/skills/corestudio/",
-    requiresAgentSession: true,
-  },
-  qwenwork: {
-    name: "千问办公",
-    skillPath: "~/.qwenworkcn/skills/corestudio/",
-    requiresAgentSession: true,
-  },
-  doubaowork: {
-    name: "豆包工作",
-    skillPath:
-      "~/Library/Application Support/DoubaoWork/Default/.doubaowork/agent_mode/workspace/.user_skills/corestudio/",
-    requiresAgentSession: true,
-  },
-};
-
 const SHARED_CLI_PATH = "~/.local/bin/corestudio";
-
 const CONTENT = {
-  en: {
-    hostSetup: {
-      workbuddy: {
-        browser:
-          "Use agent-browser or playwright-cli exposed by the current local task. A preview panel alone is not browser control.",
-        steps: [
-          "Use a local WorkBuddy task. Install with the bundled setup.sh; ask the user to sign in only if login blocks progress.",
-          "Start a new task after installation. Confirm it discovers the CoreStudio Skill and browser skill; use the absolute CLI path in the Skill if PATH lookup fails.",
-          "Have the Agent open the chosen project’s Agent Board and read the rendered page before claiming it. A preview or downloaded HTML is not a successful connection.",
-        ],
-        images:
-          "The tested task did not expose native image generation. Check the current task’s tools. If unavailable, explicitly authorize CoreStudio generation as needed; its selected provider charges for usage.",
-        prompt:
-          "Use the CoreStudio Skill in this local WorkBuddy task. Open my chosen project and connect its Agent Board using the available browser skill. Check the canvas and selection; report missing browser tools clearly. Do not generate images yet.",
-      },
-      qwenwork: {
-        browser:
-          "The tested route controls external Chrome through the official QwenWork extension. A controllable embedded browser and Edge were not validated.",
-        steps: [
-          "Use a local QwenWork China task and install with the bundled setup.sh. Ask the user to sign in only if needed.",
-          "Enable Connectors → Installed → Browser in QwenWork. If waiting for the extension, check the official QwenWork extension in the Chrome profile you actually use; load it from the directory provided by QwenWork if missing.",
-          "Open the target Agent Board, click Connect in the extension, and confirm the current tab is connected. Restricted pages such as chrome://extensions cannot be used for this check.",
-          "Start a new QwenWork task to load the Skill and browser tools. If tools are still absent, copy the connection instructions from the original Board into the local task; do not refresh that page after copying.",
-        ],
-        images:
-          "Native image tools were discoverable in the tested task but generation was not invoked; availability depends on the account and task. Save a readable local image before writeback. CoreStudio generation requires separate authorization and uses its current configuration.",
-        prompt:
-          "Use the CoreStudio Skill in this local QwenWork China task to connect my chosen project. Read the connected Chrome Agent Board tab through the official browser connector, then claim it and inspect the canvas and selection. If browser tools are absent, explain the copy-connection-instructions route. Do not generate images yet.",
-      },
-      doubaowork: {
-        browser:
-          "Use Operate Browser in a DoubaoWork Local Computer task. Cloud tasks cannot directly access CoreStudio on this Mac.",
-        steps: [
-          "Sign in and run a Local Computer task once so DoubaoWork creates its default local skill directory.",
-          "Run the bundled setup.sh for doubaowork. If the directory is uninitialized, ask the user to start a Local Computer task instead of inventing a path.",
-          "Start a new Local Computer task to load the Skill, then use its browser capability to open and claim the chosen project’s Agent Board.",
-        ],
-        images:
-          "Visible-reference export and image writeback passed on the actual host. Native image tools were discoverable but paid generation was not tested. A chat preview alone is insufficient: obtain a readable local original. CoreStudio generation still needs separate permission.",
-        prompt:
-          "Use the CoreStudio Skill in this DoubaoWork Local Computer task. Open my chosen project and connect its Agent Board with Operate Browser. Inspect the canvas and selection and confirm the local CLI is available. Do not generate images yet.",
-      },
+  "en": {
+    "language": "English",
+    "htmlLang": "en",
+    "sitePath": "/integrations/",
+    "meta": {
+      "title": "Agent integrations · CoreStudio",
+      "description": "Install the shared CoreStudio Skill and connect to the canvas with the local CLI or stdio MCP."
     },
-    revision: CONTENT_REVISION,
-    language: "English",
-    htmlLang: "en",
-    sitePath: "/integrations/",
-    sourceUrl: SOURCE_URL,
-    cliContractUrl: CLI_CONTRACT_URL,
-    architectureUrl: ARCHITECTURE_URL,
-    releaseUrl: RELEASE_URL,
-    sharedCliPath: SHARED_CLI_PATH,
-    hosts: HOSTS,
-    meta: {
-      title: "Agent integrations · CoreStudio",
-      description:
-        "Install the CoreStudio Skill and shared CLI for Codex, Cursor, Claude Code, WorkBuddy, QwenWork China, or DoubaoWork, then connect your local canvas.",
-    },
-    navigation: {
-      back: "CoreStudio",
-      integrations: "Agent integrations",
-      github: "GitHub",
-      language: "中文",
-      download: "Download for macOS",
-      skip: "Skip to the guide",
-      sections: {
-        overview: "Overview",
-        install: "Install",
-        verify: "Verify",
+    "navigation": {
+      "back": "CoreStudio",
+      "integrations": "Agent integrations",
+      "github": "GitHub",
+      "language": "中文",
+      "download": "Download for macOS",
+      "skip": "Skip to the guide",
+      "sections": {
+        "overview": "Overview",
+        "install": "Install",
+        "verify": "Verify",
         "first-use": "First use",
-        cli: "CLI tasks",
-        troubleshooting: "Troubleshooting",
-      },
+        "cli": "CLI tasks",
+        "troubleshooting": "Troubleshooting"
+      }
     },
-    hero: {
-      title: "Use CoreStudio in your Agent",
-      intro:
-        "CoreStudio installs one host-specific Skill and one shared CLI from the signed app already on your Mac. Use the bundled command-line installer, or choose your Agent in Application Settings → Agent integration.",
-      hostLabel: "Choose your local Agent",
-      localNote:
-        "The website explains the process. It does not inspect your Mac or run an installer.",
+    "hero": {
+      "title": "Use CoreStudio in your Agent",
+      "intro": "Install the shared CoreStudio Skill and connect to the canvas with the local CLI or stdio MCP.",
+      "localNote": "The website explains the process. It does not inspect your Mac or run an installer."
     },
-    facts: {
-      skill: {
-        label: "Skill",
-        value: "Installed separately for each Agent host",
+    "facts": {
+      "skill": {
+        "label": "Skill",
+        "value": "~/.agents/skills/corestudio/SKILL.md"
       },
-      cli: {
-        label: "CLI",
-        value: "Installed once and shared by all supported hosts",
+      "cli": {
+        "label": "CLI",
+        "value": "~/.local/bin/corestudio"
       },
-      transport: {
-        label: "Connection",
-        value: "Local CoreStudio and Local Bridge",
+      "transport": {
+        "label": "Connection",
+        "value": "Local CoreStudio and Local Bridge"
       },
+      "mcp": {
+        "label": "MCP · stdio",
+        "value": "corestudio mcp"
+      }
     },
-    sectionCopy: {
-      install: {
-        title: "Install Skill and CLI together",
-        intro:
-          "Do not download a Skill archive or run a network install script. CoreStudio uses the integration resources bundled inside its signed application.",
+    "sectionCopy": {
+      "install": {
+        "title": "Install Skill and CLI together",
+        "intro": "Do not download a Skill archive or run a network install script. CoreStudio uses the integration resources bundled inside its signed application."
       },
-      verify: {
-        title: "Verify installation before project access",
-        intro:
-          "Installation integrity and project connectivity are different checks. Start with the version command, then check the running app.",
+      "verify": {
+        "title": "Verify installation before project access",
+        "intro": "Installation integrity and project connectivity are different checks. Start with the version command, then check the running app."
       },
       "first-use": {
-        title: "Bind one Agent task to one project",
-        intro:
-          "Keep CoreStudio running with Agent Bridge enabled. The Skill creates a task session and binds it to the Agent Board project you claim; desktop tabs do not choose the target.",
+        "title": "Bind one Agent task to one project",
+        "intro": "Keep CoreStudio running with Agent Bridge enabled. The Skill creates a task session and binds it to the Agent Board project you claim; desktop tabs do not choose the target."
       },
-      cli: {
-        title: "Common CLI tasks",
-        intro:
-          "These examples are task entry points, not the complete contract. Agents should keep JSON output enabled and use the linked contract for full parameters.",
+      "cli": {
+        "title": "Common CLI tasks",
+        "intro": "These examples are task entry points, not the complete contract. Agents should keep JSON output enabled and use the linked contract for full parameters."
       },
-      troubleshooting: {
-        title: "Recover without stacking fixes",
-        intro:
-          "Match the visible symptom, take the shortest supported recovery path, and verify once before trying another change.",
-      },
+      "troubleshooting": {
+        "title": "Recover without stacking fixes",
+        "intro": "Match the visible symptom, take the shortest supported recovery path, and verify once before trying another change."
+      }
     },
-    installSteps: [
+    "installSteps": [
       {
-        title: "Install CoreStudio",
-        body: "If CoreStudio is not installed, download the latest signed macOS release from GitHub. Installation itself does not need an open window. Start CoreStudio with Agent Bridge enabled only when connecting to a project; the target project does not need an open desktop tab.",
+        "title": "Install CoreStudio",
+        "body": "If CoreStudio is not installed, download the latest signed macOS release from GitHub. Installation itself does not need an open window. Start CoreStudio with Agent Bridge enabled only when connecting to a project; the target project does not need an open desktop tab."
       },
       {
-        title: "Install without controlling a window",
-        body: "With local command access, run the bundled setup.sh for your host; no Computer Use or running Bridge is required. With browser-only access, ask the user to run that command once. Application Settings → Agent integration is an alternative.",
+        "title": "Install or update once",
+        "body": "Install from Agent integration in Settings or run the bundled command below. Copy the Skill path and MCP configuration from Settings."
       },
       {
-        title: "Install the selected host",
-        body: "Use Install, Update, or Repair. CoreStudio prepares the host Skill and the shared CLI in one managed action.",
-      },
-      {
-        title: "Start a fresh Agent conversation",
-        body: "A conversation that was already open may not rescan newly installed Skills. Start a new local conversation before first use.",
-      },
+        "title": "Start a fresh Agent conversation",
+        "body": "A conversation that was already open may not rescan newly installed Skills. Start a new local conversation before first use."
+      }
     ],
-    verify: {
-      installTitle: "1. Installation integrity",
-      installBody:
-        "This command does not require an open project or a reachable Local Bridge.",
-      installCommand: "corestudio --version --json",
-      connectionTitle: "2. Local connection",
-      connectionBody:
-        "Run this after CoreStudio is open. It reports Bridge state without changing project data; after a Board claim, project commands use the task session binding.",
-      connectionCommand: "corestudio read status --json",
+    "verify": {
+      "installTitle": "1. Installation integrity",
+      "installBody": "This command does not require an open project or a reachable Local Bridge.",
+      "installCommand": "corestudio --version --json",
+      "connectionTitle": "2. Local connection",
+      "connectionBody": "Run this after CoreStudio is open. It reports Bridge state without changing project data; after a Board claim, project commands use the task session binding.",
+      "connectionCommand": "corestudio read status --json"
     },
-    prompts: {
-      codex:
-        "Open the CoreStudio project I choose, bind this task to its Agent Board, read the canvas and selection, then tell me what I can continue working on.",
-      cursor:
-        "Connect to my current CoreStudio project, read the canvas and selection, then tell me what I can continue working on.",
-      "claude-code":
-        "Connect to my current CoreStudio project, read the canvas and selection, then tell me what I can continue working on.",
+    "labels": {
+      "copy": "Copy",
+      "copied": "Copied",
+      "source": "View source document",
+      "fullContract": "Open the full CLI contract",
+      "release": "Download latest release",
+      "prerequisites": "Before you start",
+      "evidence": "Installed artifacts",
+      "pageStatus": "Guide only — no local state was inspected",
+      "doNot": "Do not",
+      "action": "Recovery",
+      "verify": "Verify"
     },
-    hostNotes: {
-      codex:
-        "The Skill creates and reuses a process-scoped Agent session for Codex. Claiming a Board binds this task to that project, independently of desktop tabs.",
-      cursor:
-        "Cursor establishes a process-scoped Agent session before write, generation, or board-claim operations. The Skill handles this flow.",
-      "claude-code":
-        "Claude Code establishes a process-scoped Agent session before write, generation, or board-claim operations. The Skill handles this flow.",
-    },
-    labels: {
-      copy: "Copy",
-      copied: "Copied",
-      source: "View source document",
-      fullContract: "Open the full CLI contract",
-      release: "Download latest release",
-      prerequisites: "Before you start",
-      evidence: "Installed artifacts",
-      supported: "Supported local hosts",
-      pageStatus: "Guide only — no local state was inspected",
-      doNot: "Do not",
-      action: "Recovery",
-      verify: "Verify",
-    },
-    noScript:
-      "JavaScript is off. The complete shared setup flow remains available; host switching and copy buttons are disabled.",
+    "noScript": "Select and copy commands directly from this page.",
+    "prompt": "Connect to my chosen CoreStudio project and read its board and selection."
   },
   "zh-CN": {
-    hostSetup: {
-      workbuddy: {
-        browser:
-          "使用当前本地任务提供的 agent-browser 或 playwright-cli；预览面板不等于可操作的浏览器。",
-        steps: [
-          "使用 WorkBuddy 本地任务，通过包内 setup.sh 安装集成；只有登录阻碍继续操作时再请用户登录。",
-          "安装后新建任务，确认已发现 CoreStudio Skill 和浏览器技能；CLI 找不到时使用 Skill 记录的绝对路径。",
-          "让 Agent 打开所选项目的 Agent Board，读取真实页面并连接；仅打开预览或下载网页不代表连接成功。",
-        ],
-        images:
-          "实测任务未提供原生生图工具。能力以当前任务为准；无可用工具时，可按需授权使用 CoreStudio 当前图片服务，费用由对应服务商计收。",
-        prompt:
-          "在 WorkBuddy 本地任务中使用 CoreStudio Skill，打开我选择的项目并连接 Agent Board。使用当前任务的浏览器技能读取页面，检查画布和选区；没有浏览器工具时明确说明。暂不生成图片。",
-      },
-      qwenwork: {
-        browser:
-          "通过官方 QwenWork 扩展操作外部 Chrome；本次接入未验证可操作的内置浏览器，Edge 未做实机验收。",
-        steps: [
-          "登录千问办公中国版，使用本地任务，在 CoreStudio 中使用包内 setup.sh 安装千问办公集成。",
-          "在千问“连接器 → 已安装 → 浏览器”启用连接器。若等待扩展连接，检查实际使用的 Chrome 配置中的官方 QwenWork 扩展；缺失时按千问客户端提供的目录加载。",
-          "打开目标 Agent Board，在扩展中点击“连接”，确认当前标签页已连接。chrome://extensions 等受限页面不能用于连接验证。",
-          "新建千问任务加载 Skill 与浏览器工具。若仍没有工具，可在原画布点击“复制连接指令”，完整粘贴到千问本地任务；发送后不要刷新原页面。",
-        ],
-        images:
-          "实测任务能发现原生图片工具，但本轮未调用生图，不能保证每个账号或任务都有。生成结果需保存为本机可读图片再写回；CoreStudio 生图需另行授权并使用当前配置。",
-        prompt:
-          "在千问办公本地任务中使用 CoreStudio Skill，连接我选择的 CoreStudio 项目。通过官方浏览器连接器读取已连接的 Chrome Agent Board 标签页，再认领并检查画布与选区；没有浏览器工具时说明如何复制连接指令。暂不生成图片。",
-      },
-      doubaowork: {
-        browser:
-          "使用豆包工作“本地电脑”任务中的“操作浏览器”能力；云端任务无法直接访问这台 Mac 的 CoreStudio。",
-        steps: [
-          "先登录豆包工作并运行一次“本地电脑”任务，让客户端建立默认本地技能目录。",
-          "在 CoreStudio 中选择豆包工作安装集成；目录未初始化时先完成上一步，不手工创建猜测路径。",
-          "新建本地电脑任务加载 Skill，用任务的操作浏览器能力打开并连接所选项目的 Agent Board。",
-        ],
-        images:
-          "实测已完成可见参考图导出和图片写回。原生图片工具可发现但未做收费生图验收；仅聊天预览不能写回，需取得本机原图。使用 CoreStudio 生图仍需单独开启权限。",
-        prompt:
-          "在豆包工作“本地电脑”任务中使用 CoreStudio Skill，打开我选择的项目。用操作浏览器能力连接 Agent Board，检查画布与选区，并确认本机 CLI 可用。暂不生成图片。",
-      },
+    "language": "简体中文",
+    "htmlLang": "zh-CN",
+    "sitePath": "/zh/integrations/",
+    "meta": {
+      "title": "Agent 集成 · CoreStudio",
+      "description": "安装通用 CoreStudio Skill，通过本地 CLI 或 stdio MCP 连接画布。"
     },
-    revision: CONTENT_REVISION,
-    language: "简体中文",
-    htmlLang: "zh-CN",
-    sitePath: "/zh/integrations/",
-    sourceUrl: SOURCE_URL,
-    cliContractUrl: CLI_CONTRACT_URL,
-    architectureUrl: ARCHITECTURE_URL,
-    releaseUrl: RELEASE_URL,
-    sharedCliPath: SHARED_CLI_PATH,
-    hosts: HOSTS,
-    meta: {
-      title: "Agent 集成 · CoreStudio",
-      description:
-        "为 Codex、Cursor、Claude Code、WorkBuddy、千问办公或豆包工作安装 CoreStudio Skill 与共享 CLI，并连接本地画布。",
-    },
-    navigation: {
-      back: "CoreStudio",
-      integrations: "Agent 集成",
-      github: "GitHub",
-      language: "EN",
-      download: "下载 macOS 版",
-      skip: "跳到安装指南",
-      sections: {
-        overview: "概览",
-        install: "安装",
-        verify: "验证",
+    "navigation": {
+      "back": "CoreStudio",
+      "integrations": "Agent 集成",
+      "github": "GitHub",
+      "language": "EN",
+      "download": "下载 macOS 版",
+      "skip": "跳到安装指南",
+      "sections": {
+        "overview": "概览",
+        "install": "安装",
+        "verify": "验证",
         "first-use": "首次使用",
-        cli: "CLI 常用任务",
-        troubleshooting: "故障排查",
-      },
+        "cli": "CLI 常用任务",
+        "troubleshooting": "故障排查"
+      }
     },
-    hero: {
-      title: "在你的 Agent 中使用 CoreStudio",
-      intro:
-        "CoreStudio 会从 Mac 上已签名的本机应用包安装一个宿主 Skill 和一份共享 CLI。可运行包内命令安装，也可在“应用设置 → Agent 集成”中安装。",
-      hostLabel: "选择你的本地 Agent",
-      localNote: "官网只负责说明流程，不会检测你的 Mac，也不会执行安装。",
+    "hero": {
+      "title": "在你的 Agent 中使用 CoreStudio",
+      "intro": "安装通用 CoreStudio Skill，通过本地 CLI 或 stdio MCP 连接画布。",
+      "localNote": "官网只负责说明流程，不会检测你的 Mac，也不会执行安装。"
     },
-    facts: {
-      skill: {
-        label: "Skill",
-        value:
-          "为每个使用的 Agent 单独安装",
+    "facts": {
+      "skill": {
+        "label": "Skill",
+        "value": "~/.agents/skills/corestudio/SKILL.md"
       },
-      cli: {
-        label: "CLI",
-        value: "只安装一次，六种受支持宿主共用",
+      "cli": {
+        "label": "CLI",
+        "value": "~/.local/bin/corestudio"
       },
-      transport: {
-        label: "连接",
-        value: "本机 CoreStudio 与 Local Bridge",
+      "transport": {
+        "label": "连接",
+        "value": "本机 CoreStudio 与 Local Bridge"
       },
+      "mcp": {
+        "label": "MCP · stdio",
+        "value": "corestudio mcp"
+      }
     },
-    sectionCopy: {
-      install: {
-        title: "一次安装 Skill 与 CLI",
-        intro:
-          "不要下载 Skill 压缩包，也不要运行网络安装脚本。CoreStudio 使用已签名应用内自带的集成资源。",
+    "sectionCopy": {
+      "install": {
+        "title": "一次安装 Skill 与 CLI",
+        "intro": "不要下载 Skill 压缩包，也不要运行网络安装脚本。CoreStudio 使用已签名应用内自带的集成资源。"
       },
-      verify: {
-        title: "先验证安装，再验证项目连接",
-        intro:
-          "安装完整与项目可连接是两个不同层级。先检查版本，再检查正在运行的 CoreStudio。",
+      "verify": {
+        "title": "先验证安装，再验证项目连接",
+        "intro": "安装完整与项目可连接是两个不同层级。先检查版本，再检查正在运行的 CoreStudio。"
       },
       "first-use": {
-        title: "让一个 Agent 任务绑定一个项目",
-        intro:
-          "保持 CoreStudio 运行并开启 Agent Bridge。Skill 会建立任务 session，并在认领 Agent Board 时绑定所选项目；桌面标签不决定目标。",
+        "title": "让一个 Agent 任务绑定一个项目",
+        "intro": "保持 CoreStudio 运行并开启 Agent Bridge。Skill 会建立任务 session，并在认领 Agent Board 时绑定所选项目；桌面标签不决定目标。"
       },
-      cli: {
-        title: "CLI 常用任务",
-        intro:
-          "这里提供按任务组织的入口，不复制完整命令合同。Agent 调用应保留 JSON 输出，完整参数以原始合同为准。",
+      "cli": {
+        "title": "CLI 常用任务",
+        "intro": "这里提供按任务组织的入口，不复制完整命令合同。Agent 调用应保留 JSON 输出，完整参数以原始合同为准。"
       },
-      troubleshooting: {
-        title: "先定位现象，不连续叠加修复",
-        intro:
-          "找到与当前现象匹配的一项，执行最短恢复路径，再验证一次后决定是否继续。",
-      },
+      "troubleshooting": {
+        "title": "先定位现象，不连续叠加修复",
+        "intro": "找到与当前现象匹配的一项，执行最短恢复路径，再验证一次后决定是否继续。"
+      }
     },
-    installSteps: [
+    "installSteps": [
       {
-        title: "安装 CoreStudio",
-        body: "尚未安装时，从 GitHub 下载最新签名 macOS 版本。安装集成本身不要求打开窗口；需要连接项目时再启动 CoreStudio 并开启 Agent Bridge，目标项目不需要预先打开桌面标签。",
+        "title": "安装 CoreStudio",
+        "body": "尚未安装时，从 GitHub 下载最新签名 macOS 版本。安装集成本身不要求打开窗口；需要连接项目时再启动 CoreStudio 并开启 Agent Bridge，目标项目不需要预先打开桌面标签。"
       },
       {
-        title: "无需操作窗口即可安装",
-        body: "有本地命令能力时运行应用包内 setup.sh，不需要 Computer Use 或运行中的 Bridge。只有浏览器能力时，请用户执行一次命令；设置中的安装按钮是可选入口。",
+        "title": "安装或更新一次",
+        "body": "在应用设置的「Agent 集成」中安装，或执行下方随包命令。装好后可复制 Skill 路径和 MCP 配置。"
       },
       {
-        title: "安装所选宿主",
-        body: "执行下方对应宿主的命令，或使用设置中的安装、更新或修复按钮。两种入口使用同一安装服务，准备宿主 Skill 和共享 CLI。",
-      },
-      {
-        title: "新建 Agent 对话",
-        body: "已经打开的对话可能不会重新扫描刚安装的 Skill。首次使用前请新建一个本地对话。",
-      },
+        "title": "新建 Agent 对话",
+        "body": "已经打开的对话可能不会重新扫描刚安装的 Skill。首次使用前请新建一个本地对话。"
+      }
     ],
-    verify: {
-      installTitle: "1. 安装完整性",
-      installBody:
-        "这个命令不要求当前已经打开项目，也不要求 Local Bridge 可达。",
-      installCommand: "corestudio --version --json",
-      connectionTitle: "2. 本地连接",
-      connectionBody:
-        "打开 CoreStudio 后再运行。它只报告 Bridge 状态，不修改项目数据；认领 Board 后，项目命令使用任务 session 绑定。",
-      connectionCommand: "corestudio read status --json",
+    "verify": {
+      "installTitle": "1. 安装完整性",
+      "installBody": "这个命令不要求当前已经打开项目，也不要求 Local Bridge 可达。",
+      "installCommand": "corestudio --version --json",
+      "connectionTitle": "2. 本地连接",
+      "connectionBody": "打开 CoreStudio 后再运行。它只报告 Bridge 状态，不修改项目数据；认领 Board 后，项目命令使用任务 session 绑定。",
+      "connectionCommand": "corestudio read status --json"
     },
-    prompts: {
-      codex:
-        "打开我选择的 CoreStudio 项目，把当前任务绑定到它的 Agent Board，读取画布与选区，并告诉我可以继续做什么。",
-      cursor:
-        "连接当前 CoreStudio 项目，读取画布与选区，并告诉我当前可以继续做什么。",
-      "claude-code":
-        "连接当前 CoreStudio 项目，读取画布与选区，并告诉我当前可以继续做什么。",
+    "labels": {
+      "copy": "复制",
+      "copied": "已复制",
+      "source": "查看原始文档",
+      "fullContract": "打开完整 CLI 合同",
+      "release": "下载最新版本",
+      "prerequisites": "开始之前",
+      "evidence": "安装产物",
+      "pageStatus": "仅提供指南，未检测本机状态",
+      "doNot": "不要这样做",
+      "action": "恢复方式",
+      "verify": "验证"
     },
-    hostNotes: {
-      codex:
-        "Skill 会为 Codex 建立并复用仅随当前进程存活的 Agent session；认领 Board 后，此任务独立绑定该项目，不受桌面标签影响。",
-      cursor:
-        "Cursor 在写入、生成或画布认领前建立仅随当前 CoreStudio 进程存活的 Agent session，这个流程由 Skill 处理。",
-      "claude-code":
-        "Claude Code 在写入、生成或画布认领前建立仅随当前 CoreStudio 进程存活的 Agent session，这个流程由 Skill 处理。",
-    },
-    labels: {
-      copy: "复制",
-      copied: "已复制",
-      source: "查看原始文档",
-      fullContract: "打开完整 CLI 合同",
-      release: "下载最新版本",
-      prerequisites: "开始之前",
-      evidence: "安装产物",
-      supported: "支持的本地宿主",
-      pageStatus: "仅提供指南，未检测本机状态",
-      doNot: "不要这样做",
-      action: "恢复方式",
-      verify: "验证",
-    },
-    noScript:
-      "JavaScript 已关闭。共用安装流程仍然完整可读，但宿主切换和复制按钮不可用。",
-  },
+    "noScript": "可直接复制页面中的命令。",
+    "prompt": "连接我选择的 CoreStudio 项目，读取画布与选区。"
+  }
 };
-
 const CLI_TASKS = {
   status: {
     command: "corestudio read status --json",
@@ -495,10 +291,10 @@ const CLI_TASKS = {
 const TROUBLESHOOTING = {
   "browser-tools-missing": {
     "zh-CN": {
-      diagnosis: "已安装 Skill，但任务没有浏览器工具或千问仍在等待扩展连接。",
+      diagnosis: "已安装 Skill，但任务没有可用的浏览器工具。",
       actions: [
         "先确认是本地任务；安装或更改连接器后新建任务加载工具。",
-        "按当前宿主的准备步骤检查浏览器能力。千问分别检查客户端开关、实际 Chrome 配置中的 QwenWork 扩展、目标标签页的“已连接”状态。",
+        "检查当前任务是否能读取实际 Board 页面。",
         "无法使用浏览器工具时，从原 Agent Board 复制完整连接指令到目标本地任务；复制后保留原页，不刷新。",
       ],
       doNot: [
@@ -510,10 +306,10 @@ const TROUBLESHOOTING = {
     },
     en: {
       diagnosis:
-        "The Skill is installed, but browser tools are missing or QwenWork is waiting for its extension.",
+        "The Skill is installed, but browser tools are missing.",
       actions: [
         "Use a local task; start a new task after installing the Skill or changing connectors.",
-        "Follow the selected host’s setup. For QwenWork, check the client switch, the official extension in the actual Chrome profile, and the target tab’s Connected state separately.",
+        "Check whether the current task can read the live Board page.",
         "Without browser tools, copy the complete connection instructions from the original Board into the local task; keep that page open without refreshing.",
       ],
       doNot: [
@@ -526,10 +322,10 @@ const TROUBLESHOOTING = {
   },
   "local-task-required": {
     "zh-CN": {
-      diagnosis: "宿主找不到本机文件，或豆包安装提示默认技能目录未初始化。",
+      diagnosis: "当前任务无法访问本机文件。",
       actions: [
-        "使用当前 Mac 的本地任务；豆包先登录并运行一次“本地电脑”任务，让宿主建立默认技能目录。",
-        "回 CoreStudio 选择对应宿主安装，再新建任务加载 Skill；设置中没有该宿主时先安装包含此支持的应用版本。",
+        "使用当前 Mac 上可以执行命令或连接 stdio MCP 的本地任务。",
+        "在 CoreStudio 安装通用集成，复制 Skill 路径或 MCP 配置到客户端。",
       ],
       doNot: [
         "不要猜测其他账号、云端或自定义 workspace 的目录。",
@@ -540,10 +336,10 @@ const TROUBLESHOOTING = {
     },
     en: {
       diagnosis:
-        "The host cannot access local files, or DoubaoWork’s default Skill directory is uninitialized.",
+        "The current task cannot access local files.",
       actions: [
-        "Use a local task on this Mac. In DoubaoWork, sign in and run a Local Computer task once to initialize its default Skill directory.",
-        "Install the selected host in CoreStudio and start a fresh task. If the host option is missing, install an app version that includes it.",
+        "Use a task with local command or stdio MCP access on this Mac.",
+        "Install the shared integration and copy the Skill path or MCP configuration from Settings.",
       ],
       doNot: [
         "Do not invent account, cloud, or custom workspace paths.",
@@ -670,7 +466,7 @@ const TROUBLESHOOTING = {
       diagnosis:
         "The managed Skill, CLI wrapper, or integration contract is missing or out of date.",
       actions: [
-        "Open Application Settings → Agent integration and use Update or Repair for this host.",
+        "Open Application Settings → Agent integration and use Update or Repair for local agents.",
       ],
       doNot: [
         "Do not overwrite a user-modified Skill without reviewing the conflict shown by CoreStudio.",
@@ -680,7 +476,7 @@ const TROUBLESHOOTING = {
     },
     "zh-CN": {
       diagnosis: "受管 Skill、CLI 包装器或集成合同缺失或过期。",
-      actions: ["打开“应用设置 → Agent 集成”，对当前宿主执行更新或修复。"],
+      actions: ["打开“应用设置 → Agent 集成”，执行更新或修复。"],
       doNot: ["CoreStudio 提示 Skill 被用户修改时，不要直接覆盖冲突。"],
       verification: "corestudio --version --json 报告当前集成合同。",
     },
@@ -730,9 +526,9 @@ const TROUBLESHOOTING = {
   "generation-not-authorized": {
     en: {
       diagnosis:
-        "CoreStudio image generation is either not authorized for this host or no current provider is configured.",
+        "CoreStudio image generation is either not authorized for local agents or no current provider is configured.",
       actions: [
-        "Review this host in Agent integration settings and configure the image service separately if needed.",
+        "Review local agents in Agent integration settings and configure the image service separately if needed.",
       ],
       doNot: [
         "Do not pass provider, model, API key, or base URL through the CLI.",
@@ -742,9 +538,9 @@ const TROUBLESHOOTING = {
     },
     "zh-CN": {
       diagnosis:
-        "当前宿主未获 CoreStudio 图片生成授权，或没有配置可用的当前服务。",
+        "本地 Agent未获 CoreStudio 图片生成授权，或没有配置可用的当前服务。",
       actions: [
-        "在 Agent 集成设置中检查当前宿主权限；需要时另行配置图片服务。",
+        "在 Agent 集成设置中检查本地 Agent权限；需要时另行配置图片服务。",
       ],
       doNot: ["不要通过 CLI 传入 provider、model、API Key 或 Base URL。"],
       verification:
@@ -755,43 +551,17 @@ const TROUBLESHOOTING = {
 
 const normalizeLocale = (locale) => (LOCALES.includes(locale) ? locale : "en");
 
-export const normalizeHost = (host) =>
-  SUPPORTED_HOSTS.includes(host) ? host : "codex";
-
-export const getLocalizedContent = (locale = "en") =>
-  CONTENT[normalizeLocale(locale)];
-
-export const getHostContent = ({ host = "codex", locale = "en" } = {}) => {
-  const normalizedHost = normalizeHost(host);
-  const content = getLocalizedContent(locale);
-  return {
-    ...HOSTS[normalizedHost],
-    id: normalizedHost,
-    installCommand: INSTALL_COMMAND.replace(/codex$/, normalizedHost),
-    name: normalizeLocale(locale) === "en"
-      ? ({qwenwork: "QwenWork China", doubaowork: "DoubaoWork"}[normalizedHost] ?? HOSTS[normalizedHost].name)
-      : HOSTS[normalizedHost].name,
-    prompt:
-      content.hostSetup[normalizedHost]?.prompt ??
-      content.prompts[normalizedHost],
-    note:
-      content.hostSetup[normalizedHost]?.browser ??
-      content.hostNotes[normalizedHost],
-    setup: content.hostSetup[normalizedHost] ?? null,
-  };
-};
+export const getLocalizedContent = (locale = "en") => ({...CONTENT[normalizeLocale(locale)], revision:CONTENT_REVISION,sourceUrl:SOURCE_URL,cliContractUrl:CLI_CONTRACT_URL,architectureUrl:ARCHITECTURE_URL,releaseUrl:RELEASE_URL,sharedCliPath:SHARED_CLI_PATH});
 
 export const getIntegrationGuide = ({
-  host = "codex",
   locale = "en",
   stage = "overview",
 } = {}) => {
   const normalizedLocale = normalizeLocale(locale);
   const content = getLocalizedContent(normalizedLocale);
-  const selectedHost = getHostContent({ host, locale: normalizedLocale });
   const stages = ["overview", "install", "verify", "first-use"];
   const normalizedStage = stages.includes(stage) ? stage : "overview";
-  const pageUrl = `${SITE_BASE}${content.sitePath}?host=${selectedHost.id}#${normalizedStage}`;
+  const pageUrl = `${SITE_BASE}${content.sitePath}#${normalizedStage}`;
 
   const warnings =
     normalizedLocale === "zh-CN"
@@ -806,29 +576,26 @@ export const getIntegrationGuide = ({
 
   return {
     status: "instructions-only",
-    host: selectedHost.id,
-    hostName: selectedHost.name,
     locale: normalizedLocale,
     stage: normalizedStage,
     title: content.hero.title,
     summary: content.hero.intro,
     prerequisites:
       normalizedLocale === "zh-CN"
-        ? ["macOS 上已安装 CoreStudio", `使用 ${selectedHost.name} 本地 Agent`]
+        ? ["macOS 上已安装 CoreStudio", "可以执行本地命令或连接 stdio MCP"]
         : [
             "CoreStudio is installed on macOS",
-            `You use the local ${selectedHost.name} Agent`,
+            "Local CLI or stdio MCP access",
           ],
     steps: content.installSteps,
-    installCommand: selectedHost.installCommand,
+    installCommand: INSTALL_COMMAND,
     installNotes: INSTALL_NOTES[normalizedLocale],
-    hostSetup: selectedHost.setup,
     artifacts: [
-      { type: "skill", path: selectedHost.skillPath },
+      { type: "skill", path: content.facts.skill.value },
       { type: "cli", path: SHARED_CLI_PATH },
     ],
     warnings,
-    firstPrompt: selectedHost.prompt,
+    firstPrompt: content.prompt,
     pageUrl,
     sourceUrl: content.sourceUrl,
     contentRevision: CONTENT_REVISION,
@@ -837,11 +604,9 @@ export const getIntegrationGuide = ({
 
 export const getCliExample = ({
   task = "status",
-  host = "codex",
   locale = "en",
 } = {}) => {
   const normalizedLocale = normalizeLocale(locale);
-  const selectedHost = getHostContent({ host, locale: normalizedLocale });
   const example = CLI_TASKS[task];
   if (!example) {
     throw new TypeError(`Unsupported CLI task: ${task}`);
@@ -849,13 +614,12 @@ export const getCliExample = ({
 
   return {
     task,
-    host: selectedHost.id,
     command: example.command,
     purpose: example.purpose[normalizedLocale],
     requiresCoreStudioRunning: example.requiresCoreStudioRunning,
     requiresOpenProject: example.requiresOpenProject,
     requiresAgentSession:
-      example.requiresAgentSession && selectedHost.requiresAgentSession,
+      example.requiresAgentSession,
     safetyNotes:
       normalizedLocale === "zh-CN"
         ? [
@@ -874,22 +638,18 @@ export const getCliExample = ({
 };
 
 export const getTroubleshootingGuide = ({
-  host = "codex",
   symptom,
   locale = "en",
 } = {}) => {
   const normalizedLocale = normalizeLocale(locale);
-  const selectedHost = getHostContent({ host, locale: normalizedLocale });
   const guide = TROUBLESHOOTING[symptom]?.[normalizedLocale];
   if (!guide) {
     throw new TypeError(`Unsupported symptom: ${symptom}`);
   }
 
   return {
-    host: selectedHost.id,
     symptom,
     ...guide,
-    hostSetup: selectedHost.setup,
     sourceUrl: SOURCE_URL,
     contentRevision: CONTENT_REVISION,
   };

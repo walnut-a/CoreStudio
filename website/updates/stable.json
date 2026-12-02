@@ -1,26 +1,26 @@
 {
   "schemaVersion": 1,
   "channel": "stable",
-  "version": "1.1.64",
-  "publishedAt": "2026-12-02T18:36:51Z",
+  "version": "1.1.65",
+  "publishedAt": "2026-12-02T19:33:18Z",
   "minimumSystemVersion": "13.0",
   "downloadPageURL": "https://getcorestudio.com/",
-  "releaseNotesURL": "https://github.com/walnut-a/CoreStudio/releases/tag/v1.1.64",
+  "releaseNotesURL": "https://github.com/walnut-a/CoreStudio/releases/tag/v1.1.65",
   "asset": {
-    "url": "https://github.com/walnut-a/CoreStudio/releases/download/v1.1.64/CoreStudio-1.1.64-arm64.dmg",
-    "size": 136750813,
-    "sha256": "f60d8e822cae67cd0204697b8c5ad350fdc733df02a8e62e49050a0874d5419a"
+    "url": "https://github.com/walnut-a/CoreStudio/releases/download/v1.1.65/CoreStudio-1.1.65-arm64.dmg",
+    "size": 137010323,
+    "sha256": "62ddaa17a4a4230ae2b15d84620757f30a9c88abb115ebd9f72baf74e3067f47"
   },
   "summary": {
     "zh-CN": [
-      "Agent 可用画布原图创建引线讲解图和多图对比板",
-      "支持读取 PNG 预览、原地修订和单步撤销，修复 Agent 选区读取",
-      "从桌面菜单导出高清 PNG 或 SVG，按 Frame 命名并自动隐藏边框"
+      "设置中一次安装通用 Agent Skill 和 CLI，多个客户端共享同一份指南",
+      "CLI 内置本地 MCP，可读取画布和原图、写入讲解图并查看 PNG 预览",
+      "旧版迁移保留用户修改，付费生图授权可在设置中重新开启"
     ],
     "en": [
-      "Create annotated diagrams and comparison boards from original canvas images with an agent",
-      "Preview diagrams as PNG, revise them in place and undo a revision in one step, with corrected Agent Board selection reads",
-      "Export high-resolution PNG or SVG from the desktop menu with frame-based filenames and hidden frame borders"
+      "Install one shared Agent Skill and CLI from Settings for use across clients",
+      "Use the built-in local MCP server to read the board and original images, write diagrams, and preview them as PNG",
+      "Migration preserves edited Skills. Re-enable paid image generation in Settings if needed"
     ]
   }
 }

@@ -15,7 +15,6 @@ import {
   shouldRotateWithDiscreteAngle,
   isArrowKey,
   KEYS,
-  APP_NAME,
   CURSOR_TYPE,
   DEFAULT_STROKE_STREAMLINE,
   DEFAULT_STROKE_STREAMLINE_PRECISE,
@@ -98,6 +97,7 @@ import {
   getObservedAppState,
   getCommonBounds,
   bindOrUnbindBindingElements,
+  getElbowDragEnclosingIds,
   getHoveredElementForBinding,
   isBindingEnabled,
   updateBoundElements,
@@ -3910,16 +3910,7 @@ class App extends React.Component<AppProps, AppState> {
       this.resizeObserver?.observe(this.excalidrawContainerRef.current);
     }
 
-    const searchParams = new URLSearchParams(
-      this.ownerWindow.location.search.slice(1),
-    );
-
-    if (searchParams.has("web-share-target")) {
-      // Obtain a file that was shared via the Web Share Target API.
-      this.restoreFileFromShare();
-    } else {
-      this.updateDOMRect(this.initializeScene);
-    }
+    this.updateDOMRect(this.initializeScene);
 
     // note that this check seems to always pass in localhost
     if (isBrave() && !isMeasureTextSupported()) {
@@ -3979,6 +3970,7 @@ class App extends React.Component<AppProps, AppState> {
     this.imageCache.clear();
     this.resizeObserver?.disconnect();
     this.unmounted = true;
+    this.text.destroy();
     this.viewport.destroy();
     this.removeEventListeners();
     this.library.destroy();
@@ -4935,27 +4927,6 @@ class App extends React.Component<AppProps, AppState> {
     });
   }
 
-  restoreFileFromShare = async () => {
-    try {
-      const webShareTargetCache = await caches.open("web-share-target");
-
-      const response = await webShareTargetCache.match("shared-file");
-      if (response) {
-        const blob = await response.blob();
-        const file = new File([blob], blob.name || "", { type: blob.type });
-        this.loadFileToCanvas(file, null);
-        await webShareTargetCache.delete("shared-file");
-        this.ownerWindow.history.replaceState(
-          null,
-          APP_NAME,
-          this.ownerWindow.location.pathname,
-        );
-      }
-    } catch (error: any) {
-      this.setState({ errorMessage: error.message });
-    }
-  };
-
   /**
    * adds supplied files to existing files in the appState.
    * NOTE if file already exists in editor state, the file data is not updated
@@ -5241,8 +5212,16 @@ class App extends React.Component<AppProps, AppState> {
         }
 
         // Shape switching
-        if (event.key === KEYS.ESCAPE) {
+        if (
+          (event.key === KEYS.ESCAPE || event.key === KEYS.ENTER) &&
+          editorJotaiStore.get(convertElementTypePopupAtom)
+        ) {
+          // only close the popup — don't fall through to deselecting (Esc)
+          // or entering text/line editing (Enter)
+          event.preventDefault();
           this.updateEditorAtom(convertElementTypePopupAtom, null);
+          this.focusContainer();
+          return;
         } else if (
           event.key === KEYS.TAB &&
           (this.ownerDocument.activeElement ===
@@ -5356,9 +5335,18 @@ class App extends React.Component<AppProps, AppState> {
           return;
         } else if (getFeatureFlag("COMPLEX_BINDINGS")) {
           this.handleSkipBindMode();
-        } else {
+        } else if (!event.repeat) {
+          // Alt changes how the point being placed or dragged binds, so re-run
+          // it now instead of on the next pointer move. Auto-repeats change
+          // nothing.
           maybeHandleArrowPointlikeDrag({ app: this, event });
         }
+      }
+
+      // Shift locks the angle of the point being placed or dragged, so
+      // re-run it now instead of on the next pointer move
+      if (event.key === KEYS.SHIFT && !event.repeat) {
+        maybeHandleArrowPointlikeDrag({ app: this, event });
       }
 
       if (this.actionManager.handleKeyDown(event)) {
@@ -5697,7 +5685,6 @@ class App extends React.Component<AppProps, AppState> {
 
     if (event.key === KEYS.ALT) {
       this.bucketFill.closeTemporaryEyeDropper();
-      maybeHandleArrowPointlikeDrag({ app: this, event });
     }
 
     if (
@@ -5747,7 +5734,15 @@ class App extends React.Component<AppProps, AppState> {
 
         this.textTool.refresh(event);
       }
-
+    }
+    // Releasing Alt, Shift or Ctrl changes how the point being placed or
+    // dragged binds, so re-run it now instead of on the next pointer move.
+    // Once, after binding is re-enabled above.
+    if (
+      event.key === KEYS.ALT ||
+      event.key === KEYS.SHIFT ||
+      !event[KEYS.CTRL_OR_CMD]
+    ) {
       maybeHandleArrowPointlikeDrag({ app: this, event });
     }
     if (isArrowKey(event.key)) {
@@ -7070,16 +7065,25 @@ class App extends React.Component<AppProps, AppState> {
           this.state.zoom,
         );
         if (hoveredElement) {
+          // An elbow arrow started here with Alt held binds inside, where
+          // there are no midpoints to snap to
+          const inside =
+            arrow.elbowed &&
+            event.altKey &&
+            isPointInElement(globalPoint, hoveredElement, elementsMap);
           this.setState({
             suggestedBinding: {
               element: hoveredElement,
-              midPoint: getSnapOutlineMidPoint(
-                globalPoint,
-                hoveredElement,
-                elementsMap,
-                this.state.zoom,
-                arrow,
-              ),
+              inside,
+              midPoint: inside
+                ? undefined
+                : getSnapOutlineMidPoint(
+                    globalPoint,
+                    hoveredElement,
+                    elementsMap,
+                    this.state.zoom,
+                    arrow,
+                  ),
             },
           });
         } else if (this.state.suggestedBinding) {
@@ -7266,6 +7270,13 @@ class App extends React.Component<AppProps, AppState> {
       this.text.isHittingTextAutoResizeHandle(selectedElements, scenePointer)
     ) {
       this.cursor.set(CURSOR_TYPE.POINTER);
+      return;
+    }
+
+    const editedTextResizeHandle =
+      this.text.getEditedTextResizeHandleAt(scenePointer);
+    if (editedTextResizeHandle) {
+      this.cursor.set(getCursorForResizingElement(editedTextResizeHandle));
       return;
     }
 
@@ -8780,6 +8791,21 @@ class App extends React.Component<AppProps, AppState> {
         );
       }
 
+      const elbowDragEnclosingIds = isElbowArrow(element)
+        ? getElbowDragEnclosingIds(
+            pointFrom<GlobalPoint>(gridX, gridY),
+            element.startBinding,
+            this.scene.getNonDeletedElements(),
+            elementsMap,
+            this.state.zoom,
+          )
+        : null;
+
+      // An elbow arrow's start bound inside (Alt held, or started inside an
+      // enclosing element) has no midpoints to snap to
+      const startsInside =
+        isElbowArrow(element) && element.startBinding?.mode === "inside";
+
       // NOTE: We need the flushSync here for the
       // delayed bind mode change to see the right state
       // (specifically the `newElement`)
@@ -8805,6 +8831,7 @@ class App extends React.Component<AppProps, AppState> {
                   pointerDownState.origin.x,
                   pointerDownState.origin.y,
                 ),
+                elbowDragEnclosingIds,
               },
             };
           }
@@ -8821,13 +8848,16 @@ class App extends React.Component<AppProps, AppState> {
               boundElement && isBindingElement(element)
                 ? {
                     element: boundElement,
-                    midPoint: getSnapOutlineMidPoint(
-                      point,
-                      boundElement,
-                      elementsMap,
-                      this.state.zoom,
-                      element,
-                    ),
+                    inside: startsInside,
+                    midPoint: startsInside
+                      ? undefined
+                      : getSnapOutlineMidPoint(
+                          point,
+                          boundElement,
+                          elementsMap,
+                          this.state.zoom,
+                          element,
+                        ),
                   }
                 : null,
             selectedElementIds: nextSelectedElementIds,

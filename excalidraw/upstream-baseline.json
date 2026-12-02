@@ -1,8 +1,8 @@
 {
   "repository": "https://github.com/excalidraw/excalidraw.git",
   "managedRoot": "excalidraw",
-  "currentSha": "82d5847e57dcb6fb5982833ea9ec2137fe0b2bd5",
-  "targetSha": "82d5847e57dcb6fb5982833ea9ec2137fe0b2bd5",
+  "currentSha": "4a12effe9a774816dcdaf2cd9d40adf3c246c9b5",
+  "targetSha": "4a12effe9a774816dcdaf2cd9d40adf3c246c9b5",
   "ownedPaths": [
     "apps/image-board-desktop"
   ],
@@ -277,6 +277,7 @@
       "supportPaths": [
         "package.json",
         "packages/excalidraw/package.json",
+        "packages/excalidraw/tests/interactivity.test.tsx",
         "packages/excalidraw/vite-env.d.ts",
         "setupTests.ts",
         "tsconfig.json",

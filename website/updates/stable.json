@@ -1,26 +1,26 @@
 {
   "schemaVersion": 1,
   "channel": "stable",
-  "version": "1.1.62",
-  "publishedAt": "2026-11-27T16:04:26Z",
+  "version": "1.1.63",
+  "publishedAt": "2026-12-02T12:58:41Z",
   "minimumSystemVersion": "13.0",
   "downloadPageURL": "https://getcorestudio.com/",
-  "releaseNotesURL": "https://github.com/walnut-a/CoreStudio/releases/tag/v1.1.62",
+  "releaseNotesURL": "https://github.com/walnut-a/CoreStudio/releases/tag/v1.1.63",
   "asset": {
-    "url": "https://github.com/walnut-a/CoreStudio/releases/download/v1.1.62/CoreStudio-1.1.62-arm64.dmg",
-    "size": 136657404,
-    "sha256": "78d0b5c5cf5065568f61c4bb9f34c7d383195e0829bcbec81b81463ec31847c3"
+    "url": "https://github.com/walnut-a/CoreStudio/releases/download/v1.1.63/CoreStudio-1.1.63-arm64.dmg",
+    "size": 136661351,
+    "sha256": "03a3e72f84b9cddbee1fd7b2c65d5357b41f36e8694ebcb945014edddc52e390"
   },
   "summary": {
     "zh-CN": [
-      "改进画布放大时的原图加载，修复生成面板遮挡底部提示",
-      "保留已配置的模型密钥，修复并发保存设置时丢失修改的问题",
-      "支持取消 Gemini 图片请求，加强桌面窗口与本地协作请求的访问校验"
+      "更新图片模型目录，迁移失效预置，OpenAI 默认改用 GPT Image 2.6 Flare",
+      "新增 ZenMux Kling Image 4.0、Seedream 5.5 和 fal Ideogram 4.6 文生图",
+      "修复桌面与构建依赖的高危安全告警"
     ],
     "en": [
-      "Improve original image loading on zoom and keep canvas hints clear of the generation panel",
-      "Preserve saved API keys and prevent concurrent settings updates from overwriting changes",
-      "Support cancellation of Gemini image requests and strengthen access checks for desktop windows and local collaboration"
+      "Refresh image presets and migrate retired OpenAI defaults to GPT Image 2.6 Flare",
+      "Add ZenMux Kling Image 4.0, Seedream 5.5 and fal Ideogram 4.6 text-to-image",
+      "Update desktop and build dependencies to address high-severity security advisories"
     ]
   }
 }

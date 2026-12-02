@@ -1267,3 +1267,11 @@ sha256: c9f4565fee75fb87de2c5672ff6efb7c5fa22585b4ffaf59ac2f145f3e4fc673
 模型目录更新至 revision 7。清理或替换 15 个失效预置，OpenAI 默认模型迁移到 GPT Image 2.6 Flare。新增 ZenMux Kling Image 4.0、Seedream 5.5 和 fal Ideogram 4.6 文生图。完整目录有 62 项，1.1.61–1.1.62 用户可通过设置页取得含 59 项的兼容清单。
 
 更新桌面和测试依赖，修复发布前审计发现的 high 与 critical 告警。三个新预置依据官方接口及客户端请求、响应测试验收，未发起付费生图。支持 Apple Silicon Mac，最低系统版本为 macOS 13。
+
+### 1.1.63 发布验收
+
+- [源码 PR #179](https://github.com/walnut-a/CoreStudio/pull/179) 已合入主线。标签 `v1.1.63` 指向 `d69fd506132da1152e0ab569cbb75bc44294766d`，该提交与构建提交 `bfb39257c8d938d23493165df9840b6a49c998ec` 的 Git 文件树完全一致。
+- [主线 CI](https://github.com/walnut-a/CoreStudio/actions/runs/46886181367) 通过冻结安装、类型检查、桌面及 Agent 回归、构建、路径与密钥检查、包体预算。签名包中的 137 份 JS、CSS、HTML 与构建输出一致。23 个接入源文件以及中英文官网接入内容通过在线核验。
+- Apple 公证 `21933904-951a-483f-b95e-981cb6c9ae30` 已获 Accepted，App 与 DMG 票据和 Gatekeeper 均通过，DMG 完整性有效。隔离正式模式、QA 模式和多宿主 Agent 安装冒烟通过，临时进程已退出。
+- [公开 Release](https://github.com/walnut-a/CoreStudio/releases/tag/v1.1.63) 于 2026-12-02 20:58（北京时间）发布。DMG 为 136661351 字节，SHA-256 为 `03a3e72f84b9cddbee1fd7b2c65d5357b41f36e8694ebcb945014edddc52e390`，公开下载与本地公证包逐字节一致。
+- 模型目录已发布到 [a1a79dc](https://github.com/walnut-a/CoreStudio-Model-Catalog/commit/a1a79dc)，新旧客户端对应的两个 revision 7 入口均通过公开下载校验。

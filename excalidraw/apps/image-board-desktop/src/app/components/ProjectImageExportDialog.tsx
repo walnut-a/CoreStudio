@@ -46,7 +46,10 @@ export default function ProjectImageExportDialog({
     { exportingFrame },
   ) => {
     try {
-      const trigger = document.activeElement;
+      // The native export button disables itself while its promise is pending.
+      const modal = app.ownerDocument
+        .querySelector(".ImageExportModal__preview")
+        ?.closest<HTMLElement>(".Modal__content");
       const state = app.state;
       const files = await prepareFiles(selected, app.api.getFiles());
       if (type !== "png" && type !== "svg") {
@@ -83,8 +86,7 @@ export default function ProjectImageExportDialog({
         embedScene: state.exportEmbedScene,
         bytes: new Uint8Array(await blob.arrayBuffer()),
       });
-      if (trigger instanceof HTMLElement && trigger.isConnected)
-        trigger.focus();
+      if (modal?.isConnected) modal.focus();
     } catch (error) {
       onClose();
       onError(error);

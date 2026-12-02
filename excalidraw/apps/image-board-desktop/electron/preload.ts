@@ -133,6 +133,8 @@ const desktopBridge: DesktopBridgeApi = {
   cancelGenerateImages: (generationJobId) =>
     ipcRenderer.invoke(IPC_CHANNELS.cancelGenerateImages, generationJobId),
   readClipboardImage: () => ipcRenderer.invoke(IPC_CHANNELS.readClipboardImage),
+  saveProjectImageExport: (input) =>
+    ipcRenderer.invoke(IPC_CHANNELS.saveProjectImageExport, input),
   writeProjectClipboard: (input) =>
     ipcRenderer.invoke(IPC_CHANNELS.writeProjectClipboard, input),
   loadLocaleSettings: () => ipcRenderer.invoke(IPC_CHANNELS.loadLocaleSettings),

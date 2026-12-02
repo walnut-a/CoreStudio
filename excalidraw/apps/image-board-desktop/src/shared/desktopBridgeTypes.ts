@@ -91,6 +91,7 @@ export const IPC_CHANNELS = {
   generateImages: "image-board:generate-images",
   cancelGenerateImages: "image-board:cancel-generate-images",
   readClipboardImage: "image-board:read-clipboard-image",
+  saveProjectImageExport: "image-board:save-project-image-export",
   writeProjectClipboard: "image-board:write-project-clipboard",
   loadLocaleSettings: "image-board:load-locale-settings",
   saveLocalePreference: "image-board:save-locale-preference",
@@ -599,6 +600,12 @@ export interface DesktopBridgeApi {
   generateImages(input: GenerateImagesInput): Promise<GenerationResponse>;
   cancelGenerateImages?(generationJobId: string): Promise<void>;
   readClipboardImage?(): Promise<ImportedImagePayload | null>;
+  saveProjectImageExport?(input: {
+    format: "png" | "svg";
+    name: string;
+    embedScene: boolean;
+    bytes: Uint8Array;
+  }): Promise<void>;
   writeProjectClipboard?(input: {
     projectPath: string;
     elements: readonly ProjectRoomSceneElement[];

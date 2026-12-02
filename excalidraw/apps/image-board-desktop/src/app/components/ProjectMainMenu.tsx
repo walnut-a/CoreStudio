@@ -1,3 +1,4 @@
+import { downloadIcon } from "@excalidraw/excalidraw/components/icons";
 import { MainMenu } from "@excalidraw/excalidraw/index";
 
 import { copy } from "../copy";
@@ -11,6 +12,7 @@ import "./ProjectMainMenu.css";
 
 interface ProjectMainMenuProps {
   currentProjectName: string;
+  onExportImage?: () => void;
   onSwitchProject: () => void;
   onCopyBoardAddress?: () => void;
   onCopyBoardLinkInstruction?: () => void;
@@ -21,6 +23,7 @@ interface ProjectMainMenuProps {
 
 export const ProjectMainMenu = ({
   currentProjectName,
+  onExportImage,
   onSwitchProject,
   onCopyBoardAddress,
   onCopyBoardLinkInstruction,
@@ -44,6 +47,11 @@ export const ProjectMainMenu = ({
       >
         {copy.menu.switchProject}
       </MainMenu.Item>
+      {canvasUtilityActionsVisible && onExportImage && (
+        <MainMenu.Item icon={downloadIcon} onSelect={onExportImage}>
+          {copy.menu.exportImage}
+        </MainMenu.Item>
+      )}
       {canvasUtilityActionsVisible && onCopyBoardAddress ? (
         <MainMenu.Item
           icon={copyIcon}

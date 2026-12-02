@@ -16,6 +16,7 @@ import { createExternalImageDecoder } from "./project/externalImageDecoder";
 import { createExternalImageIntakeRuntime } from "./project/externalImageIntakeRuntime";
 import { readRegisteredProjectAsset } from "./project/projectAssetAccess";
 import { createCachedRenditionPayload } from "./projectFs";
+import { writeBufferAtomic } from "./project/atomicProjectFile";
 import fs from "fs/promises";
 import { randomUUID } from "node:crypto";
 import path from "path";
@@ -3252,6 +3253,36 @@ const registerIpcHandlers = () => {
   ipcMain.handle(IPC_CHANNELS.readClipboardImage, async (event) => {
     requireProjectRendererSender(event.sender);
     return readClipboardImageFromSystem();
+  });
+
+  ipcMain.handle(IPC_CHANNELS.saveProjectImageExport, async (event, input) => {
+    const { projectPath } = requireProjectRendererSender(event.sender);
+    const { format, name, bytes, embedScene } = input;
+    if (
+      (format !== "png" && format !== "svg") ||
+      typeof name !== "string" ||
+      !(bytes instanceof Uint8Array) ||
+      !bytes.length
+    ) {
+      throw new Error("Invalid image export.");
+    }
+    const owner = getTargetWindow(BrowserWindow.fromWebContents(event.sender));
+    if (!owner) throw new Error("Project window is unavailable.");
+    const filename =
+      (path.basename(name).replace(/[\\/:*?"<>|]/g, "_") || "CoreStudio") +
+      (embedScene ? ".excalidraw" : "") +
+      "." +
+      format;
+    const result = await dialog.showSaveDialog(owner, {
+      defaultPath: path.join(
+        projectPath,
+        PROJECT_FILENAMES.exportsDir,
+        filename,
+      ),
+      filters: [{ name: format.toUpperCase(), extensions: [format] }],
+    });
+    if (!result.canceled && result.filePath)
+      await writeBufferAtomic(result.filePath, Buffer.from(bytes));
   });
 
   ipcMain.handle(IPC_CHANNELS.writeProjectClipboard, async (event, input) => {

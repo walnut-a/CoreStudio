@@ -1,0 +1,106 @@
+import {
+  DEFAULT_EXPORT_PADDING,
+  SVG_DOCUMENT_PREAMBLE,
+} from "@excalidraw/common";
+import {
+  useApp,
+  useExcalidrawActionManager,
+  useExcalidrawAppState,
+  useExcalidrawElements,
+} from "@excalidraw/excalidraw/components/App";
+import { ImageExportDialog } from "@excalidraw/excalidraw/components/ImageExportDialog";
+import { exportCanvas } from "@excalidraw/excalidraw/data";
+import { getFrameRenderingForExport } from "@excalidraw/excalidraw/data/exportFrameRendering";
+import {
+  exportScene,
+  getExportConfigFromAppState,
+} from "@excalidraw/excalidraw/scene/export";
+import type {
+  AppClassProperties,
+  BinaryFiles,
+} from "@excalidraw/excalidraw/types";
+import type { ExcalidrawElement } from "@excalidraw/element/types";
+import type { DesktopBridgeApi } from "../../shared/desktopBridgeTypes";
+
+export default function ProjectImageExportDialog({
+  prepareFiles,
+  save,
+  onError,
+}: {
+  prepareFiles: (
+    elements: readonly ExcalidrawElement[],
+    files: BinaryFiles,
+  ) => Promise<BinaryFiles>;
+  save: NonNullable<DesktopBridgeApi["saveProjectImageExport"]>;
+  onError: (error: unknown) => void;
+}) {
+  const app = useApp();
+  const appState = useExcalidrawAppState();
+  const elements = useExcalidrawElements();
+  const actionManager = useExcalidrawActionManager();
+  if (appState.openDialog?.name !== "imageExport") return null;
+  const onClose = () => app.api.updateScene({ appState: { openDialog: null } });
+  const onExport: AppClassProperties["onExportImage"] = async (
+    type,
+    selected,
+    { exportingFrame },
+  ) => {
+    try {
+      // The native export button disables itself while its promise is pending.
+      const modal = app.ownerDocument
+        .querySelector(".ImageExportModal__preview")
+        ?.closest<HTMLElement>(".Modal__content");
+      const state = app.state;
+      const files = await prepareFiles(selected, app.api.getFiles());
+      if (type !== "png" && type !== "svg") {
+        await exportCanvas(type, selected, state, files, {
+          exportingFrame,
+          renderEnvironment: app.renderEnvironment,
+        });
+        return;
+      }
+      const data = { elements: selected, appState: state, files };
+      const config = {
+        ...getExportConfigFromAppState({
+          ...state,
+          frameRendering: getFrameRenderingForExport(state.frameRendering),
+        }),
+        exportingFrame,
+        padding: DEFAULT_EXPORT_PADDING,
+        environment: app.renderEnvironment,
+        embedScene: state.exportEmbedScene,
+      };
+      const blob =
+        type === "png"
+          ? await exportScene({ type, data, config })
+          : new Blob(
+              [
+                SVG_DOCUMENT_PREAMBLE,
+                (await exportScene({ type, data, config })).outerHTML,
+              ],
+              { type: "image/svg+xml" },
+            );
+      await save({
+        format: type,
+        name: app.getName(),
+        embedScene: state.exportEmbedScene,
+        bytes: new Uint8Array(await blob.arrayBuffer()),
+      });
+      if (modal?.isConnected) modal.focus();
+    } catch (error) {
+      onClose();
+      onError(error);
+    }
+  };
+  return (
+    <ImageExportDialog
+      elements={elements}
+      appState={appState}
+      files={app.api.getFiles()}
+      actionManager={actionManager}
+      onExportImage={onExport}
+      onCloseRequest={onClose}
+      name={app.getName()}
+    />
+  );
+}

@@ -277,6 +277,10 @@ const LazyExcalidraw = lazy(async () => {
   return { default: Excalidraw };
 });
 
+const LazyProjectImageExportDialog = lazy(
+  () => import("./components/ProjectImageExportDialog"),
+);
+
 const LazyProjectMainMenu = lazy(async () => {
   const { ProjectMainMenu } = await import("./components/ProjectMainMenu");
   return { default: ProjectMainMenu };
@@ -3110,7 +3114,7 @@ const App = ({
                 onScrollChange={viewportChangeRendererActions.changeViewport}
                 onCopy={projectClipboardRendererActions.copyElements}
                 onCopyAsPng={
-                  projectClipboardRendererActions.preparePngExportFiles
+                  projectClipboardRendererActions.prepareImageExportFiles
                 }
                 onPaste={projectImageImportRendererActions.pasteClipboardImage}
                 onChange={handleCanvasSceneChange}
@@ -3169,7 +3173,30 @@ const App = ({
                   />
                 )}
               >
+                {!isAgentBrowserRoute && desktopBridge.saveProjectImageExport && (
+                  <Suspense fallback={null}>
+                    <LazyProjectImageExportDialog
+                      prepareFiles={
+                        projectClipboardRendererActions.prepareImageExportFiles
+                      }
+                      save={desktopBridge.saveProjectImageExport}
+                      onError={(error) =>
+                        projectNoticeRendererActions.show(
+                          formatProjectSaveError(error),
+                        )
+                      }
+                    />
+                  </Suspense>
+                )}
                 <LazyProjectMainMenu
+                  onExportImage={
+                    !isAgentBrowserRoute && desktopBridge.saveProjectImageExport
+                      ? () =>
+                          excalidrawAPIRef.current?.updateScene({
+                            appState: { openDialog: { name: "imageExport" } },
+                          })
+                      : undefined
+                  }
                   currentProjectName={currentProject.project.name}
                   canvasUtilityActionsVisible={!isAgentBrowserRoute}
                   onCopyBoardAddress={() => {

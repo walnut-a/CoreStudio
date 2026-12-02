@@ -134,3 +134,12 @@ corepack yarn check:desktop-secrets --source
 ### CoreStudio 外部图片接纳边界（2026-09-05）
 
 外部图片分类、稳定读取、沙箱解码、ledger、监听/退避和 UI 均在 `apps/image-board-desktop/`，通过自有资产事务与 Project Room 接入。普通目录正式原图读取是项目格式扩展；没有新增 Excalidraw packages 补丁或依赖。升级底座后应运行桌面回归及纯 Node 的 `test:agent-integration`，并核对真实桌面的批次撤销和原图/缓存展示。完整规则与验收记录见 [外部图片接纳需求](../spec/2026-09-05-corestudio-external-image-intake.md)。
+
+### 桌面图片导出与本地能力（2026-12-02）
+
+桌面项目菜单挂载上游 `ImageExportDialog`。对话框用画布现有文件预览，用户点击 PNG、SVG 或复制时，宿主按对话框最终给出的元素列表读取原图。原图只参与本次渲染。独立的桌面保存对话框默认指向项目的 `exports/`，沿用上游 Frame 裁切、背景、倍率和嵌入场景选项。通用画布的文件导出动作保持关闭，项目文件继续由 CoreStudio 管理。
+
+后续能力分别评估如下。
+
+- **原生 Mermaid 输入**。上游 `TTDDialog` 可以从本地依赖动态加载 Mermaid 解析器。桌面入口还需确定输入草稿的生命周期、插入位置和撤销行为，并在离线构建中验证按图型加载的资源。本轮沿用已有 CLI 写入入口。
+- **本地图形库**。上游支持导入库文件，但默认菜单同时提供浏览和发布到外部图形库。若开放本地导入，需要宿主提供本地持久化、过滤外链操作并验证重启恢复。暂缓开放，沿用现有 CSP。

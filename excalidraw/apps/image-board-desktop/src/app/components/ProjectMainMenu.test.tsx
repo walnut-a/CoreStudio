@@ -13,6 +13,7 @@ import type {
   DesktopCanvasPreferences,
 } from "../../shared/canvasInteractionSettings";
 
+import ProjectImageExportDialog from "./ProjectImageExportDialog";
 import { ProjectMainMenu } from "./ProjectMainMenu";
 import { bindCanvasPreferences } from "../canvasInteraction/canvasPreferences";
 
@@ -62,4 +63,49 @@ describe("项目菜单的输入设备偏好", () => {
     });
     dispose();
   });
+});
+
+it("桌面宿主提供图片导出入口", async () => {
+  let opened = false;
+  const view = await render(
+    <Excalidraw>
+      <ProjectMainMenu
+        currentProjectName="验收"
+        onSwitchProject={() => {}}
+        onExportImage={() => {
+          opened = true;
+        }}
+      />
+    </Excalidraw>,
+  );
+  toggleMenu(view.container);
+  fireEvent.click(view.getByRole("menuitem", { name: "导出图片…" }));
+  expect(opened).toBe(true);
+});
+
+it("菜单通过原生对话框状态打开导出，Escape 关闭后画布仍可使用", async () => {
+  const view = await render(
+    <Excalidraw UIOptions={{ canvasActions: { saveAsImage: false } }}>
+      <ProjectMainMenu
+        currentProjectName="验收"
+        onSwitchProject={() => {}}
+        onExportImage={() =>
+          window.h.app.api.updateScene({
+            appState: { openDialog: { name: "imageExport" } },
+          })
+        }
+      />
+      <ProjectImageExportDialog
+        prepareFiles={async (_, files) => files}
+        save={async () => {}}
+        onError={() => {}}
+      />
+    </Excalidraw>,
+  );
+  toggleMenu(view.container);
+  fireEvent.click(view.getByRole("menuitem", { name: "导出图片…" }));
+  const button = await view.findByRole("button", { name: /export to png/i });
+  fireEvent.keyDown(button, { key: "Escape" });
+  await waitFor(() => expect(window.h.state.openDialog).toBeNull());
+  expect(window.h.app.api.isDestroyed).toBe(false);
 });

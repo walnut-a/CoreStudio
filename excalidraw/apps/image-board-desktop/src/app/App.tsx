@@ -3177,18 +3177,20 @@ const App = ({
                 {imageExportOpen &&
                   !isAgentBrowserRoute &&
                   desktopBridge.saveProjectImageExport && (
-                    <LazyProjectImageExportDialog
-                      prepareFiles={
-                        projectClipboardRendererActions.prepareImageExportFiles
-                      }
-                      save={desktopBridge.saveProjectImageExport}
-                      onClose={() => setImageExportOpen(false)}
-                      onError={(error) =>
-                        projectNoticeRendererActions.show(
-                          formatProjectSaveError(error),
-                        )
-                      }
-                    />
+                    <Suspense fallback={null}>
+                      <LazyProjectImageExportDialog
+                        prepareFiles={
+                          projectClipboardRendererActions.prepareImageExportFiles
+                        }
+                        save={desktopBridge.saveProjectImageExport}
+                        onClose={() => setImageExportOpen(false)}
+                        onError={(error) =>
+                          projectNoticeRendererActions.show(
+                            formatProjectSaveError(error),
+                          )
+                        }
+                      />
+                    </Suspense>
                   )}
                 <LazyProjectMainMenu
                   onExportImage={

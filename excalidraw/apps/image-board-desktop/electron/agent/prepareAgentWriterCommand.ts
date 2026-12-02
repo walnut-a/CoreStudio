@@ -1,5 +1,5 @@
 import { handleAgentWriteCommand } from "../../src/app/agent/agentCommandWriteRuntime";
-import type { ParseMermaidDiagram } from "../../src/app/agent/agentDiagramCompiler";
+import type { ParseAgentDiagram } from "../../src/app/agent/agentDiagramCompiler";
 import type { DesktopProjectBundle } from "../../src/shared/desktopBridgeTypes";
 
 import type { LocalBridgeServerOptions } from "./localBridgeServer";
@@ -7,12 +7,12 @@ import type { LocalBridgeServerOptions } from "./localBridgeServer";
 export const createPrepareAgentWriterCommand =
   ({
     readProjectBundle,
-    parseMermaidDiagram,
+    parseDiagram,
   }: {
     readProjectBundle: (
       projectPath: string,
     ) => Promise<Omit<DesktopProjectBundle, "projectPath">>;
-    parseMermaidDiagram?: ParseMermaidDiagram;
+    parseDiagram?: ParseAgentDiagram;
   }): NonNullable<LocalBridgeServerOptions["prepareAgentWriterCommand"]> =>
   async ({ command, project, payload, context }) => {
     const bundle = await readProjectBundle(project.projectPath);
@@ -31,7 +31,7 @@ export const createPrepareAgentWriterCommand =
           ...bundle,
         },
         deps: {
-          ...(parseMermaidDiagram ? { parseMermaidDiagram } : {}),
+          ...(parseDiagram ? { parseDiagram } : {}),
         },
       },
     );

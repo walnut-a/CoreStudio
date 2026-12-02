@@ -52,6 +52,7 @@ import { createCanvasNavigationChangeTracker } from "./canvasNavigationChange";
 import { createDesktopProjectRoomTransport } from "./desktopProjectRoomTransport";
 import {
   createProjectRoomClientController,
+  shouldCaptureRoomChange,
   type ProjectRoomClientController,
 } from "./projectRoomClientController";
 import { createProjectRoomAssetRefreshRendererActions } from "./projectRoomAssetRefreshController";
@@ -2017,7 +2018,7 @@ const App = ({
               sharedSceneConfig,
             ),
             captureUpdate:
-              origin === "intake"
+              shouldCaptureRoomChange(origin)
                 ? CaptureUpdateAction.IMMEDIATELY
                 : CaptureUpdateAction.NEVER,
           });

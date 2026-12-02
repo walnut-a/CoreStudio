@@ -156,3 +156,69 @@ corestudio generate image \
 ## 宿主准备与验证边界
 
 按安装器附加的当前宿主说明选择浏览器入口；若附录指向参考文档，首次接入及宿主工具变化时先读取对应文档，不根据名称猜测内置浏览器。安装文件检查通过不代表宿主已登录、当前任务已加载 Skill 或目标标签页已连接。缺少工具时明确指出缺少哪一层，使用适用的原页面连接引用流程；不得把 HTTP 下载当成页面渲染证据。所有宿主的生图能力都以当前任务工具为准，Skill 安装不授予收费生成权限。
+
+<!-- diagram-guide:start -->
+
+## 讲解图写入与预览
+
+简单流程和时序图用 Mermaid。图文引线、对比板、矩阵、时间线和概念图用 skeleton。先用 read image-paths --selection 读取已登记的 fileId，替换示例中的占位符并保持原图比例。用 roughness: 0、1.5–2 像素线宽和无衬线字体，标题、正文和注释按层级排布，留出中文换行和引线空间。用 write diagram --format skeleton 写入，再用 read preview --diagram-id 检查 PNG。需要修正时，带同一 diagramId 和新的 requestId 执行 write diagram --replace。每一步沿用已认领项目的 --agent-session。
+
+#### 图文引线
+
+```json
+[
+  {"id":"product","type":"image","x":0,"y":0,"width":180,"height":180,"fileId":"<fileId>"},
+  {"type":"line","x":115,"y":65,"points":[[0,0],[90,-30],[135,-30]],"roughness":0},
+  {"type":"text","x":260,"y":18,"text":"快拆拨杆","fontFamily":2,"fontSize":24,"strokeColor":"#263238"},
+  {"type":"text","x":260,"y":60,"text":"推至止点后取出模块","fontFamily":2,"fontSize":16,"strokeColor":"#263238"}
+]
+```
+
+#### 方案对比
+
+```json
+[
+  {"id":"a","type":"rectangle","x":0,"y":0,"width":180,"height":76,"roughness":0,"strokeWidth":1.5,"backgroundColor":"#f4f6f5","label":{"text":"方案 A","fontFamily":2,"fontSize":18}},
+  {"id":"b","type":"rectangle","x":220,"y":0,"width":180,"height":76,"roughness":0,"strokeWidth":1.5,"backgroundColor":"#f4f6f5","label":{"text":"方案 B","fontFamily":2,"fontSize":18}},
+  {"type":"text","x":0,"y":100,"text":"卡扣固定","fontFamily":2,"fontSize":20,"strokeColor":"#263238"},
+  {"type":"text","x":220,"y":100,"text":"旋钮固定","fontFamily":2,"fontSize":20,"strokeColor":"#263238"}
+]
+```
+
+#### 2×2 矩阵
+
+```json
+[
+  {"type":"text","x":0,"y":0,"text":"成本 × 维护频率","fontFamily":2,"fontSize":28,"strokeColor":"#263238"},
+  {"id":"a","type":"rectangle","x":0,"y":60,"width":180,"height":76,"roughness":0,"strokeWidth":1.5,"backgroundColor":"#f4f6f5","label":{"text":"低成本／低频","fontFamily":2,"fontSize":18}},
+  {"id":"b","type":"rectangle","x":204,"y":60,"width":180,"height":76,"roughness":0,"strokeWidth":1.5,"backgroundColor":"#f4f6f5","label":{"text":"高成本／低频","fontFamily":2,"fontSize":18}},
+  {"id":"c","type":"rectangle","x":0,"y":156,"width":180,"height":76,"roughness":0,"strokeWidth":1.5,"backgroundColor":"#f4f6f5","label":{"text":"低成本／高频","fontFamily":2,"fontSize":18}},
+  {"id":"d","type":"rectangle","x":204,"y":156,"width":180,"height":76,"roughness":0,"strokeWidth":1.5,"backgroundColor":"#f4f6f5","label":{"text":"高成本／高频","fontFamily":2,"fontSize":18}}
+]
+```
+
+#### 时间线
+
+```json
+[
+  {"id":"a","type":"rectangle","x":0,"y":0,"width":180,"height":76,"roughness":0,"strokeWidth":1.5,"backgroundColor":"#f4f6f5","label":{"text":"需求确认","fontFamily":2,"fontSize":18}},
+  {"id":"b","type":"rectangle","x":250,"y":0,"width":180,"height":76,"roughness":0,"strokeWidth":1.5,"backgroundColor":"#f4f6f5","label":{"text":"试制","fontFamily":2,"fontSize":18}},
+  {"id":"c","type":"rectangle","x":500,"y":0,"width":180,"height":76,"roughness":0,"strokeWidth":1.5,"backgroundColor":"#f4f6f5","label":{"text":"验收","fontFamily":2,"fontSize":18}},
+  {"type":"arrow","x":180,"y":38,"width":70,"height":0,"start":{"id":"a"},"end":{"id":"b"},"roughness":0,"strokeWidth":1.5,"strokeColor":"#52716b"},
+  {"type":"arrow","x":430,"y":38,"width":70,"height":0,"start":{"id":"b"},"end":{"id":"c"},"roughness":0,"strokeWidth":1.5,"strokeColor":"#52716b"}
+]
+```
+
+#### 思维导图
+
+```json
+[
+  {"id":"root","type":"rectangle","x":0,"y":70,"width":180,"height":76,"roughness":0,"strokeWidth":1.5,"backgroundColor":"#f4f6f5","label":{"text":"设计验证","fontFamily":2,"fontSize":18}},
+  {"id":"fit","type":"rectangle","x":290,"y":0,"width":180,"height":76,"roughness":0,"strokeWidth":1.5,"backgroundColor":"#f4f6f5","label":{"text":"装配间隙","fontFamily":2,"fontSize":18}},
+  {"id":"life","type":"rectangle","x":290,"y":140,"width":180,"height":76,"roughness":0,"strokeWidth":1.5,"backgroundColor":"#f4f6f5","label":{"text":"使用寿命","fontFamily":2,"fontSize":18}},
+  {"type":"arrow","x":180,"y":100,"width":110,"height":-60,"start":{"id":"root"},"end":{"id":"fit"},"roughness":0,"strokeWidth":1.5,"strokeColor":"#52716b"},
+  {"type":"arrow","x":180,"y":110,"width":110,"height":60,"start":{"id":"root"},"end":{"id":"life"},"roughness":0,"strokeWidth":1.5,"strokeColor":"#52716b"}
+]
+```
+
+<!-- diagram-guide:end -->

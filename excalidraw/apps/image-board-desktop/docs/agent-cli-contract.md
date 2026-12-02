@@ -279,3 +279,11 @@ corestudio write image /absolute/path/to/result.png --source-type imported --req
 不带 `--visible` 的读取继续返回完整原始资产，语义不变。可见导出需要明确元素或当前选区，不支持 `--all`。应优先冻结选区中的 elementIds，避免下一次读取时选区变化。临时文件不进入项目，当前 CoreStudio 进程正常退出后清理；导出失败或旧客户端不支持时，禁止回退完整原图。
 
 `generate image --reference-element-ids <ids>` 使用同一可见参考图处理。若同时传 fileIds，必须与图片元素对应；只传 fileIds 时，唯一画布实例自动应用裁切，存在多个实例则要求指定元素；没有画布实例的原始资产仍可明确按 fileId 使用。无效裁切、失效元素、缺失资产会在请求模型前失败，不暴露隐藏原图区。生成记录中每张参考图只关联自身来源元素，模型参考数量限制按实际图片数计算。
+
+## 原生讲解图与 PNG 预览
+
+`write diagram --format skeleton --file diagram.json` 接受 UTF-8 JSON 数组或仅含 `elements` 的对象，上限为 256 KiB，转换前后均最多 500 个图元。允许 rectangle、ellipse、diamond、line、arrow、text、frame、freedraw 和 image。图片使用项目已登记的 fileId 及正数宽高。使用绑定的 label 和箭头 start/end 描述原生关系。
+
+`write diagram --replace <diagramId>` 适用于 Mermaid 和 skeleton。默认对齐旧图左上角，显式给出 anchor 可覆盖位置。同一次房间操作软删除旧图并加入新图。dry-run 返回 bounds、elementCount 和 replacedElementCount。未知图表返回 BAD_REQUEST，准备期间房间变化返回 WRITEBACK_CONFLICT。新内容使用新 requestId，丢回执时以相同内容和 requestId 重试。
+
+`read preview` 必须选用 `--diagram-id <id>`、`--selection`、`--element-ids <id1,id2>` 中的一项。图像最长边默认至多 1400 像素，可用 `--max-dimension` 设为 1–2048。返回 path、width、height、elementCount 和场景坐标 bounds。PNG 位于应用退出时清理的临时目录。所有项目命令复用认领时的 agent-session。

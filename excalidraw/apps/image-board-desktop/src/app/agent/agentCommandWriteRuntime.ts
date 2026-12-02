@@ -3,6 +3,7 @@ import type {
   AgentWriterCommandContext,
   PreparedAgentWriterCommand,
 } from "../../shared/agentBridgeTypes";
+import { newElementWith } from "@excalidraw/element";
 import { randomId } from "@excalidraw/common";
 import type { ExcalidrawElement } from "@excalidraw/element/types";
 import type { DesktopProjectBundle } from "../../shared/desktopBridgeTypes";
@@ -25,7 +26,7 @@ import {
   getPlacementViewportFromAgentBoardContext,
   parseAgentBoardCommandContext,
 } from "./agentCommandBoardContext";
-import { compileAgentMermaidDiagram } from "./agentDiagramCompiler";
+import { compileAgentDiagram } from "./agentDiagramCompiler";
 import { createAgentPromptTextElement } from "./agentCommandHandlers";
 import { getAgentImageAssetsFromPayload } from "./agentCommandImageAssets";
 import type { AgentCommandRuntimeDeps } from "./agentCommandRuntimeTypes";
@@ -41,7 +42,7 @@ export type AgentWriteCommandResult =
 
 export interface AgentWriteCommandRuntimeInput {
   project: DesktopProjectBundle;
-  deps: Pick<AgentCommandRuntimeDeps, "parseMermaidDiagram">;
+  deps: Pick<AgentCommandRuntimeDeps, "parseDiagram">;
 }
 
 const DEFAULT_AGENT_VIEWPORT = {
@@ -467,12 +468,13 @@ export const handleAgentWriteCommand = async (
   } else {
     if (
       !isObjectPayload(request.payload) ||
-      request.payload.format !== "mermaid" ||
+      (request.payload.format !== "mermaid" &&
+        request.payload.format !== "skeleton") ||
       typeof request.payload.source !== "string" ||
       !request.payload.source.trim()
     ) {
       throw createAgentBadRequestError(
-        "scene.addDiagram 需要 Mermaid format 和非空 source。",
+        "scene.addDiagram 需要 mermaid/skeleton format 和非空 source。",
       );
     }
     if (
@@ -493,11 +495,34 @@ export const handleAgentWriteCommand = async (
       agentBoardContext,
       elements: context.scene.elements,
     });
-    const diagramId = randomId();
-    let compiled: Awaited<ReturnType<typeof compileAgentMermaidDiagram>>;
+    const { replaceDiagramId, format } = request.payload;
+    if (
+      replaceDiagramId !== undefined &&
+      (typeof replaceDiagramId !== "string" || !replaceDiagramId.trim())
+    ) {
+      throw createAgentBadRequestError("replaceDiagramId 必须是非空字符串。");
+    }
+    const existing = context.scene
+      .elements as unknown as readonly ExcalidrawElement[];
+    const previous = replaceDiagramId
+      ? existing.filter(
+          (e) =>
+            !e.isDeleted &&
+            e.customData?.corestudioDiagram?.diagramId === replaceDiagramId,
+        )
+      : [];
+    if (replaceDiagramId && !previous.length)
+      throw createAgentBadRequestError("找不到要替换的活动图表。");
+    const diagramId = replaceDiagramId ?? randomId();
+    let compiled: Awaited<ReturnType<typeof compileAgentDiagram>>;
     try {
-      compiled = await compileAgentMermaidDiagram({
+      compiled = await compileAgentDiagram({
         source: request.payload.source,
+        format,
+        replaceBounds:
+          request.payload.anchor === undefined
+            ? getElementsSceneBounds(previous)
+            : null,
         diagramId,
         anchorBounds: getDiagramAnchorBounds({
           anchor,
@@ -506,11 +531,8 @@ export const handleAgentWriteCommand = async (
             getAgentBoardSelectedElementIds(agentBoardContext),
         }),
         viewportCenter: placementViewport.viewportCenter,
-        existingElements: context.scene
-          .elements as unknown as readonly ExcalidrawElement[],
-        ...(deps.parseMermaidDiagram
-          ? { parseMermaid: deps.parseMermaidDiagram }
-          : {}),
+        existingElements: existing.filter((e) => !previous.includes(e)),
+        ...(deps.parseDiagram ? { parseDiagram: deps.parseDiagram } : {}),
       });
     } catch (error) {
       if (
@@ -526,12 +548,25 @@ export const handleAgentWriteCommand = async (
           : "Mermaid diagram conversion failed.",
       );
     }
+    for (const element of compiled.elements) {
+      if (
+        element.type === "image" &&
+        (!element.fileId ||
+          !Object.hasOwn(project.imageRecords, element.fileId))
+      ) {
+        throw createAgentBadRequestError("图表引用了未登记的图片 fileId。");
+      }
+    }
     prepared = {
       type: "agent-writer.prepared",
-      elements: assignRoomIndices(context.scene.elements, compiled.elements),
+      elements: [
+        ...previous.map((e) => newElementWith(e, { isDeleted: true })),
+        ...assignRoomIndices(context.scene.elements, compiled.elements),
+      ],
       result: {
         diagramId,
-        format: "mermaid",
+        format,
+        ...(replaceDiagramId ? { replacedElementCount: previous.length } : {}),
         elementCount: compiled.elements.length,
         bounds: compiled.bounds,
       },

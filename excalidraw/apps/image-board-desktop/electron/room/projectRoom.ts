@@ -333,6 +333,7 @@ export class ProjectRoom {
   public applyAgentCommandOperation(
     sessionId: string,
     operation: ProjectRoomSceneOperation,
+    diagramReplacement = false,
   ): ProjectRoomOperationResult {
     this.assertActive();
     const participant = this.participants.get(sessionId);
@@ -357,7 +358,11 @@ export class ProjectRoom {
         { role: participant.role },
       );
     }
-    return this.applyAuthorizedOperation(participant, operation);
+    return this.applyAuthorizedOperation(
+      participant,
+      operation,
+      diagramReplacement,
+    );
   }
 
   public applyMaintenanceOperation(
@@ -395,6 +400,7 @@ export class ProjectRoom {
   private applyAuthorizedOperation(
     participant: ProjectRoomParticipant,
     operation: ProjectRoomSceneOperation,
+    diagramReplacement = false,
   ): ProjectRoomOperationResult {
     this.assertOperationIdentity(operation);
 
@@ -532,6 +538,7 @@ export class ProjectRoom {
 
     const update: ProjectRoomSceneUpdate = {
       type: "scene.update",
+      ...(diagramReplacement ? { diagramReplacement: true as const } : {}),
       identity: clone(this.identity),
       sequence: this.sequence,
       originSessionId: participant.sessionId,

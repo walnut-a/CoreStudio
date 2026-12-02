@@ -1991,6 +1991,11 @@ export const createLocalBridgeServer = async (
               "presence",
               "persistence-confirmation",
             ],
+            diagrams: {
+              formats: ["mermaid", "skeleton"],
+              replace: true,
+              previewMaxDimension: 2048,
+            },
             routes: AGENT_HTTP_ROUTES,
             permissions: AGENT_PERMISSIONS,
             imageGeneration,
@@ -2168,6 +2173,7 @@ export const createLocalBridgeServer = async (
         (config) => config.route === url.pathname,
       );
       const isAuthorizeRoute = url.pathname === AGENT_HTTP_ROUTES.authorize;
+      const isPreviewRoute = url.pathname === AGENT_HTTP_ROUTES.scenePreview;
       const isSceneImagePathsRoute =
         url.pathname === AGENT_HTTP_ROUTES.sceneImagePaths;
       const isDesktopBridgeRoute =
@@ -2178,6 +2184,7 @@ export const createLocalBridgeServer = async (
         request.method === "POST" &&
         !isAuthorizeRoute &&
         !isSceneImagePathsRoute &&
+        !isPreviewRoute &&
         !writeRoute &&
         !projectCommandRoute &&
         !isDesktopBridgeRoute &&
@@ -2297,7 +2304,11 @@ export const createLocalBridgeServer = async (
         return;
       }
 
-      if (request.method === "POST" && isSceneImagePathsRoute && body) {
+      if (
+        request.method === "POST" &&
+        (isSceneImagePathsRoute || isPreviewRoute) &&
+        body
+      ) {
         const currentProject = await authenticateProjectRequest(
           request,
           response,
@@ -2326,9 +2337,14 @@ export const createLocalBridgeServer = async (
               ? buildAgentBoardCommandContext(roomRuntimeState)
               : null,
           );
+          const command = isPreviewRoute ? "scene.preview" : "scene.imagePaths";
+          if (isPreviewRoute && !options.readAgentProjectCommand)
+            throw Object.assign(new Error("Preview unavailable."), {
+              code: "CAPABILITY_UNAVAILABLE",
+            });
           const result = options.readAgentProjectCommand
             ? await options.readAgentProjectCommand({
-                command: "scene.imagePaths",
+                command,
                 project: currentProject,
                 payload,
                 participant: trustedParticipant,

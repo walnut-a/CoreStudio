@@ -143,6 +143,7 @@ export interface ProjectRoomOperationResult {
 }
 
 export interface ProjectRoomSceneUpdate {
+  diagramReplacement?: true;
   type: "scene.update";
   identity: ProjectRoomIdentity;
   sequence: number;

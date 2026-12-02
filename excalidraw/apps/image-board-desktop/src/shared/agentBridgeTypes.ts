@@ -66,6 +66,7 @@ export const AGENT_HTTP_ROUTES = {
   sceneBoard: "/v1/scene/board",
   sceneSnapshot: "/v1/scene/snapshot",
   sceneSelection: "/v1/scene/selection",
+  scenePreview: "/v1/scene/preview",
   sceneImagePaths: "/v1/scene/image-paths",
   sceneLocate: "/v1/scene/locate",
   sceneSelect: "/v1/scene/select",
@@ -182,6 +183,7 @@ export type AgentRendererCommandName =
   | "scene.board"
   | "scene.snapshot"
   | "scene.selection"
+  | "scene.preview"
   | "scene.imagePaths"
   | "scene.locate"
   | "scene.select"

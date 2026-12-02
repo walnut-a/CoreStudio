@@ -1,3 +1,4 @@
+import { parsePreviewTarget } from "../../src/shared/agentDiagramPreview";
 import { readFile as fsReadFile } from "node:fs/promises";
 import { randomUUID } from "node:crypto";
 
@@ -392,6 +393,31 @@ const parseCommand = (
   }
 
   if (tool === "read") {
+    if (target === "preview") {
+      const args = parseArgs(argv.slice(2), {
+        valueFlags: ["--diagram-id", "--element-ids", "--max-dimension"],
+        boolFlags: ["--selection"],
+      });
+      if (isEnvelope(args)) return args;
+      const error = expectNoPositionals("read preview", args);
+      if (error) return error;
+      const ids = parseFileIdsFlag(args.flags["--element-ids"]);
+      if (isEnvelope(ids)) return ids;
+      try {
+        const body = parsePreviewTarget({
+          diagramId: args.flags["--diagram-id"],
+          elementIds: ids,
+          selectionOnly: args.boolFlags.has("--selection") || undefined,
+          maxDimension:
+            args.flags["--max-dimension"] === undefined
+              ? undefined
+              : Number(args.flags["--max-dimension"]),
+        });
+        return { route: AGENT_HTTP_ROUTES.scenePreview, method: "POST", body };
+      } catch (error) {
+        return badRequestEnvelope(getErrorMessage(error));
+      }
+    }
     if (target === "image-paths") {
       const parsed = parseArgs(argv.slice(2), {
         valueFlags: ["--file-ids", "--element-ids"],
@@ -703,7 +729,13 @@ const parseCommand = (
 
   if (tool === "write" && target === "diagram") {
     const parsed = parseArgs(argv.slice(2), {
-      valueFlags: ["--format", "--file", "--anchor", "--request-id"],
+      valueFlags: [
+        "--format",
+        "--file",
+        "--anchor",
+        "--request-id",
+        "--replace",
+      ],
       boolFlags: ["--dry-run"],
     });
     if (isEnvelope(parsed)) {
@@ -713,8 +745,10 @@ const parseCommand = (
     if (positionalsError) {
       return positionalsError;
     }
-    if (parsed.flags["--format"] !== "mermaid") {
-      return badRequestEnvelope("write diagram requires --format mermaid.");
+    if (!["mermaid", "skeleton"].includes(parsed.flags["--format"] ?? "")) {
+      return badRequestEnvelope(
+        "write diagram requires --format mermaid or skeleton.",
+      );
     }
     const filePath = requiredString(
       parsed.flags["--file"],
@@ -734,8 +768,13 @@ const parseCommand = (
       method: "POST",
       diagramSourcePath: filePath,
       body: {
-        format: "mermaid",
-        anchor,
+        format: parsed.flags["--format"],
+        ...(parsed.flags["--replace"]
+          ? { replaceDiagramId: parsed.flags["--replace"] }
+          : {}),
+        ...(!parsed.flags["--replace"] || parsed.flags["--anchor"]
+          ? { anchor }
+          : {}),
         ...(parsed.flags["--request-id"]
           ? { requestId: parsed.flags["--request-id"] }
           : {}),
@@ -1253,10 +1292,22 @@ const prepareRequestBody = async (
   }
 
   if (command.diagramSourcePath) {
-    const readFile = options.readFile ?? fsReadFile;
     let source: string;
     try {
-      source = await readFile(command.diagramSourcePath, "utf8");
+      if (options.readFile)
+        source = await options.readFile(command.diagramSourcePath, "utf8");
+      else {
+        const bytes = await fsReadFile(command.diagramSourcePath);
+        if (bytes.length > 256 * 1024)
+          return badRequestEnvelope(
+            "Diagram source file exceeds the 256 KiB limit.",
+          );
+        try {
+          source = new TextDecoder("utf-8", { fatal: true }).decode(bytes);
+        } catch {
+          return badRequestEnvelope("Diagram source must be valid UTF-8.");
+        }
+      }
     } catch (error) {
       const cause = getErrorMessage(error);
       return commandFailedEnvelope(`Failed to read diagram source: ${cause}`, {

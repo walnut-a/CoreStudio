@@ -104,10 +104,13 @@ export class ActionManager {
           (action.name in canvasActions
             ? canvasActions[action.name as keyof typeof canvasActions]
             : true) &&
-          (!action.predicate ||
-            action.predicate(elements, appState, this.app.props, this.app)) &&
           action.keyTest &&
-          action.keyTest(event, appState, elements, this.app),
+          action.keyTest(event, appState, elements, this.app) &&
+          // The Auto-resize menu item only offers to unwrap one text. Its
+          // shortcut toggles wrapping in either direction for all selected texts.
+          (action.name === "autoResize" ||
+            !action.predicate ||
+            action.predicate(elements, appState, this.app.props, this.app)),
       );
 
     if (data.length !== 1) {

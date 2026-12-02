@@ -1,13 +1,36 @@
 {
   "schemaVersion": 1,
-  "revision": 6,
-  "publishedAt": "2026-11-13T05:00:00.000Z",
-  "minClientVersion": "1.1.61",
+  "revision": 7,
+  "publishedAt": "2026-12-02T11:24:05Z",
+  "minClientVersion": "1.1.63",
   "modelAliases": {
     "zenmux": {
       "google/gemini-3.1-flash-image-preview": "google/gemini-3.1-flash-image",
       "google/gemini-3-pro-image-preview": "google/gemini-3-pro-image",
-      "google/gemini-3-pro-image-preview-free": "google/gemini-3-pro-image"
+      "google/gemini-3-pro-image-preview-free": "google/gemini-3-pro-image",
+      "bytedance/doubao-seedream-5.0-lite": "bytedance/doubao-seedream-5.0-flash"
+    },
+    "gemini": {
+      "gemini-3.1-flash-image-preview": "gemini-nano-banana-2.1",
+      "gemini-3-pro-image-preview": "gemini-3-pro-image",
+      "imagen-4.0-fast-generate-001": "gemini-nano-banana-2.1",
+      "imagen-4.0-generate-001": "gemini-nano-banana-2.1"
+    },
+    "jimeng": {
+      "doubao-seedream-4-5-251128": "doubao-seedream-5-0-pro-260628",
+      "doubao-seedream-5-0-lite-260128": "doubao-seedream-5-0-pro-260628",
+      "doubao-seedream-5-0-260128": "doubao-seedream-5-0-pro-260628",
+      "doubao-seedream-3-0-t2i-250415": "doubao-seedream-5-0-pro-260628",
+      "doubao-seedream-4-0-250828": "doubao-seedream-4-0-20260415"
+    },
+    "openai": {
+      "gpt-image-1": "gpt-image-2.6-flare",
+      "gpt-image-1-mini": "gpt-image-2.6-flare",
+      "gpt-image-1.5": "gpt-image-2.6-flare",
+      "gpt-image-1.5-2025-12-16": "gpt-image-2.6-flare"
+    },
+    "openrouter": {
+      "openai/gpt-5-image-mini": "openai/gpt-5.4-image-2"
     }
   },
   "providers": {
@@ -25,62 +48,6 @@
             "supportsReferenceImages": true,
             "maxImageCount": 1,
             "maxReferenceImageCount": 3,
-            "sizeControlMode": "aspect-ratio"
-          }
-        },
-        {
-          "id": "gemini-3.1-flash-image-preview",
-          "label": "Gemini 3.1 Flash Image Preview (Nano Banana 2)",
-          "adapter": "gemini-generate-content",
-          "capabilities": {
-            "supportsNegativePrompt": false,
-            "supportsSeed": false,
-            "supportsImageCount": false,
-            "supportsReferenceImages": true,
-            "maxImageCount": 1,
-            "maxReferenceImageCount": 14,
-            "sizeControlMode": "aspect-ratio"
-          }
-        },
-        {
-          "id": "gemini-3-pro-image-preview",
-          "label": "Gemini 3 Pro Image Preview (Nano Banana Pro)",
-          "adapter": "gemini-generate-content",
-          "capabilities": {
-            "supportsNegativePrompt": false,
-            "supportsSeed": false,
-            "supportsImageCount": false,
-            "supportsReferenceImages": true,
-            "maxImageCount": 1,
-            "maxReferenceImageCount": 14,
-            "sizeControlMode": "aspect-ratio"
-          }
-        },
-        {
-          "id": "imagen-4.0-fast-generate-001",
-          "label": "Imagen 4 Fast",
-          "adapter": "gemini-generate-content",
-          "capabilities": {
-            "supportsNegativePrompt": false,
-            "supportsSeed": false,
-            "supportsImageCount": true,
-            "supportsReferenceImages": false,
-            "maxImageCount": 4,
-            "maxReferenceImageCount": 0,
-            "sizeControlMode": "aspect-ratio"
-          }
-        },
-        {
-          "id": "imagen-4.0-generate-001",
-          "label": "Imagen 4",
-          "adapter": "gemini-generate-content",
-          "capabilities": {
-            "supportsNegativePrompt": false,
-            "supportsSeed": false,
-            "supportsImageCount": true,
-            "supportsReferenceImages": false,
-            "maxImageCount": 4,
-            "maxReferenceImageCount": 0,
             "sizeControlMode": "aspect-ratio"
           }
         },
@@ -248,20 +215,6 @@
         {
           "id": "qwen/qwen-image-2.0-pro",
           "label": "Qwen Image 2.0 Pro",
-          "adapter": "zenmux-vertex-gpt-image",
-          "capabilities": {
-            "supportsNegativePrompt": false,
-            "supportsSeed": false,
-            "supportsImageCount": true,
-            "supportsReferenceImages": true,
-            "maxImageCount": 10,
-            "maxReferenceImageCount": 4,
-            "sizeControlMode": "aspect-ratio"
-          }
-        },
-        {
-          "id": "bytedance/doubao-seedream-5.0-lite",
-          "label": "Doubao Seedream 5.0 Lite",
           "adapter": "zenmux-vertex-gpt-image",
           "capabilities": {
             "supportsNegativePrompt": false,
@@ -554,20 +507,6 @@
           }
         },
         {
-          "id": "inclusionai/ming-image-0.1-design",
-          "label": "Ming Image 0.1 Design",
-          "adapter": "zenmux-openai-images",
-          "capabilities": {
-            "supportsNegativePrompt": false,
-            "supportsSeed": false,
-            "supportsImageCount": false,
-            "supportsReferenceImages": false,
-            "maxImageCount": 1,
-            "maxReferenceImageCount": 0,
-            "sizeControlMode": "aspect-ratio"
-          }
-        },
-        {
           "id": "openai/gpt-image-2.5-flare",
           "label": "GPT Image 2.5 Flare",
           "adapter": "zenmux-openai-images",
@@ -630,6 +569,34 @@
             "supportsQuality": true,
             "supportsTransparentBackground": true
           }
+        },
+        {
+          "id": "klingai/kling-image-4.0",
+          "label": "Kling Image 4.0",
+          "adapter": "zenmux-vertex-gpt-image",
+          "capabilities": {
+            "supportsNegativePrompt": false,
+            "supportsSeed": false,
+            "supportsImageCount": false,
+            "supportsReferenceImages": true,
+            "maxImageCount": 1,
+            "maxReferenceImageCount": 1,
+            "sizeControlMode": "aspect-ratio"
+          }
+        },
+        {
+          "id": "bytedance/doubao-seedream-5.5",
+          "label": "Seedream 5.5",
+          "adapter": "zenmux-vertex-gpt-image",
+          "capabilities": {
+            "supportsNegativePrompt": false,
+            "supportsSeed": false,
+            "supportsImageCount": false,
+            "supportsReferenceImages": true,
+            "maxImageCount": 1,
+            "maxReferenceImageCount": 1,
+            "sizeControlMode": "aspect-ratio"
+          }
         }
       ]
     },
@@ -691,6 +658,20 @@
             "maxReferenceImageCount": 14,
             "sizeControlMode": "aspect-ratio"
           }
+        },
+        {
+          "id": "ideogram/v4.6",
+          "label": "Ideogram 4.6",
+          "adapter": "fal-image",
+          "capabilities": {
+            "supportsNegativePrompt": false,
+            "supportsSeed": true,
+            "supportsImageCount": true,
+            "supportsReferenceImages": false,
+            "maxImageCount": 4,
+            "maxReferenceImageCount": 0,
+            "sizeControlMode": "exact"
+          }
         }
       ]
     },
@@ -698,49 +679,7 @@
       "defaultModel": "doubao-seedream-5-0-pro-260628",
       "models": [
         {
-          "id": "doubao-seedream-5-0-lite-260128",
-          "label": "Seedream 5.0 Lite",
-          "adapter": "jimeng-image",
-          "capabilities": {
-            "supportsNegativePrompt": false,
-            "supportsSeed": false,
-            "supportsImageCount": false,
-            "supportsReferenceImages": true,
-            "maxImageCount": 1,
-            "maxReferenceImageCount": 1,
-            "sizeControlMode": "exact"
-          }
-        },
-        {
-          "id": "doubao-seedream-5-0-260128",
-          "label": "Seedream 5.0",
-          "adapter": "jimeng-image",
-          "capabilities": {
-            "supportsNegativePrompt": false,
-            "supportsSeed": false,
-            "supportsImageCount": false,
-            "supportsReferenceImages": true,
-            "maxImageCount": 1,
-            "maxReferenceImageCount": 1,
-            "sizeControlMode": "exact"
-          }
-        },
-        {
-          "id": "doubao-seedream-4-5-251128",
-          "label": "Seedream 4.5",
-          "adapter": "jimeng-image",
-          "capabilities": {
-            "supportsNegativePrompt": false,
-            "supportsSeed": false,
-            "supportsImageCount": false,
-            "supportsReferenceImages": true,
-            "maxImageCount": 1,
-            "maxReferenceImageCount": 1,
-            "sizeControlMode": "exact"
-          }
-        },
-        {
-          "id": "doubao-seedream-4-0-250828",
+          "id": "doubao-seedream-4-0-20260415",
           "label": "Seedream 4.0",
           "adapter": "jimeng-image",
           "capabilities": {
@@ -750,20 +689,6 @@
             "supportsReferenceImages": true,
             "maxImageCount": 1,
             "maxReferenceImageCount": 1,
-            "sizeControlMode": "exact"
-          }
-        },
-        {
-          "id": "doubao-seedream-3-0-t2i-250415",
-          "label": "Seedream 3.0 T2I",
-          "adapter": "jimeng-image",
-          "capabilities": {
-            "supportsNegativePrompt": false,
-            "supportsSeed": true,
-            "supportsImageCount": false,
-            "supportsReferenceImages": false,
-            "maxImageCount": 1,
-            "maxReferenceImageCount": 0,
             "sizeControlMode": "exact"
           }
         },
@@ -812,53 +737,11 @@
       ]
     },
     "openai": {
-      "defaultModel": "gpt-image-1.5",
+      "defaultModel": "gpt-image-2.6-flare",
       "models": [
         {
           "id": "gpt-image-2",
           "label": "GPT Image 2",
-          "adapter": "openai-images",
-          "capabilities": {
-            "supportsNegativePrompt": false,
-            "supportsSeed": false,
-            "supportsImageCount": true,
-            "supportsReferenceImages": true,
-            "maxImageCount": 4,
-            "maxReferenceImageCount": 4,
-            "sizeControlMode": "aspect-ratio"
-          }
-        },
-        {
-          "id": "gpt-image-1.5",
-          "label": "GPT Image 1.5",
-          "adapter": "openai-images",
-          "capabilities": {
-            "supportsNegativePrompt": false,
-            "supportsSeed": false,
-            "supportsImageCount": true,
-            "supportsReferenceImages": true,
-            "maxImageCount": 4,
-            "maxReferenceImageCount": 4,
-            "sizeControlMode": "aspect-ratio"
-          }
-        },
-        {
-          "id": "gpt-image-1",
-          "label": "GPT Image 1",
-          "adapter": "openai-images",
-          "capabilities": {
-            "supportsNegativePrompt": false,
-            "supportsSeed": false,
-            "supportsImageCount": true,
-            "supportsReferenceImages": true,
-            "maxImageCount": 4,
-            "maxReferenceImageCount": 4,
-            "sizeControlMode": "aspect-ratio"
-          }
-        },
-        {
-          "id": "gpt-image-1-mini",
-          "label": "GPT Image 1 Mini",
           "adapter": "openai-images",
           "capabilities": {
             "supportsNegativePrompt": false,
@@ -1054,20 +937,6 @@
         {
           "id": "openai/gpt-5-image",
           "label": "GPT 5 Image",
-          "adapter": "openrouter-chat-image",
-          "capabilities": {
-            "supportsNegativePrompt": false,
-            "supportsSeed": false,
-            "supportsImageCount": false,
-            "supportsReferenceImages": true,
-            "maxImageCount": 1,
-            "maxReferenceImageCount": 4,
-            "sizeControlMode": "aspect-ratio"
-          }
-        },
-        {
-          "id": "openai/gpt-5-image-mini",
-          "label": "GPT 5 Image Mini",
           "adapter": "openrouter-chat-image",
           "capabilities": {
             "supportsNegativePrompt": false,

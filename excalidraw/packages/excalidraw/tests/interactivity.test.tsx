@@ -875,7 +875,7 @@ describe("interaction={false} ui={false}", () => {
 });
 
 describe("interaction={{ enabled: { links } }}", () => {
-  let onLinkOpenSpy: ReturnType<typeof vi.fn>;
+  const onLinkOpenSpy = vi.fn<NonNullable<ExcalidrawProps["onLinkOpen"]>>();
   let windowOpenSpy: MockInstance<typeof window.open>;
 
   // prevent default inside the handler so the editor doesn't call
@@ -886,7 +886,7 @@ describe("interaction={{ enabled: { links } }}", () => {
   };
 
   beforeEach(() => {
-    onLinkOpenSpy = vi.fn();
+    onLinkOpenSpy.mockClear();
     windowOpenSpy = vi.spyOn(window, "open").mockReturnValue(null);
   });
 

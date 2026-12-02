@@ -1,3 +1,4 @@
+import { version as desktopVersion } from "../../package.json";
 import builtinModelCatalog from "./builtinModelCatalog.json";
 import { parseRemoteModelCatalog } from "./modelCatalogContract";
 import type {
@@ -369,7 +370,7 @@ export const getCompactModelLabel = (label: string) => {
 
 export const BUILTIN_MODEL_CATALOG = parseRemoteModelCatalog(
   builtinModelCatalog,
-  "1.1.61",
+  desktopVersion,
 );
 
 const PROVIDER_LABELS: Record<ProviderId, string> = {

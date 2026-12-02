@@ -125,3 +125,15 @@ corepack yarn audit --json
 复核时必须展开唯一包、patched version 和 workspace path，不能只引用总数。
 
 2026-07-13 总收口复核时，活动安装图 audit 为 `critical 0 / high 0 / moderate 2 / low 0`。两个 moderate 分别是本地 fork 的 `@excalidraw/excalidraw@0.18.0` 版本型标记，以及上文已接受的 adapter 内 `nanoid 4.0.2`；实际 Mermaid 安全回补仍由安装图 contract 验证。
+
+## 2026-12-02 桌面 1.1.63 复核
+
+当前活动 workspace 的 Yarn audit 在修复前报告 5 条 critical、33 条 high，锁文件更新后降为 0 条 critical、0 条 high、4 条 moderate、0 条 low。计数按依赖路径统计。Vitest 和 coverage-v8 同步升为 4.1.12，移除了旧版本依赖的 tinypool；Vite 保持 7.x。升级 ws、cross-spawn、PostCSS、browserslist、source-map-js 和 brace-expansion。冻结安装后从画布解析到 nanoid 3.3.20。Mermaid adapter 3.6.0 固定 4.0.2，4.x 没有包含修复的版本；仅对该 adapter 覆盖到 5.1.16，其 ESM 命名导入兼容。安装图测试从 adapter 实际位置解析并调用 nanoid，覆盖 Yarn 嵌套依赖没有命中 resolution 的回归。
+
+| 剩余 moderate | 命中链路、适用范围与处理 |
+| --- | --- |
+| GHSA-39h7-pwv7-rc3x | 本地画布沿用 0.18.0 包名和版本。Mermaid 导入在 renderer 可达，实际 adapter 已升级到 3.6.0，超过上游修复要求；保留 fork 的真实版本。 |
+| GHSA-3g3m-2fjr-6pw4 | rimraf → glob 10.5.0。仓库清理脚本接受固定的开发目录模式，未向客户端或 Bridge 提供带 AbortSignal 的文件遍历。暂缓把这条工具链跨 major 改为 glob 13。 |
+| GHSA-g3hv-75wg-m249、GHSA-c859-jr93-m5j4 | rimraf → glob → minimatch 9.0.7。清理脚本的匹配模式由仓库定义，未将用户模式传给匹配器或 escape 方法；随 glob 一起评估 minimatch 11 兼容性。 |
+
+下次在下一次正式发布前或 2027-01-02 复核，以较早日期为准。出现新的调用入口、公告评级变化或兼容修复时提前复核。

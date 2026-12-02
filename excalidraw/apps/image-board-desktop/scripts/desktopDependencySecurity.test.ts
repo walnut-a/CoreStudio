@@ -1,10 +1,10 @@
 import { createRequire } from "node:module";
+import path from "node:path";
 import { expect, it } from "vitest";
 
 // Yarn 可以同时安装不同 major，从使用方解析才能发现覆盖规则失效。
-const workspaceRequire = createRequire(import.meta.url);
 const canvasRequire = createRequire(
-  workspaceRequire.resolve("@excalidraw/excalidraw/package.json"),
+  path.resolve(__dirname, "../../../packages/excalidraw/package.json"),
 );
 const adapterRequire = createRequire(
   canvasRequire.resolve("@excalidraw/mermaid-to-excalidraw/package.json"),

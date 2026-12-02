@@ -1281,3 +1281,11 @@ sha256: c9f4565fee75fb87de2c5672ff6efb7c5fa22585b4ffaf59ac2f145f3e4fc673
 - Agent 可用原生图元和项目原图创建讲解图，读取 PNG 预览并原地修订。桌面端可单步撤销整图替换。修复了 Agent Board 已选中图片时，部分 CLI 命令按错误身份读取选区的问题。
 - 桌面项目菜单支持导出 PNG 与 SVG。单个 Frame 使用自己的名称，导出读取所选原图，保留裁切并隐藏 Frame 标题与边框。
 - 同步 Excalidraw 上游至 `4a12effe`，包含折线箭头绑定、Frame 分组拖动和文字自动缩放修复。适用于 Apple Silicon Mac，最低 macOS 13。
+
+### 1.1.64 发布验收
+
+- 修复与验收文档随 [PR #184](https://github.com/walnut-a/CoreStudio/pull/184) 合入。实物图验收发现的 Agent Board 选区读取问题随 [PR #185](https://github.com/walnut-a/CoreStudio/pull/185) 修复。标签 `v1.1.64` 指向 `e8449603d20bd4d3238f47b03c894150ed143be0`，与构建提交 `33e134967ed21f226ba48717f65b04ae405008d2` 的文件树一致。
+- 在 CoreStudio Dev 选中两张 1200 × 900 的 Pico 与 Pico W 产品图，从 CLI 读取原图并创建引线图和对比板，检查预览、原地调整引线路径并用 ⌘Z 验证单步撤销。原生菜单导出的 PNG 分别为 3060 × 1710、3060 × 2022。SVG 内嵌图片与原图逐字节相同，中文标注位于框内，Frame 标题和边框隐藏。
+- [主线 CI](https://github.com/walnut-a/CoreStudio/actions/runs/46941432257) 通过。本地完整桌面测试 38 个文件、155 项通过。签名包内 140 份 JS、CSS、HTML 与构建输出逐字节一致。包体预算、产物扫描、隔离正式模式与 QA 模式 packaged smoke、多宿主 Agent 安装冒烟通过。23 个 Agent 接入源码文件及中英文官网接入内容已在线核验。
+- Apple 公证 `e05e37ae-3376-41d7-a40e-c014e4f7ad99` 已获 Accepted。App 与 DMG 票据、Gatekeeper 以及 DMG 完整性通过。
+- [公开 Release](https://github.com/walnut-a/CoreStudio/releases/tag/v1.1.64) 于 2026-12-03 02:36（北京时间）发布。公开下载的 DMG 与本地公证包逐字节相同，共 136750813 字节，SHA-256 为 `f60d8e822cae67cd0204697b8c5ad350fdc733df02a8e62e49050a0874d5419a`。

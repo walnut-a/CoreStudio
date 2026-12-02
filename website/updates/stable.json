@@ -1,26 +1,26 @@
 {
   "schemaVersion": 1,
   "channel": "stable",
-  "version": "1.1.63",
-  "publishedAt": "2026-12-02T12:58:41Z",
+  "version": "1.1.64",
+  "publishedAt": "2026-12-02T18:36:51Z",
   "minimumSystemVersion": "13.0",
   "downloadPageURL": "https://getcorestudio.com/",
-  "releaseNotesURL": "https://github.com/walnut-a/CoreStudio/releases/tag/v1.1.63",
+  "releaseNotesURL": "https://github.com/walnut-a/CoreStudio/releases/tag/v1.1.64",
   "asset": {
-    "url": "https://github.com/walnut-a/CoreStudio/releases/download/v1.1.63/CoreStudio-1.1.63-arm64.dmg",
-    "size": 136661351,
-    "sha256": "03a3e72f84b9cddbee1fd7b2c65d5357b41f36e8694ebcb945014edddc52e390"
+    "url": "https://github.com/walnut-a/CoreStudio/releases/download/v1.1.64/CoreStudio-1.1.64-arm64.dmg",
+    "size": 136750813,
+    "sha256": "f60d8e822cae67cd0204697b8c5ad350fdc733df02a8e62e49050a0874d5419a"
   },
   "summary": {
     "zh-CN": [
-      "更新图片模型目录，迁移失效预置，OpenAI 默认改用 GPT Image 2.6 Flare",
-      "新增 ZenMux Kling Image 4.0、Seedream 5.5 和 fal Ideogram 4.6 文生图",
-      "修复桌面与构建依赖的高危安全告警"
+      "Agent 可用画布原图创建引线讲解图和多图对比板",
+      "支持读取 PNG 预览、原地修订和单步撤销，修复 Agent 选区读取",
+      "从桌面菜单导出高清 PNG 或 SVG，按 Frame 命名并自动隐藏边框"
     ],
     "en": [
-      "Refresh image presets and migrate retired OpenAI defaults to GPT Image 2.6 Flare",
-      "Add ZenMux Kling Image 4.0, Seedream 5.5 and fal Ideogram 4.6 text-to-image",
-      "Update desktop and build dependencies to address high-severity security advisories"
+      "Create annotated diagrams and comparison boards from original canvas images with an agent",
+      "Preview diagrams as PNG, revise them in place and undo a revision in one step, with corrected Agent Board selection reads",
+      "Export high-resolution PNG or SVG from the desktop menu with frame-based filenames and hidden frame borders"
     ]
   }
 }

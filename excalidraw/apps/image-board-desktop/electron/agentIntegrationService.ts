@@ -1,440 +1,278 @@
-import { execFile as childExecFile } from "node:child_process";
-import { createHash } from "node:crypto";
+import { execFile } from "node:child_process";
+import { createHash, randomUUID } from "node:crypto";
 import { constants } from "node:fs";
 import {
-  access as fsAccess,
+  access,
+  lstat,
   mkdir,
-  readFile as fsReadFile,
+  readFile,
+  readlink,
   rename,
-  unlink,
+  rm,
+  symlink,
   writeFile,
 } from "node:fs/promises";
 import { dirname, join } from "node:path";
 import { promisify } from "node:util";
-
-import {
-  AGENT_BRIDGE_PROTOCOL_VERSION,
-  isAgentHost,
-  type AgentHost,
-} from "../src/shared/agentBridgeTypes";
-import {
-  AGENT_HOST_SKILL_DIRECTORIES,
-  AGENT_INTEGRATION_CLI_WRAPPER_VERSION,
-  AGENT_INTEGRATION_MANIFEST_SCHEMA_VERSION,
-  AGENT_INTEGRATION_SKILL_VERSION,
-  AGENT_INTEGRATION_VERSION,
-} from "../src/shared/agentIntegrationContract";
+import lockfile from "proper-lockfile";
+import contract from "../resources/agent-integration/contract.json";
 import type {
   AgentIntegrationInstallResult,
   AgentIntegrationStatus,
-  CodexIntegrationCheck,
 } from "../src/shared/desktopBridgeTypes";
 
-const execFile = promisify(childExecFile);
-const INSTALL_OUTPUT_LIMIT = 4096;
-const MANIFEST_FILE_NAME = "agent-integration.json";
-const LEGACY_CODEX_SKILL_SHA256 = new Set([
-  "ce8dd9be2df519030c57651f9105e06e7295c3e5467118bc4e9feb0ab1c4f45a",
-]);
-
-type RunFile = (
-  file: string,
-  args: readonly string[],
-  options: { timeout: number; encoding: "utf8"; env: NodeJS.ProcessEnv },
-) => Promise<{ stdout: string; stderr: string }>;
-
-interface HostManifestEntry {
-  skillPath: string;
-  skillVersion: number;
-  managedSha256: string;
-}
-
-interface AgentIntegrationManifest {
-  schemaVersion: number;
-  integrationVersion: string;
-  installedFromAppVersion: string;
-  bridgeProtocolVersion: number;
-  cli: { path: string; wrapperVersion: number };
-  hosts: Partial<Record<AgentHost, HostManifestEntry>>;
-}
-
-interface LegacyCodexManifest {
+type Context = {
+  homeDir: string;
+  resourcesPath: string;
+  settingsDirectory: string;
+  appVersion: string;
+};
+type Receipt = {
   integrationVersion?: string;
-  version?: string;
-  cliPath: string;
-  skillPath: string;
-}
-
-const truncateOutput = (value: unknown) =>
-  String(value ?? "")
-    .trim()
-    .slice(0, INSTALL_OUTPUT_LIMIT);
-
-const sha256 = (value: string) =>
-  createHash("sha256").update(value).digest("hex");
-
-const getPaths = ({
-  host,
-  homeDir,
-  settingsDirectory,
-  resourcesPath,
-}: {
-  host: AgentHost;
-  homeDir: string;
-  settingsDirectory: string;
-  resourcesPath: string;
-}) => ({
-  cliPath: join(homeDir, ".local", "bin", "corestudio"),
-  skillPath: join(homeDir, ...AGENT_HOST_SKILL_DIRECTORIES[host], "SKILL.md"),
-  manifestPath: join(settingsDirectory, MANIFEST_FILE_NAME),
-  legacyCodexManifestPath: join(
-    homeDir,
-    ".codex",
-    "corestudio-integration.json",
-  ),
-  installerPath: join(resourcesPath, "agent-integration", "install.sh"),
+  skillSha256?: string;
+  cliSha256?: string;
+  hosts?: Record<string, { skillPath: string; managedSha256: string }>;
+};
+const digest = (text: string) =>
+  createHash("sha256").update(text).digest("hex");
+const pathsFor = ({ homeDir, settingsDirectory, resourcesPath }: Context) => ({
+  skill: join(homeDir, contract.skillDirectory, "SKILL.md"),
+  cli: join(homeDir, ".local/bin/corestudio"),
+  receipt: join(settingsDirectory, "agent-integration.json"),
+  source: join(resourcesPath, "agent-integration", "SKILL.md"),
 });
-
-const isManifest = (value: unknown): value is AgentIntegrationManifest => {
-  if (!value || typeof value !== "object") {
-    return false;
-  }
-  const manifest = value as Partial<AgentIntegrationManifest>;
-  return (
-    typeof manifest.schemaVersion === "number" &&
-    typeof manifest.integrationVersion === "string" &&
-    typeof manifest.installedFromAppVersion === "string" &&
-    typeof manifest.bridgeProtocolVersion === "number" &&
-    Boolean(manifest.cli && typeof manifest.cli.path === "string") &&
-    Boolean(manifest.hosts && typeof manifest.hosts === "object")
-  );
-};
-
-const readManifest = async (
-  manifestPath: string,
-  readFile: (path: string, encoding: "utf8") => Promise<string>,
-) => {
+async function optional<T>(operation: Promise<T>): Promise<T | null> {
   try {
-    const parsed: unknown = JSON.parse(await readFile(manifestPath, "utf8"));
-    return isManifest(parsed) ? parsed : null;
-  } catch {
-    return null;
+    return await operation;
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException).code === "ENOENT") return null;
+    throw error;
   }
-};
-
-const readLegacyCodexManifest = async (
-  manifestPath: string,
-  readFile: (path: string, encoding: "utf8") => Promise<string>,
-): Promise<LegacyCodexManifest | null> => {
-  try {
-    const parsed = JSON.parse(
-      await readFile(manifestPath, "utf8"),
-    ) as Partial<LegacyCodexManifest>;
-    return typeof parsed.cliPath === "string" &&
-      typeof parsed.skillPath === "string"
-      ? (parsed as LegacyCodexManifest)
-      : null;
-  } catch {
-    return null;
-  }
-};
-
-const canAccess = async (
-  access: (path: string, mode: number) => Promise<void>,
+}
+async function receiptAt(path: string): Promise<Receipt> {
+  const data = await optional(readFile(path, "utf8"));
+  return data ? JSON.parse(data) : {};
+}
+async function atomic(
   path: string,
-  mode: number,
-) => {
+  action: (temporary: string) => Promise<void>,
+) {
+  await mkdir(dirname(path), { recursive: true });
+  const temporary = path + ".tmp-" + randomUUID();
   try {
-    await access(path, mode);
-    return true;
-  } catch {
-    return false;
+    await action(temporary);
+    await rename(temporary, path);
+  } finally {
+    await rm(temporary, { force: true });
   }
-};
-
-const writeManifest = async (
-  manifestPath: string,
-  manifest: AgentIntegrationManifest,
-) => {
-  await mkdir(dirname(manifestPath), { recursive: true });
-  const temporaryPath = `${manifestPath}.tmp-${process.pid}`;
-  await writeFile(temporaryPath, `${JSON.stringify(manifest, null, 2)}\n`, {
-    mode: 0o600,
-  });
-  await rename(temporaryPath, manifestPath);
-};
-
-export const inspectAgentIntegration = async ({
-  host,
-  homeDir,
-  settingsDirectory,
-  resourcesPath,
-  appVersion,
-  access = fsAccess,
-  readFile = fsReadFile,
-}: {
-  host: AgentHost;
-  homeDir: string;
-  settingsDirectory: string;
-  resourcesPath: string;
-  appVersion: string;
-  access?: (path: string, mode: number) => Promise<void>;
-  readFile?: (path: string, encoding: "utf8") => Promise<string>;
-}): Promise<AgentIntegrationStatus> => {
-  const paths = getPaths({ host, homeDir, settingsDirectory, resourcesPath });
-  const [cliReady, skillReady, manifestReadable] = await Promise.all([
-    canAccess(access, paths.cliPath, constants.X_OK),
-    canAccess(access, paths.skillPath, constants.R_OK),
-    canAccess(access, paths.manifestPath, constants.R_OK),
-  ]);
-  const manifest = manifestReadable
-    ? await readManifest(paths.manifestPath, readFile)
-    : null;
-  const hostEntry = manifest?.hosts[host];
-  const installedSkillSha = skillReady
-    ? await readFile(paths.skillPath, "utf8")
-        .then(sha256)
-        .catch(() => null)
-    : null;
-  const legacyCodexManifestCandidate =
-    host === "codex" && !manifest
-      ? await readLegacyCodexManifest(paths.legacyCodexManifestPath, readFile)
-      : null;
-  const legacyCodexManifest =
-    legacyCodexManifestCandidate?.cliPath === paths.cliPath &&
-    legacyCodexManifestCandidate.skillPath === paths.skillPath &&
-    installedSkillSha !== null &&
-    LEGACY_CODEX_SKILL_SHA256.has(installedSkillSha)
-      ? legacyCodexManifestCandidate
-      : null;
-  const skillHashMatches =
-    installedSkillSha && hostEntry
-      ? installedSkillSha === hostEntry.managedSha256
-      : false;
-  const usesHostReference =
-    host === "workbuddy" || host === "qwenwork" || host === "doubaowork";
-  const hostReferenceCurrent =
-    !usesHostReference ||
-    (await Promise.all([
-      readFile(join(dirname(paths.skillPath), "references", "host.md"), "utf8"),
-      readFile(
-        join(resourcesPath, "agent-integration", "hosts", `${host}.md`),
-        "utf8",
-      ),
-      readFile(paths.skillPath, "utf8"),
-    ])
-      .then(
-        ([installed, bundled, skill]) =>
-          installed === bundled && skill.includes("references/host.md"),
-      )
-      .catch(() => false));
-  const contractReady = Boolean(
-    manifest &&
-      hostEntry &&
-      manifest.schemaVersion === AGENT_INTEGRATION_MANIFEST_SCHEMA_VERSION &&
-      manifest.integrationVersion === AGENT_INTEGRATION_VERSION &&
-      manifest.bridgeProtocolVersion === AGENT_BRIDGE_PROTOCOL_VERSION &&
-      manifest.cli.path === paths.cliPath &&
-      manifest.cli.wrapperVersion === AGENT_INTEGRATION_CLI_WRAPPER_VERSION &&
-      hostEntry.skillPath === paths.skillPath &&
-      hostEntry.skillVersion === AGENT_INTEGRATION_SKILL_VERSION &&
-      skillHashMatches &&
-      hostReferenceCurrent,
-  );
-  const compatibilityStatus: CodexIntegrationCheck["status"] =
-    !manifest || !hostEntry
-      ? legacyCodexManifest
-        ? "outdated"
-        : "missing"
-      : manifest.cli.path !== paths.cliPath ||
-        hostEntry.skillPath !== paths.skillPath ||
-        (skillReady && !skillHashMatches)
-      ? "broken"
-      : contractReady
-      ? "ready"
-      : "outdated";
-  const checks: CodexIntegrationCheck[] = [
-    {
-      id: "cli",
-      status: cliReady ? "ready" : "missing",
-      executablePath: paths.cliPath,
-    },
-    { id: "skill", status: skillReady ? "ready" : "missing" },
-    {
-      id: "compatibility",
-      status: compatibilityStatus,
-      installedIntegrationVersion:
-        manifest?.integrationVersion ??
-        legacyCodexManifest?.integrationVersion ??
-        legacyCodexManifest?.version ??
-        null,
-    },
-  ];
-  const state: AgentIntegrationStatus["state"] = checks.every(
-    (check) => check.status === "ready",
-  )
-    ? "ready"
-    : compatibilityStatus === "outdated" && cliReady && skillReady
-    ? "update"
-    : !skillReady && !hostEntry && !legacyCodexManifest
-    ? "install"
-    : "repair";
-
-  return {
-    host,
-    skillPath: paths.skillPath,
-    canRemove: Boolean(hostEntry && skillHashMatches),
-    state,
-    appVersion,
-    integrationVersion: AGENT_INTEGRATION_VERSION,
-    guideUrl: `https://github.com/walnut-a/CoreStudio/blob/main/excalidraw/apps/image-board-desktop/docs/agent-integration-user-guide.md`,
-    checks,
-    detectedAt: new Date().toISOString(),
-  };
-};
-
-export const installAgentIntegration = async ({
-  host,
-  homeDir,
-  settingsDirectory,
-  resourcesPath,
-  appVersion,
-  runFile = execFile as RunFile,
-  readFile = fsReadFile,
-}: {
-  host: AgentHost;
-  homeDir: string;
-  settingsDirectory: string;
-  resourcesPath: string;
-  appVersion: string;
-  runFile?: RunFile;
-  readFile?: (path: string, encoding: "utf8") => Promise<string>;
-}): Promise<AgentIntegrationInstallResult> => {
-  if (!isAgentHost(host)) {
-    return { ok: false, error: "不支持的 Agent 宿主。", details: String(host) };
-  }
-  const paths = getPaths({ host, homeDir, settingsDirectory, resourcesPath });
-  try {
-    const current = await readManifest(paths.manifestPath, readFile);
-    const currentHost = current?.hosts[host];
-    let allowLegacyCodexSkill = false;
-    if (currentHost) {
-      try {
-        const currentSkill = await readFile(paths.skillPath, "utf8");
-        if (sha256(currentSkill) !== currentHost.managedSha256) {
-          return {
-            ok: false,
-            error: "Skill 文件已被修改，CoreStudio 未覆盖它。",
-            details: paths.skillPath,
-          };
+}
+// Only previously managed installations get aliases. New installs use one path.
+const oldDirectories = [
+  ".codex/skills",
+  ".cursor/skills",
+  ".claude/skills",
+  ".workbuddy-ai/skills",
+  ".qwenworkcn/skills",
+  "Library/Application Support/DoubaoWork/Default/.doubaowork/agent_mode/workspace/.user_skills",
+];
+async function migrateAliases(
+  context: Context,
+  receipt: Receipt,
+  remove: boolean,
+) {
+  const { skill } = pathsFor(context);
+  const warnings: string[] = [];
+  for (const directory of oldDirectories) {
+    const path = join(context.homeDir, directory, "corestudio/SKILL.md");
+    const stat = await optional(lstat(path));
+    if (!stat) continue;
+    if (stat.isSymbolicLink()) {
+      if (remove && (await readlink(path)) === skill) await rm(path);
+      continue;
+    }
+    if (remove || !stat.isFile()) continue;
+    const entry = Object.values(receipt.hosts ?? {}).find(
+      (record) => record.skillPath === path,
+    );
+    let expected = entry?.managedSha256;
+    if (!expected && directory === ".codex/skills") {
+      const legacy = await optional(
+        readFile(
+          join(context.homeDir, ".codex/corestudio-integration.json"),
+          "utf8",
+        ),
+      );
+      if (legacy) {
+        const info = JSON.parse(legacy);
+        if (info.skillPath === path && info.cliPath === pathsFor(context).cli) {
+          // Known managed 1.x Skill, before per-file hashes were recorded.
+          expected =
+            "ce8dd9be2df519030c57651f9105e06e7295c3e5467118bc4e9feb0ab1c4f45a";
         }
-      } catch {
-        // Missing managed files are repaired by the bundled installer.
       }
     }
-    if (host === "codex" && !currentHost) {
-      try {
-        allowLegacyCodexSkill = LEGACY_CODEX_SKILL_SHA256.has(
-          sha256(await readFile(paths.skillPath, "utf8")),
-        );
-      } catch {
-        allowLegacyCodexSkill = false;
-      }
+    if (!expected) continue;
+    if (expected !== digest(await readFile(path, "utf8"))) {
+      warnings.push(path);
+      continue;
     }
-    const result = await runFile("/bin/bash", [paths.installerPath, host], {
-      timeout: 30_000,
-      encoding: "utf8",
-      env: {
-        ...process.env,
-        HOME: homeDir,
-        ...(allowLegacyCodexSkill
-          ? { CORESTUDIO_ALLOW_LEGACY_CODEX_SKILL: "1" }
-          : {}),
-      },
-    });
-    const installedSkill = await readFile(paths.skillPath, "utf8");
-    const manifest: AgentIntegrationManifest = {
-      schemaVersion: AGENT_INTEGRATION_MANIFEST_SCHEMA_VERSION,
-      integrationVersion: AGENT_INTEGRATION_VERSION,
-      installedFromAppVersion: appVersion,
-      bridgeProtocolVersion: AGENT_BRIDGE_PROTOCOL_VERSION,
-      cli: {
-        path: paths.cliPath,
-        wrapperVersion: AGENT_INTEGRATION_CLI_WRAPPER_VERSION,
-      },
-      hosts: {
-        ...(current?.hosts ?? {}),
-        [host]: {
-          skillPath: paths.skillPath,
-          skillVersion: AGENT_INTEGRATION_SKILL_VERSION,
-          managedSha256: sha256(installedSkill),
-        },
-      },
-    };
-    await writeManifest(paths.manifestPath, manifest);
-    return {
-      ok: true,
-      output: truncateOutput(result.stdout),
-      warning: truncateOutput(result.stderr) || null,
-    };
-  } catch (error) {
-    const processError = error as Error & { stdout?: string; stderr?: string };
-    return {
-      ok: false,
-      error: "Agent 集成安装器执行失败。",
-      details: truncateOutput(
-        processError.stderr || processError.stdout || processError.message,
-      ),
-    };
+    await atomic(path, (temp) => symlink(skill, temp));
   }
-};
-
-export const removeAgentIntegration = async ({
-  host,
-  homeDir,
-  settingsDirectory,
-  resourcesPath,
-  readFile = fsReadFile,
-}: {
-  host: AgentHost;
-  homeDir: string;
-  settingsDirectory: string;
-  resourcesPath: string;
-  readFile?: (path: string, encoding: "utf8") => Promise<string>;
-}): Promise<AgentIntegrationInstallResult> => {
-  const paths = getPaths({ host, homeDir, settingsDirectory, resourcesPath });
-  const manifest = await readManifest(paths.manifestPath, readFile);
-  const hostEntry = manifest?.hosts[host];
-  if (!manifest || !hostEntry) {
-    return {
-      ok: false,
-      error: "CoreStudio 无法确认这个 Skill 由自己管理。",
-      details: paths.skillPath,
-    };
-  }
+  return warnings;
+}
+export async function inspectAgentIntegration(
+  context: Context,
+): Promise<AgentIntegrationStatus> {
+  const { skill, cli, receipt } = pathsFor(context);
+  const installed = await receiptAt(receipt);
+  const [skillText, cliText, executable] = await Promise.all([
+    optional(readFile(skill, "utf8")),
+    optional(readFile(cli, "utf8")),
+    access(cli, constants.X_OK).then(
+      () => true,
+      () => false,
+    ),
+  ]);
+  const matches = !!skillText && digest(skillText) === installed.skillSha256;
+  const cliReady =
+    !!cliText && executable && digest(cliText) === installed.cliSha256;
+  const current = installed.integrationVersion === contract.integrationVersion;
+  const ready = matches && cliReady && current;
+  return {
+    state: ready
+      ? "ready"
+      : !current && installed.integrationVersion
+      ? "update"
+      : !installed.skillSha256 && !skillText
+      ? "install"
+      : "repair",
+    skillPath: skill,
+    canRemove: matches,
+    appVersion: context.appVersion,
+    integrationVersion: contract.integrationVersion,
+    guideUrl: "https://getcorestudio.com/zh/integrations/",
+    detectedAt: new Date().toISOString(),
+    checks: [
+      {
+        id: "cli",
+        executablePath: cli,
+        status: cliReady ? "ready" : cliText ? "outdated" : "missing",
+      },
+      {
+        id: "skill",
+        status: matches ? "ready" : skillText ? "broken" : "missing",
+      },
+      {
+        id: "compatibility",
+        status: ready
+          ? "ready"
+          : installed.integrationVersion
+          ? "outdated"
+          : "missing",
+        installedIntegrationVersion: installed.integrationVersion ?? null,
+      },
+    ],
+  };
+}
+async function change(
+  context: Context,
+  remove: boolean,
+): Promise<AgentIntegrationInstallResult> {
+  const { skill, cli, source, receipt } = pathsFor(context);
   try {
-    const skill = await readFile(paths.skillPath, "utf8");
-    if (sha256(skill) !== hostEntry.managedSha256) {
-      return {
-        ok: false,
-        error: "Skill 文件已被修改，CoreStudio 未删除它。",
-        details: paths.skillPath,
+    const dir = dirname(skill);
+    await mkdir(dir, { recursive: true });
+    const release = await lockfile.lock(dir, {
+      retries: { retries: 5, minTimeout: 100 },
+    });
+    try {
+      const installed = await receiptAt(receipt);
+      const bundled = await readFile(source, "utf8");
+      const previous = await optional(readFile(skill, "utf8"));
+      if (
+        previous !== null &&
+        digest(previous) !== installed.skillSha256 &&
+        previous !== bundled
+      ) {
+        throw new Error(`检测到自定义 Skill，已保留：${skill}`);
+      }
+      if (remove) {
+        if (!installed.skillSha256)
+          throw new Error("未找到通用 Skill 安装记录。");
+        await migrateAliases(context, installed, true);
+        await rm(skill, { force: true });
+        await atomic(receipt, (tmp) =>
+          writeFile(tmp, JSON.stringify({ cliSha256: installed.cliSha256 }), {
+            mode: 0o600,
+          }),
+        );
+        return { ok: true, output: "已移除通用 Skill。", warning: null };
+      }
+      const contents = dirname(context.resourcesPath);
+      const { stdout } = await promisify(execFile)("/usr/libexec/PlistBuddy", [
+        "-c",
+        "Print :CFBundleExecutable",
+        join(contents, "Info.plist"),
+      ]);
+      const executable = join(contents, "MacOS", stdout.trim());
+      const entry = join(
+        context.resourcesPath,
+        "app.asar",
+        "bin",
+        "corestudio.cjs",
+      );
+      await access(executable, constants.X_OK);
+      const quote = (value: string) =>
+        "'" + value.replaceAll("'", "'\\''") + "'";
+      const wrapper = `#!/bin/sh\nELECTRON_RUN_AS_NODE=1 exec ${quote(
+        executable,
+      )} ${quote(entry)} "$@"\n`;
+      const existingCli = await optional(readFile(cli, "utf8"));
+      if (
+        existingCli !== null &&
+        existingCli !== wrapper &&
+        digest(existingCli) !== installed.cliSha256 &&
+        !/^#!\/bin\/sh\nELECTRON_RUN_AS_NODE=1 exec "[^"\n]+\/Contents\/MacOS\/[^"\n]+" "[^"\n]+\/Contents\/Resources\/app\.asar\/bin\/corestudio\.cjs" "\$@"\n$/.test(
+          existingCli,
+        )
+      ) {
+        throw new Error(`检测到自定义 CLI，已保留：${cli}`);
+      }
+      await promisify(execFile)(executable, [entry, "--version", "--json"], {
+        env: { ...process.env, ELECTRON_RUN_AS_NODE: "1" },
+        timeout: 15000,
+      });
+      await atomic(cli, (tmp) => writeFile(tmp, wrapper, { mode: 0o755 }));
+      await atomic(skill, (tmp) => writeFile(tmp, bundled, { mode: 0o644 }));
+      const warnings = await migrateAliases(context, installed, false);
+      const result = {
+        schemaVersion: contract.schemaVersion,
+        integrationVersion: contract.integrationVersion,
+        skillSha256: digest(bundled),
+        cliSha256: digest(wrapper),
       };
+      await atomic(receipt, (tmp) =>
+        writeFile(tmp, JSON.stringify(result, null, 2) + "\n", { mode: 0o600 }),
+      );
+      return {
+        ok: true,
+        output: `Skill：${skill}\nCLI：${cli}\nMCP：${cli} mcp`,
+        warning: warnings.length
+          ? "已保留自定义文件：" + warnings.join("、")
+          : null,
+      };
+    } finally {
+      await release();
     }
-    await unlink(paths.skillPath);
-    const hosts = { ...manifest.hosts };
-    delete hosts[host];
-    await writeManifest(paths.manifestPath, { ...manifest, hosts });
-    return {
-      ok: true,
-      output: `已移除 ${host} Skill。`,
-      warning: null,
-    };
   } catch (error) {
     return {
       ok: false,
-      error: "Agent 集成移除失败。",
-      details: truncateOutput(error instanceof Error ? error.message : error),
+      error: "Agent 集成操作失败。",
+      details: error instanceof Error ? error.message : String(error),
     };
   }
-};
+}
+export const installAgentIntegration = (context: Context) =>
+  change(context, false);
+export const removeAgentIntegration = (context: Context) =>
+  change(context, true);

@@ -182,259 +182,116 @@ const runPackagedSmoke = ({
     });
   });
 
-const runCodexIntegrationSmoke = ({
-  executablePath,
-  existsSync = fs.existsSync,
-  mkdtempSync = fs.mkdtempSync,
-  mkdirSync = fs.mkdirSync,
-  readFileSync = fs.readFileSync,
-  rmSync = fs.rmSync,
-  spawnSync = childProcess.spawnSync,
-  tmpdir = os.tmpdir,
-  env = process.env,
-  stdout = process.stdout,
-} = {}) => {
-  if (!executablePath) {
-    throw new Error("Packaged app executable is required.");
-  }
-
-  const appPath = path.resolve(path.dirname(executablePath), "..", "..");
-  const integrationDir = path.join(
-    appPath,
-    "Contents",
-    "Resources",
-    "codex-integration",
+// Run the installed entry points with a temporary home, including a real stdio MCP handshake.
+const runIntegrationSmoke = async ({ executablePath }) => {
+  const assert = require("node:assert/strict");
+  const { createHash } = require("node:crypto");
+  const { Client } = require("@modelcontextprotocol/sdk/client/index.js");
+  const {
+    StdioClientTransport,
+  } = require("@modelcontextprotocol/sdk/client/stdio.js");
+  const home = fs.mkdtempSync(
+    path.join(os.tmpdir(), "corestudio-integration-smoke-"),
   );
-  const installerPath = path.join(integrationDir, "install.sh");
-  const guidePath = path.join(integrationDir, "CODEX_INSTALLATION.md");
-  const agentIntegrationDir = path.join(
-    appPath,
-    "Contents",
-    "Resources",
-    "agent-integration",
+  const resources = path.resolve(path.dirname(executablePath), "../Resources");
+  const env = { ...process.env, HOME: home };
+  const setup = path.join(resources, "agent-integration/setup.sh");
+  const cli = path.join(home, ".local/bin/corestudio");
+  const skill = path.join(home, ".agents/skills/corestudio/SKILL.md");
+  const contract = JSON.parse(
+    fs.readFileSync(
+      path.join(resources, "agent-integration/contract.json"),
+      "utf8",
+    ),
   );
-  const agentInstallerPath = path.join(agentIntegrationDir, "install.sh");
-  const agentContractPath = path.join(agentIntegrationDir, "contract.json");
-  const hostSkillRoots = {
-    codex: ".codex/skills",
-    cursor: ".cursor/skills",
-    "claude-code": ".claude/skills",
-    workbuddy: ".workbuddy-ai/skills",
-    qwenwork: ".qwenworkcn/skills",
-    doubaowork:
-      "Library/Application Support/DoubaoWork/Default/.doubaowork/agent_mode/workspace/.user_skills",
-  };
-  const agentHostSkillAddenda = Object.keys(hostSkillRoots).map((host) =>
-    path.join(agentIntegrationDir, "hosts", `${host}.md`),
-  );
-  const temporaryHome = mkdtempSync(
-    path.join(tmpdir(), "corestudio-codex-smoke-"),
-  );
-  const smokeEnv = { ...env, HOME: temporaryHome };
-
+  const run = (file, args) =>
+    childProcess.execFileSync(file, args, {
+      env,
+      encoding: "utf8",
+      timeout: 30000,
+    });
+  const install = () =>
+    assert.equal(JSON.parse(run("/bin/bash", [setup])).ok, true);
   try {
-    if (!existsSync(installerPath)) {
-      throw new Error(
-        `Codex integration installer is missing: ${installerPath}`,
-      );
+    const legacy = (name) =>
+      path.join(home, "." + name, "skills/corestudio/SKILL.md");
+    const owned = "legacy managed content";
+    const hosts = {};
+    for (const name of ["codex", "cursor"]) {
+      const file = legacy(name);
+      fs.mkdirSync(path.dirname(file), { recursive: true });
+      fs.writeFileSync(file, name === "codex" ? owned : "user edits");
+      hosts[name] = {
+        skillPath: file,
+        managedSha256: createHash("sha256").update(owned).digest("hex"),
+      };
     }
-    if (!existsSync(guidePath)) {
-      throw new Error(`Codex installation guide is missing: ${guidePath}`);
-    }
-    if (!existsSync(agentInstallerPath)) {
-      throw new Error(
-        `Agent integration installer is missing: ${agentInstallerPath}`,
-      );
-    }
-    if (!existsSync(agentContractPath)) {
-      throw new Error(
-        `Agent integration contract is missing: ${agentContractPath}`,
-      );
-    }
-    for (const addendumPath of agentHostSkillAddenda) {
-      if (!existsSync(addendumPath)) {
-        throw new Error(
-          `Agent host Skill addendum is missing: ${addendumPath}`,
-        );
-      }
-    }
-    if (
-      !readFileSync(guidePath, "utf8").includes(
-        "# CoreStudio Codex 集成安装指南",
-      )
-    ) {
-      throw new Error("Packaged Codex installation guide is invalid.");
-    }
-    let agentContract;
-    try {
-      agentContract = JSON.parse(readFileSync(agentContractPath, "utf8"));
-    } catch {
-      throw new Error("Packaged Agent integration contract is invalid JSON.");
-    }
-    if (
-      !agentContract ||
-      typeof agentContract.schemaVersion !== "number" ||
-      typeof agentContract.integrationVersion !== "string" ||
-      typeof agentContract.bridgeProtocolVersion !== "number" ||
-      typeof agentContract.skillVersion !== "number" ||
-      typeof agentContract.cliWrapperVersion !== "number" ||
-      !Array.isArray(agentContract.hosts) ||
-      agentContract.hosts.join(",") !== Object.keys(hostSkillRoots).join(",")
-    ) {
-      throw new Error("Packaged Agent integration contract is invalid.");
-    }
-
-    const installResult = spawnSync("/bin/bash", [installerPath], {
-      env: smokeEnv,
-      encoding: "utf8",
-    });
-    if (installResult.status !== 0) {
-      throw new Error(
-        `Packaged Codex integration install failed: ${
-          installResult.stderr || installResult.stdout
-        }`,
-      );
-    }
-
-    const cliPath = path.join(temporaryHome, ".local", "bin", "corestudio");
-    const skillPath = path.join(
-      temporaryHome,
-      ".codex",
-      "skills",
-      "corestudio",
-      "SKILL.md",
+    const settings = path.join(
+      home,
+      "Library/Application Support/Excalidraw Image Board",
     );
-    const manifestPath = path.join(
-      temporaryHome,
-      ".codex",
-      "corestudio-integration.json",
+    fs.mkdirSync(settings, { recursive: true });
+    fs.writeFileSync(
+      path.join(settings, "agent-integration.json"),
+      JSON.stringify({ schemaVersion: 2, integrationVersion: "2.3.0", hosts }),
     );
-    for (const installedPath of [cliPath, skillPath, manifestPath]) {
-      if (!existsSync(installedPath)) {
-        throw new Error(
-          `Codex integration output is missing: ${installedPath}`,
-        );
-      }
-    }
-    const manifest = JSON.parse(readFileSync(manifestPath, "utf8"));
-
-    const cliResult = spawnSync(cliPath, ["--version", "--json"], {
-      env: smokeEnv,
-      encoding: "utf8",
-    });
-    let cliEnvelope;
-    try {
-      cliEnvelope = JSON.parse(cliResult.stdout.trim());
-    } catch {
-      throw new Error(
-        `Installed CoreStudio CLI did not return JSON: ${
-          cliResult.stderr || cliResult.stdout
-        }`,
-      );
-    }
-    // The legacy Codex manifest keeps its 1.x installer contract while the
-    // bundled CLI reports the current shared Agent integration version.
-    if (
-      cliResult.status !== 0 ||
-      !cliEnvelope ||
-      cliEnvelope.ok !== true ||
-      !cliEnvelope.data ||
-      cliEnvelope.data.appVersion !== manifest.installedFromAppVersion ||
-      typeof cliEnvelope.data.integrationVersion !== "string" ||
-      cliEnvelope.data.bridgeProtocolVersion !== manifest.bridgeProtocolVersion
-    ) {
-      throw new Error(
-        "Installed CoreStudio CLI app and bridge contract does not match the legacy integration manifest.",
-      );
-    }
-
-    const agentHosts = Object.entries(hostSkillRoots).map(([id, root]) => ({
-      id,
-      skillPath: path.join(temporaryHome, root, "corestudio", "SKILL.md"),
-    }));
-    // Simulate the directory created by DoubaoWork's first local task, only in
-    // the isolated smoke HOME. The production installer must not create it.
-    mkdirSync(path.join(temporaryHome, hostSkillRoots.doubaowork), {
-      recursive: true,
-    });
-
-    for (const host of agentHosts) {
-      const agentInstallResult = spawnSync(
-        "/bin/bash",
-        [agentInstallerPath, host.id],
-        {
-          env: smokeEnv,
-          encoding: "utf8",
-        },
-      );
-      if (agentInstallResult.status !== 0) {
-        throw new Error(
-          `Packaged ${host.id} Agent integration install failed: ${
-            agentInstallResult.stderr || agentInstallResult.stdout
-          }`,
-        );
-      }
-    }
-
-    for (const host of agentHosts) {
-      if (!existsSync(host.skillPath)) {
-        throw new Error(
-          `Agent integration output is missing: ${host.skillPath}`,
-        );
-      }
-      const installedSkill = readFileSync(host.skillPath, "utf8");
-      if (
-        !installedSkill.includes(
-          `corestudio-managed-agent-skill host=${host.id}`,
-        ) ||
-        !installedSkill.includes(`本机安装器已确认 CLI 位于：\`${cliPath}\``)
-      ) {
-        throw new Error(
-          `Packaged ${host.id} Agent Skill does not contain the managed host marker and CLI fallback.`,
-        );
-      }
-    }
-
-    const agentCliResult = spawnSync(cliPath, ["--version", "--json"], {
-      env: smokeEnv,
-      encoding: "utf8",
-    });
-    let agentCliEnvelope;
-    try {
-      agentCliEnvelope = JSON.parse(agentCliResult.stdout.trim());
-    } catch {
-      throw new Error(
-        `Multi-host CoreStudio CLI did not return JSON: ${
-          agentCliResult.stderr || agentCliResult.stdout
-        }`,
-      );
-    }
-    if (
-      agentCliResult.status !== 0 ||
-      !agentCliEnvelope ||
-      agentCliEnvelope.ok !== true ||
-      !agentCliEnvelope.data ||
-      agentCliEnvelope.data.integrationVersion !==
-        agentContract.integrationVersion ||
-      agentCliEnvelope.data.bridgeProtocolVersion !==
-        agentContract.bridgeProtocolVersion
-    ) {
-      throw new Error(
-        "Installed multi-host CoreStudio CLI version contract is invalid.",
-      );
-    }
-
-    stdout.write(
-      "Packaged legacy and multi-host Agent integration smoke passed.\n",
+    install();
+    install();
+    assert.equal(fs.readlinkSync(legacy("codex")), skill);
+    assert.equal(fs.readFileSync(legacy("cursor"), "utf8"), "user edits");
+    assert.equal(fs.existsSync(path.join(home, ".claude")), false);
+    assert.equal(
+      fs.readFileSync(skill, "utf8"),
+      fs.readFileSync(
+        path.join(resources, "agent-integration/SKILL.md"),
+        "utf8",
+      ),
     );
+    assert.equal(
+      JSON.parse(run(cli, ["--version", "--json"])).data.integrationVersion,
+      contract.integrationVersion,
+    );
+    const client = new Client({ name: "local-smoke-client", version: "1" });
+    try {
+      await client.connect(
+        new StdioClientTransport({
+          command: cli,
+          args: contract.mcp.args,
+          env,
+        }),
+      );
+      const { tools } = await client.listTools();
+      for (const name of [
+        "agent_connect",
+        "board_claim",
+        "read_context",
+        "write_diagram",
+        "read_preview",
+      ]) {
+        assert.ok(
+          tools.some((tool) => tool.name === name),
+          name,
+        );
+      }
+    } finally {
+      await client.close();
+    }
+    fs.appendFileSync(skill, "\nuser change");
+    const result = childProcess.spawnSync("/bin/bash", [setup], {
+      encoding: "utf8",
+      env,
+    });
+    assert.equal(result.status, 1);
+    assert.ok(fs.readFileSync(skill, "utf8").endsWith("user change"));
+    console.log("Packaged shared Skill migration, CLI and stdio MCP passed.");
   } finally {
-    rmSync(temporaryHome, { recursive: true, force: true });
+    fs.rmSync(home, { recursive: true, force: true });
   }
 };
 
 const main = async () => {
   const executablePath = findPackagedAppExecutable();
-  runCodexIntegrationSmoke({ executablePath });
+  await runIntegrationSmoke({ executablePath });
   console.log(`Running packaged production smoke: ${executablePath}`);
   await runPackagedSmoke({ executablePath, runtimeMode: "production" });
   console.log("Packaged production smoke passed.");
@@ -453,6 +310,6 @@ if (require.main === module) {
 module.exports = {
   SMOKE_READY_SIGNAL,
   findPackagedAppExecutable,
-  runCodexIntegrationSmoke,
+  runIntegrationSmoke,
   runPackagedSmoke,
 };

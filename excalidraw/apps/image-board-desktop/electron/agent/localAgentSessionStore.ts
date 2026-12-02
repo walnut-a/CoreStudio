@@ -1,11 +1,6 @@
 import { randomUUID } from "node:crypto";
 
-import { isAgentHost } from "../../src/shared/agentBridgeTypes";
-
-import type {
-  AgentHost,
-  LocalAgentSession,
-} from "../../src/shared/agentBridgeTypes";
+import type { LocalAgentSession } from "../../src/shared/agentBridgeTypes";
 
 const createSessionError = (
   code: "AUTH_REQUIRED" | "BAD_REQUEST" | "COMMAND_FAILED",
@@ -26,16 +21,9 @@ export const createLocalAgentSessionStore = (
 
   return {
     issue(input: {
-      host: AgentHost | string;
       displayLabel: string;
       externalConversationId?: string;
     }): LocalAgentSession {
-      if (!isAgentHost(input.host)) {
-        throw createSessionError(
-          "BAD_REQUEST",
-          "A supported local Agent host is required.",
-        );
-      }
       const displayLabel = input.displayLabel.trim();
       if (!displayLabel) {
         throw createSessionError(
@@ -52,8 +40,8 @@ export const createLocalAgentSessionStore = (
       }
       const session: LocalAgentSession = {
         sessionRef,
-        actorId: `agent:${input.host}:${sessionRef}`,
-        host: input.host,
+        // Presence exposes actorId to other participants; sessionRef stays private.
+        actorId: `agent:${randomUUID()}`,
         displayLabel,
         issuedAt: new Date(now()).toISOString(),
         ...(input.externalConversationId?.trim()

@@ -1,48 +1,38 @@
 import fs from "fs/promises";
+import { randomUUID } from "node:crypto";
 import path from "path";
 
 import { getDesktopSettingsDirectory } from "../desktopSettingsDirectory";
-
-import { AGENT_HOSTS } from "../../src/shared/agentBridgeTypes";
-
-import type { AgentHost } from "../../src/shared/agentBridgeTypes";
 
 const AGENT_ACCESS_SETTINGS_FILE_NAME = "agent-access-settings.json";
 
 export interface AgentAccessSettings {
   enabled: boolean;
-  integrations: Record<AgentHost, { allowImageGeneration: boolean }>;
+  allowImageGeneration: boolean;
 }
 
 const defaultAgentAccessSettings = (
   defaultEnabled = false,
 ): AgentAccessSettings => ({
   enabled: defaultEnabled,
-  integrations: Object.fromEntries(
-    AGENT_HOSTS.map((host) => [host, { allowImageGeneration: false }]),
-  ) as AgentAccessSettings["integrations"],
+  allowImageGeneration: false,
 });
 
 const getAgentAccessSettingsPath = () =>
   path.join(getDesktopSettingsDirectory(), AGENT_ACCESS_SETTINGS_FILE_NAME);
 
-const normalizeAgentAccessSettings = (value: unknown): AgentAccessSettings => {
+export const normalizeAgentAccessSettings = (
+  value: unknown,
+): AgentAccessSettings => {
   if (typeof value !== "object" || value === null || Array.isArray(value)) {
     return defaultAgentAccessSettings();
   }
 
   return {
     enabled: (value as Partial<AgentAccessSettings>).enabled === true,
-    integrations: Object.fromEntries(
-      AGENT_HOSTS.map((host) => [
-        host,
-        {
-          allowImageGeneration:
-            (value as Partial<AgentAccessSettings>).integrations?.[host]
-              ?.allowImageGeneration === true,
-        },
-      ]),
-    ) as AgentAccessSettings["integrations"],
+    // Earlier per-client permissions never grant access to every local client.
+    allowImageGeneration:
+      (value as Partial<AgentAccessSettings>).allowImageGeneration === true,
   };
 };
 
@@ -60,16 +50,28 @@ export const loadAgentAccessSettings = async (
   }
 };
 
-export const saveAgentAccessSettings = async (
-  settings: AgentAccessSettings,
-) => {
-  const normalizedSettings = normalizeAgentAccessSettings(settings);
-  const settingsPath = getAgentAccessSettingsPath();
-  await fs.mkdir(path.dirname(settingsPath), { recursive: true });
-  await fs.writeFile(
-    settingsPath,
-    JSON.stringify(normalizedSettings, null, 2),
-    "utf8",
-  );
-  return normalizedSettings;
-};
+let pendingUpdate: Promise<unknown> = Promise.resolve();
+
+export function updateAgentAccessSettings(
+  patch: Partial<AgentAccessSettings>,
+  defaultEnabled = false,
+) {
+  const operation = pendingUpdate.then(async () => {
+    const current = await loadAgentAccessSettings({ defaultEnabled });
+    const next = normalizeAgentAccessSettings({ ...current, ...patch });
+    const file = getAgentAccessSettingsPath();
+    const temporary = file + ".tmp-" + randomUUID();
+    await fs.mkdir(path.dirname(file), { recursive: true });
+    try {
+      await fs.writeFile(temporary, JSON.stringify(next, null, 2), {
+        mode: 0o600,
+      });
+      await fs.rename(temporary, file);
+    } finally {
+      await fs.rm(temporary, { force: true });
+    }
+    return next;
+  });
+  pendingUpdate = operation.catch(() => {});
+  return operation;
+}

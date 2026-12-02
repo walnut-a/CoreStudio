@@ -7,7 +7,7 @@
 任务发起位置决定调度者：
 
 - CoreStudio 内只做本地单次生成，由 CoreStudio 调度。
-- Codex、Cursor、Claude Code、WorkBuddy、千问办公或豆包工作 中的复杂、连续或并行任务由发起任务的 Agent 调度。
+- 本地 Agent 中的复杂、连续或并行任务由发起任务的 Agent 调度。
 - Agent Board 只提供画布上下文、选择、标注和结果确认。
 - CLI / Local Bridge 是数据通道，不是第三个调度者。
 
@@ -15,9 +15,9 @@ CoreStudio 不保存外部 Agent 的任务包、运行日志或任务设置。Br
 
 ## 本地多宿主身份
 
-- 支持宿主为 `codex`、`cursor`、`claude-code`。
-- Cursor 与 Claude Code 通过 `corestudio agent connect` 换取当前进程内的 `sessionRef`。
-- Project Room actor 统一使用 `agent:<host>:<sessionRef>`，不同宿主和不同对话互不复用选区、视口或写入身份。
+- 接入要求为本机 CLI 或 stdio MCP；Skill 通过通用路径发现或手动导入。
+- 各任务通过 `corestudio agent connect` 换取当前进程内的 `sessionRef`。
+- Project Room 为每个任务分配独立的 `agent:<uuid>` 参与者标识。公开的参与者标识和私有 sessionRef 独立生成，选区、视口和写入身份按任务隔离。
 - Codex 的 `CODEX_THREAD_ID` 保留一轮兼容，内部仍经过相同的可信参与者边界。
 - 图片生成权限按宿主独立保存；读取和写回仍受 Agent Bridge 总开关控制。
 

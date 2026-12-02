@@ -1,8 +1,9 @@
 {
-  "schemaVersion": 2,
-  "integrationVersion": "2.3.0",
+  "schemaVersion": 3,
+  "integrationVersion": "3.0.0",
   "bridgeProtocolVersion": 7,
-  "skillVersion": 27,
-  "cliWrapperVersion": 2,
-  "hosts": ["codex", "cursor", "claude-code", "workbuddy", "qwenwork", "doubaowork"]
+  "skillVersion": 28,
+  "cliWrapperVersion": 3,
+  "skillDirectory": ".agents/skills/corestudio",
+  "mcp": { "args": ["mcp"], "transport": "stdio" }
 }

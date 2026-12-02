@@ -1,4 +1,3 @@
-import type { AgentHost } from "../../src/shared/agentBridgeTypes";
 
 export interface AgentBoundProject {
   projectId: string;
@@ -13,7 +12,7 @@ export interface AgentBoundProject {
 export interface AgentProjectBinding {
   actorId: string;
   sessionRef: string;
-  host?: AgentHost;
+
   displayLabel: string;
   stableBoardId: string;
   project: AgentBoundProject;

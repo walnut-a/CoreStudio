@@ -4,15 +4,12 @@ import { randomUUID } from "node:crypto";
 
 import {
   AGENT_BRIDGE_PROTOCOL_VERSION,
-  AGENT_HOSTS,
   AGENT_HTTP_ROUTES,
   createAgentError,
   createAgentOk,
-  isAgentHost,
   isAgentErrorCode,
 } from "../../src/shared/agentBridgeTypes";
 import {
-  AGENT_HOST_LABELS,
   AGENT_INTEGRATION_VERSION,
 } from "../../src/shared/agentIntegrationContract";
 import { getPersistedImageAssetIntegrityError } from "../../src/shared/projectRecordIntegrity";
@@ -51,6 +48,7 @@ export interface CliRuntimeOptions {
   fetch?: CliFetch;
   readFile?: (filePath: string, encoding: "utf8") => Promise<string>;
   readImageFile?: (filePath: string) => Promise<Buffer>;
+  diagramSource?: string;
   readImagePayload?: (filePath: string) => Promise<ImportedImagePayload>;
   now?: () => Date;
   randomId?: () => string;
@@ -179,6 +177,7 @@ const CLI_HELP_TEXT = `CoreStudio CLI
 Usage: corestudio <tool> <command> [options]
 
 Tools:
+  mcp     Serve local MCP tools over stdio
   agent   Connect this local Agent conversation to CoreStudio
   read    Read project and bridge state
   board   Connect a stable Board page to the current Agent conversation
@@ -201,7 +200,7 @@ Open projects:
   Use read health for asset diagnostics; resolve file conflicts in CoreStudio.
 
 Examples:
-  corestudio agent connect --host cursor --json
+  corestudio agent connect --json
   corestudio read context --json
   corestudio read projects --json
   corestudio read board-url --json
@@ -337,22 +336,13 @@ const parseCommand = (
     if (positionalsError) {
       return positionalsError;
     }
-    const host = parsed.flags["--host"];
-    if (!isAgentHost(host)) {
-      return badRequestEnvelope(
-        `agent connect --host must be one of: ${AGENT_HOSTS.join(", ")}.`,
-      );
-    }
     const label = parsed.flags["--label"]?.trim();
     return {
       route: AGENT_HTTP_ROUTES.agentSession,
       method: "POST",
       requiresParticipantIssuer: true,
       body: {
-        host,
-        displayLabel: label
-          ? `${AGENT_HOST_LABELS[host]} · ${label}`
-          : `${AGENT_HOST_LABELS[host]} Agent`,
+        displayLabel: label || "Agent",
         ...(parsed.flags["--external-conversation-id"]?.trim()
           ? {
               externalConversationId:
@@ -1294,7 +1284,8 @@ const prepareRequestBody = async (
   if (command.diagramSourcePath) {
     let source: string;
     try {
-      if (options.readFile)
+      if (options.diagramSource !== undefined) source = options.diagramSource;
+      else if (options.readFile)
         source = await options.readFile(command.diagramSourcePath, "utf8");
       else {
         const bytes = await fsReadFile(command.diagramSourcePath);

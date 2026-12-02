@@ -1,0 +1,187 @@
+import { readFile } from "node:fs/promises";
+import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
+import { StdioServerTransport } from "@modelcontextprotocol/sdk/server/stdio.js";
+import type { CallToolResult } from "@modelcontextprotocol/sdk/types.js";
+import { z } from "zod";
+import { runCli, type CliRuntimeOptions } from "./cliRuntime";
+import { AGENT_INTEGRATION_VERSION } from "../../src/shared/agentIntegrationContract";
+
+type Runtime = Omit<CliRuntimeOptions, "stdout" | "stderr">;
+const session = z
+  .string()
+  .min(1)
+  .describe("Session returned by agent_connect for this task.");
+const id = z.string().min(1);
+export function createAgentMcpServer(runtime: Runtime = {}) {
+  const server = new McpServer({
+    name: "corestudio",
+    version: AGENT_INTEGRATION_VERSION,
+  });
+  async function call(
+    args: string[],
+    options: {
+      sessionRef?: string;
+      diagramSource?: string;
+      preview?: boolean;
+    } = {},
+  ): Promise<CallToolResult> {
+    let output = "";
+    if (options.sessionRef) args.push("--agent-session", options.sessionRef);
+    await runCli([...args, "--json"], {
+      ...runtime,
+      diagramSource: options.diagramSource,
+      stdout: {
+        write: (text) => {
+          output += text;
+        },
+      },
+      stderr: {
+        write: (text) => {
+          output += text;
+        },
+      },
+    });
+    const result = JSON.parse(output);
+    const response: CallToolResult = {
+      content: [{ type: "text", text: JSON.stringify(result) }],
+      isError: !result.ok,
+    };
+    if (result.ok && options.preview) {
+      const bytes = await readFile(result.data.path);
+      response.content.push({
+        type: "image",
+        mimeType: "image/png",
+        data: bytes.toString("base64"),
+      });
+    }
+    return response;
+  }
+  server.registerTool(
+    "agent_connect",
+    {
+      description:
+        "Start one session per task. Reuse its sessionRef when claiming a Board and using project tools.",
+      inputSchema: { label: z.string().trim().min(1).optional() },
+    },
+    ({ label }) =>
+      call(["agent", "connect", ...(label ? ["--label", label] : [])]),
+  );
+  server.registerTool(
+    "read_board_url",
+    {
+      description:
+        "Get the local Board URL. Open it to select a project and obtain the stable Board ID and page nonce.",
+      inputSchema: { project: z.string().optional() },
+    },
+    ({ project }) =>
+      call(["read", "board-url", ...(project ? ["--project", project] : [])]),
+  );
+  server.registerTool(
+    "board_claim",
+    {
+      description:
+        "Bind this task to the selected Board using the values displayed on its page.",
+      inputSchema: { sessionRef: session, stableBoardId: id, pageNonce: id },
+    },
+    ({ sessionRef, stableBoardId, pageNonce }) =>
+      call(
+        [
+          "board",
+          "claim",
+          "--stable-board-id",
+          stableBoardId,
+          "--page-nonce",
+          pageNonce,
+        ],
+        { sessionRef },
+      ),
+  );
+  server.registerTool(
+    "read_context",
+    {
+      description:
+        "Read the bound project's context, current selection or capabilities.",
+      inputSchema: {
+        sessionRef: session,
+        view: z
+          .enum([
+            "context",
+            "project",
+            "selection",
+            "board",
+            "capabilities",
+            "status",
+          ])
+          .default("context"),
+      },
+    },
+    ({ sessionRef, view }) => call(["read", view], { sessionRef }),
+  );
+  server.registerTool(
+    "read_image_paths",
+    {
+      description:
+        "Get original image paths and file IDs for the task's selection.",
+      inputSchema: { sessionRef: session },
+    },
+    ({ sessionRef }) =>
+      call(["read", "image-paths", "--selection"], { sessionRef }),
+  );
+  server.registerTool(
+    "write_diagram",
+    {
+      description:
+        "Write native diagram elements or replace a diagram by ID. Reuse requestId when retrying an identical write.",
+      inputSchema: {
+        sessionRef: session,
+        elements: z.array(z.record(z.string(), z.unknown())).min(1).max(500),
+        replaceDiagramId: id.optional(),
+        requestId: id,
+        anchor: z.enum(["auto", "viewport", "selection"]).optional(),
+        dryRun: z.boolean().optional(),
+      },
+    },
+    ({ sessionRef, elements, replaceDiagramId, requestId, anchor, dryRun }) =>
+      call(
+        [
+          "write",
+          "diagram",
+          "--format",
+          "skeleton",
+          "--file",
+          "<mcp>",
+          "--request-id",
+          requestId,
+          ...(replaceDiagramId ? ["--replace", replaceDiagramId] : []),
+          ...(anchor ? ["--anchor", anchor] : []),
+          ...(dryRun ? ["--dry-run"] : []),
+        ],
+        { sessionRef, diagramSource: JSON.stringify(elements) },
+      ),
+  );
+  server.registerTool(
+    "read_preview",
+    {
+      description: "Preview a diagram by ID or the current selection as a PNG.",
+      inputSchema: {
+        sessionRef: session,
+        diagramId: id.optional(),
+        maxDimension: z.number().int().positive().optional(),
+      },
+    },
+    ({ sessionRef, diagramId, maxDimension }) =>
+      call(
+        [
+          "read",
+          "preview",
+          ...(diagramId ? ["--diagram-id", diagramId] : ["--selection"]),
+          ...(maxDimension ? ["--max-dimension", String(maxDimension)] : []),
+        ],
+        { sessionRef, preview: true },
+      ),
+  );
+  return server;
+}
+export async function serveStdio() {
+  await createAgentMcpServer().connect(new StdioServerTransport());
+}

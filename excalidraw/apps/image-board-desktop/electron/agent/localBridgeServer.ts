@@ -20,7 +20,6 @@ import {
   AGENT_PERMISSIONS,
   createAgentError,
   createAgentOk,
-  isAgentHost,
   isAgentDesktopBridgeMethod,
   isAgentErrorCode,
 } from "../../src/shared/agentBridgeTypes";
@@ -37,7 +36,7 @@ import type {
   AgentErrorCode,
   AgentImageGenerationCapability,
   AgentImageGenerationInput,
-  AgentHost,
+
   LocalAgentSession,
   AgentRendererCommandName,
   StableBoardIntegrationStatus,
@@ -113,7 +112,7 @@ export interface LocalBridgeServerOptions {
     participant?: {
       threadId: string;
       actorId?: string;
-      host?: AgentHost;
+
       displayLabel: string;
     } | null;
   }) => Promise<unknown>;
@@ -126,7 +125,7 @@ export interface LocalBridgeServerOptions {
   grants: TaskGrantStore;
   participantIssuerToken?: string;
   issueAgentSession?: (input: {
-    host: AgentHost;
+
     displayLabel: string;
     externalConversationId?: string;
   }) => LocalAgentSession | Promise<LocalAgentSession>;
@@ -137,7 +136,7 @@ export interface LocalBridgeServerOptions {
       | {
           threadId: string;
           actorId?: string;
-          host?: AgentHost;
+
           displayLabel: string;
         },
   ) => Promise<LocalBridgeCurrentProject | null>;
@@ -145,7 +144,7 @@ export interface LocalBridgeServerOptions {
     project: LocalBridgeCurrentProject;
     threadId: string;
     actorId?: string;
-    host?: AgentHost;
+
     displayLabel: string;
   }) => Promise<{ launchTicket: string }>;
   claimStableBoardSession?: (input: {
@@ -153,7 +152,7 @@ export interface LocalBridgeServerOptions {
     pageNonce: string;
     threadId: string;
     actorId?: string;
-    host?: AgentHost;
+
     displayLabel: string;
   }) => Promise<void>;
   exchangeStableBoardSession?: (input: {
@@ -171,7 +170,7 @@ export interface LocalBridgeServerOptions {
   issueBoardProjectSelection?: (input: {
     threadId: string;
     actorId?: string;
-    host?: AgentHost;
+
     displayLabel: string;
   }) => Promise<{ selectionToken: string }>;
   issueBoardProjectSelectionFromStableBoard?: (input: {
@@ -207,7 +206,7 @@ export interface LocalBridgeServerOptions {
       project: LocalBridgeCurrentProject;
       threadId: string;
       actorId?: string;
-      host?: AgentHost;
+
       displayLabel: string;
       dryRun?: boolean;
       request?: AgentWriteRequest;
@@ -234,17 +233,17 @@ export interface LocalBridgeServerOptions {
     project: LocalBridgeCurrentProject;
     threadId: string;
     actorId?: string;
-    host?: AgentHost;
+
   }) => Promise<AgentBrowserRuntimeState | null>;
   getAgentImageGenerationCapability?: (
-    host?: AgentHost,
+
   ) => Promise<AgentImageGenerationCapability>;
   generateAgentImages?: (
     input: AgentImageGenerationInput & {
       project: LocalBridgeCurrentProject;
       threadId: string;
       actorId?: string;
-      host?: AgentHost;
+
       displayLabel: string;
     },
   ) => Promise<unknown>;
@@ -778,7 +777,7 @@ const getTrustedParticipantIdentity = (
     return {
       threadId: session.sessionRef,
       actorId: session.actorId,
-      host: session.host,
+
       displayLabel: session.displayLabel,
     };
   }
@@ -1378,7 +1377,6 @@ export const createLocalBridgeServer = async (
         try {
           const body = await readRequestBody(request, controlLimit);
           if (
-            !isAgentHost(body.host) ||
             typeof body.displayLabel !== "string" ||
             !body.displayLabel.trim() ||
             (body.externalConversationId !== undefined &&
@@ -1387,7 +1385,7 @@ export const createLocalBridgeServer = async (
           ) {
             throw Object.assign(
               new Error(
-                "Local Agent session requires a supported host and displayLabel.",
+                "Local Agent session requires a displayLabel.",
               ),
               { code: "BAD_REQUEST" },
             );
@@ -1397,7 +1395,6 @@ export const createLocalBridgeServer = async (
             200,
             createAgentOk(
               await options.issueAgentSession({
-                host: body.host,
                 displayLabel: body.displayLabel.trim(),
                 ...(typeof body.externalConversationId === "string"
                   ? {
@@ -1962,14 +1959,12 @@ export const createLocalBridgeServer = async (
           sendError(response, 403, "FORBIDDEN", "Agent access is disabled");
           return;
         }
-        const capabilityParticipant = getTrustedParticipantIdentity(
+        getTrustedParticipantIdentity(
           request,
           options,
         );
         const imageGeneration = options.getAgentImageGenerationCapability
-          ? await options.getAgentImageGenerationCapability(
-              capabilityParticipant?.host,
-            )
+          ? await options.getAgentImageGenerationCapability()
           : {
               supported: false,
               authorized: false,
@@ -2259,9 +2254,7 @@ export const createLocalBridgeServer = async (
           return;
         }
         const capability = options.getAgentImageGenerationCapability
-          ? await options.getAgentImageGenerationCapability(
-              trustedParticipant.host,
-            )
+          ? await options.getAgentImageGenerationCapability()
           : null;
         if (!capability?.supported || !options.generateAgentImages) {
           sendError(

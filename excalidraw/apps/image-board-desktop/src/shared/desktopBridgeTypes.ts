@@ -25,7 +25,7 @@ import type {
 } from "./providerTypes";
 import type { ModelCatalogSnapshot } from "./modelCatalogContract";
 import type {
-  AgentHost,
+
   AgentRendererCommandRequest,
 } from "./agentBridgeTypes";
 import type {
@@ -76,8 +76,6 @@ export const IPC_CHANNELS = {
   checkForAppUpdates: "image-board:check-for-app-updates",
   appUpdateAvailabilityChanged: "image-board:app-update-availability-changed",
   openExternal: "image-board:open-external",
-  inspectCodexIntegration: "image-board:inspect-codex-integration",
-  installCodexIntegration: "image-board:install-codex-integration",
   inspectAgentIntegration: "image-board:inspect-agent-integration",
   installAgentIntegration: "image-board:install-agent-integration",
   removeAgentIntegration: "image-board:remove-agent-integration",
@@ -111,8 +109,6 @@ export const IPC_CHANNELS = {
   getAgentBridgeStatus: "image-board:get-agent-bridge-status",
   setAgentBridgeEnabled: "image-board:set-agent-bridge-enabled",
   getAgentIntegrationSettings: "image-board:get-agent-integration-settings",
-  setCodexImageGenerationEnabled:
-    "image-board:set-codex-image-generation-enabled",
   setAgentImageGenerationEnabled:
     "image-board:set-agent-image-generation-enabled",
   projectRoomJoin: "image-board:project-room-join",
@@ -218,7 +214,7 @@ export type DesktopAgentActivityStatus =
 export interface DesktopAgentActivity {
   actorId: string;
   displayLabel: string;
-  host?: AgentHost;
+
   status: DesktopAgentActivityStatus;
 }
 
@@ -243,10 +239,7 @@ export interface DesktopAgentBridgeStatus {
   boardUrl: string | null;
 }
 
-export type DesktopAgentIntegrationSettings = Record<
-  AgentHost,
-  { allowImageGeneration: boolean }
->;
+export interface DesktopAgentIntegrationSettings { allowImageGeneration: boolean }
 
 export interface RecentProjectEntry {
   projectId?: string;
@@ -451,38 +444,36 @@ export interface DeleteProviderSettingsInput {
   provider: ProviderId;
 }
 
-export type CodexIntegrationCheckId = "cli" | "skill" | "compatibility";
-export type CodexIntegrationCheckStatus =
+export type AgentIntegrationCheckId = "cli" | "skill" | "compatibility";
+export type AgentIntegrationCheckStatus =
   | "ready"
   | "missing"
   | "outdated"
   | "broken";
 
-export interface CodexIntegrationCheck {
-  id: CodexIntegrationCheckId;
-  status: CodexIntegrationCheckStatus;
+export interface AgentIntegrationCheck {
+  id: AgentIntegrationCheckId;
+  status: AgentIntegrationCheckStatus;
   executablePath?: string;
   installedIntegrationVersion?: string | null;
 }
 
-export interface CodexIntegrationStatus {
-  host?: AgentHost;
+export interface AgentIntegrationStatus {
+  skillPath: string;
+  canRemove: boolean;
+
   state: "ready" | "install" | "update" | "repair" | "error";
   command?: string;
   appVersion: string;
   integrationVersion: string;
   guideUrl: string;
-  checks: CodexIntegrationCheck[];
+  checks: AgentIntegrationCheck[];
   detectedAt: string;
 }
 
-export type AgentIntegrationStatus = CodexIntegrationStatus & {
-  host: AgentHost;
-  skillPath: string;
-  canRemove: boolean;
-};
 
-export type CodexIntegrationInstallResult =
+
+export type AgentIntegrationInstallResult =
   | {
       ok: true;
       output: string;
@@ -493,7 +484,7 @@ export type CodexIntegrationInstallResult =
       error: string;
       details: string;
     };
-export type AgentIntegrationInstallResult = CodexIntegrationInstallResult;
+
 export interface GenerateImagesInput {
   projectPath: string;
   generationJobId?: string;
@@ -573,14 +564,10 @@ export interface DesktopBridgeApi {
     listener: (availability: DesktopAppUpdateAvailability) => void,
   ): () => void;
   openExternal?(url: string): Promise<void>;
-  inspectCodexIntegration?(): Promise<CodexIntegrationStatus>;
-  installCodexIntegration?(): Promise<CodexIntegrationInstallResult>;
-  inspectAgentIntegration?(host: AgentHost): Promise<AgentIntegrationStatus>;
+  inspectAgentIntegration?(): Promise<AgentIntegrationStatus>;
   installAgentIntegration?(
-    host: AgentHost,
   ): Promise<AgentIntegrationInstallResult>;
   removeAgentIntegration?(
-    host: AgentHost,
   ): Promise<AgentIntegrationInstallResult>;
   loadProviderSettings(): Promise<ProviderConfigurationSnapshot>;
   saveProviderSettings(
@@ -632,11 +619,7 @@ export interface DesktopBridgeApi {
   getAgentBridgeStatus?(): Promise<DesktopAgentBridgeStatus>;
   setAgentBridgeEnabled?(enabled: boolean): Promise<DesktopAgentBridgeStatus>;
   getAgentIntegrationSettings?(): Promise<DesktopAgentIntegrationSettings>;
-  setCodexImageGenerationEnabled?(
-    enabled: boolean,
-  ): Promise<DesktopAgentIntegrationSettings>;
   setAgentImageGenerationEnabled?(
-    host: AgentHost,
     enabled: boolean,
   ): Promise<DesktopAgentIntegrationSettings>;
   joinProjectRoom?(

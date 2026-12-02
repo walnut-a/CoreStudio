@@ -25,7 +25,6 @@ import type { DesktopBridgeApi } from "../../shared/desktopBridgeTypes";
 export default function ProjectImageExportDialog({
   prepareFiles,
   save,
-  onClose,
   onError,
 }: {
   prepareFiles: (
@@ -33,19 +32,21 @@ export default function ProjectImageExportDialog({
     files: BinaryFiles,
   ) => Promise<BinaryFiles>;
   save: NonNullable<DesktopBridgeApi["saveProjectImageExport"]>;
-  onClose: () => void;
   onError: (error: unknown) => void;
 }) {
   const app = useApp();
   const appState = useExcalidrawAppState();
   const elements = useExcalidrawElements();
   const actionManager = useExcalidrawActionManager();
+  if (appState.openDialog?.name !== "imageExport") return null;
+  const onClose = () => app.api.updateScene({ appState: { openDialog: null } });
   const onExport: AppClassProperties["onExportImage"] = async (
     type,
     selected,
     { exportingFrame },
   ) => {
     try {
+      const trigger = document.activeElement;
       const state = app.state;
       const files = await prepareFiles(selected, app.api.getFiles());
       if (type !== "png" && type !== "svg") {
@@ -82,6 +83,8 @@ export default function ProjectImageExportDialog({
         embedScene: state.exportEmbedScene,
         bytes: new Uint8Array(await blob.arrayBuffer()),
       });
+      if (trigger instanceof HTMLElement && trigger.isConnected)
+        trigger.focus();
     } catch (error) {
       onClose();
       onError(error);

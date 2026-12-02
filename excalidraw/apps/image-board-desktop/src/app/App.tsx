@@ -739,7 +739,6 @@ const App = ({
   const [generateComposerExpanded, setGenerateComposerExpanded] =
     useState(true);
   const [startupError, setStartupError] = useState<string | null>(null);
-  const [imageExportOpen, setImageExportOpen] = useState(false);
   const [appSettingsOpen, setAppSettingsOpen] = useState(false);
   const [appSettingsCategory, setAppSettingsCategory] =
     useState<ApplicationSettingsCategory>("general");
@@ -3174,28 +3173,28 @@ const App = ({
                   />
                 )}
               >
-                {imageExportOpen &&
-                  !isAgentBrowserRoute &&
-                  desktopBridge.saveProjectImageExport && (
-                    <Suspense fallback={null}>
-                      <LazyProjectImageExportDialog
-                        prepareFiles={
-                          projectClipboardRendererActions.prepareImageExportFiles
-                        }
-                        save={desktopBridge.saveProjectImageExport}
-                        onClose={() => setImageExportOpen(false)}
-                        onError={(error) =>
-                          projectNoticeRendererActions.show(
-                            formatProjectSaveError(error),
-                          )
-                        }
-                      />
-                    </Suspense>
-                  )}
+                {!isAgentBrowserRoute && desktopBridge.saveProjectImageExport && (
+                  <Suspense fallback={null}>
+                    <LazyProjectImageExportDialog
+                      prepareFiles={
+                        projectClipboardRendererActions.prepareImageExportFiles
+                      }
+                      save={desktopBridge.saveProjectImageExport}
+                      onError={(error) =>
+                        projectNoticeRendererActions.show(
+                          formatProjectSaveError(error),
+                        )
+                      }
+                    />
+                  </Suspense>
+                )}
                 <LazyProjectMainMenu
                   onExportImage={
                     !isAgentBrowserRoute && desktopBridge.saveProjectImageExport
-                      ? () => setImageExportOpen(true)
+                      ? () =>
+                          excalidrawAPIRef.current?.updateScene({
+                            appState: { openDialog: { name: "imageExport" } },
+                          })
                       : undefined
                   }
                   currentProjectName={currentProject.project.name}

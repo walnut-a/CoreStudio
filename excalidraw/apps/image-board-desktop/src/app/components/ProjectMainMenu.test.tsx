@@ -63,3 +63,21 @@ describe("项目菜单的输入设备偏好", () => {
     dispose();
   });
 });
+
+it("桌面宿主提供图片导出入口", async () => {
+  let opened = false;
+  const view = await render(
+    <Excalidraw>
+      <ProjectMainMenu
+        currentProjectName="验收"
+        onSwitchProject={() => {}}
+        onExportImage={() => {
+          opened = true;
+        }}
+      />
+    </Excalidraw>,
+  );
+  toggleMenu(view.container);
+  fireEvent.click(view.getByRole("menuitem", { name: "导出图片…" }));
+  expect(opened).toBe(true);
+});

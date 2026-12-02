@@ -355,6 +355,7 @@ export const enCopy: DesktopCopy = {
     file: "File",
     newProject: "New Project",
     openProject: "Open Project",
+    exportImage: "Export image…",
     switchProject: "Switch Project...",
     copyBoardAddress: "Copy Board Address",
     boardAddressCopied:

@@ -352,6 +352,7 @@ const zhCnCopy = {
     file: "文件",
     newProject: "新建项目",
     openProject: "打开项目",
+    exportImage: "导出图片…",
     switchProject: "切换项目...",
     copyBoardAddress: "复制画布地址",
     boardAddressCopied: "画布地址已复制，可粘贴到 Codex 中打开",

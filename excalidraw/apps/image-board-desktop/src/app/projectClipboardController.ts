@@ -42,7 +42,7 @@ export const createProjectClipboardRendererActions = ({
     });
     return false;
   },
-  preparePngExportFiles: async (
+  prepareImageExportFiles: async (
     elements: readonly ExcalidrawElement[],
     files: BinaryFiles,
   ): Promise<BinaryFiles> => {
@@ -52,13 +52,13 @@ export const createProjectClipboardRendererActions = ({
       return files;
     }
     const assets = await readProjectAssets(project, fileIds, "original");
-    if (assets.length !== fileIds.length) {
-      const loadedFileIds = new Set(assets.map((asset) => asset.fileId));
-      const missingFileIds = fileIds.filter(
-        (fileId) => !loadedFileIds.has(fileId),
-      );
+    const loadedFileIds = new Set(assets.map((asset) => asset.fileId));
+    const missingFileIds = fileIds.filter(
+      (fileId) => !loadedFileIds.has(fileId),
+    );
+    if (missingFileIds.length) {
       throw new Error(
-        `无法复制为 PNG：以下原图不可读：${missingFileIds.join(", ")}`,
+        `无法导出图片：以下原图不可读：${missingFileIds.join(", ")}`,
       );
     }
     return {

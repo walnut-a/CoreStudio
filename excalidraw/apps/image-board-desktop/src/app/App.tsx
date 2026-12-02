@@ -277,6 +277,10 @@ const LazyExcalidraw = lazy(async () => {
   return { default: Excalidraw };
 });
 
+const LazyProjectImageExportDialog = lazy(
+  () => import("./components/ProjectImageExportDialog"),
+);
+
 const LazyProjectMainMenu = lazy(async () => {
   const { ProjectMainMenu } = await import("./components/ProjectMainMenu");
   return { default: ProjectMainMenu };
@@ -735,6 +739,7 @@ const App = ({
   const [generateComposerExpanded, setGenerateComposerExpanded] =
     useState(true);
   const [startupError, setStartupError] = useState<string | null>(null);
+  const [imageExportOpen, setImageExportOpen] = useState(false);
   const [appSettingsOpen, setAppSettingsOpen] = useState(false);
   const [appSettingsCategory, setAppSettingsCategory] =
     useState<ApplicationSettingsCategory>("general");
@@ -3110,7 +3115,7 @@ const App = ({
                 onScrollChange={viewportChangeRendererActions.changeViewport}
                 onCopy={projectClipboardRendererActions.copyElements}
                 onCopyAsPng={
-                  projectClipboardRendererActions.preparePngExportFiles
+                  projectClipboardRendererActions.prepareImageExportFiles
                 }
                 onPaste={projectImageImportRendererActions.pasteClipboardImage}
                 onChange={handleCanvasSceneChange}
@@ -3169,7 +3174,28 @@ const App = ({
                   />
                 )}
               >
+                {imageExportOpen &&
+                  !isAgentBrowserRoute &&
+                  desktopBridge.saveProjectImageExport && (
+                    <LazyProjectImageExportDialog
+                      prepareFiles={
+                        projectClipboardRendererActions.prepareImageExportFiles
+                      }
+                      save={desktopBridge.saveProjectImageExport}
+                      onClose={() => setImageExportOpen(false)}
+                      onError={(error) =>
+                        projectNoticeRendererActions.show(
+                          formatProjectSaveError(error),
+                        )
+                      }
+                    />
+                  )}
                 <LazyProjectMainMenu
+                  onExportImage={
+                    !isAgentBrowserRoute && desktopBridge.saveProjectImageExport
+                      ? () => setImageExportOpen(true)
+                      : undefined
+                  }
                   currentProjectName={currentProject.project.name}
                   canvasUtilityActionsVisible={!isAgentBrowserRoute}
                   onCopyBoardAddress={() => {

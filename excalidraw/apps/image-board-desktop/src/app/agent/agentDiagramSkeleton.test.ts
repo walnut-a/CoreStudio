@@ -55,3 +55,35 @@ it("rejects ambiguous and unbounded preview targets", () => {
     expect(() => parsePreviewTarget(target)).toThrow();
   }
 });
+
+it.each([null, { type: 1 }, { type: 2, value: 12 }, { type: 3 }])(
+  "preserves native roundness %j through conversion",
+  (roundness) => {
+    const skeleton = parseDiagramSkeleton(
+      JSON.stringify([{ type: "rectangle", roundness }]),
+    );
+    expect(
+      convertDiagramSkeletons(skeleton, "round", "skeleton")[0].roundness,
+    ).toEqual(roundness);
+  },
+);
+
+it.each([
+  { type: 4 },
+  { type: "3" },
+  { type: 3, value: "12" },
+  { type: 3, url: "image" },
+])("rejects invalid roundness %j", (roundness) => {
+  expect(() =>
+    parseDiagramSkeleton(JSON.stringify([{ type: "rectangle", roundness }])),
+  ).toThrow();
+});
+it("checks the element type of inline arrow endpoints", () => {
+  for (const key of ["start", "end"]) {
+    expect(() =>
+      parseDiagramSkeleton(
+        JSON.stringify([{ type: "arrow", [key]: { type: "iframe" } }]),
+      ),
+    ).toThrow();
+  }
+});

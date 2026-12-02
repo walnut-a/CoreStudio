@@ -82,7 +82,7 @@ export default function ProjectImageExportDialog({
             );
       await save({
         format: type,
-        name: app.getName(),
+        name: exportingFrame?.name?.trim() || app.getName(),
         embedScene: state.exportEmbedScene,
         bytes: new Uint8Array(await blob.arrayBuffer()),
       });

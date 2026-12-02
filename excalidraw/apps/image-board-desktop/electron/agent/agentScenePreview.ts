@@ -53,12 +53,16 @@ export async function readScenePreview(
   const assets = fileIds.length
     ? await services.readAssets({ projectPath, fileIds, rendition: "original" })
     : [];
-  if (assets.some((a) => !a)) throw bad("Preview image asset is missing.");
+  const loadedAssets = assets.filter((asset) => asset !== null);
+  const loadedIds = new Set(loadedAssets.map((asset) => asset.fileId));
+  const missing = fileIds.filter((id) => !loadedIds.has(id));
+  if (missing.length)
+    throw bad(`Preview image asset is missing: ${missing.join(", ")}.`);
   const background = scene.sharedSceneConfig.viewBackgroundColor;
   const png = Buffer.from(
     await services.render({
       elements: elements as unknown as ProjectRoomScene["elements"],
-      assets: assets.filter((a) => a !== null),
+      assets: loadedAssets,
       maxDimension: target.maxDimension,
       background: typeof background === "string" ? background : undefined,
     }),

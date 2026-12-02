@@ -63,9 +63,9 @@ beforeEach(async () => {
   vi.clearAllMocks();
   fetchMock.mockReset();
   host.generateContent.mockReset();
-  host.googleClient.mockImplementation(() => ({
-    models: { generateContent: host.generateContent },
-  }));
+  host.googleClient.mockImplementation(function () {
+    return { models: { generateContent: host.generateContent } };
+  });
   vi.stubGlobal("fetch", fetchMock);
 });
 

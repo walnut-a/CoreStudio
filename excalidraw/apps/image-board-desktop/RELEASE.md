@@ -1261,3 +1261,9 @@ sha256: c9f4565fee75fb87de2c5672ff6efb7c5fa22585b4ffaf59ac2f145f3e4fc673
 - Apple 公证 `d30074ea-25b4-4018-b954-16262b0a59bb` 已获 Accepted。App 与 DMG 的票据和 Gatekeeper 校验通过，DMG 完整性校验通过。隔离正式模式、QA 模式和多宿主 Agent 安装冒烟测试通过，临时进程已退出。
 - 23 个接入文件与 GitHub 主线内容一致，中英文官网接入页已在线核验。
 - [公开安装包](https://github.com/walnut-a/CoreStudio/releases/tag/v1.1.62) 于 `2026-11-27T16:04:26Z` 发布，附件大小为 136657404 字节。公开下载与本地公证包逐字节相同，SHA-256 为 `78d0b5c5cf5065568f61c4bb9f34c7d383195e0829bcbec81b81463ec31847c3`。
+
+## 1.1.63 发布说明
+
+模型目录更新至 revision 7。清理或替换 15 个失效预置，OpenAI 默认模型迁移到 GPT Image 2.6 Flare。新增 ZenMux Kling Image 4.0、Seedream 5.5 和 fal Ideogram 4.6 文生图。完整目录有 62 项，1.1.61–1.1.62 用户可通过设置页取得含 59 项的兼容清单。
+
+更新桌面和测试依赖，修复发布前审计发现的 high 与 critical 告警。三个新预置依据官方接口及客户端请求、响应测试验收，未发起付费生图。支持 Apple Silicon Mac，最低系统版本为 macOS 13。

@@ -210,21 +210,26 @@ const buildZenMuxVertexImageRequestSummary = ({
     `引用图片=${referenceImageCount}`,
   ].join(" ");
 
+type ZenMuxVertexImageParameters = {
+  sampleCount: number;
+  aspectRatio?: string;
+  sampleImageSize?: string;
+  outputOptions: { mimeType: string };
+};
+
 const buildZenMuxVertexImageRequestPayload = ({
   request,
   prompt,
   operation,
   aspectRatio,
-  size,
   selectedSize,
   images,
-  imageCount,
+  parameters,
 }: {
   request: GenerationRequest;
   prompt: string;
   operation: "generateImages" | "editImage";
   aspectRatio: string | null;
-  size: string | null;
   selectedSize: {
     width: number;
     height: number;
@@ -233,7 +238,7 @@ const buildZenMuxVertexImageRequestPayload = ({
     mimeType: string;
     dataBase64: string;
   }>;
-  imageCount: number;
+  parameters: ZenMuxVertexImageParameters;
 }) => {
   return JSON.stringify(
     {
@@ -255,10 +260,7 @@ const buildZenMuxVertexImageRequestPayload = ({
             }
           : null,
       },
-      config: {
-        numberOfImages: imageCount,
-        ...(size ? { imageSize: size } : {}),
-      },
+      parameters,
       reference: images.length
         ? images.map((image, index) => ({
             kind: "RawReferenceImage",
@@ -274,19 +276,15 @@ const buildZenMuxVertexImageRequestPayload = ({
 
 const buildZenMuxVertexPredictBody = ({
   prompt,
-  aspectRatio,
-  size,
+  parameters,
   images,
-  imageCount,
 }: {
   prompt: string;
-  aspectRatio: string | null;
-  size: string | null;
+  parameters: ZenMuxVertexImageParameters;
   images: Array<{
     mimeType: string;
     dataBase64: string;
   }>;
-  imageCount: number;
 }) => ({
   instances: [
     {
@@ -305,13 +303,7 @@ const buildZenMuxVertexPredictBody = ({
         : {}),
     },
   ],
-  parameters: {
-    sampleCount: imageCount,
-    ...(size ? { sampleImageSize: size } : {}),
-    outputOptions: {
-      mimeType: "image/png",
-    },
-  },
+  parameters,
 });
 
 const generateZenMuxOpenAICompatibleImages = async ({
@@ -358,23 +350,29 @@ const generateZenMuxOpenAICompatibleImages = async ({
     referenceImageCount: uploadReferenceImages.length,
     imageCount,
   });
+  const usesAspectRatio =
+    request.model === "klingai/kling-image-4.0" ||
+    request.model === "bytedance/doubao-seedream-5.5";
+  const parameters: ZenMuxVertexImageParameters = {
+    sampleCount: imageCount,
+    ...(usesAspectRatio && aspectRatio ? { aspectRatio } : {}),
+    ...(!usesAspectRatio && size ? { sampleImageSize: size } : {}),
+    outputOptions: { mimeType: "image/png" },
+  };
   const requestPayload = buildZenMuxVertexImageRequestPayload({
     request,
     prompt,
     operation,
     aspectRatio,
-    size,
     selectedSize,
     images: uploadReferenceImages,
-    imageCount,
+    parameters,
   });
   const endpoint = getZenMuxVertexPredictEndpoint(request.model);
   const body = buildZenMuxVertexPredictBody({
     prompt,
-    aspectRatio,
-    size,
     images: uploadReferenceImages,
-    imageCount,
+    parameters,
   });
 
   try {
@@ -473,7 +471,7 @@ export const generateZenMuxImages = async ({
   if (adapter === "zenmux-vertex-gpt-image") {
     return generateZenMuxOpenAICompatibleImages({
       apiKey,
-      request,
+      request: normalizeGenerationRequest(request, { customModels }),
       projectPath,
       adapter,
       customModels,

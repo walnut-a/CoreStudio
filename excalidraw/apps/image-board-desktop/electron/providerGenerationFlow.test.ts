@@ -4,9 +4,11 @@ import path from "node:path";
 
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
+import { BUILTIN_MODEL_CATALOG } from "../src/shared/providerCatalog";
 import { generateImages } from "./providers";
 import {
   loadProviderSettings,
+  migrateProviderDefaultModels,
   saveProviderSettings,
   setGenerateComposerVisible,
   updateProviderStatus,
@@ -97,7 +99,7 @@ const services: Array<{
   },
   {
     provider: "jimeng",
-    model: "doubao-seedream-5-0-lite-260128",
+    model: "doubao-seedream-5-0-pro-260628",
     endpoint: "https://ark.cn-beijing.volces.com/api/v3/images/generations",
   },
   {
@@ -428,5 +430,169 @@ describe("新目录的请求协议", () => {
     const body = JSON.parse(fetchMock.mock.calls[0][1].body);
     expect(body.model).toBe(model);
     expect(body).not.toHaveProperty("sequential_image_generation");
+  });
+});
+
+describe("revision 7 的配置与生图", () => {
+  it("迁移已保存的 OpenAI 默认值，保留凭证及其他服务的同名模型", async () => {
+    await saveProviderSettings({
+      provider: "openai",
+      apiKey: "test-key",
+      defaultModel: "gpt-image-1.5",
+    });
+    await saveProviderSettings({
+      provider: "openai-compatible",
+      apiKey: "other-key",
+      displayName: "测试服务",
+      baseUrl: "https://example.com/v1",
+      defaultModel: "gpt-image-1.5",
+    });
+    const aliases = BUILTIN_MODEL_CATALOG.modelAliases;
+    await migrateProviderDefaultModels(aliases);
+    const saved = await loadProviderSettings();
+    expect(saved.providers.openai).toMatchObject({
+      defaultModel: "gpt-image-2.6-flare",
+      isConfigured: true,
+    });
+    expect(saved.providers["openai-compatible"]?.defaultModel).toBe(
+      "gpt-image-1.5",
+    );
+    expect(await migrateProviderDefaultModels(aliases)).toEqual(saved);
+    await saveProviderSettings({
+      provider: "openai",
+      apiKey: "",
+      defaultModel: "gpt-image-1",
+      customModels: [
+        { id: "gpt-image-1", capabilityTemplate: "text-to-image-aspect-ratio" },
+      ],
+    });
+    expect(
+      (await migrateProviderDefaultModels(aliases)).providers.openai
+        ?.defaultModel,
+    ).toBe("gpt-image-1");
+  });
+
+  it.each(["klingai/kling-image-4.0", "bytedance/doubao-seedream-5.5"])(
+    "%s 按 Vertex predict 协议发送比例，解析图片",
+    async (model) => {
+      await saveProviderSettings({
+        provider: "zenmux",
+        apiKey: "test-key",
+        defaultModel: model,
+      });
+      fetchMock.mockResolvedValueOnce(
+        jsonResponse({
+          predictions: [
+            { mimeType: "image/png", bytesBase64Encoded: imageBase64 },
+          ],
+        }),
+      );
+      const result = await generateImages({
+        request: {
+          ...request("zenmux", model),
+          aspectRatio: "3:2",
+          width: 1536,
+          imageCount: 3,
+        },
+      });
+      const [publisher, id] = model.split("/");
+      expect(fetchMock.mock.calls[0][0]).toBe(
+        `https://zenmux.ai/api/vertex-ai/v1/publishers/${publisher}/models/${id}:predict`,
+      );
+      expect(JSON.parse(fetchMock.mock.calls[0][1].body)).toEqual({
+        instances: [{ prompt }],
+        parameters: {
+          sampleCount: 1,
+          aspectRatio: "3:2",
+          outputOptions: { mimeType: "image/png" },
+        },
+      });
+      expect(result.images[0].dataBase64).toBe(imageBase64);
+      fetchMock.mockResolvedValueOnce(
+        jsonResponse({ predictions: [{ imageBytes: imageBase64 }] }),
+      );
+      await generateImages({
+        request: {
+          ...request("zenmux", model),
+          aspectRatio: null,
+          reference: {
+            enabled: true,
+            elementCount: 1,
+            textCount: 0,
+            image: { mimeType: "image/png", dataBase64: imageBase64 },
+          },
+        },
+      });
+      const edit = JSON.parse(fetchMock.mock.calls[1][1].body);
+      expect(edit.parameters).toEqual({
+        sampleCount: 1,
+        outputOptions: { mimeType: "image/png" },
+      });
+      expect(edit.instances[0].referenceImages).toEqual([
+        {
+          referenceId: 1,
+          referenceType: "REFERENCE_TYPE_RAW",
+          referenceImage: {
+            mimeType: "image/png",
+            bytesBase64Encoded: imageBase64,
+          },
+        },
+      ]);
+    },
+  );
+
+  it("Ideogram 4.6 文生图保留种子 0，支持合法尺寸并在请求前拒绝越界尺寸", async () => {
+    const model = "ideogram/v4.6";
+    await saveProviderSettings({
+      provider: "fal",
+      apiKey: "test-key",
+      defaultModel: model,
+    });
+    const input = {
+      ...request("fal", model),
+      width: 1536,
+      seed: 0,
+      imageCount: 2,
+    };
+    await expect(
+      generateImages({
+        request: {
+          ...input,
+          reference: {
+            enabled: true,
+            elementCount: 1,
+            textCount: 0,
+            image: { mimeType: "image/png", dataBase64: imageBase64 },
+          },
+        },
+      }),
+    ).rejects.toThrow(/不支持参考图/);
+    for (const [width, height] of [
+      [999, 1024],
+      [4096, 256],
+      [224, 256],
+      [4128, 2048],
+    ]) {
+      await expect(
+        generateImages({ request: { ...input, width, height } }),
+      ).rejects.toThrow(/尺寸/);
+    }
+    expect(fetchMock).not.toHaveBeenCalled();
+    fetchMock
+      .mockResolvedValueOnce(
+        jsonResponse({
+          images: [{ url: "https://images.example.com/result.png" }],
+        }),
+      )
+      .mockResolvedValueOnce({ ok: true, arrayBuffer: async () => imageBytes });
+    const result = await generateImages({ request: input });
+    expect(fetchMock.mock.calls[0][0]).toBe("https://fal.run/ideogram/v4.6");
+    expect(JSON.parse(fetchMock.mock.calls[0][1].body)).toEqual({
+      prompt,
+      image_size: { width: 1536, height: 1024 },
+      seed: 0,
+      num_images: 2,
+    });
+    expect(result.images[0].dataBase64).toBe(imageBase64);
   });
 });

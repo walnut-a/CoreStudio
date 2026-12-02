@@ -1,6 +1,7 @@
 import { afterEach, describe, expect, it } from "vitest";
 import {
   applyRemoteModelCatalog,
+  BUILTIN_MODEL_CATALOG,
   getModelDefinition,
   getProviderCapabilities,
   getProviderDefinition,
@@ -42,7 +43,7 @@ describe("2026 年 11 月模型目录", () => {
     const oldModel = getModelDefinition("gemini", "gemini-2.5-flash-image");
     const catalog = {
       schemaVersion: 1 as const,
-      revision: 5,
+      revision: 6,
       publishedAt: "2026-09-09T00:00:00Z",
       minClientVersion: "1.1.49",
       modelAliases: {},
@@ -59,7 +60,10 @@ describe("2026 年 11 月模型目录", () => {
     expect(getProviderDefinition("gemini").models).toHaveProperty(
       "gemini-nano-banana-2.1",
     );
-    applyRemoteModelCatalog({ ...catalog, revision: 7 });
+    applyRemoteModelCatalog({
+      ...catalog,
+      revision: BUILTIN_MODEL_CATALOG.revision + 1,
+    });
     expect(getProviderDefinition("gemini").models).not.toHaveProperty(
       "gemini-nano-banana-2.1",
     );
@@ -73,27 +77,69 @@ it("下载旧目录不会回退当前目录，下载失败保留有效缓存", a
   const { createModelCatalogService } = await import(
     "../../electron/modelCatalogService"
   );
-  const { BUILTIN_MODEL_CATALOG } = await import("./providerCatalog");
   const directory = await fs.mkdtemp(path.join(os.tmpdir(), "catalog-update-"));
-  let catalog: unknown = { ...BUILTIN_MODEL_CATALOG, revision: 7 };
+  let catalog: unknown = { ...BUILTIN_MODEL_CATALOG, revision: 8 };
   const service = createModelCatalogService({
-    appVersion: "1.1.61",
+    appVersion: "1.1.63",
     cacheDirectory: directory,
     fetchCatalog: async () => new Response(JSON.stringify(catalog)),
   });
   try {
+    // 1.1.61–62 的精简 revision 7 缓存不能遮住新客户端内置的三个预置。
+    await fs.writeFile(
+      path.join(directory, "model-catalog.v1.json"),
+      JSON.stringify({
+        ...BUILTIN_MODEL_CATALOG,
+        revision: 7,
+        minClientVersion: "1.1.61",
+      }),
+    );
     expect((await service.initialize()).source).toBe("builtin");
-    expect((await service.refresh()).revision).toBe(7);
-    catalog = { ...BUILTIN_MODEL_CATALOG, revision: 5 };
-    expect((await service.refresh()).revision).toBe(7);
+    expect((await service.refresh()).revision).toBe(8);
+    catalog = { ...BUILTIN_MODEL_CATALOG, revision: 6 };
+    expect((await service.refresh()).revision).toBe(8);
     catalog = { schemaVersion: 2 };
     await expect(service.refresh()).rejects.toThrow("schemaVersion");
     const cached = JSON.parse(
-      await fs.readFile(path.join(directory, "model-catalog.v1.json"), "utf8"),
+      await fs.readFile(
+        path.join(directory, "model-catalog.1.1.63.v1.json"),
+        "utf8",
+      ),
     );
-    expect(cached.revision).toBe(7);
-    expect(service.getState().revision).toBe(7);
+    expect(cached.revision).toBe(8);
+    expect(service.getState().revision).toBe(8);
   } finally {
     await fs.rm(directory, { recursive: true, force: true });
   }
+});
+
+it("revision 7 清理失效目录并保留仍有效的跨服务商路由", () => {
+  expect(BUILTIN_MODEL_CATALOG.revision).toBe(7);
+  const counts = Object.fromEntries(
+    Object.entries(BUILTIN_MODEL_CATALOG.providers).map(
+      ([provider, definition]) => [provider, definition.models.length],
+    ),
+  );
+  expect(counts).toEqual({
+    gemini: 5,
+    zenmux: 34,
+    fal: 5,
+    jimeng: 4,
+    openai: 5,
+    openrouter: 9,
+  });
+  expect(getProviderDefinition("openai").defaultModel).toBe(
+    "gpt-image-2.6-flare",
+  );
+  expect(
+    getProviderDefinition("zenmux").models["openai/gpt-image-1.5"],
+  ).toBeDefined();
+  expect(
+    getProviderDefinition("openrouter").models[
+      "google/gemini-3-pro-image-preview"
+    ],
+  ).toBeDefined();
+  expect(
+    getProviderDefinition("openrouter").models["openai/gpt-5-image"],
+  ).toBeDefined();
 });

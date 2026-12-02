@@ -420,11 +420,16 @@ export const migrateProviderDefaultModels = serializeSettingsAccess(
     const configuration = await readSettings();
     let changed = false;
     for (const provider of PROVIDER_IDS) {
-      const currentModel = configuration.providers[provider]?.defaultModel;
-      const replacement = currentModel
-        ? modelAliases[provider]?.[currentModel]
-        : undefined;
-      if (!replacement || replacement === currentModel) {
+      const settings = configuration.providers[provider];
+      const currentModel = settings.defaultModel;
+      if (
+        !currentModel ||
+        settings.customModels?.some((model) => model.id === currentModel)
+      ) {
+        continue;
+      }
+      const replacement = modelAliases[provider]?.[currentModel];
+      if (typeof replacement !== "string" || replacement === currentModel) {
         continue;
       }
       configuration.providers[provider] = {

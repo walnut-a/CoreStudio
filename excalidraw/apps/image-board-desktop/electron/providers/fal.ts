@@ -93,6 +93,20 @@ export const generateFalImages = async ({
     : reference?.image
     ? [reference.image]
     : [];
+  if (request.model === "ideogram/v4.6") {
+    const { width, height } = request;
+    const validEdge = (edge: number) =>
+      edge >= 256 && edge <= 4096 && edge % 32 === 0;
+    if (
+      !validEdge(width) ||
+      !validEdge(height) ||
+      Math.max(width, height) > 6 * Math.min(width, height)
+    ) {
+      throw new Error(
+        "Ideogram 4.6 的尺寸边长须为 256 至 4096 之间的 32 倍数，最长边不得超过最短边的 6 倍。",
+      );
+    }
+  }
   const explicitAspectRatio = getExplicitAspectRatio(request);
   const falAspectRatio =
     explicitAspectRatio === undefined
@@ -129,13 +143,13 @@ export const generateFalImages = async ({
               })),
             }
           : {}),
-        ...(request.seed ? { seed: request.seed } : {}),
+        ...(request.seed != null ? { seed: request.seed } : {}),
       }
     : {
         prompt,
         image_size: toFalImageSize(request.width, request.height),
         num_images: clampImageCount(request, 4),
-        ...(request.seed ? { seed: request.seed } : {}),
+        ...(request.seed != null ? { seed: request.seed } : {}),
       };
   const requestSummary = [
     `provider=fal`,

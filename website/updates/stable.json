@@ -1,22 +1,22 @@
 {
   "schemaVersion": 1,
   "channel": "stable",
-  "version": "1.1.66",
-  "publishedAt": "2026-12-03T05:32:55Z",
+  "version": "1.1.67",
+  "publishedAt": "2026-12-03T17:21:01Z",
   "minimumSystemVersion": "13.0",
   "downloadPageURL": "https://getcorestudio.com/",
-  "releaseNotesURL": "https://github.com/walnut-a/CoreStudio/releases/tag/v1.1.66",
+  "releaseNotesURL": "https://github.com/walnut-a/CoreStudio/releases/tag/v1.1.67",
   "asset": {
-    "url": "https://github.com/walnut-a/CoreStudio/releases/download/v1.1.66/CoreStudio-1.1.66-arm64.dmg",
-    "size": 137009881,
-    "sha256": "6089f1312005b6ce9302876c19b78f5a68d815c23698912824649e4eb7635ad3"
+    "url": "https://github.com/walnut-a/CoreStudio/releases/download/v1.1.67/CoreStudio-1.1.67-arm64.dmg",
+    "size": 137009609,
+    "sha256": "a6303426d397f8dc506a273083f28b00be47151e0580b3ceb37c44731601ecbc"
   },
   "summary": {
     "zh-CN": [
-      "修复 Agent 集成设置的横向溢出，长 MCP 配置与 Skill 路径可在窄窗口内完整显示。"
+      "添加或确认图片引用时，生成输入框的模型选择器和发送按钮保持垂直居中。"
     ],
     "en": [
-      "Fixed horizontal overflow in Agent settings. Long MCP configurations and Skill paths now wrap within narrow windows."
+      "The model selector and send button stay vertically centered when adding or confirming an image reference."
     ]
   }
 }

@@ -1310,3 +1310,9 @@ sha256: c9f4565fee75fb87de2c5672ff6efb7c5fa22585b4ffaf59ac2f145f3e4fc673
 修复「应用设置 → Agent 集成」的横向溢出。MCP 配置、Skill 路径和安装状态说明在窄窗口内自动换行，复制按钮仍会复制完整原文。
 
 适用于 Apple Silicon Mac，最低系统版本为 macOS 13。
+
+### 1.1.66 发布验收
+
+- [源码 PR #189](https://github.com/walnut-a/CoreStudio/pull/189) 已合入。标签 `v1.1.66` 指向 `d45ba5624f2dffece25898b22b9d4c9e26a69eca`，与签名构建的文件树一致。[主线 CI](https://github.com/walnut-a/CoreStudio/actions/runs/47042863505) 通过。
+- Apple 公证 `63cfb0b3-9c99-4cd5-b9d0-9365671750ca` 已获 Accepted。App 和 DMG 票据、Gatekeeper、DMG 完整性、打包冒烟与产物扫描通过。
+- [公开 Release](https://github.com/walnut-a/CoreStudio/releases/tag/v1.1.66) 的 DMG 与本地公证包逐字节相同，共 137009881 字节，SHA-256 为 `6089f1312005b6ce9302876c19b78f5a68d815c23698912824649e4eb7635ad3`。

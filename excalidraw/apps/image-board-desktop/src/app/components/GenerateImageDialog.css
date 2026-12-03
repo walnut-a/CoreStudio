@@ -555,10 +555,6 @@
   min-height: var(--generate-composer-control-size);
 }
 
-.generate-composer--with-reference .generate-composer__controls {
-  align-self: end;
-}
-
 .image-board-button.generate-composer__icon {
   width: var(--generate-composer-control-size);
   height: var(--generate-composer-control-size);

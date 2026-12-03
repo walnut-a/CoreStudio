@@ -2,7 +2,7 @@
   padding: 24px;
 }
 
-.dialog-card--application-settings {
+.dialog-card.dialog-card--application-settings {
   position: relative;
   display: flex;
   flex-direction: column;
@@ -1021,12 +1021,11 @@
 
 .settings-install-card {
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  overflow-wrap: anywhere;
   gap: 16px;
   align-items: start;
 }
-
-
-
 
 
 .settings-install-card > div:first-child > p {
@@ -1044,6 +1043,10 @@
   border: 1px solid var(--default-border-color);
   border-radius: var(--border-radius-lg);
   background: var(--island-bg-color);
+}
+
+.settings-agent-prompt pre {
+  white-space: pre-wrap;
 }
 
 .settings-agent-prompt p {
@@ -1075,6 +1078,7 @@
 }
 
 .settings-check-row > span:nth-child(2) {
+  overflow-wrap: anywhere;
   display: flex;
   flex-direction: column;
   gap: 3px;
@@ -1164,7 +1168,7 @@
     padding: 16px;
   }
 
-  .dialog-card--application-settings {
+  .dialog-card.dialog-card--application-settings {
     width: calc(100vw - 32px);
     height: calc(100vh - 32px);
   }

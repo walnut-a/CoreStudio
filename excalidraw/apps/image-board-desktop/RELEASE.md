@@ -1304,3 +1304,9 @@ sha256: c9f4565fee75fb87de2c5672ff6efb7c5fa22585b4ffaf59ac2f145f3e4fc673
 - 正式包通过通用 Skill 迁移、CLI、stdio MCP、隔离正式模式与 QA 模式冒烟。挂载发布 DMG 后，在临时用户目录安装的 Skill 与包内原文逐字节一致。包内应用通过 Gatekeeper。17 个接入文件与 GitHub 主线内容一致，中英文接入官网均通过在线核验。
 - Apple 公证 `3484845c-6f02-41a9-abe4-392443dbf1c0` 已获 Accepted。App 与 DMG 票据、Gatekeeper、DMG 完整性及发布产物密钥扫描均通过。
 - [公开 Release](https://github.com/walnut-a/CoreStudio/releases/tag/v1.1.65) 于北京时间 2026-12-03 03:33 发布。公开下载的 DMG 与本地公证包逐字节一致，共 137010323 字节，SHA-256 为 `62ddaa17a4a4230ae2b15d84620757f30a9c88abb115ebd9f72baf74e3067f47`。
+
+## 1.1.66 发布说明
+
+修复「应用设置 → Agent 集成」的横向溢出。MCP 配置、Skill 路径和安装状态说明在窄窗口内自动换行，复制按钮仍会复制完整原文。
+
+适用于 Apple Silicon Mac，最低系统版本为 macOS 13。

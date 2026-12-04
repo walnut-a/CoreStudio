@@ -1,24 +1,24 @@
 {
   "schemaVersion": 1,
   "channel": "stable",
-  "version": "1.1.68",
-  "publishedAt": "2026-12-04T19:09:24Z",
+  "version": "1.1.69",
+  "publishedAt": "2026-12-04T20:09:25Z",
   "minimumSystemVersion": "13.0",
   "downloadPageURL": "https://getcorestudio.com/",
-  "releaseNotesURL": "https://github.com/walnut-a/CoreStudio/releases/tag/v1.1.68",
+  "releaseNotesURL": "https://github.com/walnut-a/CoreStudio/releases/tag/v1.1.69",
   "asset": {
-    "url": "https://github.com/walnut-a/CoreStudio/releases/download/v1.1.68/CoreStudio-1.1.68-arm64.dmg",
-    "size": 137057732,
-    "sha256": "6228ad4f6f50d5862fa25773e36163210438184b5ba8d915eb55f74be789b4dd"
+    "url": "https://github.com/walnut-a/CoreStudio/releases/download/v1.1.69/CoreStudio-1.1.69-arm64.dmg",
+    "size": 137049554,
+    "sha256": "aa3a7a3eaf4e2366055183e0c48939b4a9b0da0aa2cfcbe7f328f7a372c139cf"
   },
   "summary": {
     "zh-CN": [
-      "在同一画布中整理图片、SVG、Markdown、HTML 演示和附件，支持搜索、筛选与定位。",
-      "本地 HTML 可并排运行或全屏演示，Markdown 可直接编辑，也可通过 CLI 或 MCP 写入。"
+      "在项目名旁打开项目菜单，从左侧导航底部进入应用设置，统一调整外观与输入设备。",
+      "从素材抽屉进入图片网格，在灯箱中用方向键翻页、缩放、查看属性或定位回画布。"
     ],
     "en": [
-      "Organize images, SVGs, Markdown, HTML presentations and attachments in a searchable canvas library.",
-      "Run local HTML presentations side by side or full screen, and edit Markdown on the canvas or add notes via the CLI or MCP."
+      "Open the project menu next to the project name and manage appearance and input devices in Settings at the bottom of the sidebar.",
+      "Open the image grid from the asset drawer. Browse with the arrow keys, zoom, inspect image properties or locate an image on the canvas."
     ]
   }
 }

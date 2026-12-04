@@ -119,6 +119,14 @@ export const copyIcon = (
   </LineIcon>
 );
 
+export const exportImageIcon = (
+  <LineIcon>
+    <path d="M12 4.75v9.5" />
+    <path d="m8.25 10.75 3.75 3.75 3.75-3.75" />
+    <path d="M5.25 15.75v2a1.5 1.5 0 0 0 1.5 1.5h10.5a1.5 1.5 0 0 0 1.5-1.5v-2" />
+  </LineIcon>
+);
+
 export const cropImageIcon = (
   <LineIcon>
     <path d="M8 5v10a1 1 0 0 0 1 1h10" />

@@ -1,22 +1,23 @@
-import { downloadIcon } from "@excalidraw/excalidraw/components/icons";
 import { MainMenu } from "@excalidraw/excalidraw/index";
 
 import { copy } from "../copy";
-import { copyIcon, projectFolderIcon } from "./CoreStudioIcons";
+import {
+  copyIcon,
+  exportImageIcon,
+  projectFolderIcon,
+} from "./CoreStudioIcons";
 
 import "./ProjectMainMenu.css";
 
 interface ProjectMainMenuProps {
-  currentProjectName: string;
   onExportImage?: () => void;
-  onSwitchProject: () => void;
+  onSwitchProject?: () => void;
   onCopyBoardAddress?: () => void;
   onCopyBoardLinkInstruction?: () => void;
   canvasUtilityActionsVisible?: boolean;
 }
 
 export const ProjectMainMenu = ({
-  currentProjectName,
   onExportImage,
   onSwitchProject,
   onCopyBoardAddress,
@@ -25,25 +26,20 @@ export const ProjectMainMenu = ({
 }: ProjectMainMenuProps) => (
   <MainMenu>
     <MainMenu.Group>
-      <MainMenu.ItemCustom
-        className="project-main-menu__current"
-        aria-label={copy.menu.currentProject(currentProjectName)}
-      >
-        <strong>{currentProjectName}</strong>
-      </MainMenu.ItemCustom>
-
-      <MainMenu.Item
-        icon={projectFolderIcon}
-        onSelect={onSwitchProject}
-        aria-label={copy.menu.switchProject}
-      >
-        {copy.menu.switchProject}
-      </MainMenu.Item>
-      {canvasUtilityActionsVisible && onExportImage && (
-        <MainMenu.Item icon={downloadIcon} onSelect={onExportImage}>
+      {onSwitchProject ? (
+        <MainMenu.Item
+          icon={projectFolderIcon}
+          onSelect={onSwitchProject}
+          aria-label={copy.menu.switchProject}
+        >
+          {copy.menu.switchProject}
+        </MainMenu.Item>
+      ) : null}
+      {canvasUtilityActionsVisible && onExportImage ? (
+        <MainMenu.Item icon={exportImageIcon} onSelect={onExportImage}>
           {copy.menu.exportImage}
         </MainMenu.Item>
-      )}
+      ) : null}
       {canvasUtilityActionsVisible && onCopyBoardAddress ? (
         <MainMenu.Item
           icon={copyIcon}

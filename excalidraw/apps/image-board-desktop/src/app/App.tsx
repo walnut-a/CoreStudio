@@ -3644,7 +3644,6 @@ const App = ({
                           })
                       : undefined
                   }
-                  currentProjectName={currentProject.project.name}
                   canvasUtilityActionsVisible={!isAgentBrowserRoute}
                   onCopyBoardAddress={() => {
                     void copyCurrentBoardReference("address").catch((error) => {
@@ -3662,21 +3661,17 @@ const App = ({
                       },
                     );
                   }}
-                  onSwitchProject={() => {
-                    if (isAgentBrowserRoute) {
-                      void desktopBridge
-                        .switchAgentBoardProject?.()
-                        .catch((error) => {
-                          setProjectError(formatProjectSaveError(error));
-                        });
-                      return;
-                    }
-                    void desktopBridge
-                      .activateProjectView?.(null)
-                      .catch((error) => {
-                        setProjectError(formatProjectSaveError(error));
-                      });
-                  }}
+                  onSwitchProject={
+                    isAgentBrowserRoute
+                      ? () => {
+                          void desktopBridge
+                            .switchAgentBoardProject?.()
+                            .catch((error) => {
+                              setProjectError(formatProjectSaveError(error));
+                            });
+                        }
+                      : undefined
+                  }
                 />
                 <ExcalidrawThemeTokenBridge targetRef={appRootRef} />
               </LazyExcalidraw>

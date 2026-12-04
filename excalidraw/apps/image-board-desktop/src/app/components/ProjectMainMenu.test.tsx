@@ -20,12 +20,10 @@ import { ProjectMainMenu } from "./ProjectMainMenu";
 import { bindCanvasPreferences } from "../canvasInteraction/canvasPreferences";
 
 describe("项目菜单与应用通用设置拆分", () => {
-  it("项目菜单仅保留项目级操作，不包含软件设置项", async () => {
+  it("桌面端项目菜单仅保留项目导出与画布链接操作，不重复显示项目名、切换项目或软件设置", async () => {
     const view = await render(
       <Excalidraw>
         <ProjectMainMenu
-          currentProjectName="验收"
-          onSwitchProject={() => {}}
           onExportImage={() => {}}
           onCopyBoardAddress={() => {}}
           onCopyBoardLinkInstruction={() => {}}
@@ -33,10 +31,10 @@ describe("项目菜单与应用通用设置拆分", () => {
       </Excalidraw>,
     );
     toggleMenu(view.container);
-    expect(view.getByRole("menuitem", { name: "切换项目..." })).toBeTruthy();
     expect(view.getByRole("menuitem", { name: "导出图片…" })).toBeTruthy();
     expect(view.getByRole("menuitem", { name: "复制画布地址" })).toBeTruthy();
     expect(view.getByRole("menuitem", { name: "复制画布链接指令" })).toBeTruthy();
+    expect(view.queryByRole("menuitem", { name: "切换项目..." })).toBeNull();
     expect(view.queryByText("Preferences")).toBeNull();
     expect(view.queryByText("关于与更新")).toBeNull();
     expect(view.queryByText("深色模式")).toBeNull();
@@ -75,10 +73,7 @@ describe("项目菜单与应用通用设置拆分", () => {
             dispose = bindCanvasPreferences(api, bridge);
           }}
         >
-          <ProjectMainMenu
-            currentProjectName="验收"
-            onSwitchProject={() => {}}
-          />
+          <ProjectMainMenu onExportImage={() => {}} />
         </Excalidraw>,
       );
     await renderEditor();
@@ -150,8 +145,6 @@ it("桌面宿主提供图片导出入口", async () => {
   const view = await render(
     <Excalidraw>
       <ProjectMainMenu
-        currentProjectName="验收"
-        onSwitchProject={() => {}}
         onExportImage={() => {
           opened = true;
         }}
@@ -167,8 +160,6 @@ it("菜单通过原生对话框状态打开导出，Escape 关闭后画布仍可
   const view = await render(
     <Excalidraw UIOptions={{ canvasActions: { saveAsImage: false } }}>
       <ProjectMainMenu
-        currentProjectName="验收"
-        onSwitchProject={() => {}}
         onExportImage={() =>
           window.h.app.api.updateScene({
             appState: { openDialog: { name: "imageExport" } },

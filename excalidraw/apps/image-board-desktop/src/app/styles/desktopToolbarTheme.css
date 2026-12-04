@@ -63,7 +63,7 @@
 
 .image-board-app--desktop-project .excalidraw .excalidraw-ui-top-left {
   position: relative;
-  top: calc(6px - var(--editor-container-padding, 16px));
+  top: calc(-4px - var(--editor-container-padding, 16px));
   left: calc(
     var(--workbench-menu-left, 12px) - var(--editor-container-padding, 16px)
   );

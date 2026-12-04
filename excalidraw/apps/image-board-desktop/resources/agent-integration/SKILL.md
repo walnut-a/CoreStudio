@@ -11,7 +11,7 @@ CoreStudio 项目是可在应用外整理的本地文件夹，项目内原图是
 
 安装位置为 `~/.agents/skills/corestudio/SKILL.md`。命令行使用 `~/.local/bin/corestudio`。本地 MCP 客户端配置这个可执行文件的绝对路径和唯一参数 `mcp`，通过 stdio 启动。
 
-每个任务运行一次 `corestudio agent connect --json` 或 MCP 工具 `agent_connect`，保存返回的 sessionRef。使用 `read_board_url` 取得 Board 地址，读取用户选择页面的连接引用，通过 `board_claim` 认领。之后可用 `read_context`、`read_image_paths`、`write_diagram` 和 `read_preview`。同一任务始终使用同一 sessionRef。客户端不能操作浏览器时，可使用用户从目标 Board 复制的连接引用。
+每个任务运行一次 `corestudio agent connect --json` 或 MCP 工具 `agent_connect`，保存返回的 sessionRef。使用 `read_board_url` 取得 Board 地址，读取用户选择页面的连接引用，通过 `board_claim` 认领。之后可用 `read_context`、`read_image_paths`、`write_diagram`、`write_markdown` 和 `read_preview`。同一任务始终使用同一 sessionRef。客户端不能操作浏览器时，可使用用户从目标 Board 复制的连接引用。
 
 ## 开放项目与存储状态
 

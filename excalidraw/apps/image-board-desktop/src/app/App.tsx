@@ -275,7 +275,6 @@ import type {
 import type { StableBoardIntegrationStatus } from "../shared/agentBridgeTypes";
 import type { AgentRendererCommandRequest } from "../shared/agentBridgeTypes";
 
-import "./App.css";
 
 import type {
   ImageAssetRequestRendition,

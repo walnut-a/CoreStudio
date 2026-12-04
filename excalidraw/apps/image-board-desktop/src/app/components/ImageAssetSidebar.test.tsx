@@ -1,6 +1,8 @@
 import { fireEvent, render } from "@testing-library/react";
 import { expect, it, vi } from "vitest";
 import { buildProjectAssetList } from "../projectAssetList";
+import { buildImageAssetItems } from "../imageAssetViewModel";
+import type { ImageRecord } from "../../shared/projectTypes";
 import { ImageAssetSidebar } from "./ImageAssetSidebar";
 
 it("combines the compact type picker with search and keeps file selection available", () => {
@@ -34,4 +36,33 @@ it("combines the compact type picker with search and keeps file selection availa
   expect(select).toHaveBeenCalledWith(
     expect.objectContaining({ kind: "markdown" }),
   );
+});
+
+it("keeps SVGs out of the image type when narrowing by source", () => {
+  const records = buildImageAssetItems({
+    imageRecords: Object.fromEntries(
+      ["image/png", "image/svg+xml"].map((mimeType) => [
+        mimeType,
+        {
+          fileId: mimeType,
+          sourceType: "imported",
+          mimeType,
+          sourceFileName: mimeType,
+        } as ImageRecord,
+      ]),
+    ),
+    sceneImageFileIds: [],
+  });
+  const view = render(
+    <ImageAssetSidebar
+      open
+      records={records}
+      onOpenChange={() => {}}
+      contentDrawer={{ tab: "assets", onTabChange: () => {}, generation: null }}
+    />,
+  );
+  fireEvent.click(view.getByRole("button", { name: "图片" }));
+  fireEvent.click(view.getByRole("button", { name: "导入" }));
+  expect(view.queryByText("image/svg+xml")).toBeNull();
+  expect(view.getByText("image/png")).toBeTruthy();
 });

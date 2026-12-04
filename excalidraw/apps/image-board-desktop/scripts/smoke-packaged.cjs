@@ -266,6 +266,7 @@ const runIntegrationSmoke = async ({ executablePath }) => {
         "board_claim",
         "read_context",
         "write_diagram",
+        "write_markdown",
         "read_preview",
       ]) {
         assert.ok(

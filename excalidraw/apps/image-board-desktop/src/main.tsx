@@ -1,7 +1,7 @@
-import { StrictMode } from "react";
+import { lazy, StrictMode, Suspense } from "react";
 import { createRoot } from "react-dom/client";
 
-import App from "./app/App";
+import "./app/App.css";
 import { DesktopShellApp } from "./app/DesktopShellApp";
 import { RuntimeIdentityBadge } from "./app/components/RuntimeIdentityBadge";
 import {
@@ -13,6 +13,8 @@ import {
   useCanvasInteractionSettings,
 } from "./app/canvasInteraction/CanvasInteractionSettingsProvider";
 import { parseDesktopRendererRoute } from "./shared/desktopRendererRoute";
+
+const ProjectApp = lazy(() => import("./app/App"));
 
 const LocalizedApp = () => {
   const { locale, preference, setPreference } = useDesktopLocale();
@@ -31,17 +33,19 @@ const LocalizedApp = () => {
     );
   }
   return (
-    <App
-      navigationCollapsed={route.mode === "project" && navigationCollapsed}
-      locale={locale}
-      localePreference={preference}
-      onLocalePreferenceChange={setPreference}
-      trackpadZoomSpeed={trackpadZoomSpeed}
-      onTrackpadZoomSpeedChange={setTrackpadZoomSpeed}
-      desktopProjectPath={
-        route.mode === "project" ? route.projectPath : undefined
-      }
-    />
+    <Suspense fallback={null}>
+      <ProjectApp
+        navigationCollapsed={route.mode === "project" && navigationCollapsed}
+        locale={locale}
+        localePreference={preference}
+        onLocalePreferenceChange={setPreference}
+        trackpadZoomSpeed={trackpadZoomSpeed}
+        onTrackpadZoomSpeedChange={setTrackpadZoomSpeed}
+        desktopProjectPath={
+          route.mode === "project" ? route.projectPath : undefined
+        }
+      />
+    </Suspense>
   );
 };
 

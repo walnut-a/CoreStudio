@@ -115,12 +115,13 @@ export const ImageAssetSidebar = ({
     height: IMAGE_ASSET_ROW_HEIGHT * IMAGE_ASSET_DEFAULT_VISIBLE_ROWS,
   });
   const filteredRecords = useMemo(
-    () =>
-      filterProjectAssets(
-        records,
-        filter === "image" && imageSource !== "all" ? imageSource : filter,
-        searchQuery,
-      ),
+    () => {
+      const items = filterProjectAssets(records, filter, searchQuery);
+      if (filter !== "image" || imageSource === "all") return items;
+      return items.filter(
+        (item) => item.kind === "image" && item.sourceType === imageSource,
+      );
+    },
     [records, filter, searchQuery, imageSource],
   );
   const filters: readonly (readonly [AssetFilter, string])[] = contentDrawer

@@ -265,6 +265,8 @@ import type {
 } from "../shared/desktopLocale";
 import {
   getTrackpadZoomSensitivity,
+  type DesktopCanvasInputDevice,
+  type DesktopCanvasTheme,
   type TrackpadZoomSpeed,
 } from "../shared/canvasInteractionSettings";
 import type { GenerationReferencePayload } from "../shared/providerTypes";
@@ -360,6 +362,12 @@ interface AppProps {
   onTrackpadZoomSpeedChange?: (
     speed: TrackpadZoomSpeed,
   ) => void | Promise<void>;
+  inputDevice?: DesktopCanvasInputDevice;
+  onInputDeviceChange?: (
+    device: DesktopCanvasInputDevice,
+  ) => void | Promise<void>;
+  appTheme?: DesktopCanvasTheme;
+  onAppThemeChange?: (theme: DesktopCanvasTheme) => void | Promise<void>;
 }
 
 const App = ({
@@ -370,6 +378,10 @@ const App = ({
   onLocalePreferenceChange = () => undefined,
   trackpadZoomSpeed = "standard",
   onTrackpadZoomSpeedChange = () => undefined,
+  inputDevice = "auto",
+  onInputDeviceChange = () => undefined,
+  appTheme,
+  onAppThemeChange = () => undefined,
 }: AppProps) => {
   const {
     isAgentBrowserRoute,
@@ -2781,6 +2793,19 @@ const App = ({
             onPreferenceChange={(preference) => {
               void onLocalePreferenceChange(preference);
             }}
+            theme={
+              appTheme ??
+              (excalidrawAPIRef.current?.getAppState().theme === "dark"
+                ? "dark"
+                : "light")
+            }
+            onThemeChange={(nextTheme) => {
+              void onAppThemeChange(nextTheme);
+            }}
+            inputDevice={inputDevice}
+            onInputDeviceChange={(nextDevice) => {
+              void onInputDeviceChange(nextDevice);
+            }}
             trackpadZoomSpeed={trackpadZoomSpeed}
             onTrackpadZoomSpeedChange={(speed) => {
               void onTrackpadZoomSpeedChange(speed);
@@ -3643,13 +3668,6 @@ const App = ({
                       },
                     );
                   }}
-                  onOpenAboutSettings={() => {
-                    setAppSettingsCategory("about");
-                    setAppSettingsOpen(true);
-                  }}
-                  updateAvailable={Boolean(
-                    appUpdate.availability?.hasUnreviewedUpdate,
-                  )}
                   onSwitchProject={() => {
                     if (isAgentBrowserRoute) {
                       void desktopBridge

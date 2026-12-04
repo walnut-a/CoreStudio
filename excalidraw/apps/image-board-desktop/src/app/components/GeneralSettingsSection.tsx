@@ -1,6 +1,8 @@
 import type { DesktopLocalePreference } from "../../shared/desktopLocale";
 import {
   TRACKPAD_ZOOM_SPEEDS,
+  type DesktopCanvasInputDevice,
+  type DesktopCanvasTheme,
   type TrackpadZoomSpeed,
 } from "../../shared/canvasInteractionSettings";
 import { copy } from "../copy";
@@ -10,6 +12,10 @@ import "./AgentSettings.css";
 export interface GeneralSettingsSectionProps {
   preference: DesktopLocalePreference;
   onPreferenceChange: (preference: DesktopLocalePreference) => void;
+  theme?: DesktopCanvasTheme;
+  onThemeChange?: (theme: DesktopCanvasTheme) => void;
+  inputDevice?: DesktopCanvasInputDevice;
+  onInputDeviceChange?: (device: DesktopCanvasInputDevice) => void;
   trackpadZoomSpeed: TrackpadZoomSpeed;
   onTrackpadZoomSpeedChange: (speed: TrackpadZoomSpeed) => void;
 }
@@ -17,6 +23,10 @@ export interface GeneralSettingsSectionProps {
 export const GeneralSettingsSection = ({
   preference,
   onPreferenceChange,
+  theme = "light",
+  onThemeChange,
+  inputDevice = "auto",
+  onInputDeviceChange,
   trackpadZoomSpeed,
   onTrackpadZoomSpeedChange,
 }: GeneralSettingsSectionProps) => {
@@ -36,6 +46,32 @@ export const GeneralSettingsSection = ({
           <h3>{copy.applicationSettings.general}</h3>
         </div>
       </header>
+
+      {onThemeChange ? (
+        <div className="app-settings-section app-settings-section--stacked">
+          <div className="app-settings-section__top">
+            <div className="app-settings-section__copy">
+              <span>{copy.applicationSettings.appearance}</span>
+              <p>{copy.applicationSettings.appearanceDescription}</p>
+            </div>
+            <select
+              className="app-settings-section__select"
+              aria-label={copy.applicationSettings.appearance}
+              value={theme}
+              onChange={(event) =>
+                onThemeChange(event.target.value as DesktopCanvasTheme)
+              }
+            >
+              <option value="light">
+                {copy.applicationSettings.themeLight}
+              </option>
+              <option value="dark">
+                {copy.applicationSettings.themeDark}
+              </option>
+            </select>
+          </div>
+        </div>
+      ) : null}
 
       <div className="app-settings-section app-settings-section--stacked">
         <div className="app-settings-section__top">
@@ -63,6 +99,37 @@ export const GeneralSettingsSection = ({
           </select>
         </div>
       </div>
+
+      {onInputDeviceChange ? (
+        <div className="app-settings-section app-settings-section--stacked">
+          <div className="app-settings-section__top">
+            <div className="app-settings-section__copy">
+              <span>{copy.applicationSettings.inputDevice}</span>
+              <p>{copy.applicationSettings.inputDeviceDescription}</p>
+            </div>
+            <select
+              className="app-settings-section__select"
+              aria-label={copy.applicationSettings.inputDevice}
+              value={inputDevice}
+              onChange={(event) =>
+                onInputDeviceChange(
+                  event.target.value as DesktopCanvasInputDevice,
+                )
+              }
+            >
+              <option value="auto">
+                {copy.applicationSettings.inputDeviceAuto}
+              </option>
+              <option value="trackpad">
+                {copy.applicationSettings.inputDeviceTrackpad}
+              </option>
+              <option value="mouse">
+                {copy.applicationSettings.inputDeviceMouse}
+              </option>
+            </select>
+          </div>
+        </div>
+      ) : null}
 
       <div className="app-settings-section app-settings-section--stacked">
         <div className="app-settings-section__top">

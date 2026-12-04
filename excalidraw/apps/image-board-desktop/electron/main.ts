@@ -2508,6 +2508,13 @@ const registerIpcHandlers = () => {
     );
   });
 
+  ipcMain.handle(IPC_CHANNELS.openAppSettings, (event) => {
+    requireShellOrProjectRendererSender(event.sender);
+    sendRendererMenuEvent(
+      { action: "app-settings" },
+      BrowserWindow.fromWebContents(event.sender) ?? mainWindow,
+    );
+  });
   ipcMain.handle(IPC_CHANNELS.loadProjectViewsState, async (event) => {
     requireShellSender(event.sender);
     return getProjectViewRegistry().snapshot();

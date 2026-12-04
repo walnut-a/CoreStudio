@@ -2,11 +2,7 @@ import { downloadIcon } from "@excalidraw/excalidraw/components/icons";
 import { MainMenu } from "@excalidraw/excalidraw/index";
 
 import { copy } from "../copy";
-import {
-  copyIcon,
-  projectFolderIcon,
-  settingsSlidersIcon,
-} from "./CoreStudioIcons";
+import { copyIcon, projectFolderIcon } from "./CoreStudioIcons";
 
 import "./ProjectMainMenu.css";
 
@@ -16,8 +12,6 @@ interface ProjectMainMenuProps {
   onSwitchProject: () => void;
   onCopyBoardAddress?: () => void;
   onCopyBoardLinkInstruction?: () => void;
-  onOpenAboutSettings?: () => void;
-  updateAvailable?: boolean;
   canvasUtilityActionsVisible?: boolean;
 }
 
@@ -27,8 +21,6 @@ export const ProjectMainMenu = ({
   onSwitchProject,
   onCopyBoardAddress,
   onCopyBoardLinkInstruction,
-  onOpenAboutSettings,
-  updateAvailable = false,
   canvasUtilityActionsVisible = true,
 }: ProjectMainMenuProps) => (
   <MainMenu>
@@ -70,36 +62,6 @@ export const ProjectMainMenu = ({
           {copy.menu.copyBoardLinkInstruction}
         </MainMenu.Item>
       ) : null}
-      {canvasUtilityActionsVisible && onOpenAboutSettings ? (
-        <MainMenu.Item
-          icon={settingsSlidersIcon}
-          badge={
-            updateAvailable ? (
-              <span
-                className="project-main-menu__update-indicator"
-                aria-hidden="true"
-              />
-            ) : undefined
-          }
-          onSelect={onOpenAboutSettings}
-          aria-label={
-            updateAvailable
-              ? `${copy.menu.aboutAndUpdates}，${copy.applicationSettings.aboutPage.update.indicator}`
-              : copy.menu.aboutAndUpdates
-          }
-        >
-          {copy.menu.aboutAndUpdates}
-        </MainMenu.Item>
-      ) : null}
     </MainMenu.Group>
-
-    <MainMenu.Separator />
-    {canvasUtilityActionsVisible ? (
-      <MainMenu.DefaultItems.Preferences>
-        <MainMenu.DefaultItems.Preferences.InputDevice />
-      </MainMenu.DefaultItems.Preferences>
-    ) : null}
-    {canvasUtilityActionsVisible ? <MainMenu.DefaultItems.Help /> : null}
-    <MainMenu.DefaultItems.ToggleTheme allowSystemTheme={false} />
   </MainMenu>
 );

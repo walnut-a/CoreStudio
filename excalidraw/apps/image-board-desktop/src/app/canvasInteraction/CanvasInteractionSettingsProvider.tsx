@@ -9,13 +9,20 @@ import {
 
 import {
   DEFAULT_TRACKPAD_ZOOM_SPEED,
+  normalizeCanvasPreferences,
+  type DesktopCanvasInputDevice,
   type DesktopCanvasInteractionSettings,
+  type DesktopCanvasTheme,
   type TrackpadZoomSpeed,
 } from "../../shared/canvasInteractionSettings";
 
 interface CanvasInteractionSettingsContextValue
   extends DesktopCanvasInteractionSettings {
+  inputDevice: DesktopCanvasInputDevice;
+  appTheme?: DesktopCanvasTheme;
   setTrackpadZoomSpeed: (speed: TrackpadZoomSpeed) => Promise<void>;
+  setInputDevice: (device: DesktopCanvasInputDevice) => Promise<void>;
+  setAppTheme: (theme: DesktopCanvasTheme) => Promise<void>;
 }
 
 const CanvasInteractionSettingsContext =
@@ -57,22 +64,46 @@ export const CanvasInteractionSettingsProvider = ({
     };
   }, []);
 
-  const value = useMemo<CanvasInteractionSettingsContextValue>(
-    () => ({
+  const value = useMemo<CanvasInteractionSettingsContextValue>(() => {
+    const savePreferencesPatch = async (
+      patch: Partial<{
+        inputDevice: DesktopCanvasInputDevice;
+        theme: DesktopCanvasTheme;
+      }>,
+    ) => {
+      const merged = normalizeCanvasPreferences({
+        ...(settings.canvasPreferences ?? {}),
+        ...patch,
+      })!;
+      const savedSettings =
+        await window.imageBoardDesktop?.saveCanvasPreferences?.(merged);
+      setSettings(
+        savedSettings ?? {
+          ...settings,
+          canvasPreferences: merged,
+        },
+      );
+    };
+
+    return {
       ...settings,
+      inputDevice: settings.canvasPreferences?.inputDevice ?? "auto",
+      appTheme: settings.canvasPreferences?.theme,
       setTrackpadZoomSpeed: async (speed) => {
         const savedSettings =
           await window.imageBoardDesktop?.saveTrackpadZoomSpeed?.(speed);
         setSettings(
           savedSettings ?? {
+            ...settings,
             schemaVersion: 1,
             trackpadZoomSpeed: speed,
           },
         );
       },
-    }),
-    [settings],
-  );
+      setInputDevice: (inputDevice) => savePreferencesPatch({ inputDevice }),
+      setAppTheme: (theme) => savePreferencesPatch({ theme }),
+    };
+  }, [settings]);
 
   return (
     <CanvasInteractionSettingsContext.Provider value={value}>

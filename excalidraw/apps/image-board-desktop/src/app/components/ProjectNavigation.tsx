@@ -7,6 +7,7 @@ import {
   closeIcon,
   homeIcon,
   projectFolderIcon,
+  settingsGearIcon,
   LineIcon,
 } from "./CoreStudioIcons";
 
@@ -28,6 +29,8 @@ interface ProjectNavigationProps {
   onActivateProject: (projectPath: string) => void;
   onCloseProject: (projectPath: string) => void;
   onReorderProjects?: (projectPaths: string[]) => void;
+  onOpenSettings?: () => void;
+  updateAvailable?: boolean;
 }
 
 type ProjectTabDropPosition = "before" | "after";
@@ -64,6 +67,8 @@ export const ProjectNavigation = ({
   onActivateProject,
   onCloseProject,
   onReorderProjects,
+  onOpenSettings,
+  updateAvailable = false,
 }: ProjectNavigationProps) => {
   const [draggingProjectPath, setDraggingProjectPath] = useState<string | null>(
     null,
@@ -255,6 +260,29 @@ export const ProjectNavigation = ({
           );
         })}
       </div>
+      {onOpenSettings && (
+        <div className="project-nav__footer">
+          <button
+            type="button"
+            className="project-nav__settings"
+            onClick={onOpenSettings}
+            aria-label={
+              updateAvailable
+                ? `${copy.projectNavigation.settings}，${copy.applicationSettings.aboutPage.update.indicator}`
+                : copy.projectNavigation.settings
+            }
+          >
+            {settingsGearIcon}
+            <span>{copy.projectNavigation.settings}</span>
+            {updateAvailable ? (
+              <span
+                className="project-nav__update-indicator"
+                aria-hidden="true"
+              />
+            ) : null}
+          </button>
+        </div>
+      )}
     </nav>
   );
 };

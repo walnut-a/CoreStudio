@@ -6,7 +6,11 @@ import type {
   ProviderConfigurationSnapshot,
 } from "../../shared/desktopBridgeTypes";
 import type { DesktopLocalePreference } from "../../shared/desktopLocale";
-import type { TrackpadZoomSpeed } from "../../shared/canvasInteractionSettings";
+import type {
+  DesktopCanvasInputDevice,
+  DesktopCanvasTheme,
+  TrackpadZoomSpeed,
+} from "../../shared/canvasInteractionSettings";
 import {
   CORESTUDIO_OPEN_SOURCE_DEPENDENCIES,
   CORESTUDIO_REPOSITORY_URL,
@@ -42,6 +46,12 @@ export interface ShellApplicationSettingsProps {
   ) => Promise<void> | void;
   trackpadZoomSpeed: TrackpadZoomSpeed;
   onTrackpadZoomSpeedChange: (speed: TrackpadZoomSpeed) => Promise<void> | void;
+  inputDevice?: DesktopCanvasInputDevice;
+  onInputDeviceChange?: (
+    device: DesktopCanvasInputDevice,
+  ) => Promise<void> | void;
+  theme?: DesktopCanvasTheme;
+  onThemeChange?: (theme: DesktopCanvasTheme) => Promise<void> | void;
   onClose: () => void;
 }
 
@@ -54,6 +64,10 @@ export const ShellApplicationSettings = ({
   onLocalePreferenceChange,
   trackpadZoomSpeed,
   onTrackpadZoomSpeedChange,
+  inputDevice = "auto",
+  onInputDeviceChange,
+  theme = "light",
+  onThemeChange,
   onClose,
 }: ShellApplicationSettingsProps) => {
   const [providerConfiguration, setProviderConfiguration] =
@@ -139,6 +153,22 @@ export const ShellApplicationSettings = ({
           onPreferenceChange={(preference) => {
             void onLocalePreferenceChange(preference);
           }}
+          theme={theme}
+          onThemeChange={
+            onThemeChange
+              ? (nextTheme) => {
+                  void onThemeChange(nextTheme);
+                }
+              : undefined
+          }
+          inputDevice={inputDevice}
+          onInputDeviceChange={
+            onInputDeviceChange
+              ? (nextDevice) => {
+                  void onInputDeviceChange(nextDevice);
+                }
+              : undefined
+          }
           trackpadZoomSpeed={trackpadZoomSpeed}
           onTrackpadZoomSpeedChange={(speed) => {
             void onTrackpadZoomSpeedChange(speed);

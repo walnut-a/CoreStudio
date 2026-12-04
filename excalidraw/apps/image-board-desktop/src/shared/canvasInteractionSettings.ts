@@ -1,9 +1,14 @@
 import type { AppState } from "@excalidraw/excalidraw/types";
 
+export type DesktopCanvasInputDevice = AppState["inputDevice"];
+export type DesktopCanvasTheme = "light" | "dark";
+
 export type DesktopCanvasPreferences = Pick<
   AppState,
   "fontTopPicks" | "colorTopPicks" | "inputDevice"
->;
+> & {
+  theme?: DesktopCanvasTheme;
+};
 
 export const normalizeCanvasPreferences = (
   value: unknown,
@@ -46,6 +51,9 @@ export const normalizeCanvasPreferences = (
       preferences.inputDevice === "trackpad"
         ? preferences.inputDevice
         : "auto",
+    ...(preferences.theme === "light" || preferences.theme === "dark"
+      ? { theme: preferences.theme }
+      : {}),
   };
 };
 

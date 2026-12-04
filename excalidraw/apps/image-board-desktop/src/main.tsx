@@ -18,8 +18,15 @@ const ProjectApp = lazy(() => import("./app/App"));
 
 const LocalizedApp = () => {
   const { locale, preference, setPreference } = useDesktopLocale();
-  const { trackpadZoomSpeed, setTrackpadZoomSpeed, navigationCollapsed } =
-    useCanvasInteractionSettings();
+  const {
+    trackpadZoomSpeed,
+    setTrackpadZoomSpeed,
+    inputDevice,
+    setInputDevice,
+    appTheme,
+    setAppTheme,
+    navigationCollapsed,
+  } = useCanvasInteractionSettings();
   const route = parseDesktopRendererRoute(window.location.href);
   if (route.mode === "shell") {
     return (
@@ -29,6 +36,10 @@ const LocalizedApp = () => {
         onLocalePreferenceChange={setPreference}
         trackpadZoomSpeed={trackpadZoomSpeed}
         onTrackpadZoomSpeedChange={setTrackpadZoomSpeed}
+        inputDevice={inputDevice}
+        onInputDeviceChange={setInputDevice}
+        appTheme={appTheme}
+        onAppThemeChange={setAppTheme}
       />
     );
   }
@@ -41,6 +52,10 @@ const LocalizedApp = () => {
         onLocalePreferenceChange={setPreference}
         trackpadZoomSpeed={trackpadZoomSpeed}
         onTrackpadZoomSpeedChange={setTrackpadZoomSpeed}
+        inputDevice={inputDevice}
+        onInputDeviceChange={setInputDevice}
+        appTheme={appTheme}
+        onAppThemeChange={setAppTheme}
         desktopProjectPath={
           route.mode === "project" ? route.projectPath : undefined
         }

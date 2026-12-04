@@ -99,10 +99,41 @@
 }
 .project-nav__list {
   display: flex;
+  flex: 1 1 auto;
   flex-direction: column;
   gap: 2px;
   overflow-y: auto;
   min-height: 0;
+}
+.project-nav__footer {
+  flex: none;
+  margin-top: auto;
+  padding-top: 8px;
+  border-top: 1px solid var(--nav-rule);
+}
+.project-nav__settings {
+  width: 100%;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-height: 36px;
+  padding: 0 10px;
+  font-size: var(--ui-text-size-md);
+  text-align: left;
+  border-radius: var(--border-radius-md);
+}
+.project-nav__settings svg {
+  width: 18px;
+  height: 18px;
+  flex: none;
+  stroke-width: 1.65;
+}
+.project-nav__update-indicator {
+  width: 7px;
+  height: 7px;
+  margin-left: auto;
+  border-radius: 50%;
+  background: var(--color-primary);
 }
 .project-nav__tab-shell {
   display: flex;

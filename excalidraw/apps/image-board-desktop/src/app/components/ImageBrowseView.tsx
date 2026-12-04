@@ -9,7 +9,6 @@ import {
   useState,
   useSyncExternalStore,
 } from "react";
-import { getTooltipDiv } from "@excalidraw/excalidraw/components/Tooltip";
 import {
   ZoomInIcon,
   ZoomOutIcon,
@@ -264,7 +263,7 @@ const ImageDetail = ({
   originRect: DetailOriginRect;
   statusToast?: ReactNode;
 }) => {
-  const dialogRef = useRef<HTMLDialogElement>(null);
+  const dialogRef = useRef<HTMLDivElement>(null);
   const imageStageRef = useRef<HTMLDivElement>(null);
   const [motion, setMotion] = useState<
     "preparing" | "opening" | "idle" | "closing"
@@ -313,18 +312,12 @@ const ImageDetail = ({
   );
   useLayoutEffect(() => {
     const dialog = dialogRef.current!;
-    dialog.showModal();
     dialog.focus({ preventScroll: true });
     const animationFrame = window.requestAnimationFrame(() => {
       setMotion((current) => (current === "preparing" ? "opening" : current));
     });
-    const tooltip = getTooltipDiv(dialog.ownerDocument);
-    dialog.appendChild(tooltip);
     return () => {
-      tooltip.classList.remove("excalidraw-tooltip--visible");
-      document.body.appendChild(tooltip);
       window.cancelAnimationFrame(animationFrame);
-      dialog.close();
     };
   }, []);
   useLayoutEffect(() => {
@@ -412,57 +405,74 @@ const ImageDetail = ({
   const requestClose = useCallback(() => {
     setMotion((current) => (current === "closing" ? current : "closing"));
   }, []);
-  return (
-    <dialog
-      ref={dialogRef}
-      tabIndex={-1}
-      className="image-browse-detail"
-      style={{ overflow: "hidden" }}
-      data-motion={motion}
-      aria-label={item.title}
-      onCancel={(event) => {
+  useEffect(() => {
+    const onWindowKeyDown = (event: KeyboardEvent) => {
+      if (event.key === "Escape") {
         event.preventDefault();
         requestClose();
-      }}
-      onAnimationEnd={(event) => {
-        if (event.target !== event.currentTarget) return;
-        if (motion === "closing") onClose();
-      }}
-      onKeyDown={(event) => {
-        event.stopPropagation();
-        if (event.key === "Escape") {
-          event.preventDefault();
+      }
+    };
+    window.addEventListener("keydown", onWindowKeyDown);
+    return () => window.removeEventListener("keydown", onWindowKeyDown);
+  }, [requestClose]);
+  return (
+    <div
+      className="image-browse-detail-backdrop"
+      data-motion={motion}
+      onPointerDown={(event) => {
+        if (event.target === event.currentTarget) {
           requestClose();
-        }
-        const navigationDelta =
-          event.key === "ArrowLeft" || event.key === "ArrowUp"
-            ? -1
-            : event.key === "ArrowRight" || event.key === "ArrowDown"
-            ? 1
-            : 0;
-        if (
-          motion !== "closing" &&
-          navigationDelta !== 0 &&
-          !event.altKey &&
-          !event.ctrlKey &&
-          !event.metaKey &&
-          !event.shiftKey
-        ) {
-          event.preventDefault();
-          onNavigate(navigationDelta);
-        }
-        if (event.key === "+" || event.key === "=") {
-          event.preventDefault();
-          zoomBy(DETAIL_ZOOM_STEP);
-        } else if (event.key === "-") {
-          event.preventDefault();
-          zoomBy(1 / DETAIL_ZOOM_STEP);
-        } else if (event.key === "0") {
-          event.preventDefault();
-          setViewTransform(DEFAULT_DETAIL_TRANSFORM);
         }
       }}
     >
+      <div
+        ref={dialogRef}
+        role="dialog"
+        aria-modal="true"
+        tabIndex={-1}
+        className="image-browse-detail"
+        style={{ overflow: "hidden" }}
+        data-motion={motion}
+        aria-label={item.title}
+        onAnimationEnd={(event) => {
+          if (event.target !== event.currentTarget) return;
+          if (motion === "closing") onClose();
+        }}
+        onKeyDown={(event) => {
+          event.stopPropagation();
+          if (event.key === "Escape") {
+            event.preventDefault();
+            requestClose();
+          }
+          const navigationDelta =
+            event.key === "ArrowLeft" || event.key === "ArrowUp"
+              ? -1
+              : event.key === "ArrowRight" || event.key === "ArrowDown"
+              ? 1
+              : 0;
+          if (
+            motion !== "closing" &&
+            navigationDelta !== 0 &&
+            !event.altKey &&
+            !event.ctrlKey &&
+            !event.metaKey &&
+            !event.shiftKey
+          ) {
+            event.preventDefault();
+            onNavigate(navigationDelta);
+          }
+          if (event.key === "+" || event.key === "=") {
+            event.preventDefault();
+            zoomBy(DETAIL_ZOOM_STEP);
+          } else if (event.key === "-") {
+            event.preventDefault();
+            zoomBy(1 / DETAIL_ZOOM_STEP);
+          } else if (event.key === "0") {
+            event.preventDefault();
+            setViewTransform(DEFAULT_DETAIL_TRANSFORM);
+          }
+        }}
+      >
       <div className="image-browse-detail__body">
         <div
           ref={imageStageRef}
@@ -666,7 +676,8 @@ const ImageDetail = ({
         </div>
       </div>
       {statusToast}
-    </dialog>
+      </div>
+    </div>
   );
 };
 

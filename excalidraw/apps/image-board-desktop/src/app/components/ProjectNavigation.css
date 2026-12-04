@@ -71,11 +71,11 @@
 }
 .project-nav-toggle svg,
 .project-nav__actions svg,
-.project-nav__board-icon {
-  width: 20px;
-  height: 20px;
+.project-nav__board-icon,
+.project-nav__settings svg {
+  width: 18px;
+  height: 18px;
   flex: none;
-  stroke-width: 1.65;
 }
 .project-nav__actions {
   display: grid;
@@ -135,12 +135,6 @@
   font-size: var(--ui-text-size-md);
   text-align: left;
   border-radius: var(--border-radius-md);
-}
-.project-nav__settings svg {
-  width: 18px;
-  height: 18px;
-  flex: none;
-  stroke-width: 1.65;
 }
 .project-nav__update-indicator {
   width: 7px;

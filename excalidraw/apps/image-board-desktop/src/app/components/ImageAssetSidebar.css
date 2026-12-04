@@ -123,7 +123,7 @@
 }
 
 .image-asset-sidebar__item:hover {
-  background: var(--color-surface-mid);
+  background: color-mix(in srgb, var(--text-primary-color) 4.5%, transparent);
 }
 .image-asset-sidebar__item--selected,
 .image-asset-sidebar__item--selected:hover {
@@ -145,7 +145,7 @@
   display: block;
   width: var(--ui-thumbnail-size-sm);
   height: var(--ui-thumbnail-size-sm);
-  border: 1px solid var(--default-border-color);
+  border: 1px solid var(--corestudio-chrome-border);
   border-radius: var(--border-radius-md);
   background: var(--color-surface-low);
   object-fit: cover;
@@ -238,8 +238,8 @@
   color: var(--text-primary-color);
 }
 .image-asset-sidebar__browse svg {
-  width: 17px;
-  height: 17px;
+  width: 16px;
+  height: 16px;
 }
 .image-asset-sidebar__browse:focus-visible {
   outline: 2px solid var(--color-primary);

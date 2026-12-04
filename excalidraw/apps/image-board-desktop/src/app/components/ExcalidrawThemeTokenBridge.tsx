@@ -57,6 +57,9 @@ export const ExcalidrawThemeTokenBridge = ({
     }
 
     const syncTokens = () => {
+      target.dataset.theme = source.classList.contains("theme--dark")
+        ? "dark"
+        : "light";
       const computedStyle = window.getComputedStyle(source);
       for (const token of EXCALIDRAW_THEME_TOKENS) {
         const value = computedStyle.getPropertyValue(token);
@@ -75,6 +78,7 @@ export const ExcalidrawThemeTokenBridge = ({
 
     return () => {
       observer.disconnect();
+      delete target.dataset.theme;
       for (const token of EXCALIDRAW_THEME_TOKENS) {
         target.style.removeProperty(token);
       }

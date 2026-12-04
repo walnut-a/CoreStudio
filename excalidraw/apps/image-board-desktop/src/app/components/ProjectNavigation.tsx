@@ -6,9 +6,11 @@ import { copy } from "../copy";
 import {
   closeIcon,
   homeIcon,
+  leftSidebarIcon,
+  plusIcon,
+  projectBoardIcon,
   projectFolderIcon,
   settingsGearIcon,
-  LineIcon,
 } from "./CoreStudioIcons";
 
 import "./ProjectNavigation.css";
@@ -188,9 +190,7 @@ export const ProjectNavigation = ({
           {copy.projectNavigation.home}
         </button>
         <button type="button" onClick={onCreate}>
-          <LineIcon>
-            <path d="M12 5v14M5 12h14" />
-          </LineIcon>
+          {plusIcon}
           {copy.menu.newProject}
         </button>
         <button type="button" onClick={onOpen}>
@@ -247,10 +247,7 @@ export const ProjectNavigation = ({
                 onDragEnd={finishDragging}
                 onKeyDown={(event) => reorderByKeyboard(event, tab.projectPath)}
               >
-                <LineIcon className="project-nav__board-icon">
-                  <rect x="3.5" y="4" width="17" height="16" rx="3" />
-                  <path d="M7.5 8h4v7h-4zM15 8h2M15 11h2" />
-                </LineIcon>
+                {projectBoardIcon("project-nav__board-icon")}
                 <span className="project-nav__label">{tab.name}</span>
               </button>
               <button
@@ -319,11 +316,7 @@ export function NavigationToggle({
       aria-expanded={!collapsed}
       onClick={onClick}
     >
-      <LineIcon>
-        <rect x="3.5" y="4.5" width="17" height="15" rx="2" />
-        <path d="M9 5v14" />
-        <path d="M5 6h3v12H5z" fill="currentColor" opacity=".22" stroke="none" />
-      </LineIcon>
+      {leftSidebarIcon}
     </button>
   );
 }

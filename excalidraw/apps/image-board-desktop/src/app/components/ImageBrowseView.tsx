@@ -10,10 +10,6 @@ import {
   useState,
   useSyncExternalStore,
 } from "react";
-import {
-  ZoomInIcon,
-  ZoomOutIcon,
-} from "@excalidraw/excalidraw/components/icons";
 import type { ImageRecordMap } from "../../shared/projectTypes";
 import { getImageAncestors, getImageDescendants } from "../imageRelationships";
 import { ImagePalette } from "./ImagePalette";
@@ -34,6 +30,8 @@ import {
   browseUpIcon,
   locateImageIcon,
   rightDockIcon,
+  zoomInIcon,
+  zoomOutIcon,
 } from "./CoreStudioIcons";
 import { DesktopButton } from "./DesktopButton";
 import "./ImageBrowseView.css";
@@ -639,7 +637,7 @@ const ImageDetail = ({
               disabled={viewTransform.scale <= MIN_DETAIL_ZOOM}
               onClick={() => zoomBy(1 / DETAIL_ZOOM_STEP)}
             >
-              {ZoomOutIcon}
+              {zoomOutIcon}
             </button>
             <button
               type="button"
@@ -650,7 +648,7 @@ const ImageDetail = ({
               disabled={viewTransform.scale >= MAX_DETAIL_ZOOM}
               onClick={() => zoomBy(DETAIL_ZOOM_STEP)}
             >
-              {ZoomInIcon}
+              {zoomInIcon}
             </button>
             <span className="image-browse-detail__pill-sep" />
             <span className="image-browse-detail__counter">

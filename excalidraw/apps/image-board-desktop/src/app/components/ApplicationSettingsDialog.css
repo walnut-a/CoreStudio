@@ -18,22 +18,23 @@
   display: flex;
   align-items: center;
   justify-content: space-between;
-  min-height: 76px;
-  padding: 16px 24px 16px 28px;
-  border-bottom: 1px solid var(--default-border-color);
+  min-height: 54px;
+  padding: 10px 18px 10px 22px;
+  border-bottom: 1px solid var(--corestudio-chrome-border);
 }
 
 .app-settings-header h2 {
   margin: 0;
   color: var(--text-primary-color);
-  font-size: var(--ui-text-size-dialog-title);
-  line-height: 1.2;
+  font-size: 0.9375rem;
+  font-weight: var(--font-weight-semibold);
+  line-height: 1.25;
   text-wrap: balance;
 }
 
 .app-settings-layout {
   display: grid;
-  grid-template-columns: 208px minmax(0, 1fr);
+  grid-template-columns: 204px minmax(0, 1fr);
   min-height: 0;
   flex: 1;
 }
@@ -41,11 +42,16 @@
 .app-settings-nav {
   display: flex;
   flex-direction: column;
-  gap: var(--ui-space-xs);
-  margin: 12px 0 12px 12px;
-  padding: 8px;
-  border-radius: var(--border-radius-lg);
-  background: var(--color-surface-mid);
+  gap: 2px;
+  margin: 0;
+  padding: 12px;
+  border-radius: 0;
+  border-right: 1px solid var(--corestudio-chrome-border);
+  background: color-mix(
+    in srgb,
+    var(--island-bg-color) 97%,
+    var(--text-primary-color)
+  );
 }
 
 .app-settings-nav__item {
@@ -53,18 +59,18 @@
   align-items: center;
   justify-content: space-between;
   gap: 10px;
-  min-height: 42px;
-  padding: 0 14px;
+  min-height: 36px;
+  padding: 0 10px;
   border: 0;
-  border-radius: var(--border-radius-lg);
+  border-radius: var(--border-radius-md);
   background: transparent;
   color: var(--text-primary-color);
   font: inherit;
-  font-size: var(--ui-text-size-lg);
-  font-weight: var(--font-weight-semibold);
+  font-size: var(--ui-text-size-md);
+  font-weight: var(--font-weight-regular);
   text-align: left;
   cursor: pointer;
-  transition: background-color 160ms ease-out, color 160ms ease-out;
+  transition: background-color 140ms ease-out, color 140ms ease-out;
 }
 
 .settings-update-indicator {
@@ -72,18 +78,17 @@
   height: 7px;
   flex: 0 0 7px;
   border-radius: 999px;
-  background: var(--color-danger-darker);
-  box-shadow: 0 0 0 1px
-    color-mix(in srgb, var(--color-danger-darker) 24%, transparent);
+  background: var(--color-primary);
 }
 
 .app-settings-nav__item:hover {
-  background: color-mix(in srgb, var(--color-surface-high) 64%, transparent);
+  background: color-mix(in srgb, var(--text-primary-color) 5%, transparent);
 }
 
 .app-settings-nav__item[aria-selected="true"] {
-  color: var(--color-brand-active);
-  background: var(--color-surface-high);
+  color: var(--text-primary-color);
+  background: color-mix(in srgb, var(--text-primary-color) 8%, transparent);
+  font-weight: var(--font-weight-semibold);
 }
 
 .app-settings-nav__item:focus-visible {
@@ -96,15 +101,15 @@
   min-height: 0;
   overflow: auto;
   scrollbar-gutter: stable;
-  padding: 24px 32px 32px;
+  padding: 24px 28px 32px;
   background: var(--island-bg-color);
-  font-size: var(--ui-text-size-lg);
+  font-size: var(--ui-text-size-md);
 }
 
 .settings-page {
   display: flex;
   flex-direction: column;
-  gap: 20px;
+  gap: 16px;
   max-width: 720px;
   margin: 0 auto;
   color: var(--text-primary-color);
@@ -115,28 +120,29 @@
   display: flex;
   align-items: flex-start;
   justify-content: space-between;
-  gap: 24px;
+  gap: 20px;
 }
 
 .settings-page__header h3,
 .settings-list-header h4 {
   margin: 0;
-  font-size: var(--ui-text-size-page-title);
+  font-size: 1.0625rem;
+  font-weight: var(--font-weight-semibold);
   line-height: 1.3;
   text-wrap: balance;
 }
 
 .settings-list-header h4 {
-  font-size: var(--ui-text-size-lg);
+  font-size: var(--ui-text-size-md);
   font-weight: var(--font-weight-semibold);
 }
 
 .settings-page__header p,
 .settings-list-header p {
-  margin: 6px 0 0;
+  margin: 4px 0 0;
   max-width: 62ch;
   color: var(--corestudio-secondary-text-color, var(--color-gray-70));
-  font-size: var(--ui-text-size-lg);
+  font-size: var(--ui-text-size-md);
   line-height: var(--ui-line-height-relaxed);
   text-wrap: pretty;
 }
@@ -178,7 +184,7 @@
 }
 
 .settings-compact-row + .settings-compact-row {
-  border-top: 1px solid var(--default-border-color);
+  border-top: 1px solid var(--corestudio-chrome-border);
 }
 
 .settings-compact-row__copy {
@@ -205,7 +211,7 @@
 .settings-current-provider,
 .settings-form-card {
   padding: 20px;
-  border: 1px solid var(--default-border-color);
+  border: 1px solid var(--corestudio-chrome-border);
   border-radius: var(--border-radius-lg);
   background: var(--color-surface-mid);
 }
@@ -236,10 +242,10 @@
 .settings-current-provider select,
 .settings-form-card :is(input, select, textarea) {
   width: 100%;
-  min-height: 40px;
+  min-height: 36px;
   padding: 0 12px;
-  border: 1px solid var(--input-border-color);
-  border-radius: var(--border-radius-lg);
+  border: 1px solid var(--corestudio-chrome-border);
+  border-radius: var(--border-radius-md);
   background: var(--input-bg-color);
   color: var(--text-primary-color);
   font: inherit;
@@ -249,7 +255,7 @@
 .settings-current-provider select,
 .settings-form-card input,
 .settings-form-card select {
-  font-size: var(--ui-text-size-lg);
+  font-size: var(--ui-text-size-md);
 }
 
 .settings-select {
@@ -278,7 +284,7 @@
 .settings-select__chevron path {
   fill: none;
   stroke: currentColor;
-  stroke-width: 1.25;
+  stroke-width: 1.45;
   stroke-linecap: round;
   stroke-linejoin: round;
 }
@@ -300,7 +306,7 @@
 
 .settings-service-list {
   overflow: hidden;
-  border: 1px solid var(--default-border-color);
+  border: 1px solid var(--corestudio-chrome-border);
   border-radius: var(--border-radius-lg);
   background: var(--island-bg-color);
 }
@@ -333,7 +339,7 @@
 .settings-about-dependency-list {
   margin: 0;
   overflow: hidden;
-  border: 1px solid var(--default-border-color);
+  border: 1px solid var(--corestudio-chrome-border);
   border-radius: var(--border-radius-lg);
   background: var(--island-bg-color);
 }
@@ -349,7 +355,7 @@
 
 .settings-about-summary > div + div,
 .settings-about-dependency-list > div + div {
-  border-top: 1px solid var(--default-border-color);
+  border-top: 1px solid var(--corestudio-chrome-border);
 }
 
 .settings-about-summary dt,
@@ -402,7 +408,7 @@
   display: grid;
   gap: 12px;
   padding: 16px;
-  border: 1px solid var(--default-border-color);
+  border: 1px solid var(--corestudio-chrome-border);
   border-radius: var(--border-radius-lg);
   background: var(--color-surface-mid);
 }
@@ -472,7 +478,7 @@
 .settings-service-empty {
   min-height: 88px;
   padding: 18px 20px;
-  border: 1px solid var(--default-border-color);
+  border: 1px solid var(--corestudio-chrome-border);
   border-radius: var(--border-radius-lg);
   background: var(--color-surface-mid);
 }
@@ -502,7 +508,7 @@
   font-size: var(--ui-text-size-lg);
   text-align: left;
   color: var(--text-primary-color);
-  border: 1px solid var(--default-border-color);
+  border: 1px solid var(--corestudio-chrome-border);
   border-radius: 12px;
   background: var(--island-bg-color);
   cursor: pointer;
@@ -599,7 +605,7 @@
   grid-template-columns: repeat(2, minmax(0, 1fr));
   gap: 10px 18px;
   padding-top: 12px;
-  border-top: 1px solid var(--default-border-color);
+  border-top: 1px solid var(--corestudio-chrome-border);
 }
 
 .settings-form-card .settings-capability-option {
@@ -659,7 +665,7 @@
   justify-content: space-between;
   gap: 12px;
   padding: 9px 11px;
-  border: 1px solid var(--default-border-color);
+  border: 1px solid var(--corestudio-chrome-border);
   border-radius: 10px;
 }
 
@@ -680,7 +686,7 @@
   min-height: 68px;
   padding: 12px 16px;
   border: 0;
-  border-bottom: 1px solid var(--default-border-color);
+  border-bottom: 1px solid var(--corestudio-chrome-border);
   background: var(--island-bg-color);
   color: inherit;
   font: inherit;
@@ -727,7 +733,7 @@
 .settings-service-row__chevron path {
   fill: none;
   stroke: currentColor;
-  stroke-width: 1.25;
+  stroke-width: 1.45;
   stroke-linecap: round;
   stroke-linejoin: round;
 }
@@ -824,7 +830,7 @@
   display: grid;
   gap: 5px;
   padding-bottom: 16px;
-  border-bottom: 1px solid var(--default-border-color);
+  border-bottom: 1px solid var(--corestudio-chrome-border);
 }
 
 .settings-provider-status > div {
@@ -904,8 +910,8 @@
 
 .settings-advanced-section {
   display: grid;
-  border-top: 1px solid var(--default-border-color);
-  border-bottom: 1px solid var(--default-border-color);
+  border-top: 1px solid var(--corestudio-chrome-border);
+  border-bottom: 1px solid var(--corestudio-chrome-border);
 }
 
 .settings-advanced-section__toggle {
@@ -947,7 +953,7 @@
 .settings-advanced-section__toggle path {
   fill: none;
   stroke: currentColor;
-  stroke-width: 1.25;
+  stroke-width: 1.45;
   stroke-linecap: round;
   stroke-linejoin: round;
 }
@@ -976,7 +982,7 @@
   gap: 16px;
   margin: 0 -20px -20px;
   padding: 16px 20px 20px;
-  border-top: 1px solid var(--default-border-color);
+  border-top: 1px solid var(--corestudio-chrome-border);
   background: var(--color-surface-mid);
 }
 
@@ -992,7 +998,7 @@
 .settings-install-card,
 .settings-start-card {
   padding: 20px;
-  border: 1px solid var(--default-border-color);
+  border: 1px solid var(--corestudio-chrome-border);
   border-radius: var(--border-radius-lg);
   background: var(--color-surface-mid);
   font-size: var(--ui-text-size-lg);
@@ -1040,7 +1046,7 @@
 
 .settings-agent-prompt {
   padding: 14px 16px;
-  border: 1px solid var(--default-border-color);
+  border: 1px solid var(--corestudio-chrome-border);
   border-radius: var(--border-radius-lg);
   background: var(--island-bg-color);
 }
@@ -1059,7 +1065,7 @@
 .settings-check-list {
   margin-top: 14px;
   overflow: hidden;
-  border: 1px solid var(--default-border-color);
+  border: 1px solid var(--corestudio-chrome-border);
   border-radius: var(--border-radius-lg);
   background: var(--island-bg-color);
 }
@@ -1070,7 +1076,7 @@
   align-items: center;
   min-height: 68px;
   padding: 10px 16px;
-  border-bottom: 1px solid var(--default-border-color);
+  border-bottom: 1px solid var(--corestudio-chrome-border);
 }
 
 .settings-check-row:last-child {
@@ -1181,8 +1187,10 @@
   .app-settings-nav {
     flex-direction: row;
     overflow-x: auto;
-    margin: 8px 12px 0;
-    padding: 8px;
+    margin: 0;
+    padding: 8px 12px;
+    border-right: 0;
+    border-bottom: 1px solid var(--corestudio-chrome-border);
   }
 
   .app-settings-nav__item {

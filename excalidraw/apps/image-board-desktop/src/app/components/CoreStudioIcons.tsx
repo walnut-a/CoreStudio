@@ -1,6 +1,6 @@
 import type { ReactNode } from "react";
 
-export const CORE_STUDIO_ICON_STROKE_WIDTH = 1.25;
+export const CORE_STUDIO_ICON_STROKE_WIDTH = 1.6;
 
 interface LineIconProps {
   children: ReactNode;
@@ -34,10 +34,50 @@ export const imageAssetsIcon = (
   </LineIcon>
 );
 
+export const leftSidebarIcon = (
+  <LineIcon>
+    <rect x="3.5" y="4.5" width="17" height="15" rx="2.25" />
+    <path d="M9 4.5v15" />
+    <rect
+      x="4.5"
+      y="5.5"
+      width="3.75"
+      height="13"
+      rx="1"
+      fill="currentColor"
+      opacity="0.2"
+      stroke="none"
+    />
+  </LineIcon>
+);
+
 export const rightDockIcon = (
   <LineIcon>
-    <path d="M6.25 5.75h11.5a1.5 1.5 0 0 1 1.5 1.5v9.5a1.5 1.5 0 0 1-1.5 1.5H6.25a1.5 1.5 0 0 1-1.5-1.5v-9.5a1.5 1.5 0 0 1 1.5-1.5Z" />
-    <path d="M14.75 5.75v12.5" />
+    <rect x="3.5" y="4.5" width="17" height="15" rx="2.25" />
+    <path d="M15 4.5v15" />
+    <rect
+      x="15.75"
+      y="5.5"
+      width="3.75"
+      height="13"
+      rx="1"
+      fill="currentColor"
+      opacity="0.2"
+      stroke="none"
+    />
+  </LineIcon>
+);
+
+export const plusIcon = (
+  <LineIcon>
+    <path d="M12 5v14M5 12h14" />
+  </LineIcon>
+);
+
+export const projectBoardIcon = (className?: string) => (
+  <LineIcon className={className}>
+    <rect x="3.5" y="4.5" width="17" height="15" rx="2.5" />
+    <path d="M7.5 8.5h4.25v7H7.5zM15 8.5h2M15 11.75h2" />
   </LineIcon>
 );
 
@@ -56,9 +96,9 @@ export const closeIcon = (
 
 export const homeIcon = (
   <LineIcon size={20}>
-    <path d="m5.25 10.25 6.75-5.5 6.75 5.5" />
-    <path d="M7.25 9.25v9h9.5v-9" />
-    <path d="M10 18.25v-5.5h4v5.5" />
+    <path d="M4.5 10.5 12 4.5l7.5 6" />
+    <path d="M6.5 9v10a1.25 1.25 0 0 0 1.25 1.25h8.5A1.25 1.25 0 0 0 17.5 19V9" />
+    <path d="M10 20.25v-5.75a1 1 0 0 1 1-1h2a1 1 0 0 1 1 1v5.75" />
   </LineIcon>
 );
 
@@ -81,8 +121,8 @@ export const agentBridgeIcon = (
 
 export const projectFolderIcon = (
   <LineIcon>
-    <path d="M4.75 7.25a1.5 1.5 0 0 1 1.5-1.5h4l1.5 2h6a1.5 1.5 0 0 1 1.5 1.5v7.5a1.5 1.5 0 0 1-1.5 1.5H6.25a1.5 1.5 0 0 1-1.5-1.5v-9.5Z" />
-    <path d="M4.75 9.75h14.5" />
+    <path d="M3.75 7a1.75 1.75 0 0 1 1.75-1.75h4.1l1.65 2h7.25a1.75 1.75 0 0 1 1.75 1.75v8.25a1.75 1.75 0 0 1-1.75 1.75H5.5a1.75 1.75 0 0 1-1.75-1.75V7Z" />
+    <path d="M3.75 9.75h16.5" />
   </LineIcon>
 );
 
@@ -149,12 +189,12 @@ export const removeReferenceIcon = (
 
 export const settingsSlidersIcon = (
   <LineIcon>
-    <path d="M5 7.5h5.25" />
-    <path d="M13.75 7.5H19" />
-    <path d="M12 5.75v3.5" />
-    <path d="M5 16.5h8.25" />
-    <path d="M16.75 16.5H19" />
-    <path d="M15 14.75v3.5" />
+    <path d="M4 7.5h4.5" />
+    <path d="M13 7.5h7" />
+    <circle cx="10.75" cy="7.5" r="2.25" />
+    <path d="M4 16.5h7" />
+    <path d="M15.5 16.5H20" />
+    <circle cx="13.25" cy="16.5" r="2.25" />
   </LineIcon>
 );
 
@@ -186,10 +226,10 @@ export const chevronDownIcon = (className?: string) => (
 
 export const gridViewIcon = (
   <LineIcon size={20}>
-    <rect x="4.75" y="4.75" width="5.5" height="5.5" rx="1" />
-    <rect x="13.75" y="4.75" width="5.5" height="5.5" rx="1" />
-    <rect x="4.75" y="13.75" width="5.5" height="5.5" rx="1" />
-    <rect x="13.75" y="13.75" width="5.5" height="5.5" rx="1" />
+    <rect x="4" y="4" width="6.5" height="6.5" rx="1.25" />
+    <rect x="13.5" y="4" width="6.5" height="6.5" rx="1.25" />
+    <rect x="4" y="13.5" width="6.5" height="6.5" rx="1.25" />
+    <rect x="13.5" y="13.5" width="6.5" height="6.5" rx="1.25" />
   </LineIcon>
 );
 
@@ -218,5 +258,21 @@ export const locateImageIcon = (
   <LineIcon size={20}>
     <circle cx="12" cy="12" r="3.25" />
     <path d="M12 4.25v2.5M12 17.25v2.5M4.25 12h2.5M17.25 12h2.5" />
+  </LineIcon>
+);
+
+export const zoomInIcon = (
+  <LineIcon size={18}>
+    <circle cx="11" cy="11" r="6.25" />
+    <path d="m19.5 19.5-3.85-3.85" />
+    <path d="M11 8.25v5.5M8.25 11h5.5" />
+  </LineIcon>
+);
+
+export const zoomOutIcon = (
+  <LineIcon size={18}>
+    <circle cx="11" cy="11" r="6.25" />
+    <path d="m19.5 19.5-3.85-3.85" />
+    <path d="M8.25 11h5.5" />
   </LineIcon>
 );

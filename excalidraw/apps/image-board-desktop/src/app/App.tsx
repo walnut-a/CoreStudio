@@ -423,6 +423,7 @@ const App = ({
   const canvasContainerRef = useRef<HTMLDivElement | null>(null);
   const imageAssetDockRef = useRef<HTMLElement | null>(null);
   const workbenchContentTriggerRef = useRef<HTMLButtonElement | null>(null);
+  const workbenchMenuTriggerRef = useRef<HTMLButtonElement | null>(null);
   const inspectorDockRef = useRef<HTMLElement | null>(null);
   const appRootRef = useRef<HTMLDivElement | null>(null);
   const canvasPreferencesCleanupRef = useRef<(() => void) | null>(null);
@@ -3260,10 +3261,24 @@ const App = ({
           contentOpen={contentDrawerOpen}
           onToggleContent={() => setContentDrawerOpen((open) => !open)}
           onOpenMenu={() => {
+            const anchorRect =
+              workbenchMenuTriggerRef.current?.getBoundingClientRect();
+            if (anchorRect && appRootRef.current) {
+              const maxLeft = Math.max(12, window.innerWidth - 260);
+              const menuLeft = Math.min(
+                Math.max(12, Math.round(anchorRect.left)),
+                maxLeft,
+              );
+              appRootRef.current.style.setProperty(
+                "--workbench-menu-left",
+                `${menuLeft}px`,
+              );
+            }
             canvasContainerRef.current
               ?.querySelector<HTMLButtonElement>(".main-menu-trigger")
               ?.click();
           }}
+          menuButtonRef={workbenchMenuTriggerRef}
           contentButtonRef={workbenchContentTriggerRef}
         />
       ) : (

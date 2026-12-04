@@ -64,15 +64,8 @@
 .image-board-app--desktop-project .excalidraw .excalidraw-ui-top-left {
   position: relative;
   top: calc(6px - var(--editor-container-padding, 16px));
-  left: calc(12px - var(--editor-container-padding, 16px));
-}
-
-.image-board-app--desktop-project.image-board-app--nav-collapsed
-  .excalidraw
-  .excalidraw-ui-top-left {
   left: calc(
-    var(--corestudio-nav-toggle-left) + 36px -
-      var(--editor-container-padding, 16px)
+    var(--workbench-menu-left, 12px) - var(--editor-container-padding, 16px)
   );
 }
 

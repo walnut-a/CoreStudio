@@ -16,6 +16,7 @@ interface WorkbenchTopbarProps {
   contentOpen: boolean;
   onToggleContent: () => void;
   onOpenMenu: () => void;
+  menuButtonRef?: Ref<HTMLButtonElement>;
   contentButtonRef?: Ref<HTMLButtonElement>;
 }
 
@@ -30,38 +31,41 @@ export const WorkbenchTopbar = ({
   contentOpen,
   onToggleContent,
   onOpenMenu,
+  menuButtonRef,
   contentButtonRef,
 }: WorkbenchTopbarProps) => (
   <header className="workbench-topbar">
     <div className="workbench-topbar__left">
       {navigationToggle}
       {!browsing && (
-        <>
-          <button
-            type="button"
-            className="workbench-topbar__icon-button"
-            title={copy.workbench.menu}
-            aria-label={copy.workbench.menu}
-            onClick={onOpenMenu}
-          >
-            {menuIcon}
-          </button>
-          <button
-            type="button"
-            className="workbench-topbar__icon-button canvas-inspector-trigger"
-            title={copy.inspector.sidebarTitle}
-            aria-label={copy.inspector.sidebarTitle}
-            aria-pressed={inspectorOpen}
-            aria-expanded={inspectorOpen}
-            onClick={onToggleInspector}
-          >
-            {settingsSlidersIcon}
-          </button>
-        </>
+        <button
+          type="button"
+          className="workbench-topbar__icon-button canvas-inspector-trigger"
+          title={copy.inspector.sidebarTitle}
+          aria-label={copy.inspector.sidebarTitle}
+          aria-pressed={inspectorOpen}
+          aria-expanded={inspectorOpen}
+          onClick={onToggleInspector}
+        >
+          {settingsSlidersIcon}
+        </button>
       )}
       <span className="workbench-topbar__title" title={projectName}>
         {projectName}
       </span>
+      {!browsing && (
+        <button
+          ref={menuButtonRef}
+          type="button"
+          className="workbench-topbar__icon-button workbench-topbar__menu-trigger"
+          data-prevent-outside-click="true"
+          title={copy.workbench.menu}
+          aria-label={copy.workbench.menu}
+          onClick={onOpenMenu}
+        >
+          {menuIcon}
+        </button>
+      )}
     </div>
 
     <div className="workbench-topbar__center">

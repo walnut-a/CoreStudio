@@ -3274,13 +3274,7 @@ const App = ({
           projectName={currentProject.project.name}
           navigationToggle={restoreNavigation}
           browsing={browsing}
-          canBrowse={canBrowseGrid}
-          onModeChange={(nextBrowsing) => {
-            if (nextBrowsing) {
-              setContentDrawerOpen(false);
-            }
-            changeMode(nextBrowsing);
-          }}
+          onBackToCanvas={() => changeMode(false)}
           inspectorOpen={inspectorDockOpen}
           onToggleInspector={() => setInspectorDockOpen((open) => !open)}
           contentOpen={contentDrawerOpen}
@@ -3710,7 +3704,7 @@ const App = ({
               open={contentDrawerOpen}
               onOpenChange={setContentDrawerOpen}
               onBrowse={
-                !isDesktopProjectRenderer && canBrowseGrid
+                canBrowseGrid
                   ? () => {
                       setContentDrawerOpen(false);
                       changeMode(true);

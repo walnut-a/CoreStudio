@@ -278,8 +278,9 @@ export const DesktopShellApp = ({
       setProjectError(error.message);
     });
   };
-  const navigation = navigationCollapsed ? null : (
+  const navigation = (
     <ProjectNavigation
+      collapsed={navigationCollapsed}
       onCollapse={() => setNavigationCollapsed(true)}
       onCreate={() => void runProjectAction(() => bridge.createProject())}
       onOpen={() => void runProjectAction(() => bridge.openProject())}
@@ -382,6 +383,7 @@ export const DesktopShellApp = ({
         .filter(Boolean)
         .join(" ")}
       style={{
+        "--project-navigation-expanded-width": `${PROJECT_NAVIGATION_WIDTH}px`,
         "--project-navigation-width": `${navigationCollapsed ? 0 : PROJECT_NAVIGATION_WIDTH}px`,
       } as CSSProperties}
     >

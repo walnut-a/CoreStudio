@@ -2,12 +2,13 @@
   height: 100%;
   box-sizing: border-box;
   padding-inline-start: var(--project-navigation-width);
+  transition: padding-inline-start 200ms cubic-bezier(0.33, 1, 0.68, 1);
 }
 
 .project-nav {
   position: fixed;
   inset: 0 auto 0 0;
-  width: var(--project-navigation-width);
+  width: var(--project-navigation-expanded-width, var(--project-navigation-width));
   display: flex;
   flex-direction: column;
   --nav-rule: var(
@@ -20,6 +21,19 @@
   background: color-mix(in srgb, var(--island-bg-color) 97%, var(--text-primary-color));
   color: var(--text-primary-color);
   border-right: 1px solid var(--nav-rule);
+  transform: translate3d(0, 0, 0);
+  opacity: 1;
+  transition: transform 200ms cubic-bezier(0.33, 1, 0.68, 1),
+    opacity 160ms ease;
+  will-change: transform;
+}
+.project-nav--collapsed {
+  transform: translate3d(-100%, 0, 0);
+  opacity: 0;
+  pointer-events: none;
+}
+.project-nav--collapsed .project-nav__cap {
+  -webkit-app-region: no-drag;
 }
 .project-nav__cap {
   box-sizing: border-box;
@@ -217,4 +231,33 @@
 .image-board-app:has(.dialog-backdrop) > .project-nav-toggle--restore,
 .image-board-app:has(.dialog-backdrop)::before {
   visibility: hidden;
+}
+
+@keyframes project-nav-restore-enter {
+  from {
+    opacity: 0;
+    transform: translateX(-6px);
+  }
+  to {
+    opacity: 1;
+    transform: translateX(0);
+  }
+}
+
+.welcome-topbar .project-nav-toggle--restore,
+.workbench-topbar .project-nav-toggle--restore {
+  animation: project-nav-restore-enter 180ms cubic-bezier(0.33, 1, 0.68, 1) both;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .desktop-shell,
+  .project-nav,
+  .welcome-topbar,
+  .workbench-topbar {
+    transition: none;
+  }
+  .welcome-topbar .project-nav-toggle--restore,
+  .workbench-topbar .project-nav-toggle--restore {
+    animation: none;
+  }
 }

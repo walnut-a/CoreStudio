@@ -19,6 +19,7 @@ export interface DesktopProjectTabItem {
 }
 
 interface ProjectNavigationProps {
+  collapsed?: boolean;
   tabs: DesktopProjectTabItem[];
   onCollapse: () => void;
   onCreate: () => void;
@@ -57,6 +58,7 @@ const buildReorderedProjectPaths = (
 };
 
 export const ProjectNavigation = ({
+  collapsed = false,
   tabs,
   onCollapse,
   onCreate,
@@ -162,9 +164,16 @@ export const ProjectNavigation = ({
 
   return (
     <nav
-      className="project-nav"
+      className={[
+        "project-nav",
+        collapsed ? "project-nav--collapsed" : "",
+      ]
+        .filter(Boolean)
+        .join(" ")}
       data-theme={theme}
       aria-label={copy.projectNavigation.label}
+      aria-hidden={collapsed || undefined}
+      inert={collapsed || undefined}
     >
       <div className="project-nav__cap">
         <NavigationToggle collapsed={false} onClick={onCollapse} />

@@ -42,6 +42,10 @@
   cursor: pointer;
   -webkit-app-region: no-drag;
 }
+.project-nav :where(button) *,
+.project-nav-toggle * {
+  -webkit-app-region: no-drag;
+}
 .project-nav-toggle,
 .project-nav__close {
   display: grid;

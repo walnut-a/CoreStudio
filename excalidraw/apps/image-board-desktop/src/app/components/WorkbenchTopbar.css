@@ -20,7 +20,10 @@
   padding-left: var(--corestudio-nav-toggle-left);
 }
 
-.workbench-topbar button {
+.workbench-topbar button,
+.workbench-topbar button *,
+.workbench-topbar__mode-tabs,
+.workbench-topbar__mode-tabs * {
   -webkit-app-region: no-drag;
 }
 

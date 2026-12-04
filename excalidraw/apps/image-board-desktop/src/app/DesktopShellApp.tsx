@@ -335,9 +335,18 @@ export const DesktopShellApp = ({
     />
   );
 
+  const projectViewActive =
+    Boolean(projectViewsState.activeProjectPath) &&
+    activeProject?.status !== "crashed";
+
   return (
     <div
-      className="desktop-shell"
+      className={[
+        "desktop-shell",
+        projectViewActive ? "desktop-shell--project-active" : "",
+      ]
+        .filter(Boolean)
+        .join(" ")}
       style={{
         "--project-navigation-width": `${navigationCollapsed ? 0 : PROJECT_NAVIGATION_WIDTH}px`,
       } as CSSProperties}

@@ -852,16 +852,21 @@
   padding: 0 var(--corestudio-chrome-edge-gap, 12px);
   background: var(--island-bg-color);
   border-bottom: 1px solid var(--corestudio-chrome-border);
-  -webkit-app-region: drag;
   user-select: none;
   z-index: 2;
+}
+
+/* 仅当首页处于前台（未被项目 WebContentsView 覆盖）时声明窗口拖拽区，避免底壳吞掉项目顶栏点击 */
+.desktop-shell:not(.desktop-shell--project-active) .welcome-topbar {
+  -webkit-app-region: drag;
 }
 
 .image-board-app--nav-collapsed .welcome-topbar {
   padding-left: var(--corestudio-nav-toggle-left);
 }
 
-.welcome-topbar button {
+.welcome-topbar button,
+.welcome-topbar button * {
   -webkit-app-region: no-drag;
 }
 

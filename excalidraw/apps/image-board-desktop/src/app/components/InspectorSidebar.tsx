@@ -14,6 +14,8 @@ import { SideDock } from "./SideDock";
 import "./ImageInspector.css";
 
 interface InspectorSidebarProps {
+  desktopWorkbench?: boolean;
+  onReuseGeneration?: () => void;
   readOriginal?: ReadPaletteOriginal;
   onCopyColor?: (hex: string) => void;
   open: boolean;
@@ -36,6 +38,8 @@ interface InspectorSidebarProps {
 }
 
 export const InspectorSidebar = ({
+  desktopWorkbench,
+  onReuseGeneration,
   readOriginal,
   onCopyColor,
   open,
@@ -58,7 +62,8 @@ export const InspectorSidebar = ({
 }: InspectorSidebarProps) => {
   return (
     <SideDock
-      side="right"
+      side={desktopWorkbench ? "left" : "right"}
+      hideToggle={desktopWorkbench}
       title={copy.inspector.sidebarTitle}
       open={open}
       onOpenChange={onOpenChange}
@@ -92,6 +97,11 @@ export const InspectorSidebar = ({
           )}
         </section>
 
+        {onReuseGeneration && (
+          <DesktopButton className="inspector-sidebar__reuse" onClick={onReuseGeneration}>
+            {task?.status === "error" ? copy.workbench.retry : copy.workbench.reuse}
+          </DesktopButton>
+        )}
         <ImageInspector
           colorProperties={
             record && readOriginal && onCopyColor ? (

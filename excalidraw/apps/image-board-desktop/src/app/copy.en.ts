@@ -15,6 +15,18 @@ const formatFileSize = (bytes: number) => {
 };
 
 export const enCopy: DesktopCopy = {
+  workbench: {
+    assets: "Assets",
+    content: "Project content",
+    generate: "Generate",
+    imageGeneration: "Generate an image",
+    reuse: "Generate with these settings",
+    retry: "Retry generation",
+    arrangeTitle: "Arrange your materials",
+    arrangeDescription: "Drop in images and HTML presentations, or draw a diagram.",
+    agentTitle: "Work with an agent",
+    agentDescription: "Connect an agent to read selections and add results to this project.",
+  },
   projectNavigation: {
     label: "Project navigation", home: "Home", openProjects: "Open projects",
     expand: "Show project navigation", collapse: "Hide project navigation",
@@ -98,8 +110,7 @@ export const enCopy: DesktopCopy = {
     projectSelectionEmptyDescription:
       "Create or open another project in CoreStudio, then return here and reload the list.",
     gettingStartedTitle: "Start creating in three steps",
-    gettingStartedDescription:
-      "These steps never block you. Start in whichever order works for you.",
+    gettingStartedDescription: "Your canvas and materials are saved in the local project.",
     setupProviderTitle: "Configure image generation",
     setupProviderDescription:
       "Add an API Key for at least one service before generating images.",
@@ -211,7 +222,7 @@ export const enCopy: DesktopCopy = {
   },
   inspector: {
     title: "Image details",
-    sidebarTitle: "Details",
+    sidebarTitle: "Inspector",
     selectElementHint: "Select an element to adjust its style here.",
     sidebarToggle: "Sidebar",
     empty:
@@ -473,10 +484,9 @@ export const enCopy: DesktopCopy = {
       },
     },
     imageGenerationPage: {
-      composerVisibilityTitle: "Show on the board",
-      composerVisibilityLabel: "Show Image Generation Composer",
-      composerVisibilitySaveFailed:
-        "Could not save the generation composer setting.",
+      composerVisibilityTitle: "Enable built-in generation",
+      composerVisibilityLabel: "Enable built-in generation",
+      composerVisibilitySaveFailed: "Could not save the generation preference.",
       servicesTitle: "Image Sources",
       secondarySettingsLabel: "Additional Settings",
       addService: "Add Source",

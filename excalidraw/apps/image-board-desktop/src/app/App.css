@@ -58,10 +58,7 @@ html.image-board-desktop-project-renderer {
 }
 
 .image-board-app .excalidraw .floating-status-stack {
-  bottom: max(
-    calc(30px + var(--sab, 0px)),
-    calc(var(--generate-panel-occlusion-height, 0px) + var(--ui-space-lg))
-  );
+  bottom: calc(30px + var(--sab, 0px));
 }
 
 .image-board-canvas--editor-initializing .LoadingMessage {
@@ -213,4 +210,12 @@ html.image-board-desktop-project-renderer {
     scroll-behavior: auto !important;
     transition-duration: 0.01ms !important;
   }
+}
+
+.canvas-generation-retry {
+  position: absolute;
+  bottom: var(--canvas-footer-edge-offset);
+  left: 50%;
+  transform: translateX(-50%);
+  z-index: var(--canvas-footer-overlay-z-index);
 }

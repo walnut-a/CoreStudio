@@ -6,13 +6,6 @@
   --side-dock-icon-size: 20px;
   --side-dock-edge-gap: var(--ui-space-lg);
   --side-dock-button-gap: var(--ui-space-sm);
-  --floating-panel-edge-gap: 24px;
-  --generate-panel-min-width: 280px;
-  --generate-panel-max-width: 640px;
-  --floating-panel-anchor-gutter: max(
-    var(--floating-panel-edge-gap),
-    calc((100vw - var(--generate-panel-max-width)) / 2)
-  );
   --ui-font: "Assistant", "Noto Sans SC", -apple-system, BlinkMacSystemFont,
     "Segoe UI", sans-serif;
   --font-weight-regular: 400;

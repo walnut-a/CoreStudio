@@ -1,4 +1,4 @@
-import { imageAssetsIcon } from "./components/CoreStudioIcons";
+import { settingsSlidersIcon } from "./components/CoreStudioIcons";
 import { NavigationToggle } from "./components/ProjectNavigation";
 import { HtmlPresentationCard } from "./components/HtmlPresentationCard";
 import { dropHtmlPresentations } from "./htmlPresentationDrop";
@@ -136,7 +136,8 @@ import {
 import { createProviderSettingsRendererActions } from "./providerSettingsLoader";
 import {
   applyRemoteModelCatalog,
-  getConfiguredProviderIds,
+  getOptionalProviderDefinition,
+  normalizeGenerationRequest,
 } from "../shared/providerCatalog";
 import { appendElementsWithSyncedIndices } from "./sceneOrder";
 import { createSceneImageFileIdsRendererActions } from "./sceneImageFileIds";
@@ -150,7 +151,12 @@ import { IMAGE_HIGH_RES_LOAD_DEBOUNCE_MS } from "./imageRenditions";
 import { createVisibleImageRenditionLoadRendererActions } from "./imageRenditionLoadPlan";
 import { createViewportChangeRendererActions } from "./viewportChangeRendererController";
 import { createSelectedInspectorRendererActions } from "./selectedInspectorRendererActions";
-import { createSelectionReferenceOriginalSceneRendererActions } from "./selectionReference";
+import { syncSelectionReferenceIntoRequest } from "./generationRequestState";
+import {
+  buildSelectionReferenceSummary,
+  getVisualGenerationScene,
+  createSelectionReferenceOriginalSceneRendererActions,
+} from "./selectionReference";
 import { useDesktopMenuEvents } from "./useDesktopMenuEvents";
 import { useDesktopStartupWiring } from "./useDesktopStartupWiring";
 import { useProjectRoomFlushWiring } from "./useProjectRoomFlushWiring";
@@ -175,7 +181,6 @@ import { AgentBoardSelectionBar } from "./components/AgentBoardSelectionBar";
 import { AgentBoardClaimInstructions } from "./components/AgentBoardClaimInstructions";
 import { DesktopButton } from "./components/DesktopButton";
 import { ExcalidrawThemeTokenBridge } from "./components/ExcalidrawThemeTokenBridge";
-import { GenerateComposerFooterToggle } from "./components/GenerateComposerFooterToggle";
 import {
   createDesktopProjectRuntime,
   type DesktopProjectRuntime,
@@ -294,11 +299,6 @@ const LazyProjectMainMenu = lazy(async () => {
   return { default: ProjectMainMenu };
 });
 
-const LazyFooterRight = lazy(async () => {
-  const { FooterRight } = await import("@excalidraw/excalidraw");
-  return { default: FooterRight };
-});
-
 type AppSceneSnapshot = {
   elements: readonly ExcalidrawElement[];
   appState: AppState;
@@ -403,19 +403,11 @@ const App = ({
   const excalidrawAPIRef = useRef<ExcalidrawImperativeAPI | null>(null);
   const [editorApiReadyVersion, setEditorApiReadyVersion] = useState(0);
   const canvasContainerRef = useRef<HTMLDivElement | null>(null);
-  const canvasAssetsTriggerRef = useRef<HTMLButtonElement>(null);
   const imageAssetDockRef = useRef<HTMLElement | null>(null);
   const inspectorDockRef = useRef<HTMLElement | null>(null);
-  const generatePanelRef = useRef<HTMLElement | null>(null);
   const appRootRef = useRef<HTMLDivElement | null>(null);
   const canvasPreferencesCleanupRef = useRef<(() => void) | null>(null);
   useEffect(() => () => canvasPreferencesCleanupRef.current?.(), []);
-  const updateGeneratePanelOcclusion = useCallback((height: number) => {
-    appRootRef.current?.style.setProperty(
-      "--generate-panel-occlusion-height",
-      `${height}px`,
-    );
-  }, []);
   const isEditorInitializingRef = useRef(false);
   const initializingRenderNonceRef = useRef<number | null>(null);
   const projectRenderNonceRef = useRef(0);
@@ -525,8 +517,10 @@ const App = ({
   const wasBrowsingRef = useRef(false);
   useEffect(() => {
     if (wasBrowsingRef.current && !browsing) {
-      const trigger = canvasAssetsTriggerRef.current ??
-        imageAssetDockRef.current?.querySelector<HTMLButtonElement>(".side-dock__toggle");
+      const trigger =
+        imageAssetDockRef.current?.querySelector<HTMLButtonElement>(
+          ".side-dock__toggle",
+        );
       trigger?.focus({ preventScroll: true });
     }
     wasBrowsingRef.current = browsing;
@@ -746,9 +740,8 @@ const App = ({
       }),
     [setProjectError],
   );
-  const [generateFocusToken, setGenerateFocusToken] = useState(0);
-  const [generateComposerExpanded, setGenerateComposerExpanded] =
-    useState(true);
+
+  const [contentTab, setContentTab] = useState<"assets" | "generate">("assets");
   const [startupError, setStartupError] = useState<string | null>(null);
   const [appSettingsOpen, setAppSettingsOpen] = useState(false);
   const [appSettingsCategory, setAppSettingsCategory] =
@@ -756,10 +749,43 @@ const App = ({
   const [appSettingsDirty, setAppSettingsDirty] = useState(false);
   const [appSettingsDiscardToken, setAppSettingsDiscardToken] = useState(0);
   const appUpdate = useAppUpdate(desktopBridge);
-  const [imageAssetSidebarOpen, setImageAssetSidebarOpen] = useState(false);
+  const [contentDrawerOpen, setContentDrawerOpen] = useState(false);
   const [isEditorInitializing, setIsEditorInitializing] = useState(false);
   const [projectRenderNonce, setProjectRenderNonce] = useState(0);
   const [inspectorDockOpen, setInspectorDockOpen] = useState(false);
+  useEffect(
+    () =>
+      desktopBridge.onGenerationEnabledChanged?.((enabled) => {
+        setProviderConfiguration(
+          (current) => current && { ...current, composerVisible: enabled },
+        );
+        if (!enabled) setContentTab("assets");
+      }),
+    [desktopBridge],
+  );
+
+  const generationEnabled =
+    !isAgentBrowserRoute &&
+    !!providerConfiguration &&
+    providerConfiguration.composerVisible !== false;
+  const generationActive =
+    generationEnabled &&
+    contentDrawerOpen &&
+    contentTab === "generate" &&
+    !browsing;
+
+  useEffect(() => {
+    removedSelectionReferenceSignatureRef.current = null;
+    const reference = generationActive
+      ? buildSelectionReferenceSummary(
+          getVisualGenerationScene(latestSceneRef.current),
+        )
+      : null;
+    setGenerateRequest((current) =>
+      syncSelectionReferenceIntoRequest(current, reference),
+    );
+  }, [generationActive]);
+
   const [isImageCropping, setIsImageCropping] = useState(false);
   const [thumbnailMaintenance, setThumbnailMaintenance] =
     useState<ThumbnailMaintenanceState | null>(null);
@@ -1321,9 +1347,18 @@ const App = ({
       setGenerateRequest,
     });
 
+  function focusGenerationTab() {
+    const dock = imageAssetDockRef.current;
+    dock?.ownerDocument.defaultView?.requestAnimationFrame(() => {
+      dock
+        .querySelector<HTMLButtonElement>('[role="tab"][aria-selected="true"]')
+        ?.focus();
+    });
+  }
+
   const generateDialogReferenceRendererActions =
     createGenerateDialogReferenceRendererActions({
-      getScene: () => latestSceneRef.current,
+      getScene: () => getVisualGenerationScene(latestSceneRef.current),
       getImageRecords: () => currentProjectRef.current?.imageRecords || null,
       getRemovedSelectionReferenceSignature: () =>
         removedSelectionReferenceSignatureRef.current,
@@ -1334,7 +1369,7 @@ const App = ({
       getProviderSettings: () => providerSettings,
       clearGenerationError: () => setGenerationError(null),
       updateGenerateRequest: setGenerateRequest,
-      focusGenerateInput: () => setGenerateFocusToken((current) => current + 1),
+      focusGenerateInput: focusGenerationTab,
       loadOriginalScene: selectionReferenceOriginalSceneActions.load,
     });
 
@@ -1664,6 +1699,7 @@ const App = ({
       AppState,
       BinaryFiles
     >({
+      generationActive,
       getActiveProject: () => currentProjectRef.current,
       getRemovedSelectionReferenceSignature: () =>
         removedSelectionReferenceSignatureRef.current,
@@ -1678,16 +1714,14 @@ const App = ({
         visibleImageRenditionLoadRendererActions.schedule,
       scheduleAgentBrowserRuntimeStatePublish:
         agentBrowserRuntimePublishRendererActions.schedule,
-      updateSelectionReference: ({ signature, getReference }) => {
-        if (
-          !isAgentBrowserRoute ||
-          signature === agentBoardSelectionSignatureRef.current
-        ) {
-          return;
-        }
-        agentBoardSelectionSignatureRef.current = signature;
-        setAgentBoardSelectionReference(getReference());
-      },
+      updateSelectionReference: isAgentBrowserRoute
+        ? ({ signature, getReference }) => {
+            if (signature !== agentBoardSelectionSignatureRef.current) {
+              agentBoardSelectionSignatureRef.current = signature;
+              setAgentBoardSelectionReference(getReference());
+            }
+          }
+        : undefined,
       setGenerateRequest,
       updateSelectedInspector: selectedInspectorRendererActions.update,
     });
@@ -2488,6 +2522,51 @@ const App = ({
     showGenerationError: generationErrorRendererActions.display,
   });
 
+  const openGeneration = () => {
+    if (!generationEnabled) return;
+    changeMode(false);
+    setContentTab("generate");
+    setContentDrawerOpen(true);
+    focusGenerationTab();
+  };
+  const previousGeneration =
+    selectedTask?.status === "error"
+      ? selectedTask
+      : selectedRecord?.sourceType === "generated"
+      ? selectedRecord
+      : null;
+  const reuseGeneration =
+    previousGeneration && generationEnabled
+      ? () => {
+          const source = previousGeneration;
+          const knownProvider = getOptionalProviderDefinition(
+            source.provider,
+          )?.id;
+          const provider = knownProvider ?? generateRequest.provider;
+          const request = normalizeGenerationRequest(
+            {
+              ...buildDefaultGenerationRequest(providerConfiguration, null),
+              provider,
+              model:
+                knownProvider && source.model
+                  ? source.model
+                  : generateRequest.model,
+              prompt: source.prompt ?? "",
+              negativePrompt: source.negativePrompt ?? undefined,
+              seed: source.seed,
+              width: source.width,
+              height: source.height,
+              ...("aspectRatio" in source
+                ? { aspectRatio: source.aspectRatio }
+                : {}),
+            },
+            { customModels: providerSettings?.[provider]?.customModels ?? [] },
+          );
+          setGenerationError(null);
+          setGenerateRequest(request);
+          openGeneration();
+        }
+      : undefined;
   const desktopMenuEventRendererActions = createDesktopMenuEventRendererActions(
     {
       getLatestOpenRequestId: () => latestMenuProjectOpenRequestIdRef.current,
@@ -2506,10 +2585,7 @@ const App = ({
       inspectProjectHealth: projectMaintenanceRendererActions.inspectHealth,
       cleanProjectCache: projectMaintenanceRendererActions.cleanCache,
       importImages: projectImageImportRendererActions.importImages,
-      openGenerateDialog: () => {
-        setGenerateComposerExpanded(true);
-        return generateDialogReferenceRendererActions.open();
-      },
+      openGenerateDialog: () => openGeneration(),
       focusProviderSettings: () => {
         setAppSettingsCategory("image-generation");
         setAppSettingsOpen(true);
@@ -2674,9 +2750,7 @@ const App = ({
               const configuration =
                 await desktopBridge.setGenerateComposerVisible(visible);
               setProviderConfiguration(configuration);
-              if (visible) {
-                setGenerateComposerExpanded(true);
-              }
+              if (!visible) setContentTab("assets");
             }}
           />
         ),
@@ -2925,22 +2999,12 @@ const App = ({
         loadingProject={loadingProject}
         recentProjects={recentProjects}
         recentProjectsLoadStatus={recentProjectsLoadStatus}
-        providerConfigurationStatus={
-          providerConfiguration === null
-            ? "loading"
-            : getConfiguredProviderIds(providerConfiguration.providers).length
-            ? "configured"
-            : "not-configured"
-        }
         onCreateProject={currentProjectEntryRendererActions.createProject}
         onOpenProject={currentProjectEntryRendererActions.openProject}
         onReloadRecentProjects={
           desktopStartupRendererActions.loadRecentProjects
         }
-        onOpenProviderSettings={() => {
-          setAppSettingsCategory("image-generation");
-          setAppSettingsOpen(true);
-        }}
+
         onOpenRecentProject={
           currentProjectEntryRendererActions.openRecentProject
         }
@@ -2955,8 +3019,35 @@ const App = ({
   }
 
   const projectRenderKey = `${currentProject.projectPath}:${projectRenderNonce}`;
+  const generationPanel = (
+    <GenerateImageDialog
+      open
+      persistent
+      initialRequest={generateRequest}
+      providerSettings={providerSettings}
+      loading={pendingGenerationCount > 0}
+      error={generationError}
+      onOpenErrorDetails={
+        generationErrorDetails
+          ? () => setGenerationErrorDetailsOpen(true)
+          : undefined
+      }
+      onOpenProviderSettings={() => {
+        setAppSettingsCategory("image-generation");
+        setAppSettingsOpen(true);
+      }}
+      onClose={() => undefined}
+      onRequestChange={generationRequestRendererActions.changeRequest}
+      onModelSelectionChange={
+        generationModelSelectionRendererActions.rememberSelection
+      }
+      onReferenceRemove={generateDialogReferenceRendererActions.remove}
+      onReferenceCommit={generateDialogReferenceRendererActions.commit}
+      onSubmit={generationSubmitRendererActions.submit}
+    />
+  );
   const navigationInCanvasMenu =
-    isDesktopProjectRenderer && !browsing && !imageAssetSidebarOpen;
+    isDesktopProjectRenderer && !browsing && !inspectorDockOpen;
   const appClassName = [
     "image-board-app",
     "image-board-app--project-open",
@@ -2964,8 +3055,12 @@ const App = ({
     navigationCollapsed ? "image-board-app--nav-collapsed" : "",
     browsing ? "image-board-app--browsing" : "",
     isAgentBrowserRoute ? "image-board-app--agent-board" : "",
-    imageAssetSidebarOpen ? "image-board-app--left-dock-open" : "",
-    inspectorDockOpen ? "image-board-app--right-dock-open" : "",
+    (isDesktopProjectRenderer ? inspectorDockOpen : contentDrawerOpen)
+      ? "image-board-app--left-dock-open"
+      : "",
+    (isDesktopProjectRenderer ? contentDrawerOpen : inspectorDockOpen)
+      ? "image-board-app--right-dock-open"
+      : "",
   ]
     .filter(Boolean)
     .join(" ");
@@ -3074,7 +3169,9 @@ const App = ({
                   excalidrawAPIRef.current === api,
                 (message) => projectNoticeRendererActions.show(message),
               ).catch((error) =>
-                projectNoticeRendererActions.show(formatProjectSaveError(error)),
+                projectNoticeRendererActions.show(
+                  formatProjectSaveError(error),
+                ),
               );
               const other = files.filter((file) => !isHtmlFile(file.name));
               if (other.length) {
@@ -3114,6 +3211,17 @@ const App = ({
               />
             ) : null}
             {!browsing && renderProjectStatusToast()}
+            {!browsing &&
+              !generationActive &&
+              selectedTask?.status === "error" &&
+              reuseGeneration && (
+                <DesktopButton
+                  className="canvas-generation-retry"
+                  onClick={reuseGeneration}
+                >
+                  {copy.workbench.retry}
+                </DesktopButton>
+              )}
             <Suspense fallback={null}>
               <LazyExcalidraw
                 renderTopLeftUI={
@@ -3122,22 +3230,22 @@ const App = ({
                         <>
                           {navigationInCanvasMenu && restoreNavigation}
                           <button
-                            ref={canvasAssetsTriggerRef}
                             type="button"
-                            className="canvas-assets-trigger"
-                            title={copy.agentUi.imageAssetsTitle}
-                            aria-label={copy.agentUi.imageAssetsTitle}
-                            aria-expanded={imageAssetSidebarOpen}
-                            onClick={() => setImageAssetSidebarOpen(true)}
+                            className="canvas-inspector-trigger"
+                            title={copy.inspector.sidebarTitle}
+                            aria-label={copy.inspector.sidebarTitle}
+                            aria-expanded={inspectorDockOpen}
+                            onClick={() => setInspectorDockOpen(true)}
                           >
-                            {imageAssetsIcon}
+                            {settingsSlidersIcon}
                           </button>
                         </>
                       )
                     : undefined
                 }
                 onLinkOpen={(element, event) => {
-                  if (presentationAssetFromLink(element.link)) event.preventDefault();
+                  if (presentationAssetFromLink(element.link))
+                    event.preventDefault();
                 }}
                 validateEmbeddable={(link) =>
                   presentationAssetFromLink(link) ? true : undefined
@@ -3182,6 +3290,8 @@ const App = ({
                   shouldRenderSelectedShapeActions,
                 }) => (
                   <InspectorSidebar
+                    desktopWorkbench={isDesktopProjectRenderer}
+                    onReuseGeneration={reuseGeneration}
                     readOriginal={readImageOriginal}
                     onCopyColor={(hex) => {
                       void copyImagePaletteColor(hex);
@@ -3293,19 +3403,6 @@ const App = ({
                       });
                   }}
                 />
-                {!isAgentBrowserRoute &&
-                providerConfiguration !== null &&
-                providerConfiguration.composerVisible !== false ? (
-                  <LazyFooterRight>
-                    <GenerateComposerFooterToggle
-                      expanded={generateComposerExpanded}
-                      loading={pendingGenerationCount > 0}
-                      onToggle={() => {
-                        setGenerateComposerExpanded((expanded) => !expanded);
-                      }}
-                    />
-                  </LazyFooterRight>
-                ) : null}
                 <ExcalidrawThemeTokenBridge targetRef={appRootRef} />
               </LazyExcalidraw>
             </Suspense>
@@ -3318,16 +3415,24 @@ const App = ({
               />
             ) : null}
             <ImageAssetSidebar
-              hideToggle={isDesktopProjectRenderer}
+              contentDrawer={
+                isDesktopProjectRenderer
+                  ? {
+                      tab: generationEnabled ? contentTab : "assets",
+                      onTabChange: setContentTab,
+                      generation: generationEnabled ? generationPanel : null,
+                    }
+                  : undefined
+              }
               rootRef={imageAssetDockRef}
-              open={imageAssetSidebarOpen}
-              onOpenChange={setImageAssetSidebarOpen}
+              open={contentDrawerOpen}
+              onOpenChange={setContentDrawerOpen}
               onBrowse={
                 !isAgentBrowserRoute &&
                 !isEditorInitializing &&
                 projectRoomReady
                   ? () => {
-                      setImageAssetSidebarOpen(false);
+                      setContentDrawerOpen(false);
                       changeMode(true);
                     }
                   : undefined
@@ -3339,6 +3444,12 @@ const App = ({
               thumbnailStore={imageAssetThumbnailStore}
               onSelectRecord={(fileId) => {
                 const record = currentProject.imageRecords[fileId];
+                if (isDesktopProjectRenderer) {
+                  void imageRecordLocatorRendererActions.locateImageRecord(
+                    fileId,
+                  );
+                  return;
+                }
                 if (record) {
                   setSelectedRecord(record);
                   setSelectedTask(null);
@@ -3394,42 +3505,6 @@ const App = ({
           )}
         </div>
       </ProjectRenderBoundary>
-
-      {!isAgentBrowserRoute &&
-      providerConfiguration !== null &&
-      providerConfiguration.composerVisible !== false ? (
-        <GenerateImageDialog
-          onOcclusionHeightChange={updateGeneratePanelOcclusion}
-          onPanelElementChange={(element) => {
-            generatePanelRef.current = element;
-          }}
-          open={true}
-          expanded={!browsing && generateComposerExpanded}
-          persistent={true}
-          focusToken={generateFocusToken}
-          initialRequest={generateRequest}
-          providerSettings={providerSettings}
-          loading={pendingGenerationCount > 0}
-          error={generationError}
-          onOpenErrorDetails={
-            generationErrorDetails
-              ? () => setGenerationErrorDetailsOpen(true)
-              : undefined
-          }
-          onOpenProviderSettings={() => {
-            setAppSettingsCategory("image-generation");
-            setAppSettingsOpen(true);
-          }}
-          onClose={() => undefined}
-          onRequestChange={generationRequestRendererActions.changeRequest}
-          onModelSelectionChange={
-            generationModelSelectionRendererActions.rememberSelection
-          }
-          onReferenceRemove={generateDialogReferenceRendererActions.remove}
-          onReferenceCommit={generateDialogReferenceRendererActions.commit}
-          onSubmit={generationSubmitRendererActions.submit}
-        />
-      ) : null}
     </div>
   );
 };

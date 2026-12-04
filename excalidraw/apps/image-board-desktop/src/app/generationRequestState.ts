@@ -143,17 +143,9 @@ export const syncSelectionReferenceIntoRequest = (
   current: GenerationRequest,
   selectionReferenceSummary: GenerationReferencePayload | null,
 ) => {
-  const next = normalizeGenerationRequest({
-    ...current,
-    reference: selectionReferenceSummary
-      ? {
-          ...selectionReferenceSummary,
-          enabled: selectionReferenceSummary.enabled,
-        }
-      : null,
-  });
-
-  return isSameGenerationRequest(current, next) ? current : next;
+  return isSameReferencePayload(current.reference, selectionReferenceSummary)
+    ? current
+    : { ...current, reference: selectionReferenceSummary };
 };
 
 export type GenerationExecutionPlan = {

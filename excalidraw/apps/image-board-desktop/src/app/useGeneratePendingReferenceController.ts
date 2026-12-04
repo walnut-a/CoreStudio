@@ -87,7 +87,7 @@ export const commitPendingPromptReference = async ({
   committingReferenceRef.current = true;
   try {
     const reference = await onReferenceCommit();
-    if (!reference?.image) {
+    if (!reference?.image || !promptEditorRef.current) {
       return false;
     }
 

@@ -5,9 +5,6 @@
   visibility: hidden;
   pointer-events: none;
 }
-.image-board-app--browsing .floating-panel-layer {
-  display: none;
-}
 .image-board-canvas--browsing * {
   visibility: hidden !important;
 }

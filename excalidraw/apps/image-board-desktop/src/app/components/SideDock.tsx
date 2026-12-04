@@ -10,6 +10,7 @@ interface SideDockProps {
   open: boolean;
   onOpenChange: (open: boolean) => void;
   hideToggle?: boolean;
+  headerContent?: ReactNode;
   headerActions?: ReactNode;
   rootRef?: Ref<HTMLElement>;
   children: ReactNode;
@@ -21,6 +22,7 @@ export const SideDock = ({
   open,
   onOpenChange,
   hideToggle = false,
+  headerContent,
   headerActions,
   rootRef,
   children,
@@ -51,7 +53,7 @@ export const SideDock = ({
       {open && (
         <div className="side-dock__panel">
           <header className="side-dock__header">
-            <h2>{title}</h2>
+            {headerContent ?? <h2>{title}</h2>}
             {headerActions ? (
               <div className="side-dock__header-actions">{headerActions}</div>
             ) : null}

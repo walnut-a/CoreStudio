@@ -274,3 +274,5 @@ body {
     border-bottom: 1px solid var(--default-border-color);
   }
 }
+
+.composer-lab__stage .generate-panel { height: auto; overflow: visible; padding: 0; }

@@ -8,17 +8,11 @@ import type {
 import type { RecentProjectsLoadStatus } from "../desktopStartupState";
 import { DesktopButton } from "./DesktopButton";
 import {
-  checkIcon,
   projectFolderIcon,
   trashProjectIcon,
 } from "./CoreStudioIcons";
 import { useModalFocus } from "./useModalFocus";
 import "./WelcomePane.css";
-
-export type ProviderConfigurationStatus =
-  | "loading"
-  | "configured"
-  | "not-configured";
 
 interface WelcomePaneProps {
   loading: boolean;
@@ -28,8 +22,6 @@ interface WelcomePaneProps {
   recentProjects?: RecentProjectEntry[];
   agentActiveProjects?: DesktopAgentActiveProject[];
   recentProjectsLoadStatus?: RecentProjectsLoadStatus;
-  providerConfigurationStatus?: ProviderConfigurationStatus;
-  onOpenProviderSettings?: () => void;
   onOpenRecentProject?: (projectPath: string) => void;
   onEndAgentConnection?: (actorId: string) => Promise<void>;
   onOpenAgentProject?: (projectPath: string) => void;
@@ -46,8 +38,6 @@ export const WelcomePane = ({
   recentProjects = [],
   agentActiveProjects = [],
   recentProjectsLoadStatus = "loaded",
-  providerConfigurationStatus = "loading",
-  onOpenProviderSettings,
   onOpenRecentProject,
   onEndAgentConnection,
   onOpenAgentProject,
@@ -86,14 +76,6 @@ export const WelcomePane = ({
     recentProjects.length === 0 &&
     agentActiveProjects.length === 0;
   const projectSelectionMode = !manualProjectActionsVisible;
-  const providerConfigured = providerConfigurationStatus === "configured";
-  const providerStatusLabel =
-    providerConfigurationStatus === "loading"
-      ? copy.welcome.providerChecking
-      : providerConfigured
-      ? copy.welcome.providerConfigured
-      : copy.welcome.providerNotConfigured;
-
   return (
     <div className="welcome-pane">
       <section className="welcome-pane__card" aria-labelledby="welcome-title">
@@ -229,72 +211,18 @@ export const WelcomePane = ({
                 </div>
               </header>
               <ol className="welcome-pane__steps">
-                <li
-                  className={[
-                    "welcome-pane__step",
-                    providerConfigured ? "welcome-pane__step--complete" : "",
-                  ]
-                    .filter(Boolean)
-                    .join(" ")}
-                >
-                  <span
-                    className="welcome-pane__step-marker"
-                    aria-hidden="true"
-                  >
-                    {providerConfigured ? checkIcon : "1"}
-                  </span>
-                  <div className="welcome-pane__step-copy">
-                    <div className="welcome-pane__step-title">
-                      <strong>{copy.welcome.setupProviderTitle}</strong>
-                      <span
-                        className={[
-                          "welcome-pane__step-status",
-                          providerConfigured
-                            ? "welcome-pane__step-status--ready"
-                            : "",
-                        ]
-                          .filter(Boolean)
-                          .join(" ")}
-                      >
-                        {providerStatusLabel}
-                      </span>
+                {[
+                  [copy.welcome.createFirstProjectTitle, copy.welcome.createFirstProjectDescription],
+                  [copy.workbench.arrangeTitle, copy.workbench.arrangeDescription],
+                  [copy.workbench.agentTitle, copy.workbench.agentDescription],
+                ].map(([title, description], index) => (
+                  <li className="welcome-pane__step" key={title}>
+                    <span className="welcome-pane__step-marker" aria-hidden="true">{index + 1}</span>
+                    <div className="welcome-pane__step-copy">
+                      <strong>{title}</strong><p>{description}</p>
                     </div>
-                    <p>{copy.welcome.setupProviderDescription}</p>
-                  </div>
-                  <DesktopButton
-                    size="small"
-                    className="welcome-pane__step-action"
-                    onClick={onOpenProviderSettings}
-                  >
-                    {providerConfigured
-                      ? copy.welcome.manageProvider
-                      : copy.welcome.configureApiKey}
-                  </DesktopButton>
-                </li>
-                <li className="welcome-pane__step">
-                  <span
-                    className="welcome-pane__step-marker"
-                    aria-hidden="true"
-                  >
-                    2
-                  </span>
-                  <div className="welcome-pane__step-copy">
-                    <strong>{copy.welcome.createFirstProjectTitle}</strong>
-                    <p>{copy.welcome.createFirstProjectDescription}</p>
-                  </div>
-                </li>
-                <li className="welcome-pane__step">
-                  <span
-                    className="welcome-pane__step-marker"
-                    aria-hidden="true"
-                  >
-                    3
-                  </span>
-                  <div className="welcome-pane__step-copy">
-                    <strong>{copy.welcome.startGeneratingTitle}</strong>
-                    <p>{copy.welcome.startGeneratingDescription}</p>
-                  </div>
-                </li>
+                  </li>
+                ))}
               </ol>
             </section>
           ) : (

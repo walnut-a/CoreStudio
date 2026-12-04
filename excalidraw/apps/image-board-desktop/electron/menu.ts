@@ -11,6 +11,7 @@ interface AppMenuOptions {
   platform?: NodeJS.Platform;
   locale?: DesktopLocale;
   projectActionsEnabled?: boolean;
+  generationEnabled?: boolean;
 }
 
 export const createAppMenuTemplate = (
@@ -113,6 +114,15 @@ export const createAppMenuTemplate = (
           enabled: options.projectActionsEnabled ?? true,
           click: (_item, ownerWindow) =>
             sendMenuAction({ action: "import-images" }, ownerWindow),
+        },
+        {
+          id: "generate-image",
+          label: copy.workbench.imageGeneration,
+          accelerator: "CmdOrCtrl+Alt+G",
+          visible: options.generationEnabled !== false,
+          enabled: (options.projectActionsEnabled ?? true) && options.generationEnabled !== false,
+          click: (_item, ownerWindow) =>
+            sendMenuAction({ action: "generate-image" }, ownerWindow),
         },
         {
           label: copy.menu.revealProject,

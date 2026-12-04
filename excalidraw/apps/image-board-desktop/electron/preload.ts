@@ -120,6 +120,11 @@ const desktopBridge: DesktopBridgeApi = {
     ipcRenderer.invoke(IPC_CHANNELS.saveProjectGenerationModelSelection, input),
   deleteProviderSettings: (input) =>
     ipcRenderer.invoke(IPC_CHANNELS.deleteProviderSettings, input),
+  onGenerationEnabledChanged: (listener) => {
+    const handler = (_event: unknown, enabled: boolean) => listener(enabled);
+    ipcRenderer.on(IPC_CHANNELS.generationEnabledChanged, handler);
+    return () => ipcRenderer.removeListener(IPC_CHANNELS.generationEnabledChanged, handler);
+  },
   setGenerateComposerVisible: (visible) =>
     ipcRenderer.invoke(IPC_CHANNELS.setGenerateComposerVisible, visible),
   refreshModelCatalog: () =>

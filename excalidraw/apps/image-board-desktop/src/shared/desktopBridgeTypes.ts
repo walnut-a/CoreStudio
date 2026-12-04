@@ -87,6 +87,7 @@ export const IPC_CHANNELS = {
   saveProjectGenerationModelSelection:
     "image-board:save-project-generation-model-selection",
   deleteProviderSettings: "image-board:delete-provider-settings",
+  generationEnabledChanged: "image-board:generation-enabled-changed",
   setGenerateComposerVisible: "image-board:set-generate-composer-visible",
   refreshModelCatalog: "image-board:refresh-model-catalog",
   generateImages: "image-board:generate-images",
@@ -587,6 +588,7 @@ export interface DesktopBridgeApi {
   deleteProviderSettings(
     input: DeleteProviderSettingsInput,
   ): Promise<ProviderConfigurationSnapshot>;
+  onGenerationEnabledChanged?(listener: (enabled: boolean) => void): () => void;
   setGenerateComposerVisible?(
     visible: boolean,
   ): Promise<ProviderConfigurationSnapshot>;

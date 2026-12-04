@@ -3129,8 +3129,10 @@ const registerIpcHandlers = () => {
 
   ipcMain.handle(IPC_CHANNELS.loadProviderSettings, async (event) => {
     requireShellOrProjectRendererSender(event.sender);
+    const settings = await loadProviderSettings();
+    updateGenerationMenu(settings.composerVisible !== false);
     return {
-      ...(await loadProviderSettings()),
+      ...settings,
       modelCatalog: modelCatalogService?.getState(),
     };
   });
@@ -3160,8 +3162,16 @@ const registerIpcHandlers = () => {
     IPC_CHANNELS.setGenerateComposerVisible,
     async (event, visible: boolean) => {
       requireShellOrProjectRendererSender(event.sender);
+      const settings = await setGenerateComposerVisible(visible);
+      updateGenerationMenu(settings.composerVisible !== false);
+      for (const project of projectViewRegistry?.snapshot().projects ?? []) {
+        const target = webContents.fromId(project.webContentsId);
+        if (target && !target.isDestroyed()) {
+          target.send(IPC_CHANNELS.generationEnabledChanged, generationEnabled);
+        }
+      }
       return {
-        ...(await setGenerateComposerVisible(visible)),
+        ...settings,
         modelCatalog: modelCatalogService?.getState(),
       };
     },
@@ -3293,6 +3303,14 @@ const hasActiveReadyProject = () => {
   );
 };
 
+let generationEnabled = false;
+const updateGenerationMenu = (enabled: boolean) => {
+  if (generationEnabled !== enabled) {
+    generationEnabled = enabled;
+    Menu.setApplicationMenu(buildMenu());
+  }
+};
+
 const buildMenu = () =>
   Menu.buildFromTemplate(
     createAppMenuTemplate(
@@ -3303,6 +3321,7 @@ const buildMenu = () =>
         platform: process.platform,
         locale: DESKTOP_LANG_CODE,
         projectActionsEnabled: hasActiveReadyProject(),
+        generationEnabled,
       },
     ),
   );

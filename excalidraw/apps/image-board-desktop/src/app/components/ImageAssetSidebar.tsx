@@ -6,6 +6,7 @@ import {
   useState,
   useSyncExternalStore,
   type Ref,
+  type ReactNode,
   type UIEvent,
 } from "react";
 
@@ -19,7 +20,11 @@ import "./ImageAssetSidebar.css";
 
 interface ImageAssetSidebarProps {
   open: boolean;
-  hideToggle?: boolean;
+  contentDrawer?: {
+    tab: "assets" | "generate";
+    onTabChange: (tab: "assets" | "generate") => void;
+    generation: ReactNode;
+  };
   onOpenChange: (open: boolean) => void;
   records: readonly ImageAssetListItem[];
   selectedFileId?: string | null;
@@ -64,7 +69,7 @@ const getVirtualRange = ({
 
 export const ImageAssetSidebar = ({
   open,
-  hideToggle,
+  contentDrawer,
   onOpenChange,
   records,
   selectedFileId,
@@ -76,6 +81,10 @@ export const ImageAssetSidebar = ({
   thumbnailStore,
   rootRef,
 }: ImageAssetSidebarProps) => {
+  const showingGeneration = Boolean(
+    contentDrawer?.generation && contentDrawer.tab === "generate",
+  );
+  const assetsVisible = open && !showingGeneration;
   const [filter, setFilter] = useState<"all" | "generated" | "imported">("all");
   const [searchQuery, setSearchQuery] = useState("");
   const listRef = useRef<HTMLDivElement | null>(null);
@@ -119,10 +128,10 @@ export const ImageAssetSidebar = ({
   );
 
   useLayoutEffect(() => {
-    if (open && listRef.current) {
+    if (assetsVisible && listRef.current) {
       listRef.current.scrollTop = viewport.scrollTop;
     }
-  }, [open]);
+  }, [assetsVisible]);
 
   useLayoutEffect(() => {
     const maxScrollTop = Math.max(
@@ -140,7 +149,7 @@ export const ImageAssetSidebar = ({
 
   useEffect(() => {
     const list = listRef.current;
-    if (!open || !list || typeof ResizeObserver === "undefined") {
+    if (!assetsVisible || !list || typeof ResizeObserver === "undefined") {
       return;
     }
     const updateHeight = () => {
@@ -155,13 +164,13 @@ export const ImageAssetSidebar = ({
     const observer = new ResizeObserver(updateHeight);
     observer.observe(list);
     return () => observer.disconnect();
-  }, [open]);
+  }, [assetsVisible]);
 
   useEffect(() => {
-    if (open) {
+    if (assetsVisible) {
       onVisibleFileIdsChange?.(visibleFileIds);
     }
-  }, [onVisibleFileIdsChange, open, visibleFileIds]);
+  }, [onVisibleFileIdsChange, assetsVisible, visibleFileIds]);
 
   useEffect(() => {
     if (revealRequestId === undefined || !revealRequest) {
@@ -202,14 +211,47 @@ export const ImageAssetSidebar = ({
 
   return (
     <SideDock
-      hideToggle={hideToggle}
-      side="left"
-      title={copy.agentUi.imageAssetsTitle}
+      side={contentDrawer ? "right" : "left"}
+      title={
+        contentDrawer ? copy.workbench.assets : copy.agentUi.imageAssetsTitle
+      }
+      headerContent={
+        contentDrawer?.generation ? (
+          <div
+            className="workbench-tabs"
+            role="tablist"
+            aria-label={copy.workbench.content}
+          >
+            {(["assets", "generate"] as const).map((tab) => (
+              <button
+                key={tab}
+                type="button"
+                role="tab"
+                aria-selected={contentDrawer.tab === tab}
+                tabIndex={contentDrawer.tab === tab ? 0 : -1}
+                onClick={() => contentDrawer.onTabChange(tab)}
+                onKeyDown={(event) => {
+                  if (event.key === "ArrowLeft" || event.key === "ArrowRight") {
+                    event.preventDefault();
+                    const next = tab === "assets" ? "generate" : "assets";
+                    contentDrawer.onTabChange(next);
+                    event.currentTarget.parentElement
+                      ?.querySelectorAll("button")
+                      [next === "assets" ? 0 : 1]?.focus();
+                  }
+                }}
+              >
+                {copy.workbench[tab]}
+              </button>
+            ))}
+          </div>
+        ) : undefined
+      }
       open={open}
       onOpenChange={onOpenChange}
       rootRef={rootRef}
       headerActions={
-        onBrowse ? (
+        onBrowse && !showingGeneration ? (
           <button
             type="button"
             className="image-asset-sidebar__browse"
@@ -222,136 +264,140 @@ export const ImageAssetSidebar = ({
         ) : undefined
       }
     >
-      <div className="image-asset-sidebar">
-        <div className="image-asset-sidebar__controls">
-          <input
-            type="search"
-            className="image-asset-sidebar__search"
-            aria-label={copy.agentUi.imageAssetSearch}
-            placeholder={copy.agentUi.imageAssetSearch}
-            value={searchQuery}
-            onChange={(event) => setSearchQuery(event.target.value)}
-          />
-          <div
-            className="image-asset-sidebar__segments"
-            aria-label={copy.agentUi.imageAssetFilter}
-          >
-            {(
-              [
-                ["all", copy.agentUi.imageAssetFilterAll],
-                ["generated", copy.agentUi.imageAssetFilterGenerated],
-                ["imported", copy.agentUi.imageAssetFilterImported],
-              ] as const
-            ).map(([value, label]) => (
-              <button
-                key={value}
-                type="button"
-                aria-pressed={filter === value}
-                onClick={() => setFilter(value)}
-              >
-                {label}
-              </button>
-            ))}
-          </div>
-        </div>
-        {filteredRecords.length ? (
-          <div
-            ref={listRef}
-            className="image-asset-sidebar__list"
-            aria-label={copy.agentUi.imageAssetsList}
-            onScroll={handleListScroll}
-          >
+      {showingGeneration ? (
+        contentDrawer?.generation
+      ) : (
+        <div className="image-asset-sidebar">
+          <div className="image-asset-sidebar__controls">
+            <input
+              type="search"
+              className="image-asset-sidebar__search"
+              aria-label={copy.agentUi.imageAssetSearch}
+              placeholder={copy.agentUi.imageAssetSearch}
+              value={searchQuery}
+              onChange={(event) => setSearchQuery(event.target.value)}
+            />
             <div
-              className="image-asset-sidebar__virtual-spacer"
-              style={{
-                height: filteredRecords.length * IMAGE_ASSET_ROW_HEIGHT,
-              }}
+              className="image-asset-sidebar__segments"
+              aria-label={copy.agentUi.imageAssetFilter}
             >
-              <div
-                className="image-asset-sidebar__virtual-window"
-                style={{
-                  transform: `translateY(${
-                    startIndex * IMAGE_ASSET_ROW_HEIGHT
-                  }px)`,
-                }}
-              >
-                {visibleRecords.map((record) => (
-                  <button
-                    key={record.id}
-                    type="button"
-                    className={`image-asset-sidebar__item${
-                      record.fileId === selectedFileId
-                        ? " image-asset-sidebar__item--selected"
-                        : ""
-                    }`}
-                    aria-current={
-                      record.fileId === selectedFileId ? "true" : undefined
-                    }
-                    ref={
-                      record.fileId === revealRequest?.fileId
-                        ? revealTargetRef
-                        : undefined
-                    }
-                    disabled={!onSelectRecord}
-                    onClick={() => onSelectRecord?.(record.fileId)}
-                  >
-                    {thumbnailDataUrls[record.fileId] ||
-                    record.thumbnailDataUrl ? (
-                      <img
-                        src={
-                          thumbnailDataUrls[record.fileId] ??
-                          record.thumbnailDataUrl ??
-                          undefined
-                        }
-                        alt=""
-                        aria-hidden="true"
-                        loading="lazy"
-                        decoding="async"
-                        width={38}
-                        height={38}
-                      />
-                    ) : (
-                      <span
-                        className="image-asset-sidebar__thumbnail"
-                        aria-hidden="true"
-                      />
-                    )}
-                    <span className="image-asset-sidebar__item-body">
-                      <span className="image-asset-sidebar__item-heading">
-                        <strong>{record.title}</strong>
-                        <span className="image-asset-sidebar__badges">
-                          {record.statusLabels.map((label) => (
-                            <span
-                              key={label}
-                              className="image-asset-sidebar__badge"
-                            >
-                              {label}
-                            </span>
-                          ))}
-                        </span>
-                      </span>
-                      <span className="image-asset-sidebar__meta">
-                        <span className="image-asset-sidebar__meta-context">
-                          {[
-                            record.timeLabel,
-                            record.sourceLabel,
-                            record.providerLabel,
-                          ]
-                            .filter(Boolean)
-                            .join(" · ")}
-                        </span>
-                        <span className="image-asset-sidebar__meta-size">
-                          {record.sizeLabel}
-                        </span>
-                      </span>
-                    </span>
-                  </button>
-                ))}
-              </div>
+              {(
+                [
+                  ["all", copy.agentUi.imageAssetFilterAll],
+                  ["generated", copy.agentUi.imageAssetFilterGenerated],
+                  ["imported", copy.agentUi.imageAssetFilterImported],
+                ] as const
+              ).map(([value, label]) => (
+                <button
+                  key={value}
+                  type="button"
+                  aria-pressed={filter === value}
+                  onClick={() => setFilter(value)}
+                >
+                  {label}
+                </button>
+              ))}
             </div>
           </div>
-        ) : null}
-      </div>
+          {filteredRecords.length ? (
+            <div
+              ref={listRef}
+              className="image-asset-sidebar__list"
+              aria-label={copy.agentUi.imageAssetsList}
+              onScroll={handleListScroll}
+            >
+              <div
+                className="image-asset-sidebar__virtual-spacer"
+                style={{
+                  height: filteredRecords.length * IMAGE_ASSET_ROW_HEIGHT,
+                }}
+              >
+                <div
+                  className="image-asset-sidebar__virtual-window"
+                  style={{
+                    transform: `translateY(${
+                      startIndex * IMAGE_ASSET_ROW_HEIGHT
+                    }px)`,
+                  }}
+                >
+                  {visibleRecords.map((record) => (
+                    <button
+                      key={record.id}
+                      type="button"
+                      className={`image-asset-sidebar__item${
+                        record.fileId === selectedFileId
+                          ? " image-asset-sidebar__item--selected"
+                          : ""
+                      }`}
+                      aria-current={
+                        record.fileId === selectedFileId ? "true" : undefined
+                      }
+                      ref={
+                        record.fileId === revealRequest?.fileId
+                          ? revealTargetRef
+                          : undefined
+                      }
+                      disabled={!onSelectRecord}
+                      onClick={() => onSelectRecord?.(record.fileId)}
+                    >
+                      {thumbnailDataUrls[record.fileId] ||
+                      record.thumbnailDataUrl ? (
+                        <img
+                          src={
+                            thumbnailDataUrls[record.fileId] ??
+                            record.thumbnailDataUrl ??
+                            undefined
+                          }
+                          alt=""
+                          aria-hidden="true"
+                          loading="lazy"
+                          decoding="async"
+                          width={38}
+                          height={38}
+                        />
+                      ) : (
+                        <span
+                          className="image-asset-sidebar__thumbnail"
+                          aria-hidden="true"
+                        />
+                      )}
+                      <span className="image-asset-sidebar__item-body">
+                        <span className="image-asset-sidebar__item-heading">
+                          <strong>{record.title}</strong>
+                          <span className="image-asset-sidebar__badges">
+                            {record.statusLabels.map((label) => (
+                              <span
+                                key={label}
+                                className="image-asset-sidebar__badge"
+                              >
+                                {label}
+                              </span>
+                            ))}
+                          </span>
+                        </span>
+                        <span className="image-asset-sidebar__meta">
+                          <span className="image-asset-sidebar__meta-context">
+                            {[
+                              record.timeLabel,
+                              record.sourceLabel,
+                              record.providerLabel,
+                            ]
+                              .filter(Boolean)
+                              .join(" · ")}
+                          </span>
+                          <span className="image-asset-sidebar__meta-size">
+                            {record.sizeLabel}
+                          </span>
+                        </span>
+                      </span>
+                    </button>
+                  ))}
+                </div>
+              </div>
+            </div>
+          ) : null}
+        </div>
+      )}
     </SideDock>
   );
 };

@@ -277,17 +277,6 @@
   padding-right: calc(var(--corestudio-right-sidebar-width) + 1rem);
 }
 
-.image-board-app--left-dock-open .excalidraw .App-menu_bottom,
-.image-board-app--right-dock-open .excalidraw .App-menu_bottom {
-  bottom: max(1rem, calc(var(--generate-panel-occlusion-height, 0px) + 12px));
-}
-
-@media (max-width: 1100px) {
-  .image-board-app .excalidraw .App-menu_bottom {
-    bottom: max(1rem, calc(var(--generate-panel-occlusion-height, 0px) + 12px));
-  }
-}
-
 @media (prefers-reduced-motion: reduce) {
   .side-dock__panel {
     animation-duration: 0.01ms;
@@ -301,7 +290,6 @@
 @media (max-width: 900px) {
   .image-board-app {
     --corestudio-side-panel-width: min(300px, 86vw);
-    --floating-panel-edge-gap: 16px;
     --canvas-top-control-inline-end-reserve: calc(
       var(--side-dock-toggle-size) + var(--side-dock-button-gap)
     );
@@ -387,4 +375,21 @@
   .image-board-app:not(.image-board-app--agent-board) .scroll-back-to-content {
     display: none;
   }
+}
+
+.workbench-tabs { display: flex; align-items: center; gap: 2px; flex: 1; }
+.workbench-tabs button {
+  padding: 6px 10px;
+  border: 0;
+  border-radius: var(--border-radius-md);
+  color: var(--corestudio-secondary-text-color);
+  background: transparent;
+  font: inherit;
+  font-size: var(--ui-text-size-lg);
+  cursor: pointer;
+}
+.workbench-tabs button[aria-selected="true"] {
+  color: var(--text-primary-color);
+  background: var(--color-surface-mid);
+  font-weight: var(--font-weight-semibold);
 }

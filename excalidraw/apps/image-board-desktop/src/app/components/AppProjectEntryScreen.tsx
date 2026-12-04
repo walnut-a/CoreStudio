@@ -6,7 +6,7 @@ import type {
   RecentProjectEntry,
 } from "../../shared/desktopBridgeTypes";
 import { AppErrorBanners } from "./AppErrorBanners";
-import { type ProviderConfigurationStatus, WelcomePane } from "./WelcomePane";
+import { WelcomePane } from "./WelcomePane";
 import type { RecentProjectsLoadStatus } from "../desktopStartupState";
 
 interface AppProjectEntryScreenProps {
@@ -18,11 +18,11 @@ interface AppProjectEntryScreenProps {
   recentProjects: RecentProjectEntry[];
   agentActiveProjects?: DesktopAgentActiveProject[];
   recentProjectsLoadStatus: RecentProjectsLoadStatus;
-  providerConfigurationStatus: ProviderConfigurationStatus;
+
   onCreateProject: () => void;
   onOpenProject: () => void;
   onReloadRecentProjects?: () => void | Promise<void>;
-  onOpenProviderSettings: () => void;
+
   onOpenRecentProject: (projectPath: string) => void;
   onEndAgentConnection?: (actorId: string) => Promise<void>;
   onOpenAgentProject?: (projectPath: string) => void;
@@ -42,11 +42,11 @@ export const AppProjectEntryScreen = ({
   recentProjects,
   agentActiveProjects = [],
   recentProjectsLoadStatus,
-  providerConfigurationStatus,
+
   onCreateProject,
   onOpenProject,
   onReloadRecentProjects,
-  onOpenProviderSettings,
+
   onOpenRecentProject,
   onEndAgentConnection,
   onOpenAgentProject,
@@ -68,8 +68,8 @@ export const AppProjectEntryScreen = ({
         recentProjects={recentProjects}
         agentActiveProjects={agentActiveProjects}
         recentProjectsLoadStatus={recentProjectsLoadStatus}
-        providerConfigurationStatus={providerConfigurationStatus}
-        onOpenProviderSettings={onOpenProviderSettings}
+
+
         onOpenRecentProject={onOpenRecentProject}
         onEndAgentConnection={onEndAgentConnection}
         onOpenAgentProject={onOpenAgentProject}

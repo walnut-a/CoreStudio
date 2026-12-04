@@ -126,5 +126,4 @@ export const getBrowseWindow = (
 
 export const isBrowseMenuActionAllowed = (action: DesktopMenuAction) =>
   !action.startsWith("edit-") &&
-  action !== "import-images" &&
-  action !== "generate-image";
+  action !== "import-images";

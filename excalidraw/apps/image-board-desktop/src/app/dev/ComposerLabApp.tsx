@@ -416,7 +416,7 @@ const readInitialWidth = () => {
   const width = Number(
     new URLSearchParams(window.location.search).get("width"),
   );
-  return [360, 480, 640].includes(width) ? width : 640;
+  return [268, 360, 480, 640].includes(width) ? width : 640;
 };
 
 const createComposerLabMock = (): ComposerLabMock => ({
@@ -718,7 +718,7 @@ export const ComposerLabApp = () => {
           <fieldset>
             <legend>输入框宽度</legend>
             <div className="composer-lab__segmented">
-              {[360, 480, 640].map((width) => (
+              {[268, 360, 480, 640].map((width) => (
                 <button
                   key={width}
                   type="button"
@@ -901,7 +901,7 @@ export const ComposerLabApp = () => {
             data-testid="composer-lab-stage"
             style={{ width: `${stageWidth}px` }}
           >
-            <form onSubmit={onSubmit}>
+            <form className="generate-panel" onSubmit={onSubmit}>
               <GenerateDialogComposerSection
                 classNames={classNames}
                 promptEditorRef={editorRef}

@@ -26,6 +26,18 @@ const formatFileSize = (bytes: number) => {
 };
 
 const zhCnCopy = {
+  workbench: {
+    assets: "素材",
+    content: "项目内容",
+    generate: "生成",
+    imageGeneration: "生成图片",
+    reuse: "基于此参数再生成",
+    retry: "重试生成",
+    arrangeTitle: "整理素材",
+    arrangeDescription: "拖入图片和 HTML 演示，或在画布上绘制流程图。",
+    agentTitle: "按需接入 Agent",
+    agentDescription: "通过本地集成读取选区，把结果写回当前项目。",
+  },
   projectNavigation: {
     label: "项目导航", home: "项目首页", openProjects: "打开的项目",
     expand: "展开项目导航", collapse: "收起项目导航",
@@ -107,7 +119,7 @@ const zhCnCopy = {
     projectSelectionEmptyDescription:
       "请先在 CoreStudio 中新建或打开另一个项目，再回到这里重新加载。",
     gettingStartedTitle: "三步开始创作",
-    gettingStartedDescription: "这些步骤不会阻断操作，你可以按自己的顺序开始。",
+    gettingStartedDescription: "画布和素材保存在本地项目中。",
     setupProviderTitle: "配置图片生成服务",
     setupProviderDescription: "添加至少一个服务的 API Key，才能生成图片。",
     providerConfigured: "已配置",
@@ -216,7 +228,7 @@ const zhCnCopy = {
   },
   inspector: {
     title: "图片信息",
-    sidebarTitle: "详情",
+    sidebarTitle: "检视",
     selectElementHint: "选中元素后可在这里调整样式。",
     sidebarToggle: "侧边栏",
     empty:
@@ -457,9 +469,9 @@ const zhCnCopy = {
       },
     },
     imageGenerationPage: {
-      composerVisibilityTitle: "在画布显示图片生成输入框",
-      composerVisibilityLabel: "显示图片生成输入框",
-      composerVisibilitySaveFailed: "无法保存输入框显示设置。",
+      composerVisibilityTitle: "启用内置生成",
+      composerVisibilityLabel: "启用内置生成",
+      composerVisibilitySaveFailed: "无法保存内置生成设置。",
       servicesTitle: "图片来源",
       secondarySettingsLabel: "其他设置",
       addService: "添加来源",

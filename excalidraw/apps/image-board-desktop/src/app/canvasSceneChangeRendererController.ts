@@ -12,6 +12,7 @@ import { syncSelectionReferenceIntoRequest } from "./generationRequestState";
 import {
   buildSelectionReferenceSummary,
   getSelectionReferenceSignature,
+  getVisualGenerationScene,
 } from "./selectionReference";
 
 export type CanvasSceneChangeRendererActionResult =
@@ -23,6 +24,7 @@ export interface CanvasSceneChangeRendererActionsInput<
   AppStateValue extends AppState,
   Files extends BinaryFiles,
 > {
+  generationActive: boolean;
   getActiveProject: () => DesktopProjectBundle | null;
   getRemovedSelectionReferenceSignature: () => string | null;
   setRemovedSelectionReferenceSignature: (signature: string | null) => void;
@@ -59,6 +61,7 @@ export const runCanvasSceneChangeRendererAction = <
   appState,
   files,
   activeProject,
+  generationActive,
   removedSelectionReferenceSignature,
   setRemovedSelectionReferenceSignature,
   setLatestScene,
@@ -72,6 +75,7 @@ export const runCanvasSceneChangeRendererAction = <
   elements: Elements;
   appState: AppStateValue;
   files: Files;
+  generationActive: boolean;
   activeProject: DesktopProjectBundle | null;
   removedSelectionReferenceSignature: string | null;
   setRemovedSelectionReferenceSignature: (signature: string | null) => void;
@@ -107,38 +111,27 @@ export const runCanvasSceneChangeRendererAction = <
     appState,
     files,
   };
-  const selectionReferenceSignature = getSelectionReferenceSignature(nextScene);
-  let selectionReferenceSummary: GenerationReferencePayload | null | undefined;
-  const getSelectionReferenceSummary = () => {
-    if (selectionReferenceSummary === undefined) {
-      selectionReferenceSummary = buildSelectionReferenceSummary(nextScene);
-    }
-    return selectionReferenceSummary;
-  };
   updateSelectionReference?.({
-    signature: selectionReferenceSignature,
-    getReference: getSelectionReferenceSummary,
+    signature: getSelectionReferenceSignature(nextScene),
+    getReference: () => buildSelectionReferenceSummary(nextScene),
   });
 
-  if (
-    removedSelectionReferenceSignature &&
-    removedSelectionReferenceSignature !== selectionReferenceSignature
-  ) {
-    setRemovedSelectionReferenceSignature(null);
+  if (generationActive) {
+    const visual = getVisualGenerationScene(nextScene);
+    const signature = getSelectionReferenceSignature(visual);
+    if (removedSelectionReferenceSignature && removedSelectionReferenceSignature !== signature) {
+      setRemovedSelectionReferenceSignature(null);
+    }
+    const reference = signature && signature !== removedSelectionReferenceSignature
+      ? buildSelectionReferenceSummary(visual)
+      : null;
+    setGenerateRequest((current) => syncSelectionReferenceIntoRequest(current, reference));
   }
 
   setLatestScene(nextScene);
   updateSceneImageFileIds(elements);
   scheduleVisibleImageRenditionLoad(nextScene);
   scheduleAgentBrowserRuntimeStatePublish(nextScene);
-  setGenerateRequest((current) =>
-    syncSelectionReferenceIntoRequest(
-      current,
-      removedSelectionReferenceSignature === selectionReferenceSignature
-        ? null
-        : getSelectionReferenceSummary(),
-    ),
-  );
   updateSelectedInspector({
     elements,
     appState,
@@ -153,6 +146,7 @@ export const createCanvasSceneChangeRendererActions = <
   AppStateValue extends AppState,
   Files extends BinaryFiles,
 >({
+  generationActive,
   getActiveProject,
   getRemovedSelectionReferenceSignature,
   setRemovedSelectionReferenceSignature,
@@ -170,6 +164,7 @@ export const createCanvasSceneChangeRendererActions = <
       appState,
       files,
       activeProject: getActiveProject(),
+      generationActive,
       removedSelectionReferenceSignature:
         getRemovedSelectionReferenceSignature(),
       setRemovedSelectionReferenceSignature,

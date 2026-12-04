@@ -5,12 +5,10 @@ import type {
   DesktopProjectBundle,
   DesktopProjectTheme,
   DesktopProjectViewsState,
-  ProviderConfigurationSnapshot,
   RecentProjectEntry,
 } from "../shared/desktopBridgeTypes";
 import type { DesktopLocalePreference } from "../shared/desktopLocale";
 import type { TrackpadZoomSpeed } from "../shared/canvasInteractionSettings";
-import { getConfiguredProviderIds } from "../shared/providerCatalog";
 import { maybeGetDesktopBridge } from "./desktopBridge";
 import { AppProjectEntryScreen } from "./components/AppProjectEntryScreen";
 import type { ApplicationSettingsCategory } from "./components/ApplicationSettingsDialog";
@@ -62,8 +60,6 @@ export const DesktopShellApp = ({
   >([]);
   const [recentProjectsLoadStatus, setRecentProjectsLoadStatus] =
     useState<RecentProjectsLoadStatus>("loading");
-  const [providerConfiguration, setProviderConfiguration] =
-    useState<ProviderConfigurationSnapshot | null>(null);
   const [loadingProject, setLoadingProject] = useState(false);
   const [startupError, setStartupError] = useState<string | null>(null);
   const [projectError, setProjectError] = useState<string | null>(null);
@@ -202,14 +198,6 @@ export const DesktopShellApp = ({
           );
         }
       });
-    void bridge
-      .loadProviderSettings()
-      .then((configuration) => {
-        if (!disposed) {
-          setProviderConfiguration(configuration);
-        }
-      })
-      .catch(() => undefined);
     const unsubscribeProjectViews =
       bridge.onProjectViewsState?.(setProjectViewsState);
     const unsubscribeAgentActiveProjects =
@@ -332,7 +320,6 @@ export const DesktopShellApp = ({
       onLocalePreferenceChange={onLocalePreferenceChange}
       trackpadZoomSpeed={trackpadZoomSpeed}
       onTrackpadZoomSpeedChange={onTrackpadZoomSpeedChange}
-      onProviderConfigurationChange={setProviderConfiguration}
       onClose={() => setAppSettingsOpen(false)}
     />
   );
@@ -355,13 +342,6 @@ export const DesktopShellApp = ({
         recentProjects={recentProjects}
         agentActiveProjects={agentActiveProjects}
         recentProjectsLoadStatus={recentProjectsLoadStatus}
-        providerConfigurationStatus={
-          providerConfiguration === null
-            ? "loading"
-            : getConfiguredProviderIds(providerConfiguration.providers).length
-            ? "configured"
-            : "not-configured"
-        }
         onCreateProject={() => {
           void runProjectAction(() => bridge.createProject());
         }}
@@ -369,10 +349,7 @@ export const DesktopShellApp = ({
           void runProjectAction(() => bridge.openProject());
         }}
         onReloadRecentProjects={reloadRecentProjects}
-        onOpenProviderSettings={() => {
-          setAppSettingsCategory("image-generation");
-          setAppSettingsOpen(true);
-        }}
+
         onOpenRecentProject={openVisibleProject}
         onOpenAgentProject={openVisibleProject}
         onEndAgentConnection={

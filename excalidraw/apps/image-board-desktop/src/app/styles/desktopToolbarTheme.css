@@ -25,7 +25,7 @@
   gap: 1px;
 }
 
-.image-board-app--desktop-project .excalidraw .excalidraw-ui-top-left :is(.project-nav-toggle, .canvas-assets-trigger, .main-menu-trigger) {
+.image-board-app--desktop-project .excalidraw .excalidraw-ui-top-left :is(.project-nav-toggle, .canvas-inspector-trigger, .main-menu-trigger) {
   display: grid;
   place-items: center;
   width: var(--toolbar-control);
@@ -39,13 +39,13 @@
   cursor: pointer;
 }
 
-.image-board-app--desktop-project .excalidraw .excalidraw-ui-top-left :is(.project-nav-toggle, .canvas-assets-trigger, .main-menu-trigger):is(:hover, :active, [aria-expanded="true"]) {
+.image-board-app--desktop-project .excalidraw .excalidraw-ui-top-left :is(.project-nav-toggle, .canvas-inspector-trigger, .main-menu-trigger):is(:hover, :active, [aria-expanded="true"]) {
   background: var(--toolbar-hover);
   color: var(--text-primary-color);
   box-shadow: none;
 }
 
-.image-board-app--desktop-project .excalidraw .excalidraw-ui-top-left :is(.project-nav-toggle, .canvas-assets-trigger, .main-menu-trigger) svg {
+.image-board-app--desktop-project .excalidraw .excalidraw-ui-top-left :is(.project-nav-toggle, .canvas-inspector-trigger, .main-menu-trigger) svg {
   width: var(--toolbar-icon);
   height: var(--toolbar-icon);
   stroke-width: 1.65;

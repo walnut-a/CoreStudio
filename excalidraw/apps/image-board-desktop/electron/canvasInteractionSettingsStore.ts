@@ -50,9 +50,23 @@ export const createCanvasInteractionSettingsStore = ({
   // Speed and picker updates can arrive from different project windows.
   // Serialize read-modify-write so neither update loses the other's fields.
   let pending: Promise<unknown> = Promise.resolve();
-  const update = (patch: Partial<DesktopCanvasInteractionSettings>) => {
+  const update = (
+    patch: Partial<
+      Omit<DesktopCanvasInteractionSettings, "canvasPreferences">
+    > & {
+      canvasPreferences?: Partial<DesktopCanvasPreferences>;
+    },
+  ) => {
     const next = pending.then(async () => {
-      const payload = { ...(await readSettings(settingsPath)), ...patch };
+      const current = await readSettings(settingsPath);
+      const { canvasPreferences, ...otherSettings } = patch;
+      const payload = { ...current, ...otherSettings };
+      if (canvasPreferences) {
+        payload.canvasPreferences = normalizeCanvasPreferences({
+          ...current.canvasPreferences,
+          ...canvasPreferences,
+        });
+      }
       await fs.mkdir(path.dirname(settingsPath), { recursive: true });
       const temporaryPath = `${settingsPath}.tmp`;
       await fs.writeFile(temporaryPath, JSON.stringify(payload, null, 2), {
@@ -75,9 +89,9 @@ export const createCanvasInteractionSettingsStore = ({
           ? speed
           : DEFAULT_TRACKPAD_ZOOM_SPEED,
       }),
-    savePreferences: (preferences: DesktopCanvasPreferences) =>
+    savePreferences: (preferences: Partial<DesktopCanvasPreferences>) =>
       update({
-        canvasPreferences: normalizeCanvasPreferences(preferences),
+        canvasPreferences: preferences,
       }),
   };
 };

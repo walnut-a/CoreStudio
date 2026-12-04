@@ -14,7 +14,7 @@ interface CanvasInteractionSettingsStore {
     collapsed: boolean,
   ) => Promise<DesktopCanvasInteractionSettings>;
   savePreferences: (
-    preferences: DesktopCanvasPreferences,
+    preferences: Partial<DesktopCanvasPreferences>,
   ) => Promise<DesktopCanvasInteractionSettings>;
 }
 
@@ -45,7 +45,7 @@ export const createCanvasInteractionSettingsController = ({
       apply(await store.saveNavigationCollapsed(collapsed)),
     saveTrackpadZoomSpeed: async (trackpadZoomSpeed: TrackpadZoomSpeed) =>
       apply(await store.save(trackpadZoomSpeed)),
-    savePreferences: async (preferences: DesktopCanvasPreferences) =>
+    savePreferences: async (preferences: Partial<DesktopCanvasPreferences>) =>
       apply(await store.savePreferences(preferences)),
   };
 };

@@ -638,7 +638,7 @@ export interface DesktopBridgeApi {
   ): Promise<DesktopLocaleSettings>;
   loadCanvasInteractionSettings?(): Promise<DesktopCanvasInteractionSettings>;
   saveCanvasPreferences?(
-    preferences: DesktopCanvasPreferences,
+    preferences: Partial<DesktopCanvasPreferences>,
   ): Promise<DesktopCanvasInteractionSettings>;
   saveNavigationCollapsed?(
     collapsed: boolean,

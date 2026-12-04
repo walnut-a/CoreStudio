@@ -44,6 +44,28 @@ describe("桌面画布偏好持久化", () => {
     expect((await store.load()).canvasPreferences?.fontTopPicks).toBeNull();
   });
 
+  it("两个窗口同时修改主题与输入设备后，重启仍保留两项选择及原有收藏", async () => {
+    const dir = await fs.mkdtemp(
+      path.join(os.tmpdir(), "corestudio-settings-"),
+    );
+    temporaryDirectories.push(dir);
+    const settingsPath = path.join(dir, "settings.json");
+    const store = createCanvasInteractionSettingsStore({ settingsPath });
+    await store.savePreferences({ fontTopPicks: [8, 5] });
+    await Promise.all([
+      store.savePreferences({ theme: "dark" }),
+      store.savePreferences({ inputDevice: "trackpad" }),
+    ]);
+    expect(
+      (await createCanvasInteractionSettingsStore({ settingsPath }).load())
+        .canvasPreferences,
+    ).toMatchObject({
+      fontTopPicks: [8, 5],
+      theme: "dark",
+      inputDevice: "trackpad",
+    });
+  });
+
   it("重启后保留导航折叠状态，更新其他偏好仍保留", async () => {
     const dir = await fs.mkdtemp(path.join(os.tmpdir(), "corestudio-sidebar-"));
     temporaryDirectories.push(dir);

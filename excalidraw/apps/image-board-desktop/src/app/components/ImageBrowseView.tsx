@@ -435,7 +435,6 @@ const ImageDetail = ({
       <div
         ref={dialogRef}
         role="dialog"
-        aria-modal="true"
         tabIndex={-1}
         className="image-browse-detail"
         style={{ overflow: "hidden" }}
@@ -847,7 +846,7 @@ export const ImageBrowseView = ({
             {browsePreviousIcon}
             {copy.browse.backToCanvas}
           </DesktopButton>
-          {viewport.scrollTop > 160 && (
+          {selectedIndex < 0 && viewport.scrollTop > 160 && (
             <DesktopButton
               size="small"
               onClick={() => {
@@ -868,7 +867,7 @@ export const ImageBrowseView = ({
           )}
         </header>
       ) : (
-        viewport.scrollTop > 160 && (
+        selectedIndex < 0 && viewport.scrollTop > 160 && (
           <DesktopButton
             size="small"
             className="image-browse-back-to-top"
@@ -891,6 +890,7 @@ export const ImageBrowseView = ({
       )}
       <div
         ref={gridRef}
+        inert={selectedIndex >= 0 && detailOrigin !== null}
         className="image-browse-grid"
         data-scrolling={scrolling ? "true" : "false"}
         role="region"

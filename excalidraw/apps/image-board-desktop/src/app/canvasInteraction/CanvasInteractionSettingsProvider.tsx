@@ -43,10 +43,12 @@ export const CanvasInteractionSettingsProvider = ({
 
   useEffect(() => {
     let active = true;
+    let receivedChange = false;
     const unsubscribe =
       window.imageBoardDesktop?.onCanvasInteractionSettingsChanged?.(
         (nextSettings) => {
           if (active) {
+            receivedChange = true;
             setSettings(nextSettings);
           }
         },
@@ -54,7 +56,7 @@ export const CanvasInteractionSettingsProvider = ({
     void window.imageBoardDesktop
       ?.loadCanvasInteractionSettings?.()
       .then((loadedSettings) => {
-        if (active) {
+        if (active && !receivedChange) {
           setSettings(loadedSettings);
         }
       });
@@ -71,18 +73,20 @@ export const CanvasInteractionSettingsProvider = ({
         theme: DesktopCanvasTheme;
       }>,
     ) => {
-      const merged = normalizeCanvasPreferences({
-        ...(settings.canvasPreferences ?? {}),
-        ...patch,
-      })!;
-      const savedSettings =
-        await window.imageBoardDesktop?.saveCanvasPreferences?.(merged);
-      setSettings(
-        savedSettings ?? {
-          ...settings,
-          canvasPreferences: merged,
-        },
-      );
+      if (window.imageBoardDesktop?.saveCanvasPreferences) {
+        const saved = await window.imageBoardDesktop.saveCanvasPreferences(
+          patch,
+        );
+        setSettings(saved);
+      } else {
+        setSettings((current) => ({
+          ...current,
+          canvasPreferences: normalizeCanvasPreferences({
+            ...current.canvasPreferences,
+            ...patch,
+          }),
+        }));
+      }
     };
 
     return {

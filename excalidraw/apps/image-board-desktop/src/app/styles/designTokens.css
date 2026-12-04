@@ -1,4 +1,24 @@
 .image-board-app {
+  --corestudio-topbar-height: 46px;
+  --corestudio-topbar-control-height: 32px;
+  --corestudio-topbar-inset-y: calc(
+    (var(--corestudio-topbar-height) - var(--corestudio-topbar-control-height)) /
+      2
+  );
+  --corestudio-chrome-edge-gap: 12px;
+  --corestudio-chrome-border: color-mix(
+    in srgb,
+    var(--text-primary-color) 10%,
+    transparent
+  );
+  --corestudio-page-padding-inline: 24px;
+  --corestudio-page-padding-block: 20px;
+  --corestudio-nav-toggle-left: calc(
+    var(--desktop-window-control-safe-left, 0px) + 8px
+  );
+  --corestudio-nav-collapsed-content-left: calc(
+    var(--desktop-window-control-safe-left, 0px) + 48px
+  );
   --corestudio-side-panel-width: 300px;
   --corestudio-left-sidebar-width: var(--corestudio-side-panel-width);
   --corestudio-right-sidebar-width: var(--corestudio-side-panel-width);

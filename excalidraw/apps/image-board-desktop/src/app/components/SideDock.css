@@ -4,11 +4,11 @@
   --side-dock-section-gap: var(--ui-space-2xl);
   --side-dock-motion-duration: 180ms;
   --side-dock-motion-easing: cubic-bezier(0.25, 1, 0.5, 1);
-  --side-dock-content-bg: color-mix(
-    in srgb,
-    var(--island-bg-color) 96%,
-    var(--color-surface-mid)
+  --side-dock-border: var(
+    --corestudio-chrome-border,
+    color-mix(in srgb, var(--text-primary-color) 10%, transparent)
   );
+  --side-dock-content-bg: var(--island-bg-color);
   position: fixed;
   top: var(--desktop-window-top-inset, 0px);
   bottom: 0;
@@ -98,12 +98,12 @@
 }
 
 .side-dock--left .side-dock__panel {
-  border-right: 1px solid var(--default-border-color);
+  border-right: 1px solid var(--side-dock-border);
   animation-name: side-dock-enter-from-left;
 }
 
 .side-dock--right .side-dock__panel {
-  border-left: 1px solid var(--default-border-color);
+  border-left: 1px solid var(--side-dock-border);
   animation-name: side-dock-enter-from-right;
 }
 
@@ -132,13 +132,15 @@
 }
 
 .side-dock__header {
-  min-height: 64px;
+  box-sizing: border-box;
+  height: var(--corestudio-topbar-height, 46px);
+  min-height: var(--corestudio-topbar-height, 46px);
   display: flex;
   align-items: center;
-  justify-content: space-between;
   gap: var(--ui-space-sm);
-  padding: 0 var(--side-dock-content-padding-inline);
-  border-bottom: 1px solid var(--default-border-color);
+  padding: 0 var(--corestudio-chrome-edge-gap, var(--ui-space-lg)) 0
+    var(--side-dock-content-padding-inline);
+  border-bottom: 1px solid var(--side-dock-border);
 }
 
 .side-dock__header h2 {
@@ -146,9 +148,9 @@
   min-width: 0;
   overflow: hidden;
   margin: 0;
-  font-size: var(--ui-text-size-title);
+  font-size: var(--ui-text-size-lg);
   line-height: var(--ui-line-height-tight);
-  font-weight: var(--font-weight-bold);
+  font-weight: var(--font-weight-semibold);
   color: var(--text-primary-color);
   text-overflow: ellipsis;
   white-space: nowrap;
@@ -159,6 +161,11 @@
   flex: 0 0 auto;
   align-items: center;
   gap: 4px;
+  margin-left: auto;
+}
+
+.side-dock__header-actions + .side-dock__close {
+  margin-left: 0;
 }
 
 .side-dock__header-actions .image-board-button {
@@ -170,6 +177,7 @@
 .side-dock__close {
   width: var(--ui-control-size-md);
   height: var(--ui-control-size-md);
+  margin-left: auto;
   padding: 0;
   border: 0;
   border-radius: var(--border-radius-md);
@@ -266,6 +274,12 @@
 
 .image-board-app--left-dock-open .App-menu_top__left {
   visibility: hidden;
+}
+
+/* Project view width already excludes the shell's navigation sidebar. */
+.image-board-app--desktop-project.image-board-app--left-dock-open.image-board-app--right-dock-open {
+  --corestudio-left-sidebar-width: clamp(248px, 24vw, 300px);
+  --corestudio-right-sidebar-width: clamp(260px, 25vw, 300px);
 }
 
 /* 原生底栏及小地图避开宿主侧栏；导航与绘制继续由 Excalidraw 管理。 */
@@ -377,19 +391,43 @@
   }
 }
 
-.workbench-tabs { display: flex; align-items: center; gap: 2px; flex: 1; }
-.workbench-tabs button {
-  padding: 6px 10px;
-  border: 0;
+.workbench-tabs {
+  display: inline-grid;
+  grid-auto-flow: column;
+  grid-auto-columns: minmax(0, 1fr);
+  align-items: center;
+  gap: 2px;
+  padding: 2px;
   border-radius: var(--border-radius-md);
+  background: color-mix(in srgb, var(--text-primary-color) 6%, transparent);
+}
+.workbench-tabs button {
+  min-width: 56px;
+  height: 26px;
+  padding: 0 var(--ui-space-md);
+  border: 0;
+  border-radius: calc(var(--border-radius-md) - 2px);
   color: var(--corestudio-secondary-text-color);
   background: transparent;
   font: inherit;
-  font-size: var(--ui-text-size-lg);
+  font-size: var(--ui-text-size-sm);
+  font-weight: var(--font-weight-medium);
+  line-height: 1;
   cursor: pointer;
+  transition: background-color 0.15s ease, color 0.15s ease,
+    box-shadow 0.15s ease;
+}
+.workbench-tabs button:hover {
+  color: var(--text-primary-color);
 }
 .workbench-tabs button[aria-selected="true"] {
   color: var(--text-primary-color);
-  background: var(--color-surface-mid);
+  background: var(--island-bg-color);
   font-weight: var(--font-weight-semibold);
+  box-shadow: 0 1px 2px
+    color-mix(in srgb, var(--text-primary-color) 12%, transparent);
+}
+.workbench-tabs button:focus-visible {
+  outline: 2px solid var(--color-primary);
+  outline-offset: 1px;
 }

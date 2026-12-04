@@ -3,7 +3,8 @@
   place-items: center;
   height: 100%;
   min-height: 0;
-  padding: clamp(24px, 4vw, 48px);
+  padding: max(var(--corestudio-topbar-height, 46px), clamp(24px, 4vw, 48px))
+    clamp(24px, 4vw, 48px) clamp(24px, 4vw, 48px);
   overflow: auto;
 }
 

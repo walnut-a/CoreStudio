@@ -88,22 +88,27 @@ export function SvgSource({
   }, [fileId, readOriginal]);
   return (
     <section className="file-inspector">
-      <h3>SVG</h3>
-      {source && (
-        <>
-          <small>
-            {formatFileSize(new TextEncoder().encode(source).length)}
-          </small>
-          <details>
-            <summary>{copy.workbench.vectorSource}</summary>
+      <details className="image-inspector__disclosure file-inspector__disclosure">
+        <summary>{copy.workbench.vectorSource}</summary>
+        {source && (
+          <div className="file-inspector__disclosure-body">
+            <div className="file-inspector__source-actions">
+              <small>
+                {formatFileSize(new TextEncoder().encode(source).length)}
+              </small>
+              <button type="button" onClick={() => void copyText(source)}>
+                {copy.workbench.copySource}
+              </button>
+            </div>
             <pre>{source}</pre>
-          </details>
-          <button onClick={() => void copyText(source)}>
-            {copy.workbench.copySource}
-          </button>
-        </>
+          </div>
+        )}
+      </details>
+      {error && (
+        <p className="file-inspector__error" role="alert">
+          {error}
+        </p>
       )}
-      {error && <p role="alert">{error}</p>}
     </section>
   );
 }
@@ -232,14 +237,20 @@ export function ProjectFileCard({
       card?.removeEventListener("corestudio-file-activate", activate);
   });
   const controls = (
-    <>
+    <div className="file-inspector__actions">
       {markdown && editable && (
-        <button disabled={source === null || editing} onClick={edit}>
+        <button
+          type="button"
+          className="file-inspector__action--primary"
+          disabled={source === null || editing}
+          onClick={edit}
+        >
           {copy.workbench.editMarkdown}
         </button>
       )}
       {markdown && (
         <button
+          type="button"
           disabled={source === null}
           onClick={() => {
             if (source !== null)
@@ -253,90 +264,133 @@ export function ProjectFileCard({
       )}
       {asset && bridge.accessDocument && (
         <>
-          <button onClick={() => void act("open")}>
+          <button
+            type="button"
+            className={!markdown ? "file-inspector__action--primary" : undefined}
+            onClick={() => void act("open")}
+          >
             {copy.workbench.openFile}
           </button>
-          <button onClick={() => void act("reveal")}>
+          <button type="button" onClick={() => void act("reveal")}>
             {copy.workbench.revealFile}
           </button>
         </>
       )}
-    </>
+    </div>
   );
+  const badgeText = markdown
+    ? "MD"
+    : name.includes(".")
+    ? name.split(".").pop()?.slice(0, 6).toUpperCase()
+    : copy.workbench.attachment;
   return (
     <article
       data-file-card-id={id}
       className="project-file-card"
+      data-kind={markdown ? "markdown" : "attachment"}
       ref={root}
       onDoubleClick={markdown ? edit : () => void act("open")}
     >
-      <header>
-        <span>
-          {markdown
-            ? "MD"
-            : name.includes(".")
-            ? name.split(".").pop()?.toUpperCase()
-            : copy.workbench.attachment}
-        </span>
-        <strong title={name}>{name}</strong>
-      </header>
       {markdown ? (
-        editing ? (
-          <div
-            className="project-file-card__editor"
-            onKeyDown={(e) => e.stopPropagation()}
-            onDoubleClick={(e) => e.stopPropagation()}
-          >
-            <textarea
-              aria-label={copy.workbench.editMarkdown}
-              autoFocus
-              value={draft}
-              onChange={(e) => setDraft(e.target.value)}
-              onKeyDown={(e) => {
-                if ((e.metaKey || e.ctrlKey) && e.key === "Enter") {
-                  e.preventDefault();
-                  void save();
-                }
-              }}
-            />
-            <div>
-              <button disabled={saving} onClick={() => setDraft(null)}>
-                {copy.generateDialog.cancel}
-              </button>
-              <button disabled={saving} onClick={() => void save()}>
-                {copy.workbench.saveNote}
-              </button>
+        <>
+          <header>
+            <span>{badgeText}</span>
+            <strong title={name}>{name}</strong>
+          </header>
+          {editing ? (
+            <div
+              className="project-file-card__editor"
+              onKeyDown={(e) => e.stopPropagation()}
+              onDoubleClick={(e) => e.stopPropagation()}
+            >
+              <textarea
+                aria-label={copy.workbench.editMarkdown}
+                autoFocus
+                value={draft}
+                onChange={(e) => setDraft(e.target.value)}
+                onKeyDown={(e) => {
+                  if ((e.metaKey || e.ctrlKey) && e.key === "Enter") {
+                    e.preventDefault();
+                    void save();
+                  }
+                }}
+              />
+              <div className="project-file-card__editor-bar">
+                <button
+                  type="button"
+                  disabled={saving}
+                  onClick={() => setDraft(null)}
+                >
+                  {copy.generateDialog.cancel}
+                </button>
+                <button
+                  type="button"
+                  className="project-file-card__primary-button"
+                  disabled={saving}
+                  onClick={() => void save()}
+                >
+                  {copy.workbench.saveNote}
+                </button>
+              </div>
             </div>
-          </div>
-        ) : (
-          <div
-            className="project-file-card__markdown"
-            dangerouslySetInnerHTML={{ __html: html }}
-          />
-        )
+          ) : (
+            <div
+              className="project-file-card__markdown"
+              dangerouslySetInnerHTML={{ __html: html }}
+            />
+          )}
+        </>
       ) : (
-        <footer>
-          {size !== undefined && <small>{formatFileSize(size)}</small>}
+        <div className="project-file-card__attachment-body">
+          <span
+            className="project-file-card__attachment-badge"
+            aria-hidden="true"
+          >
+            {badgeText}
+          </span>
+          <div className="project-file-card__attachment-meta">
+            <strong className="project-file-card__attachment-name" title={name}>
+              {name}
+            </strong>
+            {size !== undefined && (
+              <small className="project-file-card__attachment-size">
+                {formatFileSize(size)}
+              </small>
+            )}
+          </div>
           {bridge.accessDocument && (
-            <button onClick={() => void act("open")}>
+            <button
+              type="button"
+              className="project-file-card__attachment-open"
+              onClick={() => void act("open")}
+            >
               {copy.workbench.openFile}
             </button>
           )}
-        </footer>
+        </div>
       )}
-      {error && <p role="alert">{error}</p>}
+      {error && (
+        <p className="project-file-card__error" role="alert">
+          {error}
+        </p>
+      )}
       {inspector?.id === id &&
         createPortal(
           <>
             {markdown && source !== null && (
-              <small>
+              <small className="file-inspector__meta-line">
                 {copy.workbench.noteLength(
                   Array.from(source.replace(/\s/g, "")).length,
                 )}
               </small>
             )}
-            {asset && <code>{"assets/" + asset}</code>}
             {controls}
+            {asset && (
+              <details className="image-inspector__disclosure file-inspector__path">
+                <summary>{copy.inspector.assetPath}</summary>
+                <code>{"assets/" + asset}</code>
+              </details>
+            )}
           </>,
           inspector.node,
         )}

@@ -9,19 +9,49 @@
   visibility: hidden !important;
 }
 .image-browse-navigation {
-  position: absolute;
-  top: 16px;
-  right: 24px;
-  left: 24px;
-  z-index: 1;
+  box-sizing: border-box;
+  flex: 0 0 auto;
+  height: var(--corestudio-topbar-height, 46px);
+  min-height: var(--corestudio-topbar-height, 46px);
+  padding: 0 var(--corestudio-page-padding-inline, 24px);
   display: flex;
   align-items: center;
   justify-content: space-between;
-  pointer-events: none;
+  gap: var(--ui-space-sm);
+  background: var(--island-bg-color);
+  border-bottom: 1px solid
+    var(
+      --corestudio-chrome-border,
+      color-mix(in srgb, var(--text-primary-color) 10%, transparent)
+    );
 }
 .image-browse-navigation > .image-board-button {
-  pointer-events: auto;
-  box-shadow: var(--shadow-island);
+  height: var(--corestudio-topbar-control-height, 32px);
+  min-height: var(--corestudio-topbar-control-height, 32px);
+  padding: 0 var(--ui-space-md);
+  border-color: transparent;
+  border-radius: var(--border-radius-md);
+  background: transparent;
+  box-shadow: none;
+  color: var(--text-primary-color);
+  font-size: var(--ui-text-size-md);
+  font-weight: var(--font-weight-medium);
+}
+.image-browse-navigation > .image-board-button:hover {
+  background: color-mix(in srgb, var(--text-primary-color) 6%, transparent);
+  border-color: transparent;
+}
+.image-browse-navigation > .image-board-button:active {
+  background: color-mix(in srgb, var(--text-primary-color) 10%, transparent);
+  border-color: transparent;
+}
+.image-browse-navigation > .image-board-button:first-child {
+  margin-left: calc(var(--ui-space-md) * -1);
+}
+.image-board-app--nav-collapsed
+  .image-browse-navigation
+  > .image-board-button:first-child {
+  margin-left: 0;
 }
 .image-browse-navigation .image-board-button svg {
   width: var(--ui-icon-size-md);
@@ -49,7 +79,9 @@
   min-height: 0;
   overflow: auto;
   box-sizing: border-box;
-  padding: 64px 24px 24px;
+  padding: var(--corestudio-page-padding-block, 20px)
+    var(--corestudio-page-padding-inline, 24px)
+    var(--corestudio-page-padding-inline, 24px);
   scrollbar-color: transparent transparent;
 }
 .image-browse-grid::-webkit-scrollbar {

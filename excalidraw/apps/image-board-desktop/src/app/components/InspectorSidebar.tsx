@@ -66,6 +66,32 @@ export const InspectorSidebar = ({
   onCopyImageId,
   rootRef,
 }: InspectorSidebarProps) => {
+  const imageTools = desktopWorkbench && Boolean(record) && !task && !isImageCropping;
+  const actions = (
+    <>
+      <div className="inspector-sidebar__section-body">
+        {shouldRenderSelectedShapeActions ? (
+          selectedShapeActions
+        ) : (
+          <p className="inspector-sidebar__empty">
+            {copy.inspector.selectElementHint}
+          </p>
+        )}
+      </div>
+      {isImageCropping && shouldRenderSelectedShapeActions && (
+        <div className="inspector-sidebar__crop-footer">
+          <DesktopButton
+            type="button"
+            size="small"
+            variant="primary"
+            onClick={onFinishImageCropping}
+          >
+            {copy.elementActions.finishCrop}
+          </DesktopButton>
+        </div>
+      )}
+    </>
+  );
   return (
     <SideDock
       side={desktopWorkbench ? "left" : "right"}
@@ -76,53 +102,43 @@ export const InspectorSidebar = ({
       rootRef={rootRef}
     >
       <div className="inspector-sidebar">
-        {!presentation && (
+        {!presentation && !imageTools && (
           <section className="inspector-sidebar__section inspector-sidebar__section--actions">
             <header className="inspector-sidebar__section-header">
               <h3>{copy.elementActions.title}</h3>
             </header>
-            <div className="inspector-sidebar__section-body">
-              {shouldRenderSelectedShapeActions ? (
-                selectedShapeActions
-              ) : (
-                <p className="inspector-sidebar__empty">
-                  {copy.inspector.selectElementHint}
-                </p>
-              )}
-            </div>
-            {isImageCropping && shouldRenderSelectedShapeActions && (
-              <div className="inspector-sidebar__crop-footer">
-                <DesktopButton
-                  type="button"
-                  size="small"
-                  variant="primary"
-                  onClick={onFinishImageCropping}
-                >
-                  {copy.elementActions.finishCrop}
-                </DesktopButton>
-              </div>
-            )}
+            {actions}
           </section>
         )}
 
         {onReuseGeneration && (
-          <DesktopButton
-            className="inspector-sidebar__reuse"
-            onClick={onReuseGeneration}
-          >
-            {task?.status === "error"
-              ? copy.workbench.retry
-              : copy.workbench.reuse}
-          </DesktopButton>
+          <section className="inspector-sidebar__section inspector-sidebar__reuse-section">
+            <DesktopButton
+              size="small"
+              variant={task?.status === "error" ? "primary" : "default"}
+              className="inspector-sidebar__reuse"
+              onClick={onReuseGeneration}
+            >
+              {task?.status === "error"
+                ? copy.workbench.retry
+                : copy.workbench.reuse}
+            </DesktopButton>
+          </section>
         )}
-        {svgSource}
+
         {presentation ? (
-          <section className="image-inspector__group">
-            <h3 className="image-inspector__group-title">
-              {presentation.label}
-            </h3>
+          <section className="image-inspector__group file-inspector__identity">
+            <div className="file-inspector__header">
+              <span className="file-inspector__kind-badge">
+                {presentation.label}
+              </span>
+              {presentation.sizeLabel && (
+                <small className="file-inspector__size">
+                  {presentation.sizeLabel}
+                </small>
+              )}
+            </div>
             <p className="presentation-inspector__name">{presentation.name}</p>
-            <small>{presentation.sizeLabel}</small>
             <div
               className="presentation-inspector__controls"
               ref={presentationControlsRef}
@@ -130,28 +146,41 @@ export const InspectorSidebar = ({
           </section>
         ) : (
           (record || task || !desktopWorkbench) && (
-            <ImageInspector
-              colorProperties={
-                record && readOriginal && onCopyColor ? (
-                  <ImagePalette
-                    projectPath={projectPath}
-                    fileId={record.fileId}
-                    readOriginal={readOriginal}
-                    onCopyColor={onCopyColor}
-                  />
-                ) : undefined
-              }
-              projectPath={projectPath}
-              record={record}
-              ancestorRecords={ancestorRecords}
-              descendantRecords={descendantRecords}
-              task={task}
-              onCopyPrompt={onCopyPrompt}
-              onCopyTaskError={onCopyTaskError}
-              onLocateImageRecord={onLocateImageRecord}
-              onLocatePromptReference={onLocatePromptReference}
-              onCopyImageId={onCopyImageId}
-            />
+            <>
+              <ImageInspector
+                colorProperties={
+                  record && readOriginal && onCopyColor ? (
+                    <ImagePalette
+                      projectPath={projectPath}
+                      fileId={record.fileId}
+                      readOriginal={readOriginal}
+                      onCopyColor={onCopyColor}
+                    />
+                  ) : null
+                }
+                projectPath={projectPath}
+                record={record}
+                ancestorRecords={ancestorRecords}
+                descendantRecords={descendantRecords}
+                task={task}
+                onCopyPrompt={onCopyPrompt}
+                onCopyTaskError={onCopyTaskError}
+                onLocateImageRecord={onLocateImageRecord}
+                onLocatePromptReference={onLocatePromptReference}
+                onCopyImageId={onCopyImageId}
+              />
+              {svgSource}
+              {imageTools && shouldRenderSelectedShapeActions && (
+                <section className="inspector-sidebar__section inspector-sidebar__section--tools">
+                  <details className="image-inspector__disclosure inspector-sidebar__tools">
+                    <summary>{copy.elementActions.title}</summary>
+                    <div className="inspector-sidebar__tools-body">
+                      {actions}
+                    </div>
+                  </details>
+                </section>
+              )}
+            </>
           )
         )}
       </div>

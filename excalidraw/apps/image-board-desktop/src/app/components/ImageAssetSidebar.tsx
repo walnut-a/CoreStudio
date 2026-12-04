@@ -43,7 +43,7 @@ interface ImageAssetSidebarProps {
   rootRef?: Ref<HTMLElement>;
 }
 
-const IMAGE_ASSET_ROW_HEIGHT = 64;
+const IMAGE_ASSET_ROW_HEIGHT = 56;
 const IMAGE_ASSET_DEFAULT_VISIBLE_ROWS = 12;
 const IMAGE_ASSET_OVERSCAN_ROWS = 6;
 const EMPTY_THUMBNAIL_SNAPSHOT: {
@@ -306,44 +306,68 @@ export const ImageAssetSidebar = ({
                 value={searchQuery}
                 onChange={(event) => setSearchQuery(event.target.value)}
               />
-              {contentDrawer && filter === "image" && (
-                <select
-                  aria-label={copy.workbench.imageSource}
-                  title={copy.workbench.imageSource}
-                  value={imageSource}
-                  onChange={(e) =>
-                    setImageSource(e.target.value as typeof imageSource)
-                  }
-                >
-                  <option value="all">{copy.workbench.allSources}</option>
-                  <option value="imported">
-                    {copy.agentUi.imageAssetFilterImported}
-                  </option>
-                  <option value="generated">
-                    {copy.agentUi.imageAssetFilterGenerated}
-                  </option>
-                </select>
-              )}
             </div>
-            <div
-              className="image-asset-sidebar__segments"
-              aria-label={
-                contentDrawer
-                  ? copy.workbench.type
-                  : copy.agentUi.imageAssetFilter
-              }
-            >
-              {filters.map(([value, label]) => (
-                <button
-                  key={value}
-                  type="button"
-                  aria-pressed={filter === value}
-                  onClick={() => setFilter(value)}
+            {contentDrawer ? (
+              <>
+                <div
+                  className="project-asset-chips"
+                  role="group"
+                  aria-label={copy.workbench.type}
                 >
-                  {label}
-                </button>
-              ))}
-            </div>
+                  {filters.map(([value, label]) => (
+                    <button
+                      key={value}
+                      type="button"
+                      className="project-asset-chip"
+                      aria-pressed={filter === value}
+                      onClick={() => setFilter(value)}
+                    >
+                      {label}
+                    </button>
+                  ))}
+                </div>
+                {filter === "image" && (
+                  <div
+                    className="image-asset-sidebar__segments"
+                    role="group"
+                    aria-label={copy.workbench.imageSource}
+                  >
+                    {(
+                      [
+                        ["all", copy.workbench.allSources],
+                        ["imported", copy.agentUi.imageAssetFilterImported],
+                        ["generated", copy.agentUi.imageAssetFilterGenerated],
+                      ] as const
+                    ).map(([value, label]) => (
+                      <button
+                        key={value}
+                        type="button"
+                        aria-pressed={imageSource === value}
+                        onClick={() => setImageSource(value)}
+                      >
+                        {label}
+                      </button>
+                    ))}
+                  </div>
+                )}
+              </>
+            ) : (
+              <div
+                className="image-asset-sidebar__segments"
+                aria-label={copy.agentUi.imageAssetFilter}
+              >
+                {filters.map(([value, label]) => (
+                  <button
+                    key={value}
+                    type="button"
+                    aria-pressed={filter === value}
+                    onClick={() => setFilter(value)}
+                  >
+                    {label}
+                  </button>
+                ))}
+              </div>
+            )}
           </div>
           {filteredRecords.length ? (
             <div
@@ -373,6 +397,13 @@ export const ImageAssetSidebar = ({
                   {visibleRecords.map((record) => (
                     <button
                       key={record.id}
+                      title={[
+                        record.title,
+                        record.timeLabel,
+                        ...record.statusLabels,
+                      ]
+                        .filter(Boolean)
+                        .join(" · ")}
                       type="button"
                       className={`image-asset-sidebar__item${
                         record.id === selectedFileId
@@ -401,7 +432,8 @@ export const ImageAssetSidebar = ({
                     >
                       {!("fileId" in record) ? (
                         <span
-                          className="image-asset-sidebar__thumbnail image-asset-sidebar__html"
+                          className="image-asset-sidebar__thumbnail image-asset-sidebar__file"
+                          data-kind={record.kind}
                           aria-hidden="true"
                         >
                           {record.kind === "markdown"
@@ -439,20 +471,26 @@ export const ImageAssetSidebar = ({
                         <span className="image-asset-sidebar__item-heading">
                           <strong title={record.title}>{record.title}</strong>
                           <span className="image-asset-sidebar__badges">
-                            {record.statusLabels.map((label) => (
-                              <span
-                                key={label}
-                                className="image-asset-sidebar__badge"
-                              >
-                                {label}
-                              </span>
-                            ))}
+                            {record.statusLabels
+                              .filter(
+                                (label) =>
+                                  !contentDrawer ||
+                                  label !== copy.agentUi.imageAsset.onBoard,
+                              )
+                              .map((label) => (
+                                <span
+                                  key={label}
+                                  className="image-asset-sidebar__badge"
+                                >
+                                  {label}
+                                </span>
+                              ))}
                           </span>
                         </span>
                         <span className="image-asset-sidebar__meta">
                           <span className="image-asset-sidebar__meta-context">
                             {[
-                              record.timeLabel,
+                              contentDrawer ? undefined : record.timeLabel,
                               record.sourceLabel,
                               record.providerLabel,
                             ]

@@ -1,12 +1,20 @@
 /* CoreStudio 桌面画布的顶栏主题。颜色跟随编辑器当前的浅色或深色主题。 */
 .image-board-app--desktop-project {
-  --toolbar-top: 6px;
   --toolbar-padding: 2px;
   --toolbar-control: 30px;
+  --toolbar-top: calc(
+    (
+        var(--corestudio-topbar-height, 46px) -
+          (var(--toolbar-control) + 2 * var(--toolbar-padding))
+      ) / 2
+  );
   --toolbar-icon: 18px;
   --toolbar-radius: 9px;
   --toolbar-button-radius: 6px;
-  --toolbar-line: color-mix(in srgb, var(--text-primary-color) 10%, transparent);
+  --toolbar-line: var(
+    --corestudio-chrome-border,
+    color-mix(in srgb, var(--text-primary-color) 10%, transparent)
+  );
   --toolbar-hover: color-mix(in srgb, var(--text-primary-color) 7%, var(--island-bg-color));
   --toolbar-selection: color-mix(in srgb, var(--color-primary) 15%, var(--island-bg-color));
 }
@@ -90,12 +98,18 @@
 
 .image-board-app--desktop-project .side-dock--right .side-dock__toggle {
   top: var(--toolbar-top);
+  right: var(--corestudio-chrome-edge-gap, 12px);
   width: calc(var(--toolbar-control) + 2 * var(--toolbar-padding));
   height: calc(var(--toolbar-control) + 2 * var(--toolbar-padding));
-  border-color: var(--toolbar-line);
+  border: 0;
   border-radius: var(--toolbar-radius);
-  box-shadow: none;
+  box-shadow: 0 0 0 1px var(--toolbar-line);
   color: var(--corestudio-secondary-text-color);
+}
+
+.image-board-app--desktop-project .side-dock--right .side-dock__toggle:hover {
+  background: var(--toolbar-hover);
+  color: var(--text-primary-color);
 }
 
 .image-board-app--desktop-project .side-dock--right .side-dock__toggle svg {

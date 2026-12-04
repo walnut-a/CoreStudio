@@ -13,37 +13,124 @@
   overflow: hidden;
   color: var(--text-primary-color);
   background: var(--island-bg-color, white);
+  font-family: var(--ui-font);
   pointer-events: none;
 }
+
 .html-presentation__bar {
   display: flex;
   align-items: center;
-  gap: 6px;
-  padding: 6px 10px;
-  border-bottom: 1px solid var(--default-border-color);
+  gap: 8px;
+  min-height: 36px;
+  padding: 6px 12px;
+  background: color-mix(
+    in srgb,
+    var(--text-primary-color) 3%,
+    var(--island-bg-color, white)
+  );
+  border-bottom: 1px solid
+    color-mix(in srgb, var(--text-primary-color) 10%, transparent);
 }
-.html-presentation__bar span {
+
+.html-presentation__badge {
+  flex: none;
+  padding: 2px 6px;
+  border: 1px solid color-mix(in srgb, #189578 28%, transparent);
+  border-radius: 4px;
+  background: color-mix(in srgb, #189578 10%, var(--island-bg-color, white));
+  color: color-mix(in srgb, #189578 76%, var(--text-primary-color));
+  font-size: 10px;
+  font-weight: 600;
+  letter-spacing: 0.04em;
+  line-height: 1.2;
+}
+
+.html-presentation__title {
   flex: 1;
   min-width: 0;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
+  font-size: 0.8125rem;
+  font-weight: 600;
+  color: var(--text-primary-color);
 }
+
+.html-presentation__bar-actions {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  flex: none;
+}
+
 .html-presentation__cover {
   flex: 1;
   display: grid;
   place-items: center;
+  padding: 16px;
+  background-color: color-mix(
+    in srgb,
+    var(--text-primary-color) 2.5%,
+    var(--island-bg-color, white)
+  );
+  background-image: radial-gradient(
+    color-mix(in srgb, var(--text-primary-color) 11%, transparent) 1px,
+    transparent 1px
+  );
+  background-size: 16px 16px;
 }
+
+.html-presentation__run {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+}
+
+.html-presentation__play-icon {
+  flex: none;
+}
+
 .html-presentation button {
   pointer-events: auto;
   cursor: pointer;
-  border: 1px solid var(--default-border-color);
-  border-radius: 6px;
+  border: 1px solid
+    color-mix(in srgb, var(--text-primary-color) 14%, transparent);
+  border-radius: var(--border-radius-md);
   background: var(--island-bg-color, white);
-  color: inherit;
+  color: var(--text-primary-color);
   padding: 4px 10px;
-  font: inherit;
+  font: 500 0.75rem / 1.3 var(--ui-font);
+  transition: background-color 0.14s ease, border-color 0.14s ease,
+    color 0.14s ease, box-shadow 0.14s ease;
 }
+
+.html-presentation button:hover:not(:disabled) {
+  background: color-mix(
+    in srgb,
+    var(--text-primary-color) 6%,
+    var(--island-bg-color, white)
+  );
+}
+
+.html-presentation__cover .html-presentation__run {
+  height: 34px;
+  padding: 0 16px;
+  border-radius: var(--ui-radius-pill);
+  border-color: color-mix(in srgb, var(--color-primary) 26%, transparent);
+  background: var(--island-bg-color, white);
+  color: var(--text-primary-color);
+  font-size: 0.8125rem;
+  font-weight: 600;
+  box-shadow: 0 2px 8px color-mix(in srgb, #000 8%, transparent);
+}
+
+.html-presentation__cover .html-presentation__run:hover:not(:disabled) {
+  background: var(--color-primary);
+  border-color: var(--color-primary);
+  color: var(--color-icon-white, white);
+}
+
 .html-presentation iframe {
   flex: 1;
   min-height: 0;
@@ -52,10 +139,23 @@
   background: white;
   pointer-events: auto;
 }
+
 .html-presentation__error {
-  padding: 6px 10px;
+  padding: 8px 12px;
+  background: var(--color-danger-background);
+  color: var(--color-danger-color);
+  font-size: 0.75rem;
+  line-height: 1.4;
   overflow-wrap: anywhere;
 }
+
+.html-presentation:not(:popover-open) {
+  border: 1px solid
+    color-mix(in srgb, var(--text-primary-color) 12%, transparent);
+  border-radius: 10px;
+  box-shadow: 0 2px 8px color-mix(in srgb, #000 6%, transparent);
+}
+
 .html-presentation:popover-open {
   position: fixed;
   inset: 0;
@@ -64,6 +164,96 @@
   pointer-events: auto;
 }
 
-.presentation-inspector__name { overflow-wrap: anywhere; margin: .5rem 0; }
-.presentation-inspector__controls {display:flex; flex-wrap:wrap; gap:var(--ui-space-xs); margin-top:var(--ui-space-sm);}
-.presentation-inspector__controls button {font:inherit; color:inherit; background:var(--island-bg-color); border:1px solid var(--default-border-color);border-radius:var(--border-radius-md);padding:.25rem .65rem;cursor:pointer;}
+.file-inspector__identity {
+  gap: var(--ui-space-sm);
+}
+
+.file-inspector__header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--ui-space-sm);
+}
+
+.file-inspector__kind-badge {
+  display: inline-flex;
+  align-items: center;
+  padding: 2px 7px;
+  border-radius: var(--border-radius-md);
+  background: color-mix(in srgb, var(--text-primary-color) 6%, transparent);
+  color: var(--corestudio-secondary-text-color);
+  font-size: var(--ui-text-size-xs);
+  font-weight: var(--font-weight-semibold);
+  line-height: 1.3;
+}
+
+.file-inspector__size,
+.file-inspector__meta-line {
+  color: var(--corestudio-secondary-text-color);
+  font-size: var(--ui-text-size-xs);
+  font-variant-numeric: tabular-nums;
+}
+
+.presentation-inspector__name {
+  overflow-wrap: anywhere;
+  margin: 0;
+  color: var(--text-primary-color);
+  font-size: var(--ui-text-size-lg);
+  font-weight: var(--font-weight-semibold);
+  line-height: var(--ui-line-height-normal);
+}
+
+.presentation-inspector__controls {
+  display: grid;
+  gap: var(--ui-space-md);
+  margin-top: var(--ui-space-xs);
+}
+
+.file-inspector__actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.presentation-inspector__controls button,
+.file-inspector button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 5px;
+  height: 30px;
+  padding: 0 11px;
+  border: 1px solid
+    color-mix(in srgb, var(--text-primary-color) 14%, transparent);
+  border-radius: var(--border-radius-md);
+  background: var(--island-bg-color);
+  color: var(--text-primary-color);
+  font: 500 var(--ui-text-size-sm) / 1 var(--ui-font);
+  cursor: pointer;
+  transition: background-color 0.14s ease, border-color 0.14s ease,
+    color 0.14s ease;
+}
+
+.presentation-inspector__controls button:hover:not(:disabled),
+.file-inspector button:hover:not(:disabled) {
+  background: color-mix(in srgb, var(--text-primary-color) 6%, transparent);
+}
+
+.presentation-inspector__controls button.file-inspector__action--primary {
+  background: color-mix(in srgb, var(--color-primary) 11%, var(--island-bg-color));
+  border-color: color-mix(in srgb, var(--color-primary) 30%, transparent);
+  color: var(--color-primary);
+  font-weight: var(--font-weight-semibold);
+}
+
+.presentation-inspector__controls button.file-inspector__action--primary:hover:not(:disabled) {
+  background: var(--color-primary);
+  border-color: var(--color-primary);
+  color: var(--color-icon-white);
+}
+
+.presentation-inspector__controls button:disabled,
+.file-inspector button:disabled {
+  cursor: not-allowed;
+  opacity: 0.5;
+}

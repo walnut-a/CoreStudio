@@ -110,7 +110,11 @@ export function HtmlPresentationCard({
   const runningControls = (
     <>
       {url && fullscreenWindow && (
-        <button type="button" onClick={() => void toggleFullscreen()}>
+        <button
+          type="button"
+          className="file-inspector__action--primary"
+          onClick={() => void toggleFullscreen()}
+        >
           {fullscreen
             ? copy.htmlPresentation.exitFullScreen
             : copy.htmlPresentation.fullScreen}
@@ -124,7 +128,21 @@ export function HtmlPresentationCard({
     </>
   );
   const startControl = open && (
-    <button type="button" disabled={pending} onClick={() => void run()}>
+    <button
+      type="button"
+      className="html-presentation__run file-inspector__action--primary"
+      disabled={pending}
+      onClick={() => void run()}
+    >
+      <svg
+        className="html-presentation__play-icon"
+        viewBox="0 0 16 16"
+        width="12"
+        height="12"
+        aria-hidden="true"
+      >
+        <path d="M4.2 2.8 13 8l-8.8 5.2V2.8Z" fill="currentColor" />
+      </svg>
       {pending ? copy.htmlPresentation.opening : copy.htmlPresentation.run}
     </button>
   );
@@ -133,25 +151,32 @@ export function HtmlPresentationCard({
       {inspector &&
         inspector.id === elementId &&
         createPortal(
-          url ? (
-            <>
-              {runningControls}
-              <button
-                type="button"
-                disabled={pending}
-                onClick={() => void run()}
-              >
-                {copy.htmlPresentation.restart}
-              </button>
-            </>
-          ) : (
-            startControl
-          ),
+          <div className="file-inspector__actions">
+            {url ? (
+              <>
+                {runningControls}
+                <button
+                  type="button"
+                  disabled={pending}
+                  onClick={() => void run()}
+                >
+                  {copy.htmlPresentation.restart}
+                </button>
+              </>
+            ) : (
+              startControl
+            )}
+          </div>,
           inspector.node,
         )}
       <div className="html-presentation__bar">
-        <span title={name}>{name}</span>
-        {runningControls}
+        <span className="html-presentation__badge" aria-hidden="true">
+          HTML
+        </span>
+        <strong className="html-presentation__title" title={name}>
+          {name}
+        </strong>
+        {url && <div className="html-presentation__bar-actions">{runningControls}</div>}
       </div>
       {error && (
         <div role="alert" className="html-presentation__error">
@@ -166,7 +191,9 @@ export function HtmlPresentationCard({
           referrerPolicy="no-referrer"
         />
       ) : (
-        <div className="html-presentation__cover">{startControl}</div>
+        <div className="html-presentation__cover">
+          {startControl}
+        </div>
       )}
     </div>
   );

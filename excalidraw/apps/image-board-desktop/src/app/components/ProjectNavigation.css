@@ -10,19 +10,27 @@
   width: var(--project-navigation-width);
   display: flex;
   flex-direction: column;
-  --nav-rule: color-mix(in srgb, var(--text-primary-color) 10%, transparent);
+  --nav-rule: var(
+    --corestudio-chrome-border,
+    color-mix(in srgb, var(--text-primary-color) 10%, transparent)
+  );
   --nav-selected: color-mix(in srgb, var(--text-primary-color) 8%, transparent);
-  padding: 0 12px 12px;
+  padding: 0 var(--corestudio-chrome-edge-gap, 12px)
+    var(--corestudio-chrome-edge-gap, 12px);
   background: color-mix(in srgb, var(--island-bg-color) 97%, var(--text-primary-color));
   color: var(--text-primary-color);
   border-right: 1px solid var(--nav-rule);
 }
 .project-nav__cap {
-  min-height: 46px;
-  margin-bottom: 10px;
+  box-sizing: border-box;
+  height: var(--corestudio-topbar-height, 46px);
+  min-height: var(--corestudio-topbar-height, 46px);
+  margin: 0 calc(var(--corestudio-chrome-edge-gap, 12px) * -1) 10px;
+  padding: 0 var(--corestudio-chrome-edge-gap, 12px);
   display: flex;
   align-items: center;
   justify-content: flex-end;
+  border-bottom: 1px solid var(--nav-rule);
   -webkit-app-region: drag;
 }
 .project-nav :where(button),
@@ -143,16 +151,19 @@
 .image-board-app > .project-nav-toggle--restore {
   position: fixed;
   z-index: calc(var(--side-dock-z-index) + 1);
-  left: calc(var(--desktop-window-control-safe-left, 0px) + 8px);
-  top: 7px;
-  background: var(--island-bg-color);
+  left: var(--corestudio-nav-toggle-left);
+  top: var(--corestudio-topbar-inset-y);
+  width: var(--corestudio-topbar-control-height);
+  height: var(--corestudio-topbar-control-height);
+  background: transparent;
+  color: var(--corestudio-secondary-text-color);
+}
+.image-board-app > .project-nav-toggle--restore:hover {
   color: var(--text-primary-color);
 }
 .image-board-app--nav-collapsed {
-  --canvas-menu-left: calc(var(--desktop-window-control-safe-left, 0px) + 8px);
-  --project-navigation-corner: calc(
-    var(--desktop-window-control-safe-left, 0px) + 48px
-  );
+  --canvas-menu-left: var(--corestudio-nav-toggle-left);
+  --project-navigation-corner: var(--corestudio-nav-collapsed-content-left);
 }
 .image-board-app:has(> .project-nav-toggle--restore)::before,
 .image-board-app--nav-collapsed::before {
@@ -160,22 +171,24 @@
   position: fixed;
   top: 0;
   left: 0;
-  width: calc(var(--desktop-window-control-safe-left, 0px) + 8px);
-  height: 42px;
+  width: var(--corestudio-nav-toggle-left);
+  height: var(--corestudio-topbar-height);
   z-index: var(--side-dock-z-index);
   -webkit-app-region: drag;
 }
 /* 折叠时，画布胶囊紧随系统窗口按钮。 */
 .image-board-app--desktop-project .excalidraw .App-menu_top__left {
   margin-left: calc(
-    var(--canvas-menu-left, 12px) - var(--editor-container-padding, 16px)
+    var(--canvas-menu-left, var(--corestudio-chrome-edge-gap)) -
+      var(--editor-container-padding, 16px)
   );
 }
-.image-board-app--nav-collapsed .side-dock--left .side-dock__panel {
-  padding-top: 42px;
+/* 导航折叠时，左栏标题栏与系统窗口按钮及展开导航按钮共用同一条顶栏。 */
+.image-board-app--nav-collapsed .side-dock--left .side-dock__header {
+  padding-left: var(--corestudio-nav-collapsed-content-left);
 }
 .image-board-app--nav-collapsed .image-browse-navigation {
-  left: calc(var(--project-navigation-corner) + 16px);
+  padding-left: var(--corestudio-nav-collapsed-content-left);
 }
 
 .image-board-app:has(.dialog-backdrop) > .project-nav-toggle--restore,

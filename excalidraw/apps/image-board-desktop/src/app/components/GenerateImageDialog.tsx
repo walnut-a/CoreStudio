@@ -35,7 +35,6 @@ export const GenerateImageDialog = (props: GenerateImageDialogProps) => {
       ref={panelRef}
       aria-label={copy.generateDialog.title}
     >
-      <h3>{copy.workbench.imageGeneration}</h3>
       <form className="generate-panel__form" onSubmit={handleSubmit}>
         <GenerateDialogComposerSection {...composerSectionProps} />
       </form>
@@ -46,7 +45,11 @@ export const GenerateImageDialog = (props: GenerateImageDialogProps) => {
           <GenerateDialogAdvancedSettings {...advancedSettingsProps} />
         }
       />
-      {loading && <p role="status">{copy.generateDialog.generating}</p>}
+      {loading && (
+        <p className="generate-panel__status" role="status">
+          {copy.generateDialog.generating}
+        </p>
+      )}
     </section>
   );
 };

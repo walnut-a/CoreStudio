@@ -8,97 +8,373 @@
   color: var(--text-primary-color);
   background: var(--island-bg-color);
   font-family: var(--ui-font);
-  border: 1px solid var(--default-border-color);
-  border-radius: var(--border-radius-lg);
+  border: 1px solid
+    color-mix(in srgb, var(--text-primary-color) 12%, transparent);
+  border-radius: 10px;
+  box-shadow: 0 2px 8px color-mix(in srgb, #000 6%, transparent);
 }
-.project-file-card header,
-.project-file-card footer,
-.project-file-card__editor > div {
+
+.project-file-card header {
   display: flex;
   align-items: center;
-  gap: 0.65rem;
-  padding: 0.6rem 0.8rem;
+  gap: 8px;
+  min-height: 36px;
+  padding: 6px 12px;
+  background: color-mix(
+    in srgb,
+    var(--text-primary-color) 3%,
+    var(--island-bg-color)
+  );
+  border-bottom: 1px solid
+    color-mix(in srgb, var(--text-primary-color) 10%, transparent);
 }
-.project-file-card header {
-  border-bottom: 1px solid var(--default-border-color);
-}
+
 .project-file-card header span {
+  flex: none;
+  padding: 2px 6px;
+  border: 1px solid color-mix(in srgb, var(--color-primary) 26%, transparent);
+  border-radius: 4px;
+  background: color-mix(
+    in srgb,
+    var(--color-primary) 10%,
+    var(--island-bg-color)
+  );
   color: var(--color-primary);
-  font-size: 0.75rem;
+  font-size: 10px;
   font-weight: 600;
+  letter-spacing: 0.04em;
+  line-height: 1.2;
 }
+
 .project-file-card header strong {
   min-width: 0;
-  white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
-  font-size: 0.9rem;
+  white-space: nowrap;
+  font-size: 0.8125rem;
+  font-weight: 600;
+  color: var(--text-primary-color);
 }
-.project-file-card footer {
-  margin-top: auto;
-  justify-content: space-between;
+
+.project-file-card__attachment-body {
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 14px 16px;
+  background: color-mix(
+    in srgb,
+    var(--text-primary-color) 1.5%,
+    var(--island-bg-color)
+  );
 }
-.project-file-card button,
-.file-inspector button {
-  background: var(--island-bg-color);
-  color: inherit;
-  border: 1px solid var(--default-border-color);
+
+.project-file-card__attachment-badge {
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 44px;
+  height: 44px;
+  padding: 0 8px;
+  border: 1px solid
+    color-mix(in srgb, var(--text-primary-color) 12%, transparent);
+  border-radius: 8px;
+  background: color-mix(in srgb, var(--text-primary-color) 5%, transparent);
+  color: var(--corestudio-secondary-text-color);
+  font-size: 11px;
+  font-weight: 700;
+  letter-spacing: 0.04em;
+}
+
+.project-file-card__attachment-meta {
+  flex: 1;
+  min-width: 0;
+  display: grid;
+  gap: 3px;
+}
+
+.project-file-card__attachment-name {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: 0.875rem;
+  font-weight: 600;
+  color: var(--text-primary-color);
+}
+
+.project-file-card__attachment-size {
+  color: var(--corestudio-secondary-text-color);
+  font-size: 0.75rem;
+  font-variant-numeric: tabular-nums;
+}
+
+.project-file-card button {
+  border: 1px solid
+    color-mix(in srgb, var(--text-primary-color) 14%, transparent);
   border-radius: var(--border-radius-md);
-  padding: 0.25rem 0.65rem;
-  font: inherit;
+  background: var(--island-bg-color);
+  color: var(--text-primary-color);
+  height: 28px;
+  padding: 0 12px;
+  font: 500 0.75rem / 1 var(--ui-font);
   cursor: pointer;
+  transition: background-color 0.14s ease, border-color 0.14s ease,
+    color 0.14s ease;
 }
+
+.project-file-card button:hover:not(:disabled) {
+  background: color-mix(in srgb, var(--text-primary-color) 6%, transparent);
+}
+
+.project-file-card__attachment-open {
+  flex: none;
+  border-radius: var(--ui-radius-pill) !important;
+  height: 30px !important;
+  padding: 0 14px !important;
+}
+
+.project-file-card__primary-button {
+  background: var(--color-primary) !important;
+  border-color: var(--color-primary) !important;
+  color: var(--color-icon-white) !important;
+}
+
+.project-file-card__primary-button:hover:not(:disabled) {
+  background: var(--color-primary-hover) !important;
+  border-color: var(--color-primary-hover) !important;
+}
+
 .project-file-card__markdown,
 .project-file-card__editor {
   flex: 1;
   min-height: 0;
   overflow: auto;
 }
+
 .project-file-card__markdown {
-  padding: 0.7rem 1rem;
+  padding: 12px 14px;
   overflow-wrap: anywhere;
-  line-height: 1.55;
+  font-size: 0.84375rem;
+  line-height: 1.6;
   user-select: text;
 }
+
 .project-file-card__markdown > :first-child {
   margin-top: 0;
 }
+
+.project-file-card__markdown > :last-child {
+  margin-bottom: 0;
+}
+
+.project-file-card__markdown h1,
+.project-file-card__markdown h2,
+.project-file-card__markdown h3,
+.project-file-card__markdown h4 {
+  margin: 0.9em 0 0.45em;
+  line-height: 1.3;
+  font-weight: 600;
+  color: var(--text-primary-color);
+}
+
 .project-file-card__markdown h1 {
-  font-size: 1.35em;
+  font-size: 1.3em;
 }
+
 .project-file-card__markdown h2 {
-  font-size: 1.15em;
+  font-size: 1.14em;
 }
+
+.project-file-card__markdown h3 {
+  font-size: 1.02em;
+}
+
+.project-file-card__markdown p,
+.project-file-card__markdown ul,
+.project-file-card__markdown ol,
+.project-file-card__markdown blockquote,
 .project-file-card__markdown pre,
-.file-inspector pre {
+.project-file-card__markdown table {
+  margin: 0 0 0.65em;
+}
+
+.project-file-card__markdown ul,
+.project-file-card__markdown ol {
+  padding-left: 1.35em;
+}
+
+.project-file-card__markdown li + li {
+  margin-top: 0.2em;
+}
+
+.project-file-card__markdown blockquote {
+  padding: 6px 10px;
+  border-left: 3px solid color-mix(in srgb, var(--color-primary) 55%, transparent);
+  border-radius: 0 var(--border-radius-md) var(--border-radius-md) 0;
+  background: color-mix(in srgb, var(--text-primary-color) 4%, transparent);
+  color: var(--corestudio-secondary-text-color);
+}
+
+.project-file-card__markdown code {
+  padding: 1px 5px;
+  border-radius: 4px;
+  background: color-mix(in srgb, var(--text-primary-color) 7%, transparent);
+  font: 0.88em/1.4 ui-monospace, SFMono-Regular, Menlo, monospace;
+}
+
+.project-file-card__markdown pre {
+  padding: 10px 12px;
+  border-radius: var(--border-radius-md);
+  background: color-mix(in srgb, var(--text-primary-color) 5%, transparent);
   overflow: auto;
   white-space: pre-wrap;
   max-height: 15rem;
 }
+
+.project-file-card__markdown pre code {
+  padding: 0;
+  background: transparent;
+}
+
+.project-file-card__markdown table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 0.92em;
+}
+
+.project-file-card__markdown th,
+.project-file-card__markdown td {
+  padding: 5px 8px;
+  border: 1px solid
+    color-mix(in srgb, var(--text-primary-color) 12%, transparent);
+  text-align: left;
+}
+
+.project-file-card__markdown th {
+  background: color-mix(in srgb, var(--text-primary-color) 4%, transparent);
+  font-weight: 600;
+}
+
+.project-file-card__markdown hr {
+  border: 0;
+  border-top: 1px solid
+    color-mix(in srgb, var(--text-primary-color) 10%, transparent);
+  margin: 0.85em 0;
+}
+
 .project-file-card__editor {
   display: flex;
   flex-direction: column;
 }
+
 .project-file-card__editor textarea {
   flex: 1;
   min-height: 0;
   resize: none;
   border: 0;
-  padding: 0.6rem;
+  outline: 0;
+  padding: 10px 12px;
   background: transparent;
   color: inherit;
-  font: inherit;
+  font: 0.8125rem/1.55 ui-monospace, SFMono-Regular, Menlo, monospace;
 }
-.project-file-card__editor > div {
+
+.project-file-card__editor-bar {
+  display: flex;
+  align-items: center;
   justify-content: flex-end;
+  gap: 8px;
+  padding: 8px 12px;
+  border-top: 1px solid
+    color-mix(in srgb, var(--text-primary-color) 10%, transparent);
+  background: color-mix(
+    in srgb,
+    var(--text-primary-color) 2.5%,
+    var(--island-bg-color)
+  );
 }
-.presentation-inspector__controls code,
-.presentation-inspector__controls small {
-  width: 100%;
+
+.project-file-card__error,
+.file-inspector__error {
+  margin: 0;
+  padding: 8px 12px;
+  background: var(--color-danger-background);
+  color: var(--color-danger-color);
+  font-size: 0.75rem;
+}
+
+.file-inspector,
+.file-inspector__path {
+  min-width: 0;
+}
+
+.file-inspector {
+  border-top: 1px solid var(--side-dock-border, var(--default-border-color));
+}
+
+.file-inspector__disclosure > summary {
+  padding: var(--ui-space-md) var(--side-dock-content-padding-inline);
+  font-size: var(--ui-text-size-md);
+  font-weight: var(--font-weight-semibold);
+  color: var(--text-primary-color);
+}
+
+.file-inspector__disclosure > summary:hover {
+  background: color-mix(in srgb, var(--text-primary-color) 4%, transparent);
+}
+
+.file-inspector__disclosure-body {
+  display: grid;
+  gap: var(--ui-space-sm);
+  padding: 0 var(--side-dock-content-padding-inline) var(--ui-space-lg);
+}
+
+.file-inspector pre,
+.file-inspector__path code {
+  display: block;
+  min-width: 0;
+  overflow: auto;
   overflow-wrap: anywhere;
+  margin: 0;
+  border: 1px solid
+    color-mix(in srgb, var(--text-primary-color) 10%, transparent);
+  border-radius: var(--border-radius-md);
+  padding: var(--ui-space-sm) var(--ui-space-md);
+  background: color-mix(in srgb, var(--text-primary-color) 4%, transparent);
+  font: 12px/1.5 ui-monospace, SFMono-Regular, Menlo, monospace;
+  user-select: text;
 }
-.file-inspector details {
-  margin: 0.5rem 0;
+
+.file-inspector pre {
+  max-height: 15rem;
+  white-space: pre-wrap;
+}
+
+.file-inspector__source-actions {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--ui-space-sm);
+}
+
+.file-inspector__source-actions small {
+  color: var(--corestudio-secondary-text-color);
+  font-size: var(--ui-text-size-xs);
+  font-variant-numeric: tabular-nums;
+}
+
+.file-inspector__path {
+  width: 100%;
+  padding-top: var(--ui-space-xs);
+  border-top: 1px solid
+    color-mix(in srgb, var(--text-primary-color) 8%, transparent);
+}
+
+.file-inspector__path code {
+  margin-top: var(--ui-space-xs);
 }
 
 .project-file-card button,

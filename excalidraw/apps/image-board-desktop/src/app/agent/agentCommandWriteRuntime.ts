@@ -469,6 +469,7 @@ export const handleAgentWriteCommand = async (
             width: 420,
             height: 280,
             link: noteLink,
+            strokeColor: "transparent",
             roughness: 0,
             customData: { markdown: request.payload.text },
           })

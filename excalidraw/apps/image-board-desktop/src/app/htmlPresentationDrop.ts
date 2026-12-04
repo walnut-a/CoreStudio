@@ -2,7 +2,11 @@ import { appendElementsWithSyncedIndices } from "./sceneOrder";
 import { viewportCoordsToSceneCoords } from "@excalidraw/common";
 import { CaptureUpdateAction, newEmbeddableElement } from "@excalidraw/element";
 import type { ExcalidrawImperativeAPI } from "@excalidraw/excalidraw/types";
-import { documentLink, isDocumentAsset } from "../shared/projectDocumentAsset";
+import {
+  documentLink,
+  isDocumentAsset,
+  isMarkdownName,
+} from "../shared/projectDocumentAsset";
 import { PRESENTATION_LINK_PREFIX } from "../shared/htmlPresentation";
 
 export async function dropHtmlPresentations(
@@ -33,7 +37,9 @@ export async function dropHtmlPresentations(
           x: x + (index % columns) * 380,
           y: y + Math.floor(index / columns) * 242,
           width: 360,
-          height: 222,
+          height:
+            isDocumentAsset(asset) && !isMarkdownName(file.name) ? 112 : 222,
+          strokeColor: "transparent",
           roughness: 0,
           link: isDocumentAsset(asset)
             ? documentLink(asset)

@@ -1,0 +1,103 @@
+/* CoreStudio 桌面画布的顶栏主题。颜色跟随编辑器当前的浅色或深色主题。 */
+.image-board-app--desktop-project {
+  --toolbar-top: 6px;
+  --toolbar-padding: 2px;
+  --toolbar-control: 30px;
+  --toolbar-icon: 18px;
+  --toolbar-radius: 9px;
+  --toolbar-button-radius: 6px;
+  --toolbar-line: color-mix(in srgb, var(--text-primary-color) 10%, transparent);
+  --toolbar-hover: color-mix(in srgb, var(--text-primary-color) 7%, var(--island-bg-color));
+  --toolbar-selection: color-mix(in srgb, var(--color-primary) 15%, var(--island-bg-color));
+}
+
+.image-board-app--desktop-project .excalidraw :is(.excalidraw-ui-top-left, .shapes-section .App-toolbar) {
+  position: relative;
+  top: calc(var(--toolbar-top) - var(--editor-container-padding, 16px));
+  padding: var(--toolbar-padding);
+  border-radius: var(--toolbar-radius);
+  background: var(--island-bg-color);
+  box-shadow: 0 0 0 1px var(--toolbar-line);
+}
+
+.image-board-app--desktop-project .excalidraw .excalidraw-ui-top-left {
+  width: fit-content;
+  gap: 1px;
+}
+
+.image-board-app--desktop-project .excalidraw .excalidraw-ui-top-left :is(.project-nav-toggle, .canvas-assets-trigger, .main-menu-trigger) {
+  display: grid;
+  place-items: center;
+  width: var(--toolbar-control);
+  height: var(--toolbar-control);
+  padding: 0;
+  border: 0;
+  border-radius: var(--toolbar-button-radius);
+  background: transparent;
+  box-shadow: none;
+  color: var(--corestudio-secondary-text-color);
+  cursor: pointer;
+}
+
+.image-board-app--desktop-project .excalidraw .excalidraw-ui-top-left :is(.project-nav-toggle, .canvas-assets-trigger, .main-menu-trigger):is(:hover, :active, [aria-expanded="true"]) {
+  background: var(--toolbar-hover);
+  color: var(--text-primary-color);
+  box-shadow: none;
+}
+
+.image-board-app--desktop-project .excalidraw .excalidraw-ui-top-left :is(.project-nav-toggle, .canvas-assets-trigger, .main-menu-trigger) svg {
+  width: var(--toolbar-icon);
+  height: var(--toolbar-icon);
+  stroke-width: 1.65;
+}
+
+/* 限定在原生工具按钮上，菜单和提示框继续使用各自的主题变量。 */
+.image-board-app--desktop-project .shapes-section .App-toolbar :is(.ToolIcon, .App-toolbar__extra-tools-trigger) {
+  --lg-button-size: var(--toolbar-control);
+  --default-button-size: var(--toolbar-control);
+  --lg-icon-size: var(--toolbar-icon);
+  --border-radius-lg: var(--toolbar-button-radius);
+  --icon-fill-color: var(--corestudio-secondary-text-color);
+  --button-hover-bg: var(--toolbar-hover);
+  --color-surface-primary-container: var(--toolbar-selection);
+  --color-on-primary-container: var(--color-primary-darkest);
+}
+
+.image-board-app--desktop-project .shapes-section .App-toolbar > .Stack_horizontal {
+  gap: 1px;
+}
+
+.image-board-app--desktop-project .shapes-section .App-toolbar__divider {
+  height: 16px;
+  background: var(--toolbar-line);
+}
+
+/* 每个工具的原生提示和无障碍标签仍提供快捷键。 */
+.image-board-app--desktop-project .shapes-section .ToolIcon__keybinding {
+  display: none;
+}
+
+.image-board-app--desktop-project .shapes-section .App-toolbar__extra-tools-trigger {
+  width: var(--toolbar-control);
+  height: var(--toolbar-control);
+  padding: 0;
+  border-radius: var(--toolbar-button-radius);
+}
+
+.image-board-app--desktop-project .shapes-section .App-toolbar__extra-tools-trigger:not(.App-toolbar__extra-tools-trigger--selected):is(:hover, [aria-expanded="true"]) {
+  background: var(--toolbar-hover);
+}
+
+.image-board-app--desktop-project .side-dock--right .side-dock__toggle {
+  top: var(--toolbar-top);
+  width: calc(var(--toolbar-control) + 2 * var(--toolbar-padding));
+  height: calc(var(--toolbar-control) + 2 * var(--toolbar-padding));
+  border-color: var(--toolbar-line);
+  border-radius: var(--toolbar-radius);
+  box-shadow: none;
+  color: var(--corestudio-secondary-text-color);
+}
+
+.image-board-app--desktop-project .side-dock--right .side-dock__toggle svg {
+  stroke-width: 1.65;
+}

@@ -26,6 +26,11 @@ const formatFileSize = (bytes: number) => {
 };
 
 const zhCnCopy = {
+  projectNavigation: {
+    label: "项目导航", home: "项目首页", openProjects: "打开的项目",
+    expand: "展开项目导航", collapse: "收起项目导航",
+    close: (name: string) => `关闭项目 ${name}`,
+  },
   htmlPresentation: {
     run: "运行",
     opening: "打开中…",

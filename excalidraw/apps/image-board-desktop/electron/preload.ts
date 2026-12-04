@@ -138,6 +138,8 @@ const desktopBridge: DesktopBridgeApi = {
     ipcRenderer.invoke(IPC_CHANNELS.saveLocalePreference, preference),
   loadCanvasInteractionSettings: () =>
     ipcRenderer.invoke(IPC_CHANNELS.loadCanvasInteractionSettings),
+  saveNavigationCollapsed: (collapsed) =>
+    ipcRenderer.invoke(IPC_CHANNELS.saveNavigationCollapsed, collapsed),
   saveTrackpadZoomSpeed: (speed) =>
     ipcRenderer.invoke(IPC_CHANNELS.saveTrackpadZoomSpeed, speed),
   saveCanvasPreferences: (preferences) =>

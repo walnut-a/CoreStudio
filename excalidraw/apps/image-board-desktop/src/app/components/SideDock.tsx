@@ -2,13 +2,14 @@ import type { ReactNode, Ref } from "react";
 import { copy } from "../copy";
 
 import "./SideDock.css";
-import { closeIcon, leftDockIcon, rightDockIcon } from "./CoreStudioIcons";
+import { closeIcon, imageAssetsIcon, rightDockIcon } from "./CoreStudioIcons";
 
 interface SideDockProps {
   side: "left" | "right";
   title: string;
   open: boolean;
   onOpenChange: (open: boolean) => void;
+  hideToggle?: boolean;
   headerActions?: ReactNode;
   rootRef?: Ref<HTMLElement>;
   children: ReactNode;
@@ -19,6 +20,7 @@ export const SideDock = ({
   title,
   open,
   onOpenChange,
+  hideToggle = false,
   headerActions,
   rootRef,
   children,
@@ -33,15 +35,18 @@ export const SideDock = ({
       data-open={open ? "true" : "false"}
       aria-label={title}
     >
-      <button
-        type="button"
-        className="side-dock__toggle"
-        aria-label={title}
-        aria-pressed={open}
-        onClick={() => onOpenChange(!open)}
-      >
-        {side === "left" ? leftDockIcon : rightDockIcon}
-      </button>
+      {!hideToggle && (
+        <button
+          type="button"
+          className="side-dock__toggle"
+          title={title}
+          aria-label={title}
+          aria-pressed={open}
+          onClick={() => onOpenChange(!open)}
+        >
+          {side === "left" ? imageAssetsIcon : rightDockIcon}
+        </button>
+      )}
 
       {open && (
         <div className="side-dock__panel">

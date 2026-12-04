@@ -1,3 +1,4 @@
+import { projectNavigationBounds } from "../src/shared/projectNavigationLayout";
 import {
   hasFullscreenPresentation,
   setPresentationFullscreen,
@@ -774,7 +775,7 @@ const desktopStartupIdentity = buildDesktopStartupIdentity({
       .toLowerCase()
       .replaceAll(" ", "-")}`,
 });
-const DESKTOP_TITLEBAR_HEIGHT = 44;
+
 const configuredLauncherPid = Number(process.env.CORESTUDIO_LAUNCHER_PID);
 if (
   desktopInstanceKind === "source-dev" &&
@@ -814,13 +815,13 @@ const getProjectRoomSenderBindings = () => {
 
 const getProjectViewBounds = (targetWindow: BrowserWindow) => {
   const { width, height } = targetWindow.getContentBounds();
-  const top = hasFullscreenPresentation(targetWindow) ? 0 : DESKTOP_TITLEBAR_HEIGHT;
-  return {
-    x: 0,
-    y: top,
+  return projectNavigationBounds(
     width,
-    height: Math.max(0, height - top),
-  };
+    height,
+    canvasInteractionSettingsController?.getSettings().navigationCollapsed ??
+      false,
+    hasFullscreenPresentation(targetWindow),
+  );
 };
 
 const requireShellSender = (sender: WebContents) => {
@@ -944,9 +945,30 @@ const agentProjectLifecycle = createAgentProjectLifecycle({
 });
 const observeAgentProjectRoom = agentProjectLifecycle.observeRoom;
 
+let lastNavigationCollapsed = false;
 const publishCanvasInteractionSettings = (
   settings: DesktopCanvasInteractionSettings,
 ) => {
+  const collapsed = settings.navigationCollapsed ?? false;
+  if (
+    collapsed !== lastNavigationCollapsed &&
+    mainWindow &&
+    !mainWindow.isDestroyed()
+  ) {
+    projectViewRegistry?.setBounds(getProjectViewBounds(mainWindow));
+    if (mainWindow.isFocused()) {
+      const state = projectViewRegistry?.snapshot();
+      const active = state?.projects.find(
+        (project) => project.projectPath === state.activeProjectPath,
+      );
+      const target =
+        collapsed && active?.status === "ready"
+          ? webContents.fromId(active.webContentsId)
+          : mainWindow.webContents;
+      target?.focus();
+    }
+  }
+  lastNavigationCollapsed = collapsed;
   const rendererIds = new Set<number>();
   if (mainWindow && !mainWindow.isDestroyed()) {
     rendererIds.add(mainWindow.webContents.id);
@@ -2355,7 +2377,7 @@ const openProjectView = async (
       ? getProjectViewBounds(mainWindow)
       : {
           x: 0,
-          y: DESKTOP_TITLEBAR_HEIGHT,
+          y: 0,
           width: 0,
           height: 0,
         },
@@ -2568,7 +2590,7 @@ const registerIpcHandlers = () => {
           ? getProjectViewBounds(mainWindow)
           : {
               x: 0,
-              y: DESKTOP_TITLEBAR_HEIGHT,
+              y: 0,
               width: 0,
               height: 0,
             },

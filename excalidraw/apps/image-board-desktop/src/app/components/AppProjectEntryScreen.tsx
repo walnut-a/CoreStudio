@@ -10,7 +10,7 @@ import { type ProviderConfigurationStatus, WelcomePane } from "./WelcomePane";
 import type { RecentProjectsLoadStatus } from "../desktopStartupState";
 
 interface AppProjectEntryScreenProps {
-  titlebar?: ReactNode;
+  navigation?: ReactNode;
   content?: ReactNode;
   startupError: string | null;
   projectError: string | null;
@@ -34,7 +34,7 @@ interface AppProjectEntryScreenProps {
 }
 
 export const AppProjectEntryScreen = ({
-  titlebar,
+  navigation,
   content,
   startupError,
   projectError,
@@ -57,7 +57,7 @@ export const AppProjectEntryScreen = ({
   theme = "light",
 }: AppProjectEntryScreenProps) => (
   <div className="image-board-app" data-theme={theme}>
-    {titlebar}
+    {navigation}
     <AppErrorBanners startupError={startupError} projectError={projectError} />
     {content ?? (
       <WelcomePane

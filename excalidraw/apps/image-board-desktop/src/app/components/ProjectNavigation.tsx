@@ -2,17 +2,26 @@ import { useState } from "react";
 import type { DragEvent, KeyboardEvent } from "react";
 
 import type { DesktopProjectTheme } from "../../shared/desktopBridgeTypes";
-import { closeIcon, homeIcon } from "./CoreStudioIcons";
+import { copy } from "../copy";
+import {
+  closeIcon,
+  homeIcon,
+  projectFolderIcon,
+  LineIcon,
+} from "./CoreStudioIcons";
 
-import "./DesktopProjectTabs.css";
+import "./ProjectNavigation.css";
 
 export interface DesktopProjectTabItem {
   projectPath: string;
   name: string;
 }
 
-interface DesktopProjectTabsProps {
+interface ProjectNavigationProps {
   tabs: DesktopProjectTabItem[];
+  onCollapse: () => void;
+  onCreate: () => void;
+  onOpen: () => void;
   activeProjectPath: string | null;
   theme?: DesktopProjectTheme;
   onShowHome: () => void;
@@ -44,15 +53,18 @@ const buildReorderedProjectPaths = (
   return remainingProjectPaths;
 };
 
-export const DesktopProjectTabs = ({
+export const ProjectNavigation = ({
   tabs,
+  onCollapse,
+  onCreate,
+  onOpen,
   activeProjectPath,
   theme = "light",
   onShowHome,
   onActivateProject,
   onCloseProject,
   onReorderProjects,
-}: DesktopProjectTabsProps) => {
+}: ProjectNavigationProps) => {
   const [draggingProjectPath, setDraggingProjectPath] = useState<string | null>(
     null,
   );
@@ -71,17 +83,15 @@ export const DesktopProjectTabs = ({
     event: KeyboardEvent<HTMLButtonElement>,
     projectPath: string,
   ) => {
-    if (
-      !canReorder ||
-      !event.altKey ||
-      (event.key !== "ArrowLeft" && event.key !== "ArrowRight")
-    ) {
+    const previous = event.key === "ArrowUp" || event.key === "ArrowLeft";
+    const next = event.key === "ArrowDown" || event.key === "ArrowRight";
+    if (!canReorder || !event.altKey || (!previous && !next)) {
       return;
     }
     const currentIndex = tabs.findIndex(
       (tab) => tab.projectPath === projectPath,
     );
-    const nextIndex = currentIndex + (event.key === "ArrowLeft" ? -1 : 1);
+    const nextIndex = currentIndex + (previous ? -1 : 1);
     if (currentIndex < 0 || nextIndex < 0 || nextIndex >= tabs.length) {
       return;
     }
@@ -119,7 +129,7 @@ export const DesktopProjectTabs = ({
     setDropTarget({
       projectPath,
       position:
-        event.clientX < bounds.left + bounds.width / 2 ? "before" : "after",
+        event.clientY < bounds.top + bounds.height / 2 ? "before" : "after",
     });
   };
 
@@ -146,22 +156,45 @@ export const DesktopProjectTabs = ({
   };
 
   return (
-    <header
-      className={`desktop-project-tabs desktop-project-tabs--${theme}`}
+    <nav
+      className="project-nav"
       data-theme={theme}
-      aria-label="打开的项目"
+      aria-label={copy.projectNavigation.label}
     >
-      <button
-        type="button"
-        className="desktop-project-tabs__home"
-        aria-label="项目首页"
-        aria-current={activeProjectPath === null ? "page" : undefined}
-        title="项目首页"
-        onClick={onShowHome}
+      <div className="project-nav__cap">
+        <NavigationToggle collapsed={false} onClick={onCollapse} />
+      </div>
+      <div className="project-nav__actions">
+        <button
+          type="button"
+          aria-current={activeProjectPath === null ? "page" : undefined}
+          onClick={onShowHome}
+        >
+          {homeIcon}
+          {copy.projectNavigation.home}
+        </button>
+        <button type="button" onClick={onCreate}>
+          <LineIcon>
+            <path d="M12 5v14M5 12h14" />
+          </LineIcon>
+          {copy.menu.newProject}
+        </button>
+        <button type="button" onClick={onOpen}>
+          {projectFolderIcon}
+          {copy.menu.openProject}
+        </button>
+      </div>
+      {tabs.length > 0 && (
+        <h2 className="project-nav__heading">
+          {copy.projectNavigation.openProjects}
+        </h2>
+      )}
+      <div
+        className="project-nav__list"
+        role="tablist"
+        aria-label={copy.projectNavigation.openProjects}
+        aria-orientation="vertical"
       >
-        {homeIcon}
-      </button>
-      <div className="desktop-project-tabs__list" role="tablist">
         {tabs.map((tab) => {
           const active = tab.projectPath === activeProjectPath;
           const dragging = tab.projectPath === draggingProjectPath;
@@ -172,11 +205,11 @@ export const DesktopProjectTabs = ({
           return (
             <div
               className={[
-                "desktop-project-tabs__tab-shell",
-                active ? "desktop-project-tabs__tab-shell--active" : "",
-                dragging ? "desktop-project-tabs__tab-shell--dragging" : "",
+                "project-nav__tab-shell",
+                active ? "project-nav__tab-shell--active" : "",
+                dragging ? "project-nav__tab-shell--dragging" : "",
                 dropPosition
-                  ? `desktop-project-tabs__tab-shell--drop-${dropPosition}`
+                  ? `project-nav__tab-shell--drop-${dropPosition}`
                   : "",
               ]
                 .filter(Boolean)
@@ -190,9 +223,9 @@ export const DesktopProjectTabs = ({
                 role="tab"
                 aria-selected={active}
                 aria-keyshortcuts={
-                  canReorder ? "Alt+ArrowLeft Alt+ArrowRight" : undefined
+                  canReorder ? "Alt+ArrowUp Alt+ArrowDown" : undefined
                 }
-                className="desktop-project-tabs__tab"
+                className="project-nav__tab"
                 draggable={canReorder}
                 title={tab.name}
                 onClick={() => onActivateProject(tab.projectPath)}
@@ -200,13 +233,17 @@ export const DesktopProjectTabs = ({
                 onDragEnd={finishDragging}
                 onKeyDown={(event) => reorderByKeyboard(event, tab.projectPath)}
               >
-                <span className="desktop-project-tabs__label">{tab.name}</span>
+                <LineIcon className="project-nav__board-icon">
+                  <rect x="3.5" y="4" width="17" height="16" rx="3" />
+                  <path d="M7.5 8h4v7h-4zM15 8h2M15 11h2" />
+                </LineIcon>
+                <span className="project-nav__label">{tab.name}</span>
               </button>
               <button
                 type="button"
-                className="desktop-project-tabs__close"
-                aria-label={`关闭项目 ${tab.name}`}
-                title={`关闭“${tab.name}”`}
+                className="project-nav__close"
+                aria-label={copy.projectNavigation.close(tab.name)}
+                title={copy.projectNavigation.close(tab.name)}
                 onClick={(event) => {
                   event.stopPropagation();
                   onCloseProject(tab.projectPath);
@@ -218,6 +255,38 @@ export const DesktopProjectTabs = ({
           );
         })}
       </div>
-    </header>
+    </nav>
   );
 };
+
+export function NavigationToggle({
+  collapsed,
+  onClick,
+}: {
+  collapsed: boolean;
+  onClick: () => void;
+}) {
+  const label = collapsed
+    ? copy.projectNavigation.expand
+    : copy.projectNavigation.collapse;
+  return (
+    <button
+      type="button"
+      className={
+        collapsed
+          ? "project-nav-toggle project-nav-toggle--restore"
+          : "project-nav-toggle"
+      }
+      title={label}
+      aria-label={label}
+      aria-expanded={!collapsed}
+      onClick={onClick}
+    >
+      <LineIcon>
+        <rect x="3.5" y="4.5" width="17" height="15" rx="2" />
+        <path d="M9 5v14" />
+        <path d="M5 6h3v12H5z" fill="currentColor" opacity=".22" stroke="none" />
+      </LineIcon>
+    </button>
+  );
+}

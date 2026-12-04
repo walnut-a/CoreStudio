@@ -61,6 +61,7 @@ export type TrackpadZoomSpeed = typeof TRACKPAD_ZOOM_SPEEDS[number];
 
 export interface DesktopCanvasInteractionSettings {
   schemaVersion: 1;
+  navigationCollapsed?: boolean;
   trackpadZoomSpeed: TrackpadZoomSpeed;
   canvasPreferences?: DesktopCanvasPreferences;
 }

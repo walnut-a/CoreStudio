@@ -1,3 +1,5 @@
+import { imageAssetsIcon } from "./components/CoreStudioIcons";
+import { NavigationToggle } from "./components/ProjectNavigation";
 import { HtmlPresentationCard } from "./components/HtmlPresentationCard";
 import { dropHtmlPresentations } from "./htmlPresentationDrop";
 import {
@@ -332,6 +334,7 @@ interface AppProps {
   locale?: DesktopLocale;
   localePreference?: DesktopLocalePreference;
   desktopProjectPath?: string;
+  navigationCollapsed?: boolean;
   onLocalePreferenceChange?: (
     preference: DesktopLocalePreference,
   ) => void | Promise<void>;
@@ -345,6 +348,7 @@ const App = ({
   locale = DESKTOP_LANG_CODE,
   localePreference = "system",
   desktopProjectPath,
+  navigationCollapsed = false,
   onLocalePreferenceChange = () => undefined,
   trackpadZoomSpeed = "standard",
   onTrackpadZoomSpeedChange = () => undefined,
@@ -399,6 +403,7 @@ const App = ({
   const excalidrawAPIRef = useRef<ExcalidrawImperativeAPI | null>(null);
   const [editorApiReadyVersion, setEditorApiReadyVersion] = useState(0);
   const canvasContainerRef = useRef<HTMLDivElement | null>(null);
+  const canvasAssetsTriggerRef = useRef<HTMLButtonElement>(null);
   const imageAssetDockRef = useRef<HTMLElement | null>(null);
   const inspectorDockRef = useRef<HTMLElement | null>(null);
   const generatePanelRef = useRef<HTMLElement | null>(null);
@@ -520,9 +525,9 @@ const App = ({
   const wasBrowsingRef = useRef(false);
   useEffect(() => {
     if (wasBrowsingRef.current && !browsing) {
-      imageAssetDockRef.current
-        ?.querySelector<HTMLButtonElement>(".side-dock__toggle")
-        ?.focus({ preventScroll: true });
+      const trigger = canvasAssetsTriggerRef.current ??
+        imageAssetDockRef.current?.querySelector<HTMLButtonElement>(".side-dock__toggle");
+      trigger?.focus({ preventScroll: true });
     }
     wasBrowsingRef.current = browsing;
   }, [browsing]);
@@ -2886,6 +2891,17 @@ const App = ({
     );
   }
 
+  const restoreNavigation = navigationCollapsed && (
+    <NavigationToggle
+      collapsed
+      onClick={() => {
+        void desktopBridge.saveNavigationCollapsed?.(false).catch((error: Error) =>
+          setProjectError(error.message),
+        );
+      }}
+    />
+  );
+
   if (
     isDesktopProjectRenderer &&
     (!currentProject || !initialData) &&
@@ -2894,6 +2910,7 @@ const App = ({
   ) {
     return (
       <div className="image-board-app image-board-app--project-open">
+        {restoreNavigation}
         <EditorLoadingOverlay />
       </div>
     );
@@ -2902,6 +2919,7 @@ const App = ({
   if (!currentProject || !initialData) {
     return (
       <AppProjectEntryScreen
+        navigation={restoreNavigation}
         startupError={startupError}
         projectError={projectError ?? projectRoomError}
         loadingProject={loadingProject}
@@ -2937,9 +2955,13 @@ const App = ({
   }
 
   const projectRenderKey = `${currentProject.projectPath}:${projectRenderNonce}`;
+  const navigationInCanvasMenu =
+    isDesktopProjectRenderer && !browsing && !imageAssetSidebarOpen;
   const appClassName = [
     "image-board-app",
     "image-board-app--project-open",
+    isDesktopProjectRenderer ? "image-board-app--desktop-project" : "",
+    navigationCollapsed ? "image-board-app--nav-collapsed" : "",
     browsing ? "image-board-app--browsing" : "",
     isAgentBrowserRoute ? "image-board-app--agent-board" : "",
     imageAssetSidebarOpen ? "image-board-app--left-dock-open" : "",
@@ -2997,6 +3019,7 @@ const App = ({
         }
       }}
     >
+      {!navigationInCanvasMenu && restoreNavigation}
       <AppErrorBanners
         startupError={startupError}
         projectError={
@@ -3093,6 +3116,26 @@ const App = ({
             {!browsing && renderProjectStatusToast()}
             <Suspense fallback={null}>
               <LazyExcalidraw
+                renderTopLeftUI={
+                  isDesktopProjectRenderer
+                    ? () => (
+                        <>
+                          {navigationInCanvasMenu && restoreNavigation}
+                          <button
+                            ref={canvasAssetsTriggerRef}
+                            type="button"
+                            className="canvas-assets-trigger"
+                            title={copy.agentUi.imageAssetsTitle}
+                            aria-label={copy.agentUi.imageAssetsTitle}
+                            aria-expanded={imageAssetSidebarOpen}
+                            onClick={() => setImageAssetSidebarOpen(true)}
+                          >
+                            {imageAssetsIcon}
+                          </button>
+                        </>
+                      )
+                    : undefined
+                }
                 onLinkOpen={(element, event) => {
                   if (presentationAssetFromLink(element.link)) event.preventDefault();
                 }}
@@ -3275,6 +3318,7 @@ const App = ({
               />
             ) : null}
             <ImageAssetSidebar
+              hideToggle={isDesktopProjectRenderer}
               rootRef={imageAssetDockRef}
               open={imageAssetSidebarOpen}
               onOpenChange={setImageAssetSidebarOpen}

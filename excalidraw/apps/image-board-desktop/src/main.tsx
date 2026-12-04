@@ -16,12 +16,13 @@ import { parseDesktopRendererRoute } from "./shared/desktopRendererRoute";
 
 const LocalizedApp = () => {
   const { locale, preference, setPreference } = useDesktopLocale();
-  const { trackpadZoomSpeed, setTrackpadZoomSpeed } =
+  const { trackpadZoomSpeed, setTrackpadZoomSpeed, navigationCollapsed } =
     useCanvasInteractionSettings();
   const route = parseDesktopRendererRoute(window.location.href);
   if (route.mode === "shell") {
     return (
       <DesktopShellApp
+        navigationCollapsed={navigationCollapsed}
         localePreference={preference}
         onLocalePreferenceChange={setPreference}
         trackpadZoomSpeed={trackpadZoomSpeed}
@@ -31,6 +32,7 @@ const LocalizedApp = () => {
   }
   return (
     <App
+      navigationCollapsed={route.mode === "project" && navigationCollapsed}
       locale={locale}
       localePreference={preference}
       onLocalePreferenceChange={setPreference}

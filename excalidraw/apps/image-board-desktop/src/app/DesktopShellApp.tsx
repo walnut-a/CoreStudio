@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useState, type CSSProperties } from "react";
 
 import type {
   DesktopAgentActiveProject,
@@ -15,7 +15,8 @@ import { maybeGetDesktopBridge } from "./desktopBridge";
 import { AppProjectEntryScreen } from "./components/AppProjectEntryScreen";
 import type { ApplicationSettingsCategory } from "./components/ApplicationSettingsDialog";
 import { DesktopButton } from "./components/DesktopButton";
-import { DesktopProjectTabs } from "./components/DesktopProjectTabs";
+import { ProjectNavigation, NavigationToggle } from "./components/ProjectNavigation";
+import { PROJECT_NAVIGATION_WIDTH } from "../shared/projectNavigationLayout";
 import { ShellApplicationSettings } from "./components/ShellApplicationSettings";
 import type { RecentProjectsLoadStatus } from "./desktopStartupState";
 import { formatProjectOpenError } from "./currentProjectState";
@@ -32,6 +33,7 @@ const getInitialShellTheme = (): DesktopProjectTheme =>
     : "light";
 
 export interface DesktopShellAppProps {
+  navigationCollapsed?: boolean;
   localePreference?: DesktopLocalePreference;
   onLocalePreferenceChange?: (
     preference: DesktopLocalePreference,
@@ -43,6 +45,7 @@ export interface DesktopShellAppProps {
 }
 
 export const DesktopShellApp = ({
+  navigationCollapsed = false,
   localePreference = "system",
   onLocalePreferenceChange = () => undefined,
   trackpadZoomSpeed = "standard",
@@ -254,8 +257,18 @@ export const DesktopShellApp = ({
     );
   }
 
-  const titlebar = (
-    <DesktopProjectTabs
+  const setNavigationCollapsed = (collapsed: boolean) => {
+    void bridge.saveNavigationCollapsed?.(collapsed).catch((error: Error) => {
+      setProjectError(error.message);
+    });
+  };
+  const navigation = navigationCollapsed ? (
+    <NavigationToggle collapsed onClick={() => setNavigationCollapsed(false)} />
+  ) : (
+    <ProjectNavigation
+      onCollapse={() => setNavigationCollapsed(true)}
+      onCreate={() => void runProjectAction(() => bridge.createProject())}
+      onOpen={() => void runProjectAction(() => bridge.openProject())}
       tabs={projectViewsState.projects.map((project) => ({
         projectPath: project.projectPath,
         name: project.name,
@@ -325,9 +338,14 @@ export const DesktopShellApp = ({
   );
 
   return (
-    <>
+    <div
+      className="desktop-shell"
+      style={{
+        "--project-navigation-width": `${navigationCollapsed ? 0 : PROJECT_NAVIGATION_WIDTH}px`,
+      } as CSSProperties}
+    >
       <AppProjectEntryScreen
-        titlebar={titlebar}
+        navigation={navigation}
         content={projectFailureContent}
         startupError={startupError}
         projectError={
@@ -380,6 +398,6 @@ export const DesktopShellApp = ({
         globalDialogs={applicationSettings}
         theme={currentShellTheme}
       />
-    </>
+    </div>
   );
 };

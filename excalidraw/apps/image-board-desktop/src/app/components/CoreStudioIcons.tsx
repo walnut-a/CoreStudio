@@ -26,10 +26,11 @@ export const LineIcon = ({ children, className, size = 24 }: LineIconProps) => (
   </svg>
 );
 
-export const leftDockIcon = (
+export const imageAssetsIcon = (
   <LineIcon>
-    <path d="M6.25 5.75h11.5a1.5 1.5 0 0 1 1.5 1.5v9.5a1.5 1.5 0 0 1-1.5 1.5H6.25a1.5 1.5 0 0 1-1.5-1.5v-9.5a1.5 1.5 0 0 1 1.5-1.5Z" />
-    <path d="M9.25 5.75v12.5" />
+    <rect x="6" y="4" width="15" height="13" rx="2.5" />
+    <path d="m7 14 4-4 3.5 3.5 2-2 4 4M3 8v10a2 2 0 0 0 2 2h12" />
+    <circle cx="16.5" cy="8" r="1" fill="currentColor" stroke="none" />
   </LineIcon>
 );
 

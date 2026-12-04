@@ -19,6 +19,7 @@ import "./ImageAssetSidebar.css";
 
 interface ImageAssetSidebarProps {
   open: boolean;
+  hideToggle?: boolean;
   onOpenChange: (open: boolean) => void;
   records: readonly ImageAssetListItem[];
   selectedFileId?: string | null;
@@ -63,6 +64,7 @@ const getVirtualRange = ({
 
 export const ImageAssetSidebar = ({
   open,
+  hideToggle,
   onOpenChange,
   records,
   selectedFileId,
@@ -200,6 +202,7 @@ export const ImageAssetSidebar = ({
 
   return (
     <SideDock
+      hideToggle={hideToggle}
       side="left"
       title={copy.agentUi.imageAssetsTitle}
       open={open}

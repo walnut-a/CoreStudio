@@ -15,6 +15,11 @@ const formatFileSize = (bytes: number) => {
 };
 
 export const enCopy: DesktopCopy = {
+  projectNavigation: {
+    label: "Project navigation", home: "Home", openProjects: "Open projects",
+    expand: "Show project navigation", collapse: "Hide project navigation",
+    close: (name: string) => `Close project ${name}`,
+  },
   htmlPresentation: {
     run: "Run",
     opening: "Opening…",

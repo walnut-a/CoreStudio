@@ -96,6 +96,7 @@ export const InspectorSidebar = ({
     <SideDock
       side={desktopWorkbench ? "left" : "right"}
       hideToggle={desktopWorkbench}
+      hideHeader={desktopWorkbench}
       title={copy.inspector.sidebarTitle}
       open={open}
       onOpenChange={onOpenChange}

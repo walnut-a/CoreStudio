@@ -11,11 +11,14 @@ import type { RecentProjectsLoadStatus } from "../desktopStartupState";
 
 interface AppProjectEntryScreenProps {
   navigation?: ReactNode;
+  navigationToggle?: ReactNode;
+  navigationCollapsed?: boolean;
   content?: ReactNode;
   startupError: string | null;
   projectError: string | null;
   loadingProject: boolean;
   recentProjects: RecentProjectEntry[];
+  openProjectPaths?: string[];
   agentActiveProjects?: DesktopAgentActiveProject[];
   recentProjectsLoadStatus: RecentProjectsLoadStatus;
 
@@ -35,11 +38,14 @@ interface AppProjectEntryScreenProps {
 
 export const AppProjectEntryScreen = ({
   navigation,
+  navigationToggle,
+  navigationCollapsed = false,
   content,
   startupError,
   projectError,
   loadingProject,
   recentProjects,
+  openProjectPaths,
   agentActiveProjects = [],
   recentProjectsLoadStatus,
 
@@ -56,20 +62,30 @@ export const AppProjectEntryScreen = ({
   globalDialogs,
   theme = "light",
 }: AppProjectEntryScreenProps) => (
-  <div className="image-board-app" data-theme={theme}>
+  <div
+    className={[
+      "image-board-app",
+      "image-board-app--home",
+      navigationCollapsed ? "image-board-app--nav-collapsed" : "",
+    ]
+      .filter(Boolean)
+      .join(" ")}
+    data-theme={theme}
+  >
     {navigation}
+    {content ? navigationToggle : null}
     <AppErrorBanners startupError={startupError} projectError={projectError} />
     {content ?? (
       <WelcomePane
+        navigationToggle={navigationToggle}
         loading={loadingProject}
         onCreateProject={onCreateProject}
         onOpenProject={onOpenProject}
         onReloadRecentProjects={onReloadRecentProjects}
         recentProjects={recentProjects}
+        openProjectPaths={openProjectPaths}
         agentActiveProjects={agentActiveProjects}
         recentProjectsLoadStatus={recentProjectsLoadStatus}
-
-
         onOpenRecentProject={onOpenRecentProject}
         onEndAgentConnection={onEndAgentConnection}
         onOpenAgentProject={onOpenAgentProject}

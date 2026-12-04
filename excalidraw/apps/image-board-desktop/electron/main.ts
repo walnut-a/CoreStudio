@@ -56,6 +56,7 @@ import {
   dialog,
   ipcMain,
   nativeImage,
+  nativeTheme,
   protocol,
   shell,
   webContents,
@@ -67,6 +68,7 @@ import {
   type DesktopMenuEvent,
   type DesktopAgentBridgeStatus,
   type DesktopProjectStateChangedPayload,
+  type DesktopProjectTheme,
   type DesktopProjectViewsState,
   type DesktopProjectViewOpenOptions,
   type DesktopProjectBundle,
@@ -290,6 +292,15 @@ let modelCatalogService: ReturnType<typeof createModelCatalogService> | null =
   null;
 let appUpdateService: ReturnType<typeof createAppUpdateService> | null = null;
 let projectViewRegistry: ProjectViewRegistry | null = null;
+const pendingProjectViewRevealByWebContentsId = new Map<number, () => void>();
+const projectViewBackgroundColorUpdaterByWebContentsId = new Map<
+  number,
+  (theme: DesktopProjectTheme) => void
+>();
+const getSurfaceBackgroundColor = (theme?: DesktopProjectTheme) =>
+  (theme ?? (nativeTheme.shouldUseDarkColors ? "dark" : "light")) === "dark"
+    ? "#121212"
+    : "#ffffff";
 let projectRoomSenderBindings: ProjectRoomSenderBindings | null = null;
 const quitState = createQuitState();
 const agentSessionPath = desktopRuntime.sessionPath;
@@ -2469,6 +2480,7 @@ const registerIpcHandlers = () => {
         event.sender.id,
         payload.currentProject.projectPath,
       );
+      pendingProjectViewRevealByWebContentsId.get(event.sender.id)?.();
       if (
         getProjectViewRegistry().snapshot().activeProjectPath ===
         payload.currentProject.projectPath
@@ -2491,6 +2503,9 @@ const registerIpcHandlers = () => {
     const registry = getProjectViewRegistry();
     registry.requireSenderProject(event.sender.id, payload.projectPath);
     registry.setTheme(event.sender.id, payload.theme);
+    projectViewBackgroundColorUpdaterByWebContentsId.get(event.sender.id)?.(
+      payload.theme,
+    );
   });
 
   ipcMain.handle(IPC_CHANNELS.loadProjectViewsState, async (event) => {
@@ -3478,7 +3493,56 @@ const createProjectViewRegistryForWindow = (targetWindow: BrowserWindow) =>
       registerDesktopEditShortcuts(projectWebContents);
       view.setVisible(false);
       view.setBounds(getProjectViewBounds(targetWindow));
-      view.setBackgroundColor("#f5f3ef");
+      view.setBackgroundColor(getSurfaceBackgroundColor());
+
+      let readyToReveal = false;
+      let wantsVisible = false;
+      let wantsFocus = false;
+      let revealFallbackTimer: ReturnType<typeof setTimeout> | null = null;
+      const clearRevealFallbackTimer = () => {
+        if (revealFallbackTimer) {
+          clearTimeout(revealFallbackTimer);
+          revealFallbackTimer = null;
+        }
+      };
+      const revealIfWanted = () => {
+        if (readyToReveal) {
+          return;
+        }
+        readyToReveal = true;
+        clearRevealFallbackTimer();
+        pendingProjectViewRevealByWebContentsId.delete(projectWebContentsId);
+        if (
+          !wantsVisible ||
+          targetWindow.isDestroyed() ||
+          projectWebContents.isDestroyed()
+        ) {
+          return;
+        }
+        view.setVisible(true);
+        if (wantsFocus) {
+          wantsFocus = false;
+          projectWebContents.focus();
+        }
+      };
+      const scheduleRevealFallback = (delayMs: number) => {
+        if (readyToReveal) {
+          return;
+        }
+        clearRevealFallbackTimer();
+        revealFallbackTimer = setTimeout(revealIfWanted, delayMs);
+      };
+      pendingProjectViewRevealByWebContentsId.set(projectWebContentsId, () => {
+        scheduleRevealFallback(48);
+      });
+      projectViewBackgroundColorUpdaterByWebContentsId.set(
+        projectWebContentsId,
+        (theme) => {
+          if (!projectWebContents.isDestroyed()) {
+            view.setBackgroundColor(getSurfaceBackgroundColor(theme));
+          }
+        },
+      );
 
       const resetZoom = () => {
         if (projectWebContents.isDestroyed()) {
@@ -3494,7 +3558,12 @@ const createProjectViewRegistryForWindow = (targetWindow: BrowserWindow) =>
         event.preventDefault();
         resetZoom();
       });
-      projectWebContents.on("did-finish-load", resetZoom);
+      projectWebContents.on("did-finish-load", () => {
+        resetZoom();
+        if (!readyToReveal) {
+          scheduleRevealFallback(320);
+        }
+      });
       projectWebContents.on(
         "console-message",
         (_event, level, message, line, sourceId) => {
@@ -3526,9 +3595,15 @@ const createProjectViewRegistryForWindow = (targetWindow: BrowserWindow) =>
             errorDescription,
             validatedURL,
           });
+          revealIfWanted();
         },
       );
       projectWebContents.once("destroyed", () => {
+        clearRevealFallbackTimer();
+        pendingProjectViewRevealByWebContentsId.delete(projectWebContentsId);
+        projectViewBackgroundColorUpdaterByWebContentsId.delete(
+          projectWebContentsId,
+        );
         projectRendererLifecycle.release();
       });
       void loadProjectRenderer(
@@ -3553,10 +3628,26 @@ const createProjectViewRegistryForWindow = (targetWindow: BrowserWindow) =>
           targetWindow.contentView.removeChildView(view);
         },
         setVisible: (visible) => {
-          view.setVisible(visible);
+          wantsVisible = visible;
+          if (!visible) {
+            wantsFocus = false;
+            view.setVisible(false);
+            return;
+          }
+          if (readyToReveal) {
+            view.setVisible(true);
+            return;
+          }
+          if (!revealFallbackTimer) {
+            scheduleRevealFallback(1200);
+          }
         },
         focusContents: () => {
-          projectWebContents.focus();
+          if (readyToReveal) {
+            projectWebContents.focus();
+            return;
+          }
+          wantsFocus = true;
         },
         setBounds: (bounds) => {
           view.setBounds(bounds);
@@ -3585,7 +3676,7 @@ const createWindow = async () => {
     height: 1000,
     minWidth: 1180,
     minHeight: 760,
-    backgroundColor: "#f5f3ef",
+    backgroundColor: getSurfaceBackgroundColor(),
     title: desktopWindowTitle,
     ...(process.platform === "darwin"
       ? {

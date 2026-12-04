@@ -4,8 +4,8 @@ import {
   noteLink,
 } from "../shared/projectDocumentAsset";
 import { ProjectFileCard, SvgSource } from "./components/ProjectFileCard";
-import { settingsSlidersIcon } from "./components/CoreStudioIcons";
 import { NavigationToggle } from "./components/ProjectNavigation";
+import { WorkbenchTopbar } from "./components/WorkbenchTopbar";
 import {
   HtmlPresentationCard,
   PresentationInspectorHost,
@@ -423,6 +423,7 @@ const App = ({
   const [editorApiReadyVersion, setEditorApiReadyVersion] = useState(0);
   const canvasContainerRef = useRef<HTMLDivElement | null>(null);
   const imageAssetDockRef = useRef<HTMLElement | null>(null);
+  const workbenchContentTriggerRef = useRef<HTMLButtonElement | null>(null);
   const inspectorDockRef = useRef<HTMLElement | null>(null);
   const appRootRef = useRef<HTMLDivElement | null>(null);
   const canvasPreferencesCleanupRef = useRef<(() => void) | null>(null);
@@ -537,6 +538,7 @@ const App = ({
   useEffect(() => {
     if (wasBrowsingRef.current && !browsing) {
       const trigger =
+        workbenchContentTriggerRef.current ??
         imageAssetDockRef.current?.querySelector<HTMLButtonElement>(
           ".side-dock__toggle",
         );
@@ -3088,10 +3090,31 @@ const App = ({
     !projectError &&
     !projectRoomError
   ) {
+    const initialTheme =
+      typeof window !== "undefined" &&
+      window.matchMedia?.("(prefers-color-scheme: dark)").matches
+        ? "dark"
+        : "light";
     return (
-      <div className="image-board-app image-board-app--project-open">
-        {restoreNavigation}
-        <EditorLoadingOverlay />
+      <div
+        className={[
+          "image-board-app",
+          "image-board-app--project-open",
+          "image-board-app--desktop-project",
+          navigationCollapsed ? "image-board-app--nav-collapsed" : "",
+        ]
+          .filter(Boolean)
+          .join(" ")}
+        data-theme={initialTheme}
+      >
+        <header className="workbench-topbar">
+          <div className="workbench-topbar__left">{restoreNavigation}</div>
+        </header>
+        <div className="image-board-shell">
+          <div className="image-board-canvas">
+            <EditorLoadingOverlay />
+          </div>
+        </div>
       </div>
     );
   }
@@ -3099,7 +3122,8 @@ const App = ({
   if (!currentProject || !initialData) {
     return (
       <AppProjectEntryScreen
-        navigation={restoreNavigation}
+        navigationToggle={restoreNavigation}
+        navigationCollapsed={navigationCollapsed}
         startupError={startupError}
         projectError={projectError ?? projectRoomError}
         loadingProject={loadingProject}
@@ -3152,8 +3176,8 @@ const App = ({
       onSubmit={generationSubmitRendererActions.submit}
     />
   );
-  const navigationInCanvasMenu =
-    isDesktopProjectRenderer && !browsing && !inspectorDockOpen;
+  const canBrowseGrid =
+    !isAgentBrowserRoute && !isEditorInitializing && projectRoomReady;
   const appClassName = [
     "image-board-app",
     "image-board-app--project-open",
@@ -3220,7 +3244,32 @@ const App = ({
         }
       }}
     >
-      {!navigationInCanvasMenu && restoreNavigation}
+      {isDesktopProjectRenderer ? (
+        <WorkbenchTopbar
+          projectName={currentProject.project.name}
+          navigationToggle={restoreNavigation}
+          browsing={browsing}
+          canBrowse={canBrowseGrid}
+          onModeChange={(nextBrowsing) => {
+            if (nextBrowsing) {
+              setContentDrawerOpen(false);
+            }
+            changeMode(nextBrowsing);
+          }}
+          inspectorOpen={inspectorDockOpen}
+          onToggleInspector={() => setInspectorDockOpen((open) => !open)}
+          contentOpen={contentDrawerOpen}
+          onToggleContent={() => setContentDrawerOpen((open) => !open)}
+          onOpenMenu={() => {
+            canvasContainerRef.current
+              ?.querySelector<HTMLButtonElement>(".main-menu-trigger")
+              ?.click();
+          }}
+          contentButtonRef={workbenchContentTriggerRef}
+        />
+      ) : (
+        restoreNavigation
+      )}
       <AppErrorBanners
         startupError={startupError}
         projectError={
@@ -3354,25 +3403,6 @@ const App = ({
               )}
             <Suspense fallback={null}>
               <LazyExcalidraw
-                renderTopLeftUI={
-                  isDesktopProjectRenderer
-                    ? () => (
-                        <>
-                          {navigationInCanvasMenu && restoreNavigation}
-                          <button
-                            type="button"
-                            className="canvas-inspector-trigger"
-                            title={copy.inspector.sidebarTitle}
-                            aria-label={copy.inspector.sidebarTitle}
-                            aria-expanded={inspectorDockOpen}
-                            onClick={() => setInspectorDockOpen(true)}
-                          >
-                            {settingsSlidersIcon}
-                          </button>
-                        </>
-                      )
-                    : undefined
-                }
                 onLinkOpen={(element, event) => {
                   if (
                     presentationAssetFromLink(element.link) ||
@@ -3634,6 +3664,7 @@ const App = ({
               />
             ) : null}
             <ImageAssetSidebar
+              hideToggle={isDesktopProjectRenderer}
               contentDrawer={
                 isDesktopProjectRenderer
                   ? {
@@ -3647,9 +3678,7 @@ const App = ({
               open={contentDrawerOpen}
               onOpenChange={setContentDrawerOpen}
               onBrowse={
-                !isAgentBrowserRoute &&
-                !isEditorInitializing &&
-                projectRoomReady
+                !isDesktopProjectRenderer && canBrowseGrid
                   ? () => {
                       setContentDrawerOpen(false);
                       changeMode(true);
@@ -3714,6 +3743,7 @@ const App = ({
           {browsing && (
             <ImageBrowseView
               key={currentProject.projectPath}
+              embeddedInTopbar={isDesktopProjectRenderer}
               items={browseItems}
               imageRecords={currentProject.imageRecords}
               onCopyText={(text) => {

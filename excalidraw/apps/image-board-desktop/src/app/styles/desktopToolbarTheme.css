@@ -1,66 +1,167 @@
-/* CoreStudio 桌面画布的顶栏主题。颜色跟随编辑器当前的浅色或深色主题。 */
+/* CoreStudio 桌面画布工作台主题：统一 46px 顶栏 + 底部居中浮岛工具栏。 */
 .image-board-app--desktop-project {
-  --toolbar-padding: 2px;
-  --toolbar-control: 30px;
-  --toolbar-top: calc(
-    (
-        var(--corestudio-topbar-height, 46px) -
-          (var(--toolbar-control) + 2 * var(--toolbar-padding))
-      ) / 2
-  );
+  display: flex;
+  flex-direction: column;
+  --workbench-left-inset: 0px;
+  --workbench-right-inset: 0px;
+  --toolbar-padding: 3px;
+  --toolbar-control: 32px;
   --toolbar-icon: 18px;
-  --toolbar-radius: 9px;
-  --toolbar-button-radius: 6px;
+  --toolbar-radius: 11px;
+  --toolbar-button-radius: 7px;
   --toolbar-line: var(
     --corestudio-chrome-border,
     color-mix(in srgb, var(--text-primary-color) 10%, transparent)
   );
-  --toolbar-hover: color-mix(in srgb, var(--text-primary-color) 7%, var(--island-bg-color));
-  --toolbar-selection: color-mix(in srgb, var(--color-primary) 15%, var(--island-bg-color));
+  --toolbar-hover: color-mix(
+    in srgb,
+    var(--text-primary-color) 7%,
+    var(--island-bg-color)
+  );
+  --toolbar-selection: color-mix(
+    in srgb,
+    var(--color-primary) 15%,
+    var(--island-bg-color)
+  );
 }
 
-.image-board-app--desktop-project .excalidraw :is(.excalidraw-ui-top-left, .shapes-section .App-toolbar) {
-  position: relative;
-  top: calc(var(--toolbar-top) - var(--editor-container-padding, 16px));
-  padding: var(--toolbar-padding);
-  border-radius: var(--toolbar-radius);
-  background: var(--island-bg-color);
-  box-shadow: 0 0 0 1px var(--toolbar-line);
+.image-board-app--desktop-project.image-board-app--left-dock-open {
+  --workbench-left-inset: var(--corestudio-left-sidebar-width);
+}
+
+.image-board-app--desktop-project.image-board-app--right-dock-open {
+  --workbench-right-inset: var(--corestudio-right-sidebar-width);
+}
+
+.image-board-app--desktop-project .image-board-shell {
+  flex: 1 1 auto;
+  height: auto;
+  min-height: 0;
+}
+
+/* 桌面模式下左右侧栏贴紧统一 46px 顶栏下方全高展开。 */
+.image-board-app--desktop-project .side-dock {
+  top: var(--corestudio-topbar-height, 46px);
+}
+
+.image-board-app--desktop-project .side-dock__header {
+  height: auto;
+  min-height: 0;
+  padding: var(--side-dock-content-padding-block, 12px)
+    var(--side-dock-content-padding-inline, 16px) 0;
+  border-bottom: 0;
+}
+
+.image-board-app--desktop-project .side-dock__header .workbench-tabs {
+  width: 100%;
+}
+
+/* 隐藏 Excalidraw 左上角孤岛触发按钮，菜单入口统一由 WorkbenchTopbar 代理；保留下拉弹层从顶栏左下方弹出。 */
+.image-board-app--desktop-project .excalidraw .App-menu_top__left {
+  margin-left: 0;
 }
 
 .image-board-app--desktop-project .excalidraw .excalidraw-ui-top-left {
-  width: fit-content;
-  gap: 1px;
+  position: relative;
+  top: calc(6px - var(--editor-container-padding, 16px));
+  left: calc(12px - var(--editor-container-padding, 16px));
 }
 
-.image-board-app--desktop-project .excalidraw .excalidraw-ui-top-left :is(.project-nav-toggle, .canvas-inspector-trigger, .main-menu-trigger) {
-  display: grid;
-  place-items: center;
-  width: var(--toolbar-control);
-  height: var(--toolbar-control);
+.image-board-app--desktop-project.image-board-app--nav-collapsed
+  .excalidraw
+  .excalidraw-ui-top-left {
+  left: calc(
+    var(--corestudio-nav-toggle-left) + 36px -
+      var(--editor-container-padding, 16px)
+  );
+}
+
+.image-board-app--desktop-project
+  .excalidraw
+  .FixedSideContainer_side_top:has(.App-menu_top__left .dropdown-menu) {
+  z-index: calc(var(--side-dock-z-index) + 2);
+}
+
+.image-board-app--desktop-project
+  .excalidraw
+  .App-menu_top__left
+  .dropdown-menu {
+  z-index: calc(var(--side-dock-z-index) + 2);
+}
+
+.image-board-app--desktop-project .excalidraw .excalidraw-ui-top-left .main-menu-trigger {
+  width: 1px;
+  height: 1px;
   padding: 0;
   border: 0;
-  border-radius: var(--toolbar-button-radius);
-  background: transparent;
-  box-shadow: none;
-  color: var(--corestudio-secondary-text-color);
-  cursor: pointer;
-}
-
-.image-board-app--desktop-project .excalidraw .excalidraw-ui-top-left :is(.project-nav-toggle, .canvas-inspector-trigger, .main-menu-trigger):is(:hover, :active, [aria-expanded="true"]) {
-  background: var(--toolbar-hover);
-  color: var(--text-primary-color);
+  opacity: 0;
+  overflow: hidden;
+  pointer-events: none;
   box-shadow: none;
 }
 
-.image-board-app--desktop-project .excalidraw .excalidraw-ui-top-left :is(.project-nav-toggle, .canvas-inspector-trigger, .main-menu-trigger) svg {
-  width: var(--toolbar-icon);
-  height: var(--toolbar-icon);
-  stroke-width: 1.65;
+.image-board-app--desktop-project.image-board-app--left-dock-open
+  .App-menu_top__left {
+  visibility: visible;
+}
+
+/* 画布工具栏下沉到底部居中，随左右侧栏展开自动居中在可见画布正中央。 */
+.image-board-app--desktop-project .excalidraw .shapes-section {
+  position: fixed;
+  left: calc(
+    var(--workbench-left-inset) +
+      (100vw - var(--workbench-left-inset) - var(--workbench-right-inset)) / 2
+  );
+  bottom: 14px;
+  transform: translateX(-50%);
+  z-index: 20;
+  width: fit-content;
+  max-width: calc(
+    100vw - var(--workbench-left-inset) - var(--workbench-right-inset) - 24px
+  );
+  overflow: visible;
+  pointer-events: auto;
+  transition: left var(--side-dock-motion-duration, 180ms)
+      var(--side-dock-motion-easing, cubic-bezier(0.25, 1, 0.5, 1)),
+    bottom var(--side-dock-motion-duration, 180ms)
+      var(--side-dock-motion-easing, cubic-bezier(0.25, 1, 0.5, 1));
+}
+
+/* 双栏同开或较窄视口下，底部工具栏抬升至左下角缩放/撤销条上方，避免碰撞。 */
+.image-board-app--desktop-project.image-board-app--left-dock-open.image-board-app--right-dock-open
+  .excalidraw
+  .shapes-section {
+  bottom: 58px;
+}
+
+@media (max-width: 1120px) {
+  .image-board-app--desktop-project .excalidraw .shapes-section {
+    bottom: 58px;
+  }
+}
+
+.image-board-app--desktop-project .excalidraw .shapes-section .App-toolbar {
+  position: relative;
+  top: 0;
+  padding: var(--toolbar-padding);
+  border-radius: var(--toolbar-radius);
+  background: var(--island-bg-color);
+  box-shadow: 0 0 0 1px var(--toolbar-line),
+    0 6px 20px color-mix(in srgb, #000 10%, transparent);
+}
+
+/* 底部工具栏的操作提示上浮至工具栏正上方。 */
+.image-board-app--desktop-project .excalidraw .shapes-section .HintViewer {
+  top: auto;
+  bottom: calc(100% + 8px);
+  margin-top: 0;
 }
 
 /* 限定在原生工具按钮上，菜单和提示框继续使用各自的主题变量。 */
-.image-board-app--desktop-project .shapes-section .App-toolbar :is(.ToolIcon, .App-toolbar__extra-tools-trigger) {
+.image-board-app--desktop-project
+  .shapes-section
+  .App-toolbar
+  :is(.ToolIcon, .App-toolbar__extra-tools-trigger) {
   --lg-button-size: var(--toolbar-control);
   --default-button-size: var(--toolbar-control);
   --lg-icon-size: var(--toolbar-icon);
@@ -71,8 +172,11 @@
   --color-on-primary-container: var(--color-primary-darkest);
 }
 
-.image-board-app--desktop-project .shapes-section .App-toolbar > .Stack_horizontal {
-  gap: 1px;
+.image-board-app--desktop-project
+  .shapes-section
+  .App-toolbar
+  > .Stack_horizontal {
+  gap: 2px;
 }
 
 .image-board-app--desktop-project .shapes-section .App-toolbar__divider {
@@ -85,33 +189,17 @@
   display: none;
 }
 
-.image-board-app--desktop-project .shapes-section .App-toolbar__extra-tools-trigger {
+.image-board-app--desktop-project
+  .shapes-section
+  .App-toolbar__extra-tools-trigger {
   width: var(--toolbar-control);
   height: var(--toolbar-control);
   padding: 0;
   border-radius: var(--toolbar-button-radius);
 }
 
-.image-board-app--desktop-project .shapes-section .App-toolbar__extra-tools-trigger:not(.App-toolbar__extra-tools-trigger--selected):is(:hover, [aria-expanded="true"]) {
+.image-board-app--desktop-project
+  .shapes-section
+  .App-toolbar__extra-tools-trigger:not(.App-toolbar__extra-tools-trigger--selected):is(:hover, [aria-expanded="true"]) {
   background: var(--toolbar-hover);
-}
-
-.image-board-app--desktop-project .side-dock--right .side-dock__toggle {
-  top: var(--toolbar-top);
-  right: var(--corestudio-chrome-edge-gap, 12px);
-  width: calc(var(--toolbar-control) + 2 * var(--toolbar-padding));
-  height: calc(var(--toolbar-control) + 2 * var(--toolbar-padding));
-  border: 0;
-  border-radius: var(--toolbar-radius);
-  box-shadow: 0 0 0 1px var(--toolbar-line);
-  color: var(--corestudio-secondary-text-color);
-}
-
-.image-board-app--desktop-project .side-dock--right .side-dock__toggle:hover {
-  background: var(--toolbar-hover);
-  color: var(--text-primary-color);
-}
-
-.image-board-app--desktop-project .side-dock--right .side-dock__toggle svg {
-  stroke-width: 1.65;
 }

@@ -41,6 +41,12 @@ export const rightDockIcon = (
   </LineIcon>
 );
 
+export const menuIcon = (
+  <LineIcon size={20}>
+    <path d="M4.5 7h15M4.5 12h15M4.5 17h15" />
+  </LineIcon>
+);
+
 export const closeIcon = (
   <LineIcon size={18}>
     <path d="M7.5 7.5 16.5 16.5" />

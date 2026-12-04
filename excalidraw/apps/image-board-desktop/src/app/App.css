@@ -31,7 +31,8 @@ body {
     );
 }
 
-.image-board-app--project-open {
+.image-board-app--project-open,
+.image-board-app--home {
   background: var(--color-surface-lowest);
 }
 
@@ -72,8 +73,24 @@ html.image-board-desktop-project-renderer {
   display: grid;
   place-items: center;
   padding: 24px;
-  background: rgba(246, 246, 249, 0.84);
+  background: color-mix(in srgb, var(--color-surface-lowest) 86%, transparent);
   backdrop-filter: blur(3px);
+}
+
+.image-board-canvas__loading:not(
+    :has(.image-board-canvas__loading-card--refresh-required)
+  ) {
+  animation: image-board-loading-fade-in 0.16s ease 0.18s both;
+}
+
+@keyframes image-board-loading-fade-in {
+  from {
+    opacity: 0;
+  }
+
+  to {
+    opacity: 1;
+  }
 }
 
 .image-board-canvas__loading-card {

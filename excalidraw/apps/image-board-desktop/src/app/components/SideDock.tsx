@@ -10,6 +10,8 @@ interface SideDockProps {
   open: boolean;
   onOpenChange: (open: boolean) => void;
   hideToggle?: boolean;
+  hideHeader?: boolean;
+  hideCloseButton?: boolean;
   headerContent?: ReactNode;
   headerActions?: ReactNode;
   rootRef?: Ref<HTMLElement>;
@@ -22,6 +24,8 @@ export const SideDock = ({
   open,
   onOpenChange,
   hideToggle = false,
+  hideHeader = false,
+  hideCloseButton = false,
   headerContent,
   headerActions,
   rootRef,
@@ -52,20 +56,24 @@ export const SideDock = ({
 
       {open && (
         <div className="side-dock__panel">
-          <header className="side-dock__header">
-            {headerContent ?? <h2>{title}</h2>}
-            {headerActions ? (
-              <div className="side-dock__header-actions">{headerActions}</div>
-            ) : null}
-            <button
-              type="button"
-              className="side-dock__close"
-              aria-label={closeLabel}
-              onClick={() => onOpenChange(false)}
-            >
-              {closeIcon}
-            </button>
-          </header>
+          {!hideHeader && (
+            <header className="side-dock__header">
+              {headerContent ?? <h2>{title}</h2>}
+              {headerActions ? (
+                <div className="side-dock__header-actions">{headerActions}</div>
+              ) : null}
+              {!hideCloseButton && (
+                <button
+                  type="button"
+                  className="side-dock__close"
+                  aria-label={closeLabel}
+                  onClick={() => onOpenChange(false)}
+                >
+                  {closeIcon}
+                </button>
+              )}
+            </header>
+          )}
           <div className="side-dock__body">{children}</div>
         </div>
       )}

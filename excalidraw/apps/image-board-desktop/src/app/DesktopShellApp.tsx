@@ -138,6 +138,16 @@ export const DesktopShellApp = ({
 
   const openVisibleProject = useCallback(
     (projectPath: string) => {
+      const existingOpenProject = projectViewsState.projects.find(
+        (project) =>
+          project.projectPath === projectPath && project.status === "ready",
+      );
+      if (existingOpenProject && bridge?.activateProjectView) {
+        void runProjectViewAction(() =>
+          bridge.activateProjectView?.(projectPath),
+        );
+        return;
+      }
       if (!bridge?.openProjectView) {
         return;
       }
@@ -159,7 +169,7 @@ export const DesktopShellApp = ({
           setLoadingProject(false);
         });
     },
-    [bridge],
+    [bridge, projectViewsState.projects, runProjectViewAction],
   );
 
   useEffect(() => {
@@ -250,9 +260,7 @@ export const DesktopShellApp = ({
       setProjectError(error.message);
     });
   };
-  const navigation = navigationCollapsed ? (
-    <NavigationToggle collapsed onClick={() => setNavigationCollapsed(false)} />
-  ) : (
+  const navigation = navigationCollapsed ? null : (
     <ProjectNavigation
       onCollapse={() => setNavigationCollapsed(true)}
       onCreate={() => void runProjectAction(() => bridge.createProject())}
@@ -281,6 +289,9 @@ export const DesktopShellApp = ({
       }}
     />
   );
+  const restoreNavigationToggle = navigationCollapsed ? (
+    <NavigationToggle collapsed onClick={() => setNavigationCollapsed(false)} />
+  ) : null;
   const projectFailureContent =
     activeProject?.status === "crashed" ? (
       <div className="welcome-pane">
@@ -333,6 +344,8 @@ export const DesktopShellApp = ({
     >
       <AppProjectEntryScreen
         navigation={navigation}
+        navigationToggle={restoreNavigationToggle}
+        navigationCollapsed={navigationCollapsed}
         content={projectFailureContent}
         startupError={startupError}
         projectError={
@@ -340,6 +353,9 @@ export const DesktopShellApp = ({
         }
         loadingProject={loadingProject}
         recentProjects={recentProjects}
+        openProjectPaths={projectViewsState.projects.map(
+          (project) => project.projectPath,
+        )}
         agentActiveProjects={agentActiveProjects}
         recentProjectsLoadStatus={recentProjectsLoadStatus}
         onCreateProject={() => {

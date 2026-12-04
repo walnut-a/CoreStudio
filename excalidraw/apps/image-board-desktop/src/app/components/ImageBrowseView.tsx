@@ -53,6 +53,7 @@ interface ImageBrowseViewProps {
   statusToast?: ReactNode;
   initialScrollTop?: number;
   onScrollTopChange?: (scrollTop: number) => void;
+  embeddedInTopbar?: boolean;
 }
 
 type DetailOriginRect = Pick<DOMRect, "left" | "top" | "width" | "height">;
@@ -313,6 +314,7 @@ const ImageDetail = ({
   useLayoutEffect(() => {
     const dialog = dialogRef.current!;
     dialog.showModal();
+    dialog.focus({ preventScroll: true });
     const animationFrame = window.requestAnimationFrame(() => {
       setMotion((current) => (current === "preparing" ? "opening" : current));
     });
@@ -413,6 +415,7 @@ const ImageDetail = ({
   return (
     <dialog
       ref={dialogRef}
+      tabIndex={-1}
       className="image-browse-detail"
       style={{ overflow: "hidden" }}
       data-motion={motion}
@@ -681,6 +684,7 @@ export const ImageBrowseView = ({
   statusToast,
   initialScrollTop = 0,
   onScrollTopChange,
+  embeddedInTopbar = false,
 }: ImageBrowseViewProps) => {
   const gridRef = useRef<HTMLDivElement>(null);
   const scrollIdleTimerRef = useRef<number | undefined>(undefined);
@@ -799,14 +803,37 @@ export const ImageBrowseView = ({
       className="image-browse-view"
       onKeyDown={(event) => event.stopPropagation()}
     >
-      <header className="image-browse-navigation">
-        <DesktopButton size="small" onClick={onBackToCanvas}>
-          {browsePreviousIcon}
-          {copy.browse.backToCanvas}
-        </DesktopButton>
-        {viewport.scrollTop > 160 && (
+      {!embeddedInTopbar ? (
+        <header className="image-browse-navigation">
+          <DesktopButton size="small" onClick={onBackToCanvas}>
+            {browsePreviousIcon}
+            {copy.browse.backToCanvas}
+          </DesktopButton>
+          {viewport.scrollTop > 160 && (
+            <DesktopButton
+              size="small"
+              onClick={() => {
+                const grid = gridRef.current;
+                if (!grid) return;
+                const reduceMotion =
+                  window.matchMedia?.("(prefers-reduced-motion: reduce)")
+                    ?.matches ?? false;
+                grid.scrollTo({
+                  top: 0,
+                  behavior: reduceMotion ? "auto" : "smooth",
+                });
+              }}
+            >
+              {browseUpIcon}
+              {copy.browse.backToTop}
+            </DesktopButton>
+          )}
+        </header>
+      ) : (
+        viewport.scrollTop > 160 && (
           <DesktopButton
             size="small"
+            className="image-browse-back-to-top"
             onClick={() => {
               const grid = gridRef.current;
               if (!grid) return;
@@ -822,8 +849,8 @@ export const ImageBrowseView = ({
             {browseUpIcon}
             {copy.browse.backToTop}
           </DesktopButton>
-        )}
-      </header>
+        )
+      )}
       <div
         ref={gridRef}
         className="image-browse-grid"

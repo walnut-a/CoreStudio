@@ -165,8 +165,7 @@
   --canvas-menu-left: var(--corestudio-nav-toggle-left);
   --project-navigation-corner: var(--corestudio-nav-collapsed-content-left);
 }
-.image-board-app:has(> .project-nav-toggle--restore)::before,
-.image-board-app--nav-collapsed::before {
+.image-board-app:has(> .project-nav-toggle--restore)::before {
   content: "";
   position: fixed;
   top: 0;
@@ -175,17 +174,6 @@
   height: var(--corestudio-topbar-height);
   z-index: var(--side-dock-z-index);
   -webkit-app-region: drag;
-}
-/* 折叠时，画布胶囊紧随系统窗口按钮。 */
-.image-board-app--desktop-project .excalidraw .App-menu_top__left {
-  margin-left: calc(
-    var(--canvas-menu-left, var(--corestudio-chrome-edge-gap)) -
-      var(--editor-container-padding, 16px)
-  );
-}
-/* 导航折叠时，左栏标题栏与系统窗口按钮及展开导航按钮共用同一条顶栏。 */
-.image-board-app--nav-collapsed .side-dock--left .side-dock__header {
-  padding-left: var(--corestudio-nav-collapsed-content-left);
 }
 .image-board-app--nav-collapsed .image-browse-navigation {
   padding-left: var(--corestudio-nav-collapsed-content-left);

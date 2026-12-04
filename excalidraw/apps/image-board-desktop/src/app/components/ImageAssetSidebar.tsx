@@ -25,6 +25,7 @@ import "./ImageAssetSidebar.css";
 
 interface ImageAssetSidebarProps {
   open: boolean;
+  hideToggle?: boolean;
   contentDrawer?: {
     tab: "assets" | "generate";
     onTabChange: (tab: "assets" | "generate") => void;
@@ -75,6 +76,7 @@ const getVirtualRange = ({
 
 export const ImageAssetSidebar = ({
   open,
+  hideToggle,
   contentDrawer,
   onOpenChange,
   records,
@@ -237,9 +239,15 @@ export const ImageAssetSidebar = ({
     });
   };
 
+  const hasDrawerTabs = Boolean(contentDrawer?.generation);
+  const hideHeader = Boolean(contentDrawer) && !hasDrawerTabs && !onBrowse;
+
   return (
     <SideDock
       side={contentDrawer ? "right" : "left"}
+      hideToggle={hideToggle}
+      hideHeader={hideHeader}
+      hideCloseButton={Boolean(contentDrawer)}
       title={
         contentDrawer ? copy.workbench.assets : copy.agentUi.imageAssetsTitle
       }

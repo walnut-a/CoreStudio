@@ -6,6 +6,7 @@
 
 ## 当前规范文档
 
+- [画布上的本地 HTML 演示](2026-12-04-corestudio-local-html-presentations.md)（需求草案）涵盖批量拖入、自由摆放、按需运行与全屏演示。
 - [2026-12-02-corestudio-explanatory-diagrams-and-native-export.md](2026-12-02-corestudio-explanatory-diagrams-and-native-export.md)：非侵入式讲解图增强与原生导出规格，覆盖上游精准同步边界、`--format skeleton`、`--replace`、`read preview` 自检、现代工程风 Skill 与桌面原生图片导出。
 - [2026-09-06-corestudio-view-mode.md](2026-09-06-corestudio-view-mode.md)：客户端画布／查看切换、只读网格、大图浏览与非侵入式实现和验收记录。
 - [2026-09-05-corestudio-external-image-intake.md](2026-09-05-corestudio-external-image-intake.md)：外部新增图片自动接纳与项目维护一致性需求草案，包含根目录／可选 inbox、状态恢复、去重、软删除保护及待定产品取舍。

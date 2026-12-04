@@ -67,6 +67,9 @@ export const IPC_CHANNELS = {
   beginImageWriteback: "image-board:begin-image-writeback",
   commitImageWriteback: "image-board:commit-image-writeback",
   rollbackImageWriteback: "image-board:rollback-image-writeback",
+  setPresentationFullscreen: "image-board:set-presentation-fullscreen",
+  importHtmlPresentation: "image-board:import-html-presentation",
+  openHtmlPresentation: "image-board:open-html-presentation",
   importImages: "image-board:import-images",
   cleanProjectCache: "image-board:clean-project-cache",
   revealProjectInFinder: "image-board:reveal-project-in-finder",
@@ -553,6 +556,9 @@ export interface DesktopBridgeApi {
     projectPath: string;
     transactionId: string;
   }): Promise<ImageRecordMap>;
+  setPresentationFullscreen?(enabled: boolean): Promise<void>;
+  importHtmlPresentation?(input: { projectPath: string; name: string; bytes: Uint8Array }): Promise<string>;
+  openHtmlPresentation?(input: { projectPath: string; asset: string }): Promise<string>;
   importImages(): Promise<ImportedImagePayload[]>;
   revealProjectInFinder(projectPath: string): Promise<void>;
   getStableAgentBoardUrl?(projectPath: string): Promise<string | null>;

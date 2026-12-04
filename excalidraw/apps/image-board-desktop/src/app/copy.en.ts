@@ -15,6 +15,13 @@ const formatFileSize = (bytes: number) => {
 };
 
 export const enCopy: DesktopCopy = {
+  htmlPresentation: {
+    run: "Run",
+    opening: "Opening…",
+    stop: "Stop",
+    fullScreen: "Full screen",
+    exitFullScreen: "Exit full screen",
+  },
   imageColors: {
     palette: "Palette",
     copyColor: (hex: string) => `Copy color ${hex}`,

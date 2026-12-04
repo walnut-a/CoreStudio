@@ -26,6 +26,13 @@ const formatFileSize = (bytes: number) => {
 };
 
 const zhCnCopy = {
+  htmlPresentation: {
+    run: "运行",
+    opening: "打开中…",
+    stop: "停止",
+    fullScreen: "全屏",
+    exitFullScreen: "退出全屏",
+  },
   imageColors: {
     palette: "配色",
     copyColor: (hex: string) => `复制色值 ${hex}`,

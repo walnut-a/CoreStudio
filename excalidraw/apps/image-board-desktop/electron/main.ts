@@ -1,3 +1,10 @@
+import {
+  hasFullscreenPresentation,
+  setPresentationFullscreen,
+} from "./htmlPresentationWindow";
+import { bindPresentationKeyboard, openHtmlPresentation } from "./htmlPresentationProtocol";
+import { importHtmlPresentation } from "./project/htmlPresentations";
+import { PRESENTATION_SCHEME } from "../src/shared/htmlPresentation";
 import { registerDesktopSettingsIpc } from "./desktopSettingsIpc";
 import { matchesBridgeToken } from "./agent/bridgeToken";
 import { guardDesktopNavigation } from "./desktopNavigation";
@@ -37,6 +44,7 @@ import {
   dialog,
   ipcMain,
   nativeImage,
+  protocol,
   shell,
   webContents,
 } from "electron";
@@ -274,6 +282,10 @@ let projectRoomSenderBindings: ProjectRoomSenderBindings | null = null;
 const quitState = createQuitState();
 const agentSessionPath = desktopRuntime.sessionPath;
 const taskGrantStore = createTaskGrantStore();
+protocol.registerSchemesAsPrivileged([
+  { scheme: PRESENTATION_SCHEME, privileges: { standard: true, secure: true } },
+]);
+
 const participantIssuerToken = randomUUID();
 const localAgentSessionStore = createLocalAgentSessionStore();
 const projectRoomTicketStore = createProjectRoomTicketStore();
@@ -802,11 +814,12 @@ const getProjectRoomSenderBindings = () => {
 
 const getProjectViewBounds = (targetWindow: BrowserWindow) => {
   const { width, height } = targetWindow.getContentBounds();
+  const top = hasFullscreenPresentation(targetWindow) ? 0 : DESKTOP_TITLEBAR_HEIGHT;
   return {
     x: 0,
-    y: DESKTOP_TITLEBAR_HEIGHT,
+    y: top,
     width,
-    height: Math.max(0, height - DESKTOP_TITLEBAR_HEIGHT),
+    height: Math.max(0, height - top),
   };
 };
 
@@ -1032,16 +1045,18 @@ const configureProjectRendererPermissions = (
   const isTrustedProjectRenderer = (candidate: WebContents | null) =>
     Boolean(candidate && candidate.id === targetWebContents.id);
   targetWebContents.session.setPermissionRequestHandler(
-    (webContents, permission, callback) => {
+    (webContents, permission, callback, details) => {
       callback(
         isTrustedProjectRenderer(webContents) &&
+          details.isMainFrame &&
           isClipboardPermission(permission),
       );
     },
   );
   targetWebContents.session.setPermissionCheckHandler(
-    (webContents, permission) =>
+    (webContents, permission, _origin, details) =>
       isTrustedProjectRenderer(webContents) &&
+      details.isMainFrame &&
       isClipboardPermission(permission),
   );
 };
@@ -2977,6 +2992,48 @@ const registerIpcHandlers = () => {
     return rollbackProjectImageWriteback(input);
   });
 
+  ipcMain.handle(
+    IPC_CHANNELS.setPresentationFullscreen,
+    (event, enabled: unknown) => {
+      if (
+        !mainWindow ||
+        event.senderFrame !== event.sender.mainFrame ||
+        typeof enabled !== "boolean"
+      ) {
+        throw new Error("无效的全屏请求");
+      }
+      const project = requireProjectRendererSender(event.sender);
+      if (
+        enabled &&
+        getProjectViewRegistry().snapshot().activeProjectPath !== project.projectPath
+      ) {
+        throw new Error("仅当前项目可全屏演示");
+      }
+      setPresentationFullscreen(mainWindow, event.sender, enabled);
+      projectViewRegistry?.setBounds(getProjectViewBounds(mainWindow));
+    },
+  );
+  ipcMain.handle(IPC_CHANNELS.importHtmlPresentation, async (event, input) => {
+    if (event.senderFrame !== event.sender.mainFrame) {
+      throw new Error("仅项目窗口可导入 HTML");
+    }
+    const { projectPath } = requireProjectRendererSender(
+      event.sender,
+      input.projectPath,
+    );
+    return importHtmlPresentation(projectPath, input.name, input.bytes);
+  });
+  ipcMain.handle(IPC_CHANNELS.openHtmlPresentation, async (event, input) => {
+    if (event.senderFrame !== event.sender.mainFrame) {
+      throw new Error("仅项目窗口可运行 HTML");
+    }
+    const { projectPath } = requireProjectRendererSender(
+      event.sender,
+      input.projectPath,
+    );
+    return openHtmlPresentation(event.sender.session, projectPath, input.asset);
+  });
+
   ipcMain.handle(IPC_CHANNELS.importImages, async (event) => {
     requireProjectRendererSender(event.sender);
     return importImagesFromDisk();
@@ -3273,6 +3330,14 @@ const createProjectViewRegistryForWindow = (targetWindow: BrowserWindow) =>
       });
       guardDesktopNavigation(projectWebContents);
       configureProjectRendererPermissions(projectWebContents);
+      bindPresentationKeyboard(projectWebContents);
+      const leavePresentation = () => {
+        if (setPresentationFullscreen(targetWindow, projectWebContents, false)) {
+          projectViewRegistry?.setBounds(getProjectViewBounds(targetWindow));
+        }
+      };
+      projectWebContents.on("render-process-gone", leavePresentation);
+      projectWebContents.once("destroyed", leavePresentation);
       registerDesktopEditShortcuts(projectWebContents);
       view.setVisible(false);
       view.setBounds(getProjectViewBounds(targetWindow));
@@ -3347,6 +3412,7 @@ const createProjectViewRegistryForWindow = (targetWindow: BrowserWindow) =>
           targetWindow.contentView.addChildView(view);
         },
         detachView: () => {
+          leavePresentation();
           targetWindow.contentView.removeChildView(view);
         },
         setVisible: (visible) => {

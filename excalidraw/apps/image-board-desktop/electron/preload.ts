@@ -83,6 +83,9 @@ const desktopBridge: DesktopBridgeApi = {
     ipcRenderer.invoke(IPC_CHANNELS.commitImageWriteback, input),
   rollbackImageWriteback: (input) =>
     ipcRenderer.invoke(IPC_CHANNELS.rollbackImageWriteback, input),
+  setPresentationFullscreen: (enabled) => ipcRenderer.invoke(IPC_CHANNELS.setPresentationFullscreen, enabled),
+  importHtmlPresentation: (input) => ipcRenderer.invoke(IPC_CHANNELS.importHtmlPresentation, input),
+  openHtmlPresentation: (input) => ipcRenderer.invoke(IPC_CHANNELS.openHtmlPresentation, input),
   importImages: () => ipcRenderer.invoke(IPC_CHANNELS.importImages),
   revealProjectInFinder: (projectPath) =>
     ipcRenderer.invoke(IPC_CHANNELS.revealProjectInFinder, projectPath),

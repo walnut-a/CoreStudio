@@ -1,3 +1,9 @@
+import { HtmlPresentationCard } from "./components/HtmlPresentationCard";
+import { dropHtmlPresentations } from "./htmlPresentationDrop";
+import {
+  isHtmlFile,
+  presentationAssetFromLink,
+} from "../shared/htmlPresentation";
 import { useStableCallback } from "@excalidraw/excalidraw/hooks/useStableCallback";
 import { createImageRenditionRuntime } from "./imageRenditionScheduler";
 import { predecodeImageRenditionAssets } from "./imageRenditionPredecode";
@@ -3024,6 +3030,46 @@ const App = ({
         <div className="image-board-shell">
           <div
             ref={canvasContainerRef}
+            onDropCapture={(event) => {
+              const save = desktopBridge.importHtmlPresentation;
+              const api = excalidrawAPIRef.current;
+              if (browsing || !api || !save || !projectRoomReady) return;
+              const files = Array.from(event.dataTransfer.files);
+              const html = files.filter((file) => isHtmlFile(file.name));
+              if (!html.length) return;
+              event.preventDefault();
+              event.stopPropagation();
+              const projectPath = currentProject.projectPath;
+              void dropHtmlPresentations(
+                html,
+                event,
+                api,
+                projectPath,
+                save,
+                () =>
+                  currentProjectRef.current?.projectPath === projectPath &&
+                  excalidrawAPIRef.current === api,
+                (message) => projectNoticeRendererActions.show(message),
+              ).catch((error) =>
+                projectNoticeRendererActions.show(formatProjectSaveError(error)),
+              );
+              const other = files.filter((file) => !isHtmlFile(file.name));
+              if (other.length) {
+                const win = event.currentTarget.ownerDocument.defaultView!;
+                const transfer = new win.DataTransfer();
+                other.forEach((file) => transfer.items.add(file));
+                event.target.dispatchEvent(
+                  new win.DragEvent("drop", {
+                    bubbles: true,
+                    cancelable: true,
+                    dataTransfer: transfer,
+                    clientX: event.clientX,
+                    clientY: event.clientY,
+                    shiftKey: event.shiftKey,
+                  }),
+                );
+              }
+            }}
             className={canvasClassName}
             inert={browsing}
             aria-hidden={browsing || undefined}
@@ -3047,6 +3093,27 @@ const App = ({
             {!browsing && renderProjectStatusToast()}
             <Suspense fallback={null}>
               <LazyExcalidraw
+                onLinkOpen={(element, event) => {
+                  if (presentationAssetFromLink(element.link)) event.preventDefault();
+                }}
+                validateEmbeddable={(link) =>
+                  presentationAssetFromLink(link) ? true : undefined
+                }
+                renderEmbeddable={(element) => {
+                  const asset = presentationAssetFromLink(element.link);
+                  if (!asset) return null;
+                  const name = element.customData?.presentationName;
+                  return (
+                    <HtmlPresentationCard
+                      key={currentProject.projectPath + asset}
+                      projectPath={currentProject.projectPath}
+                      asset={asset}
+                      name={typeof name === "string" ? name : asset}
+                      fullscreenWindow={desktopBridge.setPresentationFullscreen}
+                      open={desktopBridge.openHtmlPresentation}
+                    />
+                  );
+                }}
                 interaction={!browsing}
                 langCode={locale}
                 wheelZoomSensitivity={getTrackpadZoomSensitivity(

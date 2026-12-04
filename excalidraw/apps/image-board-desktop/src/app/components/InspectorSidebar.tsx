@@ -14,7 +14,8 @@ import { SideDock } from "./SideDock";
 import "./ImageInspector.css";
 
 interface InspectorSidebarProps {
-  presentation?: { name: string; sizeLabel: string };
+  svgSource?: ReactNode;
+  presentation?: { name: string; sizeLabel: string; label: string };
   presentationControlsRef?: Ref<HTMLDivElement>;
   desktopWorkbench?: boolean;
   onReuseGeneration?: () => void;
@@ -42,6 +43,7 @@ interface InspectorSidebarProps {
 export const InspectorSidebar = ({
   desktopWorkbench,
   presentation,
+  svgSource,
   presentationControlsRef,
   onReuseGeneration,
   readOriginal,
@@ -113,10 +115,11 @@ export const InspectorSidebar = ({
               : copy.workbench.reuse}
           </DesktopButton>
         )}
+        {svgSource}
         {presentation ? (
           <section className="image-inspector__group">
             <h3 className="image-inspector__group-title">
-              {copy.workbench.presentation}
+              {presentation.label}
             </h3>
             <p className="presentation-inspector__name">{presentation.name}</p>
             <small>{presentation.sizeLabel}</small>

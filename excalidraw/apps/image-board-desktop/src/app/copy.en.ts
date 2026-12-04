@@ -16,6 +16,16 @@ const formatFileSize = (bytes: number) => {
 
 export const enCopy: DesktopCopy = {
   workbench: {
+    attachment: "Attachments",
+    fileUnavailable: "File unavailable",
+    vectorSource: "View SVG source",
+    copySource: "Copy source",
+    editMarkdown: "Edit Markdown",
+    openFile: "Open file",
+    revealFile: "Show in Finder",
+    saveNote: "Save",
+    noteConflict: "The note changed. Reopen it before merging edits.",
+    noteLength: (n: number) => n + " characters",
     imageSource: "Image source",
     allSources: "All sources",
     image: "Images",
@@ -34,7 +44,7 @@ export const enCopy: DesktopCopy = {
     retry: "Retry generation",
     arrangeTitle: "Arrange your materials",
     arrangeDescription:
-      "Drop in images and HTML presentations, or draw a diagram.",
+      "Drop in images, SVGs, Markdown notes, HTML presentations, or attachments. You can also draw a diagram on the canvas.",
     agentTitle: "Work with an agent",
     agentDescription:
       "Connect an agent to read selections and add results to this project.",

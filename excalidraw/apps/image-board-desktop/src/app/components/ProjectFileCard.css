@@ -1,0 +1,108 @@
+.project-file-card {
+  box-sizing: border-box;
+  width: 100%;
+  height: 100%;
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+  color: var(--text-primary-color);
+  background: var(--island-bg-color);
+  font-family: var(--ui-font);
+  border: 1px solid var(--default-border-color);
+  border-radius: var(--border-radius-lg);
+}
+.project-file-card header,
+.project-file-card footer,
+.project-file-card__editor > div {
+  display: flex;
+  align-items: center;
+  gap: 0.65rem;
+  padding: 0.6rem 0.8rem;
+}
+.project-file-card header {
+  border-bottom: 1px solid var(--default-border-color);
+}
+.project-file-card header span {
+  color: var(--color-primary);
+  font-size: 0.75rem;
+  font-weight: 600;
+}
+.project-file-card header strong {
+  min-width: 0;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  font-size: 0.9rem;
+}
+.project-file-card footer {
+  margin-top: auto;
+  justify-content: space-between;
+}
+.project-file-card button,
+.file-inspector button {
+  background: var(--island-bg-color);
+  color: inherit;
+  border: 1px solid var(--default-border-color);
+  border-radius: var(--border-radius-md);
+  padding: 0.25rem 0.65rem;
+  font: inherit;
+  cursor: pointer;
+}
+.project-file-card__markdown,
+.project-file-card__editor {
+  flex: 1;
+  min-height: 0;
+  overflow: auto;
+}
+.project-file-card__markdown {
+  padding: 0.7rem 1rem;
+  overflow-wrap: anywhere;
+  line-height: 1.55;
+  user-select: text;
+}
+.project-file-card__markdown > :first-child {
+  margin-top: 0;
+}
+.project-file-card__markdown h1 {
+  font-size: 1.35em;
+}
+.project-file-card__markdown h2 {
+  font-size: 1.15em;
+}
+.project-file-card__markdown pre,
+.file-inspector pre {
+  overflow: auto;
+  white-space: pre-wrap;
+  max-height: 15rem;
+}
+.project-file-card__editor {
+  display: flex;
+  flex-direction: column;
+}
+.project-file-card__editor textarea {
+  flex: 1;
+  min-height: 0;
+  resize: none;
+  border: 0;
+  padding: 0.6rem;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+}
+.project-file-card__editor > div {
+  justify-content: flex-end;
+}
+.presentation-inspector__controls code,
+.presentation-inspector__controls small {
+  width: 100%;
+  overflow-wrap: anywhere;
+}
+.file-inspector details {
+  margin: 0.5rem 0;
+}
+
+.project-file-card button,
+.project-file-card textarea,
+.project-file-card__editor {
+  pointer-events: auto;
+}

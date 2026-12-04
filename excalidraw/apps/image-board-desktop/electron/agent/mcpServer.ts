@@ -21,6 +21,7 @@ export function createAgentMcpServer(runtime: Runtime = {}) {
     args: string[],
     options: {
       sessionRef?: string;
+      markdownSource?: string;
       diagramSource?: string;
       preview?: boolean;
     } = {},
@@ -29,6 +30,7 @@ export function createAgentMcpServer(runtime: Runtime = {}) {
     if (options.sessionRef) args.push("--agent-session", options.sessionRef);
     await runCli([...args, "--json"], {
       ...runtime,
+      markdownSource: options.markdownSource,
       diagramSource: options.diagramSource,
       stdout: {
         write: (text) => {
@@ -126,6 +128,32 @@ export function createAgentMcpServer(runtime: Runtime = {}) {
     },
     ({ sessionRef }) =>
       call(["read", "image-paths", "--selection"], { sessionRef }),
+  );
+  server.registerTool(
+    "write_markdown",
+    {
+      description:
+        "Add an editable Markdown note to the claimed project. Reuse requestId for retries.",
+      inputSchema: {
+        sessionRef: session,
+        source: z.string().min(1).max(262144),
+        requestId: id,
+        dryRun: z.boolean().optional(),
+      },
+    },
+    ({ sessionRef, source, requestId, dryRun }) =>
+      call(
+        [
+          "write",
+          "markdown",
+          "--file",
+          "<mcp>",
+          "--request-id",
+          requestId,
+          ...(dryRun ? ["--dry-run"] : []),
+        ],
+        { sessionRef, markdownSource: source },
+      ),
   );
   server.registerTool(
     "write_diagram",

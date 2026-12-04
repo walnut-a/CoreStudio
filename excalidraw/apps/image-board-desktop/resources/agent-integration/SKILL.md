@@ -159,6 +159,10 @@ corestudio generate image \
 
 可见参考图是 CoreStudio 当前进程内的临时文件，退出后失效。导出失败或旧客户端不支持时，报告错误，不回退到原图。调用 CoreStudio `generate image` 时传入已读取的 `--reference-element-ids`，由服务端应用可见区域；无需再将导出文件写入项目。逐图导出保留引用顺序，但不合成多选布局、文字或批注；需要空间关系时同时读取 Board。
 
+## 写入 Markdown 评审笔记
+
+使用 `corestudio write markdown --file /absolute/path/review.md --request-id <id> --agent-session <sessionRef> --json` 将 UTF-8 文档作为可编辑卡片写入已认领的项目。MCP 使用 `write_markdown`，传入同一 sessionRef、Markdown 原文 source 和 requestId。单次写入上限 256 KiB。相同内容重试时复用 requestId。
+
 <!-- diagram-guide:start -->
 
 ## 讲解图写入与预览

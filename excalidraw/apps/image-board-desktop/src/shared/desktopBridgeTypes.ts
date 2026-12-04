@@ -69,6 +69,9 @@ export const IPC_CHANNELS = {
   rollbackImageWriteback: "image-board:rollback-image-writeback",
   setPresentationFullscreen: "image-board:set-presentation-fullscreen",
   copyDroppedImage: "image-board:copy-dropped-image",
+  importDocument: "image-board:import-document",
+  accessDocument: "image-board:access-document",
+  saveMarkdown: "image-board:save-markdown",
   listHtmlPresentations: "image-board:list-html-presentations",
   importHtmlPresentation: "image-board:import-html-presentation",
   openHtmlPresentation: "image-board:open-html-presentation",
@@ -565,6 +568,18 @@ export interface DesktopBridgeApi {
     projectPath: string,
     file: File,
   ): Promise<ImageRecordMap[string] | null>;
+  importDocument?(projectPath: string, file: File): Promise<string | null>;
+  accessDocument?(
+    projectPath: string,
+    asset: string,
+    action: "read" | "reveal" | "open",
+  ): Promise<string>;
+  saveMarkdown?(
+    projectPath: string,
+    asset: string,
+    before: string,
+    source: string,
+  ): Promise<void>;
   listHtmlPresentations?(
     projectPath: string,
   ): Promise<import("./htmlPresentation").PresentationFile[]>;

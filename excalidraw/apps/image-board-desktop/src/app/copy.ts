@@ -27,6 +27,16 @@ export const formatFileSize = (bytes: number) => {
 
 const zhCnCopy = {
   workbench: {
+    attachment: "附件",
+    fileUnavailable: "文件无法读取",
+    vectorSource: "查看 SVG 源码",
+    copySource: "复制源码",
+    editMarkdown: "编辑 Markdown",
+    openFile: "打开文件",
+    revealFile: "在 Finder 中显示",
+    saveNote: "保存",
+    noteConflict: "笔记已更新，请重新打开后合并修改。",
+    noteLength: (n: number) => n + "个字符",
     imageSource: "图片来源",
     allSources: "全部来源",
     image: "图片",
@@ -44,7 +54,8 @@ const zhCnCopy = {
     reuse: "基于此参数再生成",
     retry: "重试生成",
     arrangeTitle: "整理素材",
-    arrangeDescription: "拖入图片和 HTML 演示，或在画布上绘制流程图。",
+    arrangeDescription:
+      "拖入图片、SVG、Markdown、HTML 演示或项目附件，也可以在画布上绘制流程图。",
     agentTitle: "按需接入 Agent",
     agentDescription: "通过本地集成读取选区，把结果写回当前项目。",
   },

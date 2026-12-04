@@ -50,7 +50,7 @@ it("distinguishes same-name imports, shared card copies and files removed from t
     "photo",
   ]);
   const html = filterProjectAssets(list, "html", "Demo").filter(
-    (i) => i.kind === "html",
+    (i) => "elementIds" in i,
   );
   expect(html.map((i) => i.elementIds)).toEqual([[], ["two"], ["one", "copy"]]);
 });

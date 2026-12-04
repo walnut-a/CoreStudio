@@ -1,3 +1,9 @@
+import {
+  documentAssetFromLink,
+  markdownTitle,
+  noteLink,
+} from "../shared/projectDocumentAsset";
+import { ProjectFileCard, SvgSource } from "./components/ProjectFileCard";
 import { settingsSlidersIcon } from "./components/CoreStudioIcons";
 import { NavigationToggle } from "./components/ProjectNavigation";
 import {
@@ -6,6 +12,7 @@ import {
 } from "./components/HtmlPresentationCard";
 import { buildProjectAssetList } from "./projectAssetList";
 import { usePresentationLibrary } from "./usePresentationLibrary";
+import { routeProjectFileDrop } from "./projectFileDrop";
 import { dropHtmlPresentations } from "./htmlPresentationDrop";
 import {
   isHtmlFile,
@@ -25,7 +32,11 @@ import {
 } from "react";
 
 import type { ExcalidrawElement } from "@excalidraw/element/types";
-import { CaptureUpdateAction } from "@excalidraw/element";
+import {
+  CaptureUpdateAction,
+  newElementWith,
+  normalizeSVG,
+} from "@excalidraw/element";
 
 import type {
   AppState,
@@ -941,7 +952,7 @@ const App = ({
       presentations.selected
         ? projectAssetItems.find(
             (asset) =>
-              asset.kind === "html" &&
+              !("fileId" in asset) &&
               asset.asset === presentations.selected?.asset,
           )
         : undefined,
@@ -984,8 +995,27 @@ const App = ({
       },
     });
   const updateCurrentProject = currentProjectUpdateRendererActions.update;
+  const droppedSvgs = useRef<File[]>([]);
   const registerImage = useStableCallback(async (file: File) => {
     const project = currentProjectRef.current;
+    // Excalidraw creates a normalized File for SVG. Archive the original local bytes.
+    if (file.type === "image/svg+xml") {
+      const candidates = droppedSvgs.current.filter(
+        (candidate) => candidate.name === file.name,
+      );
+      if (candidates.length) {
+        const normalized = await file.text();
+        for (const candidate of candidates) {
+          if (normalizeSVG(await candidate.text()) === normalized) {
+            droppedSvgs.current = droppedSvgs.current.filter(
+              (other) => other !== candidate,
+            );
+            file = candidate;
+            break;
+          }
+        }
+      }
+    }
     const record =
       project &&
       (await desktopBridge.copyDroppedImage?.(project.projectPath, file));
@@ -3224,49 +3254,71 @@ const App = ({
         <div className="image-board-shell">
           <div
             ref={canvasContainerRef}
+            onDoubleClickCapture={(event) => {
+              if (
+                !isDesktopProjectRenderer ||
+                !(
+                  event.target instanceof
+                  event.currentTarget.ownerDocument.defaultView!
+                    .HTMLCanvasElement
+                )
+              )
+                return;
+              const selected =
+                excalidrawAPIRef.current?.getAppState().selectedElementIds;
+              const cards = event.currentTarget.querySelectorAll<HTMLElement>(
+                "[data-file-card-id]",
+              );
+              for (const node of cards) {
+                if (!selected?.[node.dataset.fileCardId!]) continue;
+                const r = node.getBoundingClientRect();
+                if (
+                  event.clientX < r.left ||
+                  event.clientX > r.right ||
+                  event.clientY < r.top ||
+                  event.clientY > r.bottom
+                )
+                  continue;
+                event.preventDefault();
+                event.stopPropagation();
+                const win = node.ownerDocument.defaultView!;
+                node.dispatchEvent(new win.Event("corestudio-file-activate"));
+                break;
+              }
+            }}
             onDropCapture={(event) => {
               const save = desktopBridge.importHtmlPresentation;
               const api = excalidrawAPIRef.current;
               if (browsing || !api || !save || !projectRoomReady) return;
               const files = Array.from(event.dataTransfer.files);
-              const html = files.filter((file) => isHtmlFile(file.name));
-              if (!html.length) return;
-              event.preventDefault();
-              event.stopPropagation();
+              droppedSvgs.current = files.filter((file) =>
+                /\.svg$/i.test(file.name),
+              );
               const projectPath = currentProject.projectPath;
-              void dropHtmlPresentations(
-                html,
+              routeProjectFileDrop(
                 event,
-                api,
-                projectPath,
-                save,
-                () =>
-                  currentProjectRef.current?.projectPath === projectPath &&
-                  excalidrawAPIRef.current === api,
-                (message) => projectNoticeRendererActions.show(message),
-              )
-                .then(presentations.refresh)
-                .catch((error) =>
+                async (cards, point) => {
+                  await dropHtmlPresentations(
+                    cards,
+                    point,
+                    api,
+                    projectPath,
+                    (project, file) =>
+                      isHtmlFile(file.name)
+                        ? save(project, file)
+                        : desktopBridge.importDocument!(project, file),
+                    () =>
+                      currentProjectRef.current?.projectPath === projectPath &&
+                      excalidrawAPIRef.current === api,
+                    (message) => projectNoticeRendererActions.show(message),
+                  );
+                  presentations.refresh();
+                },
+                (error) =>
                   projectNoticeRendererActions.show(
                     formatProjectSaveError(error),
                   ),
-                );
-              const other = files.filter((file) => !isHtmlFile(file.name));
-              if (other.length) {
-                const win = event.currentTarget.ownerDocument.defaultView!;
-                const transfer = new win.DataTransfer();
-                other.forEach((file) => transfer.items.add(file));
-                event.target.dispatchEvent(
-                  new win.DragEvent("drop", {
-                    bubbles: true,
-                    cancelable: true,
-                    dataTransfer: transfer,
-                    clientX: event.clientX,
-                    clientY: event.clientY,
-                    shiftKey: event.shiftKey,
-                  }),
-                );
-              }
+              );
             }}
             className={canvasClassName}
             inert={browsing}
@@ -3322,13 +3374,79 @@ const App = ({
                     : undefined
                 }
                 onLinkOpen={(element, event) => {
-                  if (presentationAssetFromLink(element.link))
+                  if (
+                    presentationAssetFromLink(element.link) ||
+                    documentAssetFromLink(element.link) ||
+                    element.link === noteLink
+                  )
                     event.preventDefault();
                 }}
                 validateEmbeddable={(link) =>
-                  presentationAssetFromLink(link) ? true : undefined
+                  presentationAssetFromLink(link) ||
+                  documentAssetFromLink(link) ||
+                  link === noteLink
+                    ? true
+                    : undefined
                 }
                 renderEmbeddable={(element) => {
+                  const doc = documentAssetFromLink(element.link);
+                  if (doc || element.link === noteLink) {
+                    const inline = doc
+                      ? undefined
+                      : String(element.customData?.markdown ?? "");
+                    const metadata = doc
+                      ? presentations.files.find((file) => file.asset === doc)
+                      : undefined;
+                    return (
+                      <ProjectFileCard
+                        key={currentProject.projectPath + element.id}
+                        id={element.id}
+                        project={currentProject.projectPath}
+                        asset={doc ?? undefined}
+                        name={
+                          doc?.split("/").pop() ?? markdownTitle(inline ?? "")
+                        }
+                        size={
+                          metadata?.size ??
+                          (typeof element.customData?.size === "number"
+                            ? element.customData.size
+                            : undefined)
+                        }
+                        inline={inline}
+                        editable={isDesktopProjectRenderer}
+                        bridge={desktopBridge}
+                        onSaveInline={(before, source) => {
+                          const api = excalidrawAPIRef.current;
+                          const elements =
+                            api?.getSceneElementsIncludingDeleted();
+                          const live = elements?.find(
+                            (el) => el.id === element.id && !el.isDeleted,
+                          );
+                          if (
+                            !api ||
+                            !elements ||
+                            !live ||
+                            live.customData?.markdown !== before
+                          )
+                            throw new Error(copy.workbench.noteConflict);
+                          api.updateScene({
+                            elements: elements.map((el) =>
+                              el === live
+                                ? newElementWith(el, {
+                                    customData: {
+                                      ...el.customData,
+                                      markdown: source,
+                                    },
+                                  })
+                                : el,
+                            ),
+                            captureUpdate: CaptureUpdateAction.IMMEDIATELY,
+                          });
+                        }}
+                        onSave={presentations.refresh}
+                      />
+                    );
+                  }
                   const asset = presentationAssetFromLink(element.link);
                   if (!asset) return null;
                   const name = element.customData?.presentationName;
@@ -3377,12 +3495,22 @@ const App = ({
                       selectedPresentation
                         ? {
                             name: selectedPresentation.title,
+                            label: selectedPresentation.sourceLabel,
                             sizeLabel: selectedPresentation.sizeLabel,
                           }
                         : undefined
                     }
                     presentationControlsRef={setInspectorHost}
                     onReuseGeneration={reuseGeneration}
+                    svgSource={
+                      selectedRecord?.mimeType === "image/svg+xml" ? (
+                        <SvgSource
+                          fileId={selectedRecord.fileId}
+                          readOriginal={readImageOriginal}
+                          copyText={clipboardTextRendererActions.copy}
+                        />
+                      ) : null
+                    }
                     readOriginal={readImageOriginal}
                     onCopyColor={(hex) => {
                       void copyImagePaletteColor(hex);
@@ -3531,7 +3659,7 @@ const App = ({
               records={projectAssetItems}
               selectedFileId={
                 presentations.selected
-                  ? "html:" + presentations.selected.asset
+                  ? selectedPresentation?.id
                   : selectedRecord?.fileId
               }
               onSelectPresentation={(item) => {

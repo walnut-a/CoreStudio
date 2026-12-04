@@ -95,6 +95,7 @@ CLI 不提供批量重排命令。用户授权整理已有图片后，Agent 先�
 - `write image <path...> --source-type generated --origin agent-board --prompt <prompt> --reference-file-ids <ids> --reference-element-ids <ids> --json`
 - `write image <path> --source-type imported --json`
 - `write prompt --text <text> --json`
+- `write markdown --file <UTF-8 .md> --request-id <id> --json` 将最多 256 KiB 的 Markdown 写成可双击编辑的项目笔记。带上已认领项目的 `--agent-session`；`--dry-run` 只检查本次写入。MCP 的 `write_markdown` 接受 `sessionRef`、`source`、`requestId` 和可选的 `dryRun`。
 - `write diagram --format mermaid --file <path> --anchor auto|selection|viewport --json`
 
 Agent 生成的图片使用 `--source-type generated --origin agent-board`；搜索或下载的外部图片使用 `--source-type imported`。生成图必须显式提供有效 `--origin`，否则 CLI 在读取本地图片前拒绝命令。

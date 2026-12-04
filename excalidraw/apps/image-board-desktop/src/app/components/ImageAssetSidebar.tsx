@@ -13,7 +13,7 @@ import {
 import {
   filterProjectAssets,
   type ProjectAssetItem,
-  type HtmlAssetListItem,
+  type FileAssetListItem,
   type AssetFilter,
 } from "../projectAssetList";
 import type { ImageAssetThumbnailStore } from "../imageAssetThumbnailStore";
@@ -32,7 +32,7 @@ interface ImageAssetSidebarProps {
   };
   onOpenChange: (open: boolean) => void;
   records: readonly ProjectAssetItem[];
-  onSelectPresentation?: (record: HtmlAssetListItem) => void;
+  onSelectPresentation?: (record: FileAssetListItem) => void;
   selectedFileId?: string | null;
   revealRequest?: { fileId: string; requestId: number } | null;
   onBrowse?: () => void;
@@ -126,6 +126,9 @@ export const ImageAssetSidebar = ({
         ["all", copy.agentUi.imageAssetFilterAll],
         ["image", copy.workbench.image],
         ["html", "HTML"],
+        ["svg", "SVG"],
+        ["markdown", "Markdown"],
+        ["attachment", copy.workbench.attachment],
       ]
     : [
         ["all", copy.agentUi.imageAssetFilterAll],
@@ -147,7 +150,7 @@ export const ImageAssetSidebar = ({
   const visibleFileIds = useMemo(
     () =>
       visibleRecords.flatMap((record) =>
-        record.kind === "image" ? [record.fileId] : [],
+        "fileId" in record ? [record.fileId] : [],
       ),
     [visibleRecords],
   );
@@ -202,8 +205,7 @@ export const ImageAssetSidebar = ({
       return;
     }
     const index = filteredRecords.findIndex(
-      (record) =>
-        record.kind === "image" && record.fileId === revealRequest.fileId,
+      (record) => "fileId" in record && record.fileId === revealRequest.fileId,
     );
     const list = listRef.current;
     if (index < 0 || !list) {
@@ -381,28 +383,36 @@ export const ImageAssetSidebar = ({
                         record.id === selectedFileId ? "true" : undefined
                       }
                       ref={
-                        record.kind === "image" &&
+                        "fileId" in record &&
                         record.fileId === revealRequest?.fileId
                           ? revealTargetRef
                           : undefined
                       }
                       disabled={
-                        record.kind === "html"
+                        !("fileId" in record)
                           ? !onSelectPresentation
                           : !onSelectRecord
                       }
                       onClick={() =>
-                        record.kind === "html"
+                        !("fileId" in record)
                           ? onSelectPresentation?.(record)
                           : onSelectRecord?.(record.fileId)
                       }
                     >
-                      {record.kind === "html" ? (
+                      {!("fileId" in record) ? (
                         <span
                           className="image-asset-sidebar__thumbnail image-asset-sidebar__html"
                           aria-hidden="true"
                         >
-                          HTML
+                          {record.kind === "markdown"
+                            ? "MD"
+                            : record.kind === "html"
+                            ? "HTML"
+                            : record.title
+                                .split(".")
+                                .pop()
+                                ?.slice(0, 5)
+                                .toUpperCase()}
                         </span>
                       ) : thumbnailDataUrls[record.fileId] ||
                         record.thumbnailDataUrl ? (

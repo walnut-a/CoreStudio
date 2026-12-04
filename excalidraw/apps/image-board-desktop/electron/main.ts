@@ -1,3 +1,10 @@
+import {
+  importDocument,
+  listDocuments,
+  readMarkdown,
+  resolveDocument,
+  saveMarkdown,
+} from "./project/documentAssets";
 import { projectNavigationBounds } from "../src/shared/projectNavigationLayout";
 import {
   hasFullscreenPresentation,
@@ -3067,12 +3074,62 @@ const registerIpcHandlers = () => {
     await publishProjectImageRecords(projectPath, imageRecords);
     return record;
   });
+  const projectForDocument = (
+    event: Electron.IpcMainInvokeEvent,
+    projectPath: string,
+  ) => {
+    if (event.senderFrame !== event.sender.mainFrame)
+      throw new Error("仅项目窗口可访问文件");
+    return requireProjectRendererSender(event.sender, projectPath).projectPath;
+  };
+  ipcMain.handle(IPC_CHANNELS.importDocument, async (event, project, source) =>
+    importDocument(
+      projectForDocument(event, project),
+      source,
+      async (name, size) => {
+        const options: Electron.MessageBoxOptions = {
+          type: "question",
+          message: "将大附件复制到项目？",
+          detail: name + " · " + Math.ceil(size / 1024 / 1024) + " MB",
+          buttons: ["取消", "复制到项目"],
+          defaultId: 0,
+          cancelId: 0,
+        };
+        const result = mainWindow
+          ? await dialog.showMessageBox(mainWindow, options)
+          : await dialog.showMessageBox(options);
+        return result.response === 1;
+      },
+    ),
+  );
+  ipcMain.handle(
+    IPC_CHANNELS.accessDocument,
+    async (event, project, asset, action) => {
+      const root = projectForDocument(event, project);
+      if (action === "read") return readMarkdown(root, asset);
+      const target = await resolveDocument(root, asset);
+      if (action === "reveal") shell.showItemInFolder(target);
+      else if (action === "open") {
+        const error = await shell.openPath(target);
+        if (error) throw new Error(error);
+      } else throw new Error("未知文件操作");
+      return "";
+    },
+  );
+  ipcMain.handle(
+    IPC_CHANNELS.saveMarkdown,
+    (event, project, asset, before, source) =>
+      saveMarkdown(projectForDocument(event, project), asset, before, source),
+  );
   ipcMain.handle(IPC_CHANNELS.listHtmlPresentations, async (event, path) => {
     if (event.senderFrame !== event.sender.mainFrame)
       throw new Error("仅项目窗口可读取素材");
-    return listHtmlPresentations(
-      requireProjectRendererSender(event.sender, path).projectPath,
-    );
+    const root = projectForDocument(event, path);
+    const [presentations, documents] = await Promise.all([
+      listHtmlPresentations(root),
+      listDocuments(root),
+    ]);
+    return [...presentations, ...documents];
   });
   ipcMain.handle(IPC_CHANNELS.importHtmlPresentation, async (event, input) => {
     if (event.senderFrame !== event.sender.mainFrame) {

@@ -3,7 +3,7 @@ import { copy, DESKTOP_LANG_CODE } from "./copy";
 import { buildImageProvenanceViewModel } from "./imageProvenance";
 
 export interface ImageAssetListItem {
-  kind: "image";
+  kind: "image" | "svg";
   createdAt: number;
   id: string;
   fileId: string;
@@ -113,7 +113,7 @@ export const buildImageAssetItems = ({
         buildImageProvenanceViewModel(record);
       const title = getImageAssetTitle(record);
       return {
-        kind: "image",
+        kind: record.mimeType === "image/svg+xml" ? "svg" : "image",
         createdAt: createdAtTime,
         id: record.fileId,
         fileId: record.fileId,

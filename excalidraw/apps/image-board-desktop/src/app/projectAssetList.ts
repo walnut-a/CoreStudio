@@ -1,3 +1,10 @@
+import {
+  documentAssetFromLink,
+  isDocumentAsset,
+  isMarkdownName,
+  markdownTitle,
+  noteLink,
+} from "../shared/projectDocumentAsset";
 import type { ExcalidrawElement } from "@excalidraw/element/types";
 import {
   presentationAssetFromLink,
@@ -15,16 +22,24 @@ export type PresentationCard = {
   name: string;
   deleted: boolean;
 };
-export type HtmlAssetListItem = Omit<
+export type FileAssetListItem = Omit<
   ImageAssetListItem,
   "kind" | "fileId" | "sourceType" | "thumbnailDataUrl"
 > & {
-  kind: "html";
+  kind: "html" | "markdown" | "attachment";
   asset: string;
   elementIds: string[];
 };
-export type ProjectAssetItem = ImageAssetListItem | HtmlAssetListItem;
-export type AssetFilter = "all" | "html" | "image" | "generated" | "imported";
+export type ProjectAssetItem = ImageAssetListItem | FileAssetListItem;
+export type AssetFilter =
+  | "markdown"
+  | "attachment"
+  | "svg"
+  | "all"
+  | "html"
+  | "image"
+  | "generated"
+  | "imported";
 
 export function collectPresentationCards(
   elements: readonly ExcalidrawElement[],
@@ -32,9 +47,17 @@ export function collectPresentationCards(
   const cards: PresentationCard[] = [];
   for (const element of elements) {
     if (element.type !== "embeddable") continue;
-    const asset = presentationAssetFromLink(element.link);
+    const note =
+      element.link === noteLink &&
+      typeof element.customData?.markdown === "string";
+    const asset = note
+      ? "notes/" + element.id
+      : documentAssetFromLink(element.link) ??
+        presentationAssetFromLink(element.link);
     if (!asset) continue;
-    const name = element.customData?.presentationName;
+    const name = note
+      ? markdownTitle(String(element.customData?.markdown))
+      : element.customData?.presentationName;
     cards.push({
       id: element.id,
       asset,
@@ -57,9 +80,9 @@ export function buildProjectAssetList(
     else byAsset.set(card.asset, [card]);
   }
   const metadata = new Map(files.map((file) => [file.asset, file]));
-  const html = Array.from(
+  const fileItems = Array.from(
     new Set([...metadata.keys(), ...byAsset.keys()]),
-  ).flatMap((asset): HtmlAssetListItem[] => {
+  ).flatMap((asset): FileAssetListItem[] => {
     const group = byAsset.get(asset) ?? [];
     const elementIds = group
       .filter((card) => !card.deleted)
@@ -70,11 +93,24 @@ export function buildProjectAssetList(
       file?.name ||
       group.find((card) => card.name)?.name ||
       asset.replace(/-[a-f0-9-]{36}\.html$/, ".html");
+    const kind = asset.startsWith("notes/")
+      ? "markdown"
+      : isDocumentAsset(asset)
+      ? isMarkdownName(asset)
+        ? "markdown"
+        : "attachment"
+      : "html";
+    const label =
+      kind === "html"
+        ? copy.workbench.presentation
+        : kind === "markdown"
+        ? "Markdown"
+        : copy.workbench.attachment;
     const sizeLabel = file ? formatFileSize(file.size) : "";
     return [
       {
-        kind: "html",
-        id: "html:" + asset,
+        kind,
+        id: kind + ":" + asset,
         asset,
         title,
         elementIds,
@@ -83,18 +119,18 @@ export function buildProjectAssetList(
           ? getImageAssetTimeLabel(new Date(file.createdAt).toISOString())
           : "",
         sizeLabel,
-        sourceLabel: copy.workbench.presentation,
+        sourceLabel: label,
         providerLabel: null,
         statusLabels: [
           elementIds.length
             ? copy.agentUi.imageAsset.onBoard
             : copy.agentUi.imageAsset.unused,
         ],
-        searchText: [title, asset, "HTML"].join(" ").toLocaleLowerCase(),
+        searchText: [title, asset, label].join(" ").toLocaleLowerCase(),
       },
     ];
   });
-  return [...images, ...html].sort(
+  return [...images, ...fileItems].sort(
     (a, b) => b.createdAt - a.createdAt || a.id.localeCompare(b.id),
   );
 }
@@ -109,7 +145,7 @@ export function filterProjectAssets(
     (item) =>
       (filter === "all" ||
         item.kind === filter ||
-        (item.kind === "image" && item.sourceType === filter)) &&
+        ("fileId" in item && item.sourceType === filter)) &&
       item.searchText.includes(query),
   );
 }

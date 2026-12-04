@@ -2,7 +2,7 @@ import { appendElementsWithSyncedIndices } from "./sceneOrder";
 import { viewportCoordsToSceneCoords } from "@excalidraw/common";
 import { CaptureUpdateAction, newEmbeddableElement } from "@excalidraw/element";
 import type { ExcalidrawImperativeAPI } from "@excalidraw/excalidraw/types";
-import type { DesktopBridgeApi } from "../shared/desktopBridgeTypes";
+import { documentLink, isDocumentAsset } from "../shared/projectDocumentAsset";
 import { PRESENTATION_LINK_PREFIX } from "../shared/htmlPresentation";
 
 export async function dropHtmlPresentations(
@@ -13,7 +13,7 @@ export async function dropHtmlPresentations(
     "getSceneElementsIncludingDeleted" | "getAppState" | "updateScene"
   >,
   projectPath: string,
-  save: NonNullable<DesktopBridgeApi["importHtmlPresentation"]>,
+  save: (project: string, file: File) => Promise<string | null>,
   isCurrent: () => boolean,
   report: (message: string) => void,
 ) {
@@ -25,6 +25,7 @@ export async function dropHtmlPresentations(
     if (!isCurrent()) return;
     try {
       const asset = await save(projectPath, file);
+      if (!asset) continue;
       const index = cards.length;
       cards.push(
         newEmbeddableElement({
@@ -34,8 +35,10 @@ export async function dropHtmlPresentations(
           width: 360,
           height: 222,
           roughness: 0,
-          link: PRESENTATION_LINK_PREFIX + encodeURIComponent(asset),
-          customData: { presentationName: file.name },
+          link: isDocumentAsset(asset)
+            ? documentLink(asset)
+            : PRESENTATION_LINK_PREFIX + encodeURIComponent(asset),
+          customData: { presentationName: file.name, size: file.size },
         }),
       );
     } catch (error) {

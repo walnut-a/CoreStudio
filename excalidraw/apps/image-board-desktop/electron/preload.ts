@@ -94,6 +94,22 @@ const desktopBridge: DesktopBridgeApi = {
         })
       : null;
   },
+  importDocument: (projectPath, file) =>
+    ipcRenderer.invoke(
+      IPC_CHANNELS.importDocument,
+      projectPath,
+      webUtils.getPathForFile(file),
+    ),
+  accessDocument: (projectPath, asset, action) =>
+    ipcRenderer.invoke(IPC_CHANNELS.accessDocument, projectPath, asset, action),
+  saveMarkdown: (projectPath, asset, before, source) =>
+    ipcRenderer.invoke(
+      IPC_CHANNELS.saveMarkdown,
+      projectPath,
+      asset,
+      before,
+      source,
+    ),
   listHtmlPresentations: (projectPath) =>
     ipcRenderer.invoke(IPC_CHANNELS.listHtmlPresentations, projectPath),
   importHtmlPresentation: (projectPath, file) =>

@@ -49,6 +49,7 @@ export interface CliRuntimeOptions {
   readFile?: (filePath: string, encoding: "utf8") => Promise<string>;
   readImageFile?: (filePath: string) => Promise<Buffer>;
   diagramSource?: string;
+  markdownSource?: string;
   readImagePayload?: (filePath: string) => Promise<ImportedImagePayload>;
   now?: () => Date;
   randomId?: () => string;
@@ -68,6 +69,7 @@ interface CliCommand {
   body?: Record<string, unknown>;
   imagePaths?: string[];
   diagramSourcePath?: string;
+  markdownSourcePath?: string;
   local?: (
     bridge: BridgeSession,
     options: CliRuntimeOptions,
@@ -209,6 +211,7 @@ Examples:
   corestudio generate image --prompt "..." --count 1 --json
   corestudio write image ./generated-a.png ./generated-b.png --source-type generated --origin agent-board --prompt "..." --json
   corestudio write image ./searched.png --source-type imported --json
+  corestudio write markdown --file ./notes.md --json
   corestudio write prompt --text "..." --request-id <unique-write-id> --json
   corestudio write diagram --format mermaid --file ./process.mmd --anchor auto --json
   corestudio edit locate --file-id <file-id> --json
@@ -685,6 +688,32 @@ const parseCommand = (
     return badRequestEnvelope("generate requires: image.");
   }
 
+  if (tool === "write" && target === "markdown") {
+    const parsed = parseArgs(argv.slice(2), {
+      valueFlags: ["--file", "--request-id"],
+      boolFlags: ["--dry-run"],
+    });
+    if (isEnvelope(parsed)) return parsed;
+    const error = expectNoPositionals("write markdown", parsed);
+    if (error) return error;
+    const file = requiredString(
+      parsed.flags["--file"],
+      "write markdown requires --file.",
+    );
+    if (typeof file !== "string") return file;
+    return {
+      route: AGENT_HTTP_ROUTES.sceneAddPrompt,
+      method: "POST",
+      markdownSourcePath: file,
+      body: {
+        format: "markdown",
+        ...(parsed.flags["--request-id"]
+          ? { requestId: parsed.flags["--request-id"] }
+          : {}),
+        ...(parsed.boolFlags.has("--dry-run") ? { dryRun: true } : {}),
+      },
+    };
+  }
   if (tool === "write" && target === "prompt") {
     const parsed = parseArgs(argv.slice(2), {
       valueFlags: ["--text", "--request-id"],
@@ -774,7 +803,9 @@ const parseCommand = (
   }
 
   if (tool === "write") {
-    return badRequestEnvelope("write requires one of: image, prompt, diagram.");
+    return badRequestEnvelope(
+      "write requires one of: image, prompt, markdown, diagram.",
+    );
   }
 
   if (tool === "edit") {
@@ -1281,43 +1312,51 @@ const prepareRequestBody = async (
     return badRequestEnvelope(preparedAddImageBodyError);
   }
 
-  if (command.diagramSourcePath) {
+  const sourcePath = command.markdownSourcePath ?? command.diagramSourcePath;
+  if (sourcePath) {
+    const type = command.markdownSourcePath ? "Markdown" : "Diagram";
     let source: string;
     try {
-      if (options.diagramSource !== undefined) source = options.diagramSource;
+      if (command.markdownSourcePath && options.markdownSource !== undefined)
+        source = options.markdownSource;
+      else if (options.diagramSource !== undefined)
+        source = options.diagramSource;
       else if (options.readFile)
-        source = await options.readFile(command.diagramSourcePath, "utf8");
+        source = await options.readFile(sourcePath, "utf8");
       else {
-        const bytes = await fsReadFile(command.diagramSourcePath);
+        const bytes = await fsReadFile(sourcePath);
         if (bytes.length > 256 * 1024)
           return badRequestEnvelope(
-            "Diagram source file exceeds the 256 KiB limit.",
+            `${type} source file exceeds the 256 KiB limit.`,
           );
         try {
           source = new TextDecoder("utf-8", { fatal: true }).decode(bytes);
         } catch {
-          return badRequestEnvelope("Diagram source must be valid UTF-8.");
+          return badRequestEnvelope(`${type} source must be valid UTF-8.`);
         }
       }
     } catch (error) {
       const cause = getErrorMessage(error);
-      return commandFailedEnvelope(`Failed to read diagram source: ${cause}`, {
-        stage: "read-diagram-source",
-        filePath: command.diagramSourcePath,
-        cause,
-      });
+      return commandFailedEnvelope(
+        `Failed to read ${type.toLowerCase()} source: ${cause}`,
+        {
+          stage: "read-" + type.toLowerCase() + "-source",
+          filePath: sourcePath,
+          cause,
+        },
+      );
     }
     if (!source.trim()) {
-      return badRequestEnvelope("Diagram source file must not be empty.");
+      return badRequestEnvelope(`${type} source file must not be empty.`);
     }
     if (Buffer.byteLength(source, "utf8") > 256 * 1024) {
       return badRequestEnvelope(
-        "Diagram source file exceeds the 256 KiB limit.",
+        `${type} source file exceeds the 256 KiB limit.`,
       );
     }
     return {
       ...(normalizedCommandBody ?? {}),
-      source,
+      ...(command.markdownSourcePath ? { text: source } : { source }),
     };
   }
 

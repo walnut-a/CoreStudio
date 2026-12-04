@@ -5,7 +5,10 @@ import {
   resolveDocument,
   saveMarkdown,
 } from "./project/documentAssets";
-import { projectNavigationBounds } from "../src/shared/projectNavigationLayout";
+import {
+  PROJECT_NAVIGATION_WIDTH,
+  projectNavigationBounds,
+} from "../src/shared/projectNavigationLayout";
 import {
   hasFullscreenPresentation,
   setPresentationFullscreen,
@@ -974,29 +977,84 @@ const agentProjectLifecycle = createAgentProjectLifecycle({
 const observeAgentProjectRoom = agentProjectLifecycle.observeRoom;
 
 let lastNavigationCollapsed = false;
+let navigationBoundsAnimationTimer: ReturnType<typeof setInterval> | null =
+  null;
+let currentAnimatedNavigationWidth: number | null = null;
+const NAVIGATION_TRANSITION_MS = 200;
+
+const cancelNavigationBoundsAnimation = () => {
+  if (navigationBoundsAnimationTimer) {
+    clearInterval(navigationBoundsAnimationTimer);
+    navigationBoundsAnimationTimer = null;
+  }
+  currentAnimatedNavigationWidth = null;
+};
+
+const animateProjectViewNavigationBounds = (
+  targetWindow: BrowserWindow,
+  collapsed: boolean,
+) => {
+  if (
+    isPackagedSmoke ||
+    !targetWindow.isVisible() ||
+    hasFullscreenPresentation(targetWindow) ||
+    !projectViewRegistry?.snapshot().activeProjectPath
+  ) {
+    cancelNavigationBoundsAnimation();
+    projectViewRegistry?.setBounds(getProjectViewBounds(targetWindow));
+    return;
+  }
+  const fromWidth =
+    currentAnimatedNavigationWidth ??
+    (lastNavigationCollapsed ? 0 : PROJECT_NAVIGATION_WIDTH);
+  const toWidth = collapsed ? 0 : PROJECT_NAVIGATION_WIDTH;
+  if (fromWidth === toWidth) {
+    cancelNavigationBoundsAnimation();
+    projectViewRegistry?.setBounds(getProjectViewBounds(targetWindow));
+    return;
+  }
+  cancelNavigationBoundsAnimation();
+  const startedAt = Date.now();
+  const applyInterpolatedBounds = (navWidth: number) => {
+    if (targetWindow.isDestroyed() || hasFullscreenPresentation(targetWindow)) {
+      cancelNavigationBoundsAnimation();
+      return;
+    }
+    const { width, height } = targetWindow.getContentBounds();
+    const clampedX = Math.max(0, Math.min(width, Math.round(navWidth)));
+    currentAnimatedNavigationWidth = clampedX;
+    projectViewRegistry?.setBounds({
+      x: clampedX,
+      y: 0,
+      width: Math.max(0, width - clampedX),
+      height: Math.max(0, height),
+    });
+  };
+  navigationBoundsAnimationTimer = setInterval(() => {
+    const progress = Math.min(
+      1,
+      (Date.now() - startedAt) / NAVIGATION_TRANSITION_MS,
+    );
+    const eased = 1 - Math.pow(1 - progress, 3);
+    if (progress >= 1) {
+      cancelNavigationBoundsAnimation();
+      if (!targetWindow.isDestroyed()) {
+        projectViewRegistry?.setBounds(getProjectViewBounds(targetWindow));
+      }
+      return;
+    }
+    applyInterpolatedBounds(fromWidth + (toWidth - fromWidth) * eased);
+  }, 16);
+};
+
 const publishCanvasInteractionSettings = (
   settings: DesktopCanvasInteractionSettings,
 ) => {
   const collapsed = settings.navigationCollapsed ?? false;
-  if (
+  const navigationChanged =
     collapsed !== lastNavigationCollapsed &&
     mainWindow &&
-    !mainWindow.isDestroyed()
-  ) {
-    projectViewRegistry?.setBounds(getProjectViewBounds(mainWindow));
-    if (mainWindow.isFocused()) {
-      const state = projectViewRegistry?.snapshot();
-      const active = state?.projects.find(
-        (project) => project.projectPath === state.activeProjectPath,
-      );
-      const target =
-        collapsed && active?.status === "ready"
-          ? webContents.fromId(active.webContentsId)
-          : mainWindow.webContents;
-      target?.focus();
-    }
-  }
-  lastNavigationCollapsed = collapsed;
+    !mainWindow.isDestroyed();
   const rendererIds = new Set<number>();
   if (mainWindow && !mainWindow.isDestroyed()) {
     rendererIds.add(mainWindow.webContents.id);
@@ -1010,6 +1068,21 @@ const publishCanvasInteractionSettings = (
       target.send(IPC_CHANNELS.canvasInteractionSettingsChanged, settings);
     }
   }
+  if (navigationChanged && mainWindow && !mainWindow.isDestroyed()) {
+    animateProjectViewNavigationBounds(mainWindow, collapsed);
+    if (mainWindow.isFocused()) {
+      const state = projectViewRegistry?.snapshot();
+      const active = state?.projects.find(
+        (project) => project.projectPath === state.activeProjectPath,
+      );
+      const target =
+        collapsed && active?.status === "ready"
+          ? webContents.fromId(active.webContentsId)
+          : mainWindow.webContents;
+      target?.focus();
+    }
+  }
+  lastNavigationCollapsed = collapsed;
 };
 
 const publishAppUpdateAvailability = (
@@ -2508,6 +2581,13 @@ const registerIpcHandlers = () => {
     );
   });
 
+  ipcMain.handle(IPC_CHANNELS.openAppSettings, (event) => {
+    requireShellOrProjectRendererSender(event.sender);
+    sendRendererMenuEvent(
+      { action: "app-settings" },
+      BrowserWindow.fromWebContents(event.sender) ?? mainWindow,
+    );
+  });
   ipcMain.handle(IPC_CHANNELS.loadProjectViewsState, async (event) => {
     requireShellSender(event.sender);
     return getProjectViewRegistry().snapshot();
@@ -3704,6 +3784,7 @@ const createWindow = async () => {
     if (!mainWindow || mainWindow.isDestroyed()) {
       return;
     }
+    cancelNavigationBoundsAnimation();
     projectViewRegistry?.setBounds(getProjectViewBounds(mainWindow));
   });
   mainWindow.on("page-title-updated", (event) => {

@@ -1342,3 +1342,10 @@ sha256: c9f4565fee75fb87de2c5672ff6efb7c5fa22585b4ffaf59ac2f145f3e4fc673
 - [工作台 PR #193](https://github.com/walnut-a/CoreStudio/pull/193) 和 [打包修复 PR #194](https://github.com/walnut-a/CoreStudio/pull/194) 已合入。签名构建来自 `0f6d144977dca464dc6483b86a6dfefed25cce54`，文件树与标签提交一致。标签对应提交 `1fadda4fa8ded3e0acae34c5b1d734cde4c807b8`。
 - Apple 公证 `e1d0a526-792d-480c-bec7-50c008fc5fe1` 已获 Accepted。App 和 DMG 已通过签名、公证票据与 Gatekeeper 校验。正式与 QA 模式启动冒烟、临时目录中的 Skill 安装与 MCP 工具发现通过。
 - [公开安装包](https://github.com/walnut-a/CoreStudio/releases/tag/v1.1.68) 与本地公证 DMG 逐字节一致，大小为 137057732 字节，SHA-256 为 `6228ad4f6f50d5862fa25773e36163210438184b5ba8d915eb55f74be789b4dd`。
+
+## 1.1.69 发布说明
+
+- 项目菜单紧邻项目名，导出和复制画布链接可从这里进入。左侧导航底部的「设置」集中管理外观、输入设备和软件更新。
+- 从素材抽屉的搜索框旁进入图片网格。点开图片可在灯箱中翻页、缩放、查看属性，或定位回画布。灯箱上方保留「返回画布」入口。
+
+适用于 Apple Silicon Mac，最低系统版本为 macOS 13。

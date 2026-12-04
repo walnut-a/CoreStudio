@@ -98,8 +98,8 @@ html.image-board-desktop-project-renderer {
   align-items: center;
   gap: 12px;
   padding: 14px 18px;
-  border: 1px solid var(--default-border-color);
-  border-radius: 16px;
+  border: 1px solid var(--corestudio-chrome-border);
+  border-radius: 12px;
   background: var(--island-bg-color);
   box-shadow: var(--shadow-island);
   color: var(--text-primary-color);

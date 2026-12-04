@@ -1,7 +1,12 @@
 import type { ReactNode, Ref } from "react";
 
 import { copy } from "../copy";
-import { menuIcon, rightDockIcon, settingsSlidersIcon } from "./CoreStudioIcons";
+import {
+  browsePreviousIcon,
+  menuIcon,
+  rightDockIcon,
+  settingsSlidersIcon,
+} from "./CoreStudioIcons";
 
 import "./WorkbenchTopbar.css";
 
@@ -9,13 +14,13 @@ interface WorkbenchTopbarProps {
   projectName: string;
   navigationToggle?: ReactNode;
   browsing: boolean;
-  canBrowse: boolean;
-  onModeChange: (browsing: boolean) => void;
+  onBackToCanvas: () => void;
   inspectorOpen: boolean;
   onToggleInspector: () => void;
   contentOpen: boolean;
   onToggleContent: () => void;
   onOpenMenu: () => void;
+  menuButtonRef?: Ref<HTMLButtonElement>;
   contentButtonRef?: Ref<HTMLButtonElement>;
 }
 
@@ -23,29 +28,35 @@ export const WorkbenchTopbar = ({
   projectName,
   navigationToggle,
   browsing,
-  canBrowse,
-  onModeChange,
+  onBackToCanvas,
   inspectorOpen,
   onToggleInspector,
   contentOpen,
   onToggleContent,
   onOpenMenu,
+  menuButtonRef,
   contentButtonRef,
 }: WorkbenchTopbarProps) => (
   <header className="workbench-topbar">
     <div className="workbench-topbar__left">
       {navigationToggle}
-      {!browsing && (
+      {browsing ? (
         <>
           <button
             type="button"
-            className="workbench-topbar__icon-button"
-            title={copy.workbench.menu}
-            aria-label={copy.workbench.menu}
-            onClick={onOpenMenu}
+            className="workbench-topbar__back-button"
+            onClick={onBackToCanvas}
           >
-            {menuIcon}
+            {browsePreviousIcon}
+            <span>{copy.browse.backToCanvas}</span>
           </button>
+          <span className="workbench-topbar__divider" aria-hidden="true" />
+          <span className="workbench-topbar__title" title={projectName}>
+            {projectName}
+          </span>
+        </>
+      ) : (
+        <>
           <button
             type="button"
             className="workbench-topbar__icon-button canvas-inspector-trigger"
@@ -57,37 +68,22 @@ export const WorkbenchTopbar = ({
           >
             {settingsSlidersIcon}
           </button>
+          <span className="workbench-topbar__title" title={projectName}>
+            {projectName}
+          </span>
+          <button
+            ref={menuButtonRef}
+            type="button"
+            className="workbench-topbar__icon-button workbench-topbar__menu-trigger"
+            data-prevent-outside-click="true"
+            title={copy.workbench.menu}
+            aria-label={copy.workbench.menu}
+            onClick={onOpenMenu}
+          >
+            {menuIcon}
+          </button>
         </>
       )}
-      <span className="workbench-topbar__title" title={projectName}>
-        {projectName}
-      </span>
-    </div>
-
-    <div className="workbench-topbar__center">
-      <div
-        className="workbench-topbar__mode-tabs"
-        role="tablist"
-        aria-label={copy.workbench.viewMode}
-      >
-        <button
-          type="button"
-          role="tab"
-          aria-selected={!browsing}
-          onClick={() => onModeChange(false)}
-        >
-          {copy.workbench.canvas}
-        </button>
-        <button
-          type="button"
-          role="tab"
-          aria-selected={browsing}
-          disabled={!canBrowse}
-          onClick={() => onModeChange(true)}
-        >
-          {copy.workbench.grid}
-        </button>
-      </div>
     </div>
 
     <div className="workbench-topbar__right">

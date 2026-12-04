@@ -18,6 +18,17 @@
   margin-bottom: var(--ui-space-sm);
 }
 
+.project-asset-search-row {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.project-asset-search {
+  flex: 1 1 auto;
+  min-width: 0;
+}
+
 .image-asset-sidebar__search {
   box-sizing: border-box;
   width: 100%;
@@ -112,7 +123,7 @@
 }
 
 .image-asset-sidebar__item:hover {
-  background: var(--color-surface-mid);
+  background: color-mix(in srgb, var(--text-primary-color) 4.5%, transparent);
 }
 .image-asset-sidebar__item--selected,
 .image-asset-sidebar__item--selected:hover {
@@ -134,7 +145,7 @@
   display: block;
   width: var(--ui-thumbnail-size-sm);
   height: var(--ui-thumbnail-size-sm);
-  border: 1px solid var(--default-border-color);
+  border: 1px solid var(--corestudio-chrome-border);
   border-radius: var(--border-radius-md);
   background: var(--color-surface-low);
   object-fit: cover;
@@ -211,18 +222,24 @@
   display: inline-flex;
   align-items: center;
   justify-content: center;
+  flex: none;
   width: var(--ui-control-size-md);
   height: var(--ui-control-size-md);
   padding: 0;
-  border: 0;
+  border: 1px solid transparent;
   border-radius: var(--border-radius-md);
-  background: transparent;
+  background: color-mix(in srgb, var(--text-primary-color) 5%, transparent);
   color: var(--corestudio-secondary-text-color, var(--color-gray-70));
   cursor: pointer;
+  transition: background-color 0.14s ease, color 0.14s ease;
 }
 .image-asset-sidebar__browse:hover {
-  background: var(--button-hover-bg);
+  background: color-mix(in srgb, var(--text-primary-color) 9%, transparent);
   color: var(--text-primary-color);
+}
+.image-asset-sidebar__browse svg {
+  width: 16px;
+  height: 16px;
 }
 .image-asset-sidebar__browse:focus-visible {
   outline: 2px solid var(--color-primary);

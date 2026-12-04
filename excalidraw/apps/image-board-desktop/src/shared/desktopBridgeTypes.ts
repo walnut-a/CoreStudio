@@ -104,6 +104,7 @@ export const IPC_CHANNELS = {
   saveLocalePreference: "image-board:save-locale-preference",
   loadCanvasInteractionSettings: "image-board:load-canvas-interaction-settings",
   saveNavigationCollapsed: "image-board:save-navigation-collapsed",
+  openAppSettings: "image-board:open-app-settings",
   saveTrackpadZoomSpeed: "image-board:save-trackpad-zoom-speed",
   saveCanvasPreferences: "image-board:save-canvas-preferences",
   canvasInteractionSettingsChanged:
@@ -637,11 +638,12 @@ export interface DesktopBridgeApi {
   ): Promise<DesktopLocaleSettings>;
   loadCanvasInteractionSettings?(): Promise<DesktopCanvasInteractionSettings>;
   saveCanvasPreferences?(
-    preferences: DesktopCanvasPreferences,
+    preferences: Partial<DesktopCanvasPreferences>,
   ): Promise<DesktopCanvasInteractionSettings>;
   saveNavigationCollapsed?(
     collapsed: boolean,
   ): Promise<DesktopCanvasInteractionSettings>;
+  openAppSettings?(): Promise<void>;
   saveTrackpadZoomSpeed?(
     speed: TrackpadZoomSpeed,
   ): Promise<DesktopCanvasInteractionSettings>;

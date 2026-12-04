@@ -241,7 +241,7 @@ export const ImageAssetSidebar = ({
   };
 
   const hasDrawerTabs = Boolean(contentDrawer?.generation);
-  const hideHeader = Boolean(contentDrawer) && !hasDrawerTabs && !onBrowse;
+  const hideHeader = Boolean(contentDrawer) && !hasDrawerTabs;
 
   return (
     <SideDock
@@ -287,34 +287,34 @@ export const ImageAssetSidebar = ({
       open={open}
       onOpenChange={onOpenChange}
       rootRef={rootRef}
-      headerActions={
-        onBrowse && !showingGeneration ? (
-          <button
-            type="button"
-            className="image-asset-sidebar__browse"
-            aria-label={copy.browse.openGrid}
-            title={copy.browse.openGrid}
-            onClick={onBrowse}
-          >
-            {gridViewIcon}
-          </button>
-        ) : undefined
-      }
     >
       {showingGeneration ? (
         contentDrawer?.generation
       ) : (
         <div className="image-asset-sidebar">
           <div className="image-asset-sidebar__controls">
-            <div className="project-asset-search">
-              <input
-                type="search"
-                className="image-asset-sidebar__search"
-                aria-label={searchLabel}
-                placeholder={searchLabel}
-                value={searchQuery}
-                onChange={(event) => setSearchQuery(event.target.value)}
-              />
+            <div className="project-asset-search-row">
+              <div className="project-asset-search">
+                <input
+                  type="search"
+                  className="image-asset-sidebar__search"
+                  aria-label={searchLabel}
+                  placeholder={searchLabel}
+                  value={searchQuery}
+                  onChange={(event) => setSearchQuery(event.target.value)}
+                />
+              </div>
+              {onBrowse ? (
+                <button
+                  type="button"
+                  className="image-asset-sidebar__browse"
+                  aria-label={copy.browse.openGrid}
+                  title={copy.browse.openGrid}
+                  onClick={onBrowse}
+                >
+                  {gridViewIcon}
+                </button>
+              ) : null}
             </div>
             {contentDrawer ? (
               <>

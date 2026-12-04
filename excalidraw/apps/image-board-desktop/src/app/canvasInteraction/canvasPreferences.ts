@@ -20,6 +20,9 @@ const pickPreferences = (
   fontTopPicks: state.fontTopPicks,
   colorTopPicks: state.colorTopPicks,
   inputDevice: state.inputDevice,
+  ...(state.theme === "light" || state.theme === "dark"
+    ? { theme: state.theme }
+    : {}),
 });
 
 /** Project renderers use ephemeral browser partitions. Save personal preferences
@@ -44,13 +47,26 @@ export const bindCanvasPreferences = (
     if (!preferences) {
       return;
     }
-    const normalized = pickPreferences(restoreAppState(preferences, null));
+    const currentTheme = api.getAppState().theme;
+    const restored = restoreAppState(preferences, null);
+    const normalized = pickPreferences({
+      ...restored,
+      theme:
+        preferences.theme === "light" || preferences.theme === "dark"
+          ? preferences.theme
+          : currentTheme,
+    });
     const serialized = JSON.stringify(normalized);
     lastSerialized = serialized;
     if (serialized !== JSON.stringify(pickPreferences(api.getAppState()))) {
       pendingRestore = serialized;
       api.updateScene({
-        appState: normalized,
+        appState: {
+          fontTopPicks: normalized.fontTopPicks,
+          colorTopPicks: normalized.colorTopPicks,
+          inputDevice: normalized.inputDevice,
+          theme: normalized.theme ?? currentTheme,
+        },
         captureUpdate: CaptureUpdateAction.NEVER,
       });
     }
@@ -85,7 +101,8 @@ export const bindCanvasPreferences = (
       !pendingRestore &&
       state.fontTopPicks === lastState.fontTopPicks &&
       state.colorTopPicks === lastState.colorTopPicks &&
-      state.inputDevice === lastState.inputDevice
+      state.inputDevice === lastState.inputDevice &&
+      state.theme === lastState.theme
     ) {
       return;
     }

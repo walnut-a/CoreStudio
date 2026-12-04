@@ -9,6 +9,8 @@ import type { RecentProjectsLoadStatus } from "../desktopStartupState";
 import { DesktopButton } from "./DesktopButton";
 import {
   LineIcon,
+  plusIcon,
+  projectBoardIcon,
   projectFolderIcon,
   trashProjectIcon,
 } from "./CoreStudioIcons";
@@ -211,10 +213,7 @@ export const WelcomePane = ({
             <div className="welcome-hero__heading">
               {!projectSelectionMode ? (
                 <span className="welcome-hero__brand-mark" aria-hidden="true">
-                  <LineIcon size={18}>
-                    <rect x="3.5" y="4" width="17" height="16" rx="3.5" />
-                    <path d="M7.5 8.5h4.5v7H7.5zM15 8.5h2M15 11.5h2" />
-                  </LineIcon>
+                  {projectBoardIcon()}
                 </span>
               ) : null}
               <h1 id="welcome-title" className="welcome-hero__title">
@@ -240,9 +239,7 @@ export const WelcomePane = ({
                     className="welcome-quick-card__icon welcome-quick-card__icon--primary"
                     aria-hidden="true"
                   >
-                    <LineIcon size={18}>
-                      <path d="M12 5.5v13M5.5 12h13" />
-                    </LineIcon>
+                    {plusIcon}
                   </span>
                   <span className="welcome-quick-card__copy">
                     <strong>{copy.welcome.newProject}</strong>

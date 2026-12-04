@@ -14,7 +14,7 @@
   display: grid;
   gap: 6px;
   padding: 14px 16px;
-  border: 1px solid var(--default-border-color);
+  border: 1px solid var(--corestudio-chrome-border);
   border-radius: 16px;
   background: var(--color-surface-mid);
 }
@@ -51,7 +51,7 @@
 .debug-error-dialog__pre {
   margin: 0;
   padding: 14px 16px;
-  border: 1px solid var(--default-border-color);
+  border: 1px solid var(--corestudio-chrome-border);
   border-radius: 16px;
   background: var(--color-surface-mid);
   color: var(--text-primary-color);

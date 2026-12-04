@@ -63,16 +63,9 @@
 
 .image-board-app--desktop-project .excalidraw .excalidraw-ui-top-left {
   position: relative;
-  top: calc(6px - var(--editor-container-padding, 16px));
-  left: calc(12px - var(--editor-container-padding, 16px));
-}
-
-.image-board-app--desktop-project.image-board-app--nav-collapsed
-  .excalidraw
-  .excalidraw-ui-top-left {
+  top: calc(-4px - var(--editor-container-padding, 16px));
   left: calc(
-    var(--corestudio-nav-toggle-left) + 36px -
-      var(--editor-container-padding, 16px)
+    var(--workbench-menu-left, 12px) - var(--editor-container-padding, 16px)
   );
 }
 
@@ -202,4 +195,79 @@
   .shapes-section
   .App-toolbar__extra-tools-trigger:not(.App-toolbar__extra-tools-trigger--selected):is(:hover, [aria-expanded="true"]) {
   background: var(--toolbar-hover);
+}
+
+/* 统一画布底栏（左下角缩放/小地图、撤销/重做、右下角帮助）与底部浮岛工具栏的表面语言。 */
+.image-board-app--desktop-project
+  .excalidraw
+  :is(.zoom-actions, .undo-redo-buttons, .help-icon) {
+  --button-hover-bg: var(--toolbar-hover);
+  --button-active-bg: color-mix(
+    in srgb,
+    var(--text-primary-color) 10%,
+    var(--island-bg-color)
+  );
+  --icon-fill-color: var(--corestudio-secondary-text-color);
+  background-color: var(--island-bg-color);
+  border: 0;
+  border-radius: 9px;
+  box-shadow: 0 0 0 1px var(--toolbar-line),
+    0 4px 14px color-mix(in srgb, #000 8%, transparent);
+}
+
+.image-board-app--desktop-project
+  .excalidraw
+  :is(.zoom-actions, .undo-redo-buttons) {
+  overflow: hidden;
+}
+
+.image-board-app--desktop-project
+  .excalidraw
+  :is(.zoom-actions, .undo-redo-buttons)
+  button,
+.image-board-app--desktop-project .excalidraw .help-icon {
+  background-color: transparent;
+  border: 0;
+  color: var(--corestudio-secondary-text-color);
+  transition: background-color 0.14s ease, color 0.14s ease;
+}
+
+.image-board-app--desktop-project
+  .excalidraw
+  .zoom-actions
+  :is(.zoom-menu-trigger, .reset-zoom-button) {
+  color: var(--text-primary-color);
+  font-size: var(--ui-text-size-sm);
+  font-weight: var(--font-weight-medium);
+  font-variant-numeric: tabular-nums;
+}
+
+.image-board-app--desktop-project
+  .excalidraw
+  .zoom-actions
+  > :not(:first-child)
+  :is(.minimap-toggle-button, .zoom-button),
+.image-board-app--desktop-project
+  .excalidraw
+  .undo-redo-buttons
+  > :not(:first-child)
+  button {
+  border-left: 1px solid var(--toolbar-line);
+}
+
+.image-board-app--desktop-project
+  .excalidraw
+  :is(.zoom-actions, .undo-redo-buttons)
+  button:hover:not(:disabled),
+.image-board-app--desktop-project .excalidraw .help-icon:hover {
+  background-color: var(--toolbar-hover);
+  color: var(--text-primary-color);
+}
+
+.image-board-app--desktop-project
+  .excalidraw
+  .zoom-actions
+  .minimap-toggle-button[aria-pressed="true"] {
+  background-color: var(--toolbar-selection);
+  color: var(--color-primary);
 }

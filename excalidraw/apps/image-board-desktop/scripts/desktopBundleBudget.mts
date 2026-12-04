@@ -18,6 +18,7 @@ export const DESKTOP_RENDERER_BUDGETS: Record<string, number> = {
   App: 760_000,
   // 82d5847 引入便签与新版渲染/导出，当前实测 627,126 bytes。
   "excalidraw-core": 635_000,
+  "excalidraw-icons": 115_000,
   "codemirror.chunk": 320_000,
   "vendor-ui": 225_000,
   "vendor-react": 205_000,

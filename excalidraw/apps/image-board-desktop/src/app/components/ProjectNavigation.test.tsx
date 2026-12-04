@@ -7,7 +7,8 @@ it("keeps home, project selection, closing and vertical reordering accessible", 
     close = vi.fn(),
     reorder = vi.fn(),
     home = vi.fn(),
-    collapse = vi.fn();
+    collapse = vi.fn(),
+    openSettings = vi.fn();
   const view = render(
     <ProjectNavigation
       tabs={[
@@ -22,6 +23,7 @@ it("keeps home, project selection, closing and vertical reordering accessible", 
       onActivateProject={activate}
       onCloseProject={close}
       onReorderProjects={reorder}
+      onOpenSettings={openSettings}
     />,
   );
   expect(view.getByRole("tablist")).toHaveAttribute(
@@ -38,6 +40,8 @@ it("keeps home, project selection, closing and vertical reordering accessible", 
   expect(close).toHaveBeenCalledWith("/second");
   fireEvent.click(view.getByRole("button", { name: "项目首页" }));
   fireEvent.click(view.getByRole("button", { name: "收起项目导航" }));
+  fireEvent.click(view.getByRole("button", { name: "设置" }));
   expect(home).toHaveBeenCalledOnce();
   expect(collapse).toHaveBeenCalledOnce();
+  expect(openSettings).toHaveBeenCalledOnce();
 });

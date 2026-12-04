@@ -9,13 +9,20 @@ import {
 
 import {
   DEFAULT_TRACKPAD_ZOOM_SPEED,
+  normalizeCanvasPreferences,
+  type DesktopCanvasInputDevice,
   type DesktopCanvasInteractionSettings,
+  type DesktopCanvasTheme,
   type TrackpadZoomSpeed,
 } from "../../shared/canvasInteractionSettings";
 
 interface CanvasInteractionSettingsContextValue
   extends DesktopCanvasInteractionSettings {
+  inputDevice: DesktopCanvasInputDevice;
+  appTheme?: DesktopCanvasTheme;
   setTrackpadZoomSpeed: (speed: TrackpadZoomSpeed) => Promise<void>;
+  setInputDevice: (device: DesktopCanvasInputDevice) => Promise<void>;
+  setAppTheme: (theme: DesktopCanvasTheme) => Promise<void>;
 }
 
 const CanvasInteractionSettingsContext =
@@ -36,10 +43,12 @@ export const CanvasInteractionSettingsProvider = ({
 
   useEffect(() => {
     let active = true;
+    let receivedChange = false;
     const unsubscribe =
       window.imageBoardDesktop?.onCanvasInteractionSettingsChanged?.(
         (nextSettings) => {
           if (active) {
+            receivedChange = true;
             setSettings(nextSettings);
           }
         },
@@ -47,7 +56,7 @@ export const CanvasInteractionSettingsProvider = ({
     void window.imageBoardDesktop
       ?.loadCanvasInteractionSettings?.()
       .then((loadedSettings) => {
-        if (active) {
+        if (active && !receivedChange) {
           setSettings(loadedSettings);
         }
       });
@@ -57,22 +66,48 @@ export const CanvasInteractionSettingsProvider = ({
     };
   }, []);
 
-  const value = useMemo<CanvasInteractionSettingsContextValue>(
-    () => ({
+  const value = useMemo<CanvasInteractionSettingsContextValue>(() => {
+    const savePreferencesPatch = async (
+      patch: Partial<{
+        inputDevice: DesktopCanvasInputDevice;
+        theme: DesktopCanvasTheme;
+      }>,
+    ) => {
+      if (window.imageBoardDesktop?.saveCanvasPreferences) {
+        const saved = await window.imageBoardDesktop.saveCanvasPreferences(
+          patch,
+        );
+        setSettings(saved);
+      } else {
+        setSettings((current) => ({
+          ...current,
+          canvasPreferences: normalizeCanvasPreferences({
+            ...current.canvasPreferences,
+            ...patch,
+          }),
+        }));
+      }
+    };
+
+    return {
       ...settings,
+      inputDevice: settings.canvasPreferences?.inputDevice ?? "auto",
+      appTheme: settings.canvasPreferences?.theme,
       setTrackpadZoomSpeed: async (speed) => {
         const savedSettings =
           await window.imageBoardDesktop?.saveTrackpadZoomSpeed?.(speed);
         setSettings(
           savedSettings ?? {
+            ...settings,
             schemaVersion: 1,
             trackpadZoomSpeed: speed,
           },
         );
       },
-    }),
-    [settings],
-  );
+      setInputDevice: (inputDevice) => savePreferencesPatch({ inputDevice }),
+      setAppTheme: (theme) => savePreferencesPatch({ theme }),
+    };
+  }, [settings]);
 
   return (
     <CanvasInteractionSettingsContext.Provider value={value}>

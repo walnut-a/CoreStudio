@@ -13,6 +13,11 @@ export const getDesktopManualChunk = (id: string) => {
     return `locales/${normalizedId.substring(index + 8)}`;
   }
 
+  // Keep the shared canvas icon set independent of which icons the desktop menu uses.
+  if (normalizedId.endsWith("/packages/excalidraw/components/icons.tsx")) {
+    return "excalidraw-icons";
+  }
+
   if (normalizedId.includes("@excalidraw/mermaid-to-excalidraw")) {
     return "mermaid-to-excalidraw";
   }

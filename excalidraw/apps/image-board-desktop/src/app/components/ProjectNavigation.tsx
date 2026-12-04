@@ -6,8 +6,11 @@ import { copy } from "../copy";
 import {
   closeIcon,
   homeIcon,
+  leftSidebarIcon,
+  plusIcon,
+  projectBoardIcon,
   projectFolderIcon,
-  LineIcon,
+  settingsGearIcon,
 } from "./CoreStudioIcons";
 
 import "./ProjectNavigation.css";
@@ -18,6 +21,7 @@ export interface DesktopProjectTabItem {
 }
 
 interface ProjectNavigationProps {
+  collapsed?: boolean;
   tabs: DesktopProjectTabItem[];
   onCollapse: () => void;
   onCreate: () => void;
@@ -28,6 +32,8 @@ interface ProjectNavigationProps {
   onActivateProject: (projectPath: string) => void;
   onCloseProject: (projectPath: string) => void;
   onReorderProjects?: (projectPaths: string[]) => void;
+  onOpenSettings?: () => void;
+  updateAvailable?: boolean;
 }
 
 type ProjectTabDropPosition = "before" | "after";
@@ -54,6 +60,7 @@ const buildReorderedProjectPaths = (
 };
 
 export const ProjectNavigation = ({
+  collapsed = false,
   tabs,
   onCollapse,
   onCreate,
@@ -64,6 +71,8 @@ export const ProjectNavigation = ({
   onActivateProject,
   onCloseProject,
   onReorderProjects,
+  onOpenSettings,
+  updateAvailable = false,
 }: ProjectNavigationProps) => {
   const [draggingProjectPath, setDraggingProjectPath] = useState<string | null>(
     null,
@@ -157,9 +166,16 @@ export const ProjectNavigation = ({
 
   return (
     <nav
-      className="project-nav"
+      className={[
+        "project-nav",
+        collapsed ? "project-nav--collapsed" : "",
+      ]
+        .filter(Boolean)
+        .join(" ")}
       data-theme={theme}
       aria-label={copy.projectNavigation.label}
+      aria-hidden={collapsed || undefined}
+      inert={collapsed || undefined}
     >
       <div className="project-nav__cap">
         <NavigationToggle collapsed={false} onClick={onCollapse} />
@@ -174,9 +190,7 @@ export const ProjectNavigation = ({
           {copy.projectNavigation.home}
         </button>
         <button type="button" onClick={onCreate}>
-          <LineIcon>
-            <path d="M12 5v14M5 12h14" />
-          </LineIcon>
+          {plusIcon}
           {copy.menu.newProject}
         </button>
         <button type="button" onClick={onOpen}>
@@ -233,10 +247,7 @@ export const ProjectNavigation = ({
                 onDragEnd={finishDragging}
                 onKeyDown={(event) => reorderByKeyboard(event, tab.projectPath)}
               >
-                <LineIcon className="project-nav__board-icon">
-                  <rect x="3.5" y="4" width="17" height="16" rx="3" />
-                  <path d="M7.5 8h4v7h-4zM15 8h2M15 11h2" />
-                </LineIcon>
+                {projectBoardIcon("project-nav__board-icon")}
                 <span className="project-nav__label">{tab.name}</span>
               </button>
               <button
@@ -255,6 +266,29 @@ export const ProjectNavigation = ({
           );
         })}
       </div>
+      {onOpenSettings && (
+        <div className="project-nav__footer">
+          <button
+            type="button"
+            className="project-nav__settings"
+            onClick={onOpenSettings}
+            aria-label={
+              updateAvailable
+                ? `${copy.projectNavigation.settings}，${copy.applicationSettings.aboutPage.update.indicator}`
+                : copy.projectNavigation.settings
+            }
+          >
+            {settingsGearIcon}
+            <span>{copy.projectNavigation.settings}</span>
+            {updateAvailable ? (
+              <span
+                className="project-nav__update-indicator"
+                aria-hidden="true"
+              />
+            ) : null}
+          </button>
+        </div>
+      )}
     </nav>
   );
 };
@@ -282,11 +316,7 @@ export function NavigationToggle({
       aria-expanded={!collapsed}
       onClick={onClick}
     >
-      <LineIcon>
-        <rect x="3.5" y="4.5" width="17" height="15" rx="2" />
-        <path d="M9 5v14" />
-        <path d="M5 6h3v12H5z" fill="currentColor" opacity=".22" stroke="none" />
-      </LineIcon>
+      {leftSidebarIcon}
     </button>
   );
 }

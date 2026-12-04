@@ -265,6 +265,8 @@ import type {
 } from "../shared/desktopLocale";
 import {
   getTrackpadZoomSensitivity,
+  type DesktopCanvasInputDevice,
+  type DesktopCanvasTheme,
   type TrackpadZoomSpeed,
 } from "../shared/canvasInteractionSettings";
 import type { GenerationReferencePayload } from "../shared/providerTypes";
@@ -360,6 +362,12 @@ interface AppProps {
   onTrackpadZoomSpeedChange?: (
     speed: TrackpadZoomSpeed,
   ) => void | Promise<void>;
+  inputDevice?: DesktopCanvasInputDevice;
+  onInputDeviceChange?: (
+    device: DesktopCanvasInputDevice,
+  ) => void | Promise<void>;
+  appTheme?: DesktopCanvasTheme;
+  onAppThemeChange?: (theme: DesktopCanvasTheme) => void | Promise<void>;
 }
 
 const App = ({
@@ -370,6 +378,10 @@ const App = ({
   onLocalePreferenceChange = () => undefined,
   trackpadZoomSpeed = "standard",
   onTrackpadZoomSpeedChange = () => undefined,
+  inputDevice = "auto",
+  onInputDeviceChange = () => undefined,
+  appTheme,
+  onAppThemeChange = () => undefined,
 }: AppProps) => {
   const {
     isAgentBrowserRoute,
@@ -423,6 +435,7 @@ const App = ({
   const canvasContainerRef = useRef<HTMLDivElement | null>(null);
   const imageAssetDockRef = useRef<HTMLElement | null>(null);
   const workbenchContentTriggerRef = useRef<HTMLButtonElement | null>(null);
+  const workbenchMenuTriggerRef = useRef<HTMLButtonElement | null>(null);
   const inspectorDockRef = useRef<HTMLElement | null>(null);
   const appRootRef = useRef<HTMLDivElement | null>(null);
   const canvasPreferencesCleanupRef = useRef<(() => void) | null>(null);
@@ -2780,6 +2793,19 @@ const App = ({
             onPreferenceChange={(preference) => {
               void onLocalePreferenceChange(preference);
             }}
+            theme={
+              appTheme ??
+              (excalidrawAPIRef.current?.getAppState().theme === "dark"
+                ? "dark"
+                : "light")
+            }
+            onThemeChange={(nextTheme) => {
+              void onAppThemeChange(nextTheme);
+            }}
+            inputDevice={inputDevice}
+            onInputDeviceChange={(nextDevice) => {
+              void onInputDeviceChange(nextDevice);
+            }}
             trackpadZoomSpeed={trackpadZoomSpeed}
             onTrackpadZoomSpeedChange={(speed) => {
               void onTrackpadZoomSpeedChange(speed);
@@ -3248,22 +3274,30 @@ const App = ({
           projectName={currentProject.project.name}
           navigationToggle={restoreNavigation}
           browsing={browsing}
-          canBrowse={canBrowseGrid}
-          onModeChange={(nextBrowsing) => {
-            if (nextBrowsing) {
-              setContentDrawerOpen(false);
-            }
-            changeMode(nextBrowsing);
-          }}
+          onBackToCanvas={() => changeMode(false)}
           inspectorOpen={inspectorDockOpen}
           onToggleInspector={() => setInspectorDockOpen((open) => !open)}
           contentOpen={contentDrawerOpen}
           onToggleContent={() => setContentDrawerOpen((open) => !open)}
           onOpenMenu={() => {
+            const anchorRect =
+              workbenchMenuTriggerRef.current?.getBoundingClientRect();
+            if (anchorRect && appRootRef.current) {
+              const maxLeft = Math.max(12, window.innerWidth - 260);
+              const menuLeft = Math.min(
+                Math.max(12, Math.round(anchorRect.left)),
+                maxLeft,
+              );
+              appRootRef.current.style.setProperty(
+                "--workbench-menu-left",
+                `${menuLeft}px`,
+              );
+            }
             canvasContainerRef.current
               ?.querySelector<HTMLButtonElement>(".main-menu-trigger")
               ?.click();
           }}
+          menuButtonRef={workbenchMenuTriggerRef}
           contentButtonRef={workbenchContentTriggerRef}
         />
       ) : (
@@ -3610,7 +3644,6 @@ const App = ({
                           })
                       : undefined
                   }
-                  currentProjectName={currentProject.project.name}
                   canvasUtilityActionsVisible={!isAgentBrowserRoute}
                   onCopyBoardAddress={() => {
                     void copyCurrentBoardReference("address").catch((error) => {
@@ -3628,28 +3661,17 @@ const App = ({
                       },
                     );
                   }}
-                  onOpenAboutSettings={() => {
-                    setAppSettingsCategory("about");
-                    setAppSettingsOpen(true);
-                  }}
-                  updateAvailable={Boolean(
-                    appUpdate.availability?.hasUnreviewedUpdate,
-                  )}
-                  onSwitchProject={() => {
-                    if (isAgentBrowserRoute) {
-                      void desktopBridge
-                        .switchAgentBoardProject?.()
-                        .catch((error) => {
-                          setProjectError(formatProjectSaveError(error));
-                        });
-                      return;
-                    }
-                    void desktopBridge
-                      .activateProjectView?.(null)
-                      .catch((error) => {
-                        setProjectError(formatProjectSaveError(error));
-                      });
-                  }}
+                  onSwitchProject={
+                    isAgentBrowserRoute
+                      ? () => {
+                          void desktopBridge
+                            .switchAgentBoardProject?.()
+                            .catch((error) => {
+                              setProjectError(formatProjectSaveError(error));
+                            });
+                        }
+                      : undefined
+                  }
                 />
                 <ExcalidrawThemeTokenBridge targetRef={appRootRef} />
               </LazyExcalidraw>
@@ -3677,7 +3699,7 @@ const App = ({
               open={contentDrawerOpen}
               onOpenChange={setContentDrawerOpen}
               onBrowse={
-                !isDesktopProjectRenderer && canBrowseGrid
+                canBrowseGrid
                   ? () => {
                       setContentDrawerOpen(false);
                       changeMode(true);

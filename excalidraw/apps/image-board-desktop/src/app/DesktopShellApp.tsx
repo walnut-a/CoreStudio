@@ -8,8 +8,13 @@ import type {
   RecentProjectEntry,
 } from "../shared/desktopBridgeTypes";
 import type { DesktopLocalePreference } from "../shared/desktopLocale";
-import type { TrackpadZoomSpeed } from "../shared/canvasInteractionSettings";
+import type {
+  DesktopCanvasInputDevice,
+  DesktopCanvasTheme,
+  TrackpadZoomSpeed,
+} from "../shared/canvasInteractionSettings";
 import { maybeGetDesktopBridge } from "./desktopBridge";
+import { useAppUpdate } from "./useAppUpdate";
 import { AppProjectEntryScreen } from "./components/AppProjectEntryScreen";
 import type { ApplicationSettingsCategory } from "./components/ApplicationSettingsDialog";
 import { DesktopButton } from "./components/DesktopButton";
@@ -40,6 +45,12 @@ export interface DesktopShellAppProps {
   onTrackpadZoomSpeedChange?: (
     speed: TrackpadZoomSpeed,
   ) => Promise<void> | void;
+  inputDevice?: DesktopCanvasInputDevice;
+  onInputDeviceChange?: (
+    device: DesktopCanvasInputDevice,
+  ) => Promise<void> | void;
+  appTheme?: DesktopCanvasTheme;
+  onAppThemeChange?: (theme: DesktopCanvasTheme) => Promise<void> | void;
 }
 
 export const DesktopShellApp = ({
@@ -48,8 +59,13 @@ export const DesktopShellApp = ({
   onLocalePreferenceChange = () => undefined,
   trackpadZoomSpeed = "standard",
   onTrackpadZoomSpeedChange = () => undefined,
+  inputDevice = "auto",
+  onInputDeviceChange = () => undefined,
+  appTheme,
+  onAppThemeChange = () => undefined,
 }: DesktopShellAppProps = {}) => {
   const bridge = maybeGetDesktopBridge();
+  const appUpdate = useAppUpdate(bridge);
   const [projectViewsState, setProjectViewsState] =
     useState<DesktopProjectViewsState>(EMPTY_PROJECT_VIEWS_STATE);
   const [recentProjects, setRecentProjects] = useState<RecentProjectEntry[]>(
@@ -237,13 +253,15 @@ export const DesktopShellApp = ({
           project.projectPath === projectViewsState.activeProjectPath,
       ) ?? null
     : null;
-  const currentShellTheme = activeProject?.theme ?? shellTheme;
+  const currentShellTheme = appTheme ?? activeProject?.theme ?? shellTheme;
 
   useEffect(() => {
-    if (activeProject?.theme) {
+    if (appTheme) {
+      setShellTheme(appTheme);
+    } else if (activeProject?.theme) {
       setShellTheme(activeProject.theme);
     }
-  }, [activeProject?.theme]);
+  }, [activeProject?.theme, appTheme]);
 
   if (!bridge) {
     return (
@@ -260,8 +278,9 @@ export const DesktopShellApp = ({
       setProjectError(error.message);
     });
   };
-  const navigation = navigationCollapsed ? null : (
+  const navigation = (
     <ProjectNavigation
+      collapsed={navigationCollapsed}
       onCollapse={() => setNavigationCollapsed(true)}
       onCreate={() => void runProjectAction(() => bridge.createProject())}
       onOpen={() => void runProjectAction(() => bridge.openProject())}
@@ -287,6 +306,18 @@ export const DesktopShellApp = ({
           bridge.reorderProjectViews?.(projectPaths),
         );
       }}
+      onOpenSettings={() => {
+        if (bridge.openAppSettings) {
+          void bridge.openAppSettings().catch(() => {
+            setAppSettingsCategory("general");
+            setAppSettingsOpen(true);
+          });
+          return;
+        }
+        setAppSettingsCategory("general");
+        setAppSettingsOpen(true);
+      }}
+      updateAvailable={Boolean(appUpdate.availability?.hasUnreviewedUpdate)}
     />
   );
   const restoreNavigationToggle = navigationCollapsed ? (
@@ -331,6 +362,10 @@ export const DesktopShellApp = ({
       onLocalePreferenceChange={onLocalePreferenceChange}
       trackpadZoomSpeed={trackpadZoomSpeed}
       onTrackpadZoomSpeedChange={onTrackpadZoomSpeedChange}
+      inputDevice={inputDevice}
+      onInputDeviceChange={onInputDeviceChange}
+      theme={currentShellTheme}
+      onThemeChange={onAppThemeChange}
       onClose={() => setAppSettingsOpen(false)}
     />
   );
@@ -348,6 +383,7 @@ export const DesktopShellApp = ({
         .filter(Boolean)
         .join(" ")}
       style={{
+        "--project-navigation-expanded-width": `${PROJECT_NAVIGATION_WIDTH}px`,
         "--project-navigation-width": `${navigationCollapsed ? 0 : PROJECT_NAVIGATION_WIDTH}px`,
       } as CSSProperties}
     >

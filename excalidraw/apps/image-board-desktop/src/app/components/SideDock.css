@@ -190,7 +190,7 @@
 }
 
 .side-dock__close:hover {
-  background: var(--button-hover-bg);
+  background: color-mix(in srgb, var(--text-primary-color) 6%, transparent);
   color: var(--text-primary-color);
 }
 
@@ -207,7 +207,17 @@
 }
 
 .side-dock .selected-shape-actions {
-  --button-bg: var(--color-surface-mid);
+  --button-bg: color-mix(in srgb, var(--text-primary-color) 5%, transparent);
+  --button-hover-bg: color-mix(
+    in srgb,
+    var(--text-primary-color) 9%,
+    transparent
+  );
+  --button-active-bg: color-mix(
+    in srgb,
+    var(--text-primary-color) 12%,
+    transparent
+  );
   --color-slider-track: color-mix(
     in srgb,
     var(--color-primary) 34%,
@@ -216,11 +226,7 @@
   height: 100%;
   padding: 16px;
   overflow-y: auto;
-  background: color-mix(
-    in srgb,
-    var(--island-bg-color) 96%,
-    var(--color-surface-mid)
-  );
+  background: transparent;
 }
 
 .image-board-app .App-menu_top__left {

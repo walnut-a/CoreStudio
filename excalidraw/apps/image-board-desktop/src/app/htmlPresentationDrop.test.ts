@@ -31,7 +31,9 @@ it("appends ordered cards to an existing scene after one file fails", async () =
   };
   const files = ["A.html", "broken.html", "B.html"].map((name) =>
     Object.assign(new File(["HTML"], name), {
-      arrayBuffer: async () => new ArrayBuffer(4),
+      arrayBuffer: async () => {
+        throw new Error("renderer must not read HTML bytes");
+      },
     }),
   );
   await dropHtmlPresentations(
@@ -39,7 +41,7 @@ it("appends ordered cards to an existing scene after one file fails", async () =
     { clientX: 40, clientY: 70 },
     api,
     "/project",
-    async ({ name }) => {
+    async (_path, { name }) => {
       if (name === "broken.html") throw new Error("read failed");
       return name;
     },

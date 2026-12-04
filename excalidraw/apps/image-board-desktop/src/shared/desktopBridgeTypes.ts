@@ -68,6 +68,8 @@ export const IPC_CHANNELS = {
   commitImageWriteback: "image-board:commit-image-writeback",
   rollbackImageWriteback: "image-board:rollback-image-writeback",
   setPresentationFullscreen: "image-board:set-presentation-fullscreen",
+  copyDroppedImage: "image-board:copy-dropped-image",
+  listHtmlPresentations: "image-board:list-html-presentations",
   importHtmlPresentation: "image-board:import-html-presentation",
   openHtmlPresentation: "image-board:open-html-presentation",
   importImages: "image-board:import-images",
@@ -559,8 +561,18 @@ export interface DesktopBridgeApi {
     transactionId: string;
   }): Promise<ImageRecordMap>;
   setPresentationFullscreen?(enabled: boolean): Promise<void>;
-  importHtmlPresentation?(input: { projectPath: string; name: string; bytes: Uint8Array }): Promise<string>;
-  openHtmlPresentation?(input: { projectPath: string; asset: string }): Promise<string>;
+  copyDroppedImage?(
+    projectPath: string,
+    file: File,
+  ): Promise<ImageRecordMap[string] | null>;
+  listHtmlPresentations?(
+    projectPath: string,
+  ): Promise<import("./htmlPresentation").PresentationFile[]>;
+  importHtmlPresentation?(projectPath: string, file: File): Promise<string>;
+  openHtmlPresentation?(input: {
+    projectPath: string;
+    asset: string;
+  }): Promise<string>;
   importImages(): Promise<ImportedImagePayload[]>;
   revealProjectInFinder(projectPath: string): Promise<void>;
   getStableAgentBoardUrl?(projectPath: string): Promise<string | null>;
@@ -573,10 +585,8 @@ export interface DesktopBridgeApi {
   ): () => void;
   openExternal?(url: string): Promise<void>;
   inspectAgentIntegration?(): Promise<AgentIntegrationStatus>;
-  installAgentIntegration?(
-  ): Promise<AgentIntegrationInstallResult>;
-  removeAgentIntegration?(
-  ): Promise<AgentIntegrationInstallResult>;
+  installAgentIntegration?(): Promise<AgentIntegrationInstallResult>;
+  removeAgentIntegration?(): Promise<AgentIntegrationInstallResult>;
   loadProviderSettings(): Promise<ProviderConfigurationSnapshot>;
   saveProviderSettings(
     input: SaveProviderSettingsInput,

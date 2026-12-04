@@ -5,6 +5,7 @@ import path from "path";
 import { afterEach, describe, expect, it } from "vitest";
 
 import {
+  copyDroppedImage,
   beginProjectImageWriteback,
   getProjectImageWritebackJournalPath,
   rollbackProjectImageWriteback,
@@ -187,4 +188,32 @@ describe("projectImageWriteback", () => {
       ),
     ).resolves.toBeDefined();
   });
+});
+
+it("copies the local original once and keeps its filename for concurrent drops", async () => {
+  const projectPath = await createProjectFixture();
+  const source = path.join(projectPath, "测试色板.png");
+  await fs.writeFile(source, "original");
+  const decode = async () => ({ width: 7, height: 9 });
+  const results = await Promise.all([
+    copyDroppedImage(projectPath, source, "image/png", decode),
+    copyDroppedImage(projectPath, source, "image/png", decode),
+  ]);
+  expect(results[0].record).toEqual(results[1].record);
+  expect(results[0].record.sourceFileName).toBe("测试色板.png");
+  await fs.writeFile(source, "changed");
+  expect(
+    await fs.readFile(
+      path.join(projectPath, results[0].record.assetPath),
+      "utf8",
+    ),
+  ).toBe("original");
+  await expect(
+    copyDroppedImage(projectPath, source, "image/png", async () => {
+      throw new Error("invalid image");
+    }),
+  ).rejects.toThrow("invalid image");
+  expect(
+    await fs.readdir(path.join(projectPath, PROJECT_FILENAMES.assetsDir)),
+  ).toEqual([path.basename(results[0].record.assetPath)]);
 });

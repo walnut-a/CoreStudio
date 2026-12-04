@@ -208,3 +208,17 @@
   outline: 2px solid var(--color-primary);
   outline-offset: 2px;
 }
+
+.image-asset-sidebar__html {
+  display: grid;
+  flex: none;
+  place-items: center;
+  color: var(--color-primary);
+  font-size: 10px;
+  font-weight: var(--font-weight-semibold);
+}
+.image-asset-sidebar__empty { padding: 0 var(--ui-space-lg); color: var(--corestudio-secondary-text-color); }
+
+.project-asset-search {display:flex;gap:var(--ui-space-xs);}
+.project-asset-search input {min-width:0;}
+.project-asset-search select {max-width:42%;font:inherit;font-size:var(--ui-text-size-sm);color:inherit;background:var(--island-bg-color);border:1px solid var(--default-border-color);border-radius:var(--border-radius-md);}

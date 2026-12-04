@@ -16,6 +16,16 @@ const formatFileSize = (bytes: number) => {
 
 export const enCopy: DesktopCopy = {
   workbench: {
+    imageSource: "Image source",
+    allSources: "All sources",
+    image: "Images",
+    presentation: "HTML presentation",
+    search: "Search assets",
+    noMatches: "No matching assets",
+    noAssets: "No assets in this project",
+    type: "Asset type",
+    offCanvas: "This asset has no element on the canvas.",
+
     assets: "Assets",
     content: "Project content",
     generate: "Generate",
@@ -23,16 +33,22 @@ export const enCopy: DesktopCopy = {
     reuse: "Generate with these settings",
     retry: "Retry generation",
     arrangeTitle: "Arrange your materials",
-    arrangeDescription: "Drop in images and HTML presentations, or draw a diagram.",
+    arrangeDescription:
+      "Drop in images and HTML presentations, or draw a diagram.",
     agentTitle: "Work with an agent",
-    agentDescription: "Connect an agent to read selections and add results to this project.",
+    agentDescription:
+      "Connect an agent to read selections and add results to this project.",
   },
   projectNavigation: {
-    label: "Project navigation", home: "Home", openProjects: "Open projects",
-    expand: "Show project navigation", collapse: "Hide project navigation",
+    label: "Project navigation",
+    home: "Home",
+    openProjects: "Open projects",
+    expand: "Show project navigation",
+    collapse: "Hide project navigation",
     close: (name: string) => `Close project ${name}`,
   },
   htmlPresentation: {
+    restart: "Restart",
     run: "Run",
     opening: "Opening…",
     stop: "Stop",
@@ -110,7 +126,8 @@ export const enCopy: DesktopCopy = {
     projectSelectionEmptyDescription:
       "Create or open another project in CoreStudio, then return here and reload the list.",
     gettingStartedTitle: "Start creating in three steps",
-    gettingStartedDescription: "Your canvas and materials are saved in the local project.",
+    gettingStartedDescription:
+      "Your canvas and materials are saved in the local project.",
     setupProviderTitle: "Configure image generation",
     setupProviderDescription:
       "Add an API Key for at least one service before generating images.",
@@ -590,7 +607,6 @@ export const enCopy: DesktopCopy = {
       },
     },
     agentPage: {
-
       description: "Use the shared Skill, CLI, or local MCP connection.",
       refresh: "Check Again",
       loading: "Checking Agent integration...",
@@ -618,7 +634,8 @@ export const enCopy: DesktopCopy = {
       removeAction: "Remove Agent Integration",
       removing: "Removing...",
       removeFailed: "Could not remove the Agent integration",
-      removeDescription: "Removes the managed Skill and its legacy links. The CLI remains available.",
+      removeDescription:
+        "Removes the managed Skill and its legacy links. The CLI remains available.",
       readyDescription:
         "Local installation files and versions passed. Host login, Skill loading, and browser connectivity have not been checked.",
       actionDescription:
@@ -664,7 +681,8 @@ export const enCopy: DesktopCopy = {
       agentPermissions: "Agent Permissions",
       imageGenerationPermissionTitle:
         "Allow Agent to use CoreStudio image generation",
-      imageGenerationPermissionDescription: "All connected tasks can use the selected image service. Generated images consume provider quota.",
+      imageGenerationPermissionDescription:
+        "All connected tasks can use the selected image service. Generated images consume provider quota.",
       imageGenerationPermissionLabel:
         "Allow Agent to use CoreStudio image generation",
       imageGenerationPermissionSaveFailed:

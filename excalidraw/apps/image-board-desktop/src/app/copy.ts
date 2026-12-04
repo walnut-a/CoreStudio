@@ -11,7 +11,7 @@ import { enCopy } from "./copy.en";
 export const DESKTOP_APP_NAME = "CoreStudio";
 export let DESKTOP_LANG_CODE: DesktopLocale = "zh-CN";
 
-const formatFileSize = (bytes: number) => {
+export const formatFileSize = (bytes: number) => {
   if (!Number.isFinite(bytes) || bytes <= 0) {
     return "0 B";
   }
@@ -27,6 +27,16 @@ const formatFileSize = (bytes: number) => {
 
 const zhCnCopy = {
   workbench: {
+    imageSource: "图片来源",
+    allSources: "全部来源",
+    image: "图片",
+    presentation: "HTML 演示",
+    search: "搜索素材",
+    noMatches: "没有匹配的素材",
+    noAssets: "项目中还没有素材",
+    type: "素材类型",
+    offCanvas: "此素材当前没有画布元素。",
+
     assets: "素材",
     content: "项目内容",
     generate: "生成",
@@ -39,11 +49,15 @@ const zhCnCopy = {
     agentDescription: "通过本地集成读取选区，把结果写回当前项目。",
   },
   projectNavigation: {
-    label: "项目导航", home: "项目首页", openProjects: "打开的项目",
-    expand: "展开项目导航", collapse: "收起项目导航",
+    label: "项目导航",
+    home: "项目首页",
+    openProjects: "打开的项目",
+    expand: "展开项目导航",
+    collapse: "收起项目导航",
     close: (name: string) => `关闭项目 ${name}`,
   },
   htmlPresentation: {
+    restart: "重新运行",
     run: "运行",
     opening: "打开中…",
     stop: "停止",
@@ -572,7 +586,6 @@ const zhCnCopy = {
       },
     },
     agentPage: {
-
       description: "安装通用 Skill 和 CLI，或通过本地 MCP 接入。",
       refresh: "重新检测",
       loading: "正在检测 Agent 集成...",
@@ -642,7 +655,8 @@ const zhCnCopy = {
       copyInstructions: "复制使用指令",
       agentPermissions: "Agent 权限",
       imageGenerationPermissionTitle: "允许 Agent 使用 CoreStudio 图片生成",
-      imageGenerationPermissionDescription: "开启后，所有已连接任务都可使用选定的图片服务，生成会消耗服务商额度。",
+      imageGenerationPermissionDescription:
+        "开启后，所有已连接任务都可使用选定的图片服务，生成会消耗服务商额度。",
       imageGenerationPermissionLabel: "允许 Agent 使用 CoreStudio 图片生成",
       imageGenerationPermissionSaveFailed: "无法保存 Agent 图片生成权限",
       imageGenerationNotConfigured:

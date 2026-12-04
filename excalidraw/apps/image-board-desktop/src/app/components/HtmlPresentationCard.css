@@ -63,3 +63,7 @@
   height: 100%;
   pointer-events: auto;
 }
+
+.presentation-inspector__name { overflow-wrap: anywhere; margin: .5rem 0; }
+.presentation-inspector__controls {display:flex; flex-wrap:wrap; gap:var(--ui-space-xs); margin-top:var(--ui-space-sm);}
+.presentation-inspector__controls button {font:inherit; color:inherit; background:var(--island-bg-color); border:1px solid var(--default-border-color);border-radius:var(--border-radius-md);padding:.25rem .65rem;cursor:pointer;}

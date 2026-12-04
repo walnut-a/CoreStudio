@@ -1,6 +1,9 @@
 import { fireEvent, render, waitFor, within } from "@testing-library/react";
 import { expect, it, vi } from "vitest";
-import { HtmlPresentationCard } from "./HtmlPresentationCard";
+import {
+  HtmlPresentationCard,
+  PresentationInspectorHost,
+} from "./HtmlPresentationCard";
 
 it("starts and stops each card independently and keeps the running iframe across fullscreen changes", async () => {
   const open = vi.fn(
@@ -48,4 +51,37 @@ it("starts and stops each card independently and keeps the running iframe across
   expect(cards[0].querySelector("iframe")).toBeNull();
   expect(cards[1].querySelector("iframe")).toBe(second);
   expect(open).toHaveBeenCalledTimes(2);
+});
+
+it("requests a fresh playback ticket when restarting from the inspector", async () => {
+  const node = document.createElement("section");
+  const open = vi
+    .fn()
+    .mockResolvedValueOnce("about:blank#first")
+    .mockResolvedValueOnce("about:blank#second");
+  const view = render(
+    <PresentationInspectorHost.Provider value={{ id: "A", node }}>
+      <HtmlPresentationCard
+        elementId="A"
+        asset="demo"
+        name="Demo"
+        projectPath="/board"
+        open={open}
+      />
+    </PresentationInspectorHost.Provider>,
+  );
+  fireEvent.click(within(node).getByRole("button", { name: "运行" }));
+  await waitFor(() =>
+    expect(view.container.querySelector("iframe")).toHaveAttribute(
+      "src",
+      "about:blank#first",
+    ),
+  );
+  fireEvent.click(within(node).getByRole("button", { name: "重新运行" }));
+  await waitFor(() =>
+    expect(view.container.querySelector("iframe")).toHaveAttribute(
+      "src",
+      "about:blank#second",
+    ),
+  );
 });

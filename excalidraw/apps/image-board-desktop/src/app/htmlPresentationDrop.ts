@@ -24,8 +24,7 @@ export async function dropHtmlPresentations(
   for (const file of files) {
     if (!isCurrent()) return;
     try {
-      const bytes = new Uint8Array(await file.arrayBuffer());
-      const asset = await save({ projectPath, name: file.name, bytes });
+      const asset = await save(projectPath, file);
       const index = cards.length;
       cards.push(
         newEmbeddableElement({

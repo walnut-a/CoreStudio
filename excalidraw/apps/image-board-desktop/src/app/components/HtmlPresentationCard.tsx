@@ -1,24 +1,34 @@
-import { useEffect, useRef, useState } from "react";
+import { createPortal } from "react-dom";
+import { createContext, useContext, useEffect, useRef, useState } from "react";
 import type { DesktopBridgeApi } from "../../shared/desktopBridgeTypes";
 import { PRESENTATION_EXIT_MESSAGE } from "../../shared/htmlPresentation";
 import { copy } from "../copy";
 import "./HtmlPresentationCard.css";
 
+export const PresentationInspectorHost = createContext<{
+  id: string;
+  node: HTMLElement;
+} | null>(null);
+
 export function HtmlPresentationCard({
+  elementId,
   asset,
   name,
   projectPath,
   open,
   fullscreenWindow,
 }: {
+  elementId?: string;
   asset: string;
   name: string;
   projectPath: string;
   fullscreenWindow?: DesktopBridgeApi["setPresentationFullscreen"];
   open?: DesktopBridgeApi["openHtmlPresentation"];
 }) {
+  const inspector = useContext(PresentationInspectorHost);
   const card = useRef<HTMLDivElement>(null);
   const [url, setUrl] = useState("");
+  const requestId = useRef(0);
   const [pending, setPending] = useState(false);
   const [error, setError] = useState("");
   const [fullscreen, setFullscreen] = useState(false);
@@ -59,14 +69,17 @@ export function HtmlPresentationCard({
 
   const run = async () => {
     if (!open || pending) return;
+    const id = ++requestId.current;
     setError("");
     setPending(true);
     try {
-      setUrl(await open({ projectPath, asset }));
+      const nextUrl = await open({ projectPath, asset });
+      if (id === requestId.current) setUrl(nextUrl);
     } catch (err) {
-      setError(err instanceof Error ? err.message : String(err));
+      if (id === requestId.current)
+        setError(err instanceof Error ? err.message : String(err));
     } finally {
-      setPending(false);
+      if (id === requestId.current) setPending(false);
     }
   };
   const toggleFullscreen = async () => {
@@ -87,27 +100,58 @@ export function HtmlPresentationCard({
   };
 
   const stop = () => {
+    requestId.current++;
+    setPending(false);
     setFullscreen(false);
     setUrl("");
     setError("");
   };
 
+  const runningControls = (
+    <>
+      {url && fullscreenWindow && (
+        <button type="button" onClick={() => void toggleFullscreen()}>
+          {fullscreen
+            ? copy.htmlPresentation.exitFullScreen
+            : copy.htmlPresentation.fullScreen}
+        </button>
+      )}
+      {url && (
+        <button type="button" onClick={() => void stop()}>
+          {copy.htmlPresentation.stop}
+        </button>
+      )}
+    </>
+  );
+  const startControl = open && (
+    <button type="button" disabled={pending} onClick={() => void run()}>
+      {pending ? copy.htmlPresentation.opening : copy.htmlPresentation.run}
+    </button>
+  );
   return (
     <div className="html-presentation" popover="manual" ref={card}>
+      {inspector &&
+        inspector.id === elementId &&
+        createPortal(
+          url ? (
+            <>
+              {runningControls}
+              <button
+                type="button"
+                disabled={pending}
+                onClick={() => void run()}
+              >
+                {copy.htmlPresentation.restart}
+              </button>
+            </>
+          ) : (
+            startControl
+          ),
+          inspector.node,
+        )}
       <div className="html-presentation__bar">
         <span title={name}>{name}</span>
-        {url && fullscreenWindow && (
-          <button type="button" onClick={() => void toggleFullscreen()}>
-            {fullscreen
-              ? copy.htmlPresentation.exitFullScreen
-              : copy.htmlPresentation.fullScreen}
-          </button>
-        )}
-        {url && (
-          <button type="button" onClick={() => void stop()}>
-            {copy.htmlPresentation.stop}
-          </button>
-        )}
+        {runningControls}
       </div>
       {error && (
         <div role="alert" className="html-presentation__error">
@@ -122,15 +166,7 @@ export function HtmlPresentationCard({
           referrerPolicy="no-referrer"
         />
       ) : (
-        <div className="html-presentation__cover">
-          {open && (
-            <button type="button" disabled={pending} onClick={() => void run()}>
-              {pending
-                ? copy.htmlPresentation.opening
-                : copy.htmlPresentation.run}
-            </button>
-          )}
-        </div>
+        <div className="html-presentation__cover">{startControl}</div>
       )}
     </div>
   );

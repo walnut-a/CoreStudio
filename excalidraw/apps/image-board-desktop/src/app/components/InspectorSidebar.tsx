@@ -14,6 +14,8 @@ import { SideDock } from "./SideDock";
 import "./ImageInspector.css";
 
 interface InspectorSidebarProps {
+  presentation?: { name: string; sizeLabel: string };
+  presentationControlsRef?: Ref<HTMLDivElement>;
   desktopWorkbench?: boolean;
   onReuseGeneration?: () => void;
   readOriginal?: ReadPaletteOriginal;
@@ -39,6 +41,8 @@ interface InspectorSidebarProps {
 
 export const InspectorSidebar = ({
   desktopWorkbench,
+  presentation,
+  presentationControlsRef,
   onReuseGeneration,
   readOriginal,
   onCopyColor,
@@ -70,60 +74,83 @@ export const InspectorSidebar = ({
       rootRef={rootRef}
     >
       <div className="inspector-sidebar">
-        <section className="inspector-sidebar__section inspector-sidebar__section--actions">
-          <header className="inspector-sidebar__section-header">
-            <h3>{copy.elementActions.title}</h3>
-          </header>
-          <div className="inspector-sidebar__section-body">
-            {shouldRenderSelectedShapeActions ? (
-              selectedShapeActions
-            ) : (
-              <p className="inspector-sidebar__empty">
-                {copy.inspector.selectElementHint}
-              </p>
-            )}
-          </div>
-          {isImageCropping && shouldRenderSelectedShapeActions && (
-            <div className="inspector-sidebar__crop-footer">
-              <DesktopButton
-                type="button"
-                size="small"
-                variant="primary"
-                onClick={onFinishImageCropping}
-              >
-                {copy.elementActions.finishCrop}
-              </DesktopButton>
+        {!presentation && (
+          <section className="inspector-sidebar__section inspector-sidebar__section--actions">
+            <header className="inspector-sidebar__section-header">
+              <h3>{copy.elementActions.title}</h3>
+            </header>
+            <div className="inspector-sidebar__section-body">
+              {shouldRenderSelectedShapeActions ? (
+                selectedShapeActions
+              ) : (
+                <p className="inspector-sidebar__empty">
+                  {copy.inspector.selectElementHint}
+                </p>
+              )}
             </div>
-          )}
-        </section>
+            {isImageCropping && shouldRenderSelectedShapeActions && (
+              <div className="inspector-sidebar__crop-footer">
+                <DesktopButton
+                  type="button"
+                  size="small"
+                  variant="primary"
+                  onClick={onFinishImageCropping}
+                >
+                  {copy.elementActions.finishCrop}
+                </DesktopButton>
+              </div>
+            )}
+          </section>
+        )}
 
         {onReuseGeneration && (
-          <DesktopButton className="inspector-sidebar__reuse" onClick={onReuseGeneration}>
-            {task?.status === "error" ? copy.workbench.retry : copy.workbench.reuse}
+          <DesktopButton
+            className="inspector-sidebar__reuse"
+            onClick={onReuseGeneration}
+          >
+            {task?.status === "error"
+              ? copy.workbench.retry
+              : copy.workbench.reuse}
           </DesktopButton>
         )}
-        <ImageInspector
-          colorProperties={
-            record && readOriginal && onCopyColor ? (
-              <ImagePalette
-                projectPath={projectPath}
-                fileId={record.fileId}
-                readOriginal={readOriginal}
-                onCopyColor={onCopyColor}
-              />
-            ) : undefined
-          }
-          projectPath={projectPath}
-          record={record}
-          ancestorRecords={ancestorRecords}
-          descendantRecords={descendantRecords}
-          task={task}
-          onCopyPrompt={onCopyPrompt}
-          onCopyTaskError={onCopyTaskError}
-          onLocateImageRecord={onLocateImageRecord}
-          onLocatePromptReference={onLocatePromptReference}
-          onCopyImageId={onCopyImageId}
-        />
+        {presentation ? (
+          <section className="image-inspector__group">
+            <h3 className="image-inspector__group-title">
+              {copy.workbench.presentation}
+            </h3>
+            <p className="presentation-inspector__name">{presentation.name}</p>
+            <small>{presentation.sizeLabel}</small>
+            <div
+              className="presentation-inspector__controls"
+              ref={presentationControlsRef}
+            />
+          </section>
+        ) : (
+          (record || task || !desktopWorkbench) && (
+            <ImageInspector
+              colorProperties={
+                record && readOriginal && onCopyColor ? (
+                  <ImagePalette
+                    projectPath={projectPath}
+                    fileId={record.fileId}
+                    readOriginal={readOriginal}
+                    onCopyColor={onCopyColor}
+                  />
+                ) : undefined
+              }
+              projectPath={projectPath}
+              record={record}
+              ancestorRecords={ancestorRecords}
+              descendantRecords={descendantRecords}
+              task={task}
+              onCopyPrompt={onCopyPrompt}
+              onCopyTaskError={onCopyTaskError}
+              onLocateImageRecord={onLocateImageRecord}
+              onLocatePromptReference={onLocatePromptReference}
+              onCopyImageId={onCopyImageId}
+            />
+          )
+        )}
       </div>
     </SideDock>
   );

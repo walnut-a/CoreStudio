@@ -1,6 +1,11 @@
 import { settingsSlidersIcon } from "./components/CoreStudioIcons";
 import { NavigationToggle } from "./components/ProjectNavigation";
-import { HtmlPresentationCard } from "./components/HtmlPresentationCard";
+import {
+  HtmlPresentationCard,
+  PresentationInspectorHost,
+} from "./components/HtmlPresentationCard";
+import { buildProjectAssetList } from "./projectAssetList";
+import { usePresentationLibrary } from "./usePresentationLibrary";
 import { dropHtmlPresentations } from "./htmlPresentationDrop";
 import {
   isHtmlFile,
@@ -146,7 +151,10 @@ import { createProjectImageAssetPersistenceRendererActions } from "./projectImag
 import { createProjectImageImportRendererActions } from "./projectImageImportController";
 import { createProjectClipboardRendererActions } from "./projectClipboardController";
 import { createProjectImageStateResetRendererActions } from "./projectImageStateResetRendererActions";
-import { createImageRecordLocatorRendererActions } from "./imageRecordLocator";
+import {
+  createImageRecordLocatorRendererActions,
+  runCanvasElementsLocateAction,
+} from "./imageRecordLocator";
 import { IMAGE_HIGH_RES_LOAD_DEBOUNCE_MS } from "./imageRenditions";
 import { createVisibleImageRenditionLoadRendererActions } from "./imageRenditionLoadPlan";
 import { createViewportChangeRendererActions } from "./viewportChangeRendererController";
@@ -902,6 +910,51 @@ const App = ({
       }),
     [currentProject?.imageRecords, sceneImageFileIds],
   );
+  const presentations = usePresentationLibrary(
+    isDesktopProjectRenderer ? currentProject?.projectPath ?? null : null,
+    desktopBridge.listHtmlPresentations,
+    contentDrawerOpen || inspectorDockOpen,
+    setProjectError,
+  );
+  const projectAssetItems = useMemo(
+    () =>
+      isDesktopProjectRenderer
+        ? buildProjectAssetList(
+            imageAssetItems,
+            presentations.cards,
+            presentations.files,
+          )
+        : imageAssetItems,
+    [
+      imageAssetItems,
+      presentations.cards,
+      presentations.files,
+      isDesktopProjectRenderer,
+    ],
+  );
+
+  const [inspectorHost, setInspectorHost] = useState<HTMLDivElement | null>(
+    null,
+  );
+  const selectedPresentation = useMemo(
+    () =>
+      presentations.selected
+        ? projectAssetItems.find(
+            (asset) =>
+              asset.kind === "html" &&
+              asset.asset === presentations.selected?.asset,
+          )
+        : undefined,
+    [presentations.selected, projectAssetItems],
+  );
+  const inspectorTarget = useMemo(
+    () =>
+      inspectorHost && presentations.selected
+        ? { id: presentations.selected.id, node: inspectorHost }
+        : null,
+    [inspectorHost, presentations.selected],
+  );
+
   const sceneImageFileIdsRendererActions =
     createSceneImageFileIdsRendererActions({
       setSceneImageFileIds,
@@ -931,6 +984,28 @@ const App = ({
       },
     });
   const updateCurrentProject = currentProjectUpdateRendererActions.update;
+  const registerImage = useStableCallback(async (file: File) => {
+    const project = currentProjectRef.current;
+    const record =
+      project &&
+      (await desktopBridge.copyDroppedImage?.(project.projectPath, file));
+    if (!record) {
+      const { generateIdFromFile } = await import(
+        "@excalidraw/excalidraw/data/blob"
+      );
+      return generateIdFromFile(file);
+    }
+    const active = currentProjectRef.current;
+    if (!active || active.projectPath !== project?.projectPath)
+      throw new Error(copy.inspector.missingBoardElement);
+    if (!active.imageRecords[record.fileId])
+      updateCurrentProject({
+        ...active,
+        imageRecords: { ...active.imageRecords, [record.fileId]: record },
+      });
+    return record.fileId;
+  });
+
 
   const currentProjectEditorInitializingRendererActions =
     createCurrentProjectEditorInitializingRendererActions({
@@ -1708,6 +1783,7 @@ const App = ({
       },
       setLatestScene: (scene) => {
         latestSceneRef.current = scene;
+        presentations.update(scene.elements, scene.appState.selectedElementIds);
       },
       updateSceneImageFileIds: sceneImageFileIdsRendererActions.update,
       scheduleVisibleImageRenditionLoad:
@@ -3097,7 +3173,7 @@ const App = ({
     );
   };
 
-  return (
+  const workbench = (
     <div
       ref={appRootRef}
       className={appClassName}
@@ -3168,11 +3244,13 @@ const App = ({
                   currentProjectRef.current?.projectPath === projectPath &&
                   excalidrawAPIRef.current === api,
                 (message) => projectNoticeRendererActions.show(message),
-              ).catch((error) =>
-                projectNoticeRendererActions.show(
-                  formatProjectSaveError(error),
-                ),
-              );
+              )
+                .then(presentations.refresh)
+                .catch((error) =>
+                  projectNoticeRendererActions.show(
+                    formatProjectSaveError(error),
+                  ),
+                );
               const other = files.filter((file) => !isHtmlFile(file.name));
               if (other.length) {
                 const win = event.currentTarget.ownerDocument.defaultView!;
@@ -3256,6 +3334,7 @@ const App = ({
                   const name = element.customData?.presentationName;
                   return (
                     <HtmlPresentationCard
+                      elementId={element.id}
                       key={currentProject.projectPath + asset}
                       projectPath={currentProject.projectPath}
                       asset={asset}
@@ -3265,6 +3344,9 @@ const App = ({
                     />
                   );
                 }}
+                generateIdForFile={
+                  isDesktopProjectRenderer ? registerImage : undefined
+                }
                 interaction={!browsing}
                 langCode={locale}
                 wheelZoomSensitivity={getTrackpadZoomSensitivity(
@@ -3291,6 +3373,15 @@ const App = ({
                 }) => (
                   <InspectorSidebar
                     desktopWorkbench={isDesktopProjectRenderer}
+                    presentation={
+                      selectedPresentation
+                        ? {
+                            name: selectedPresentation.title,
+                            sizeLabel: selectedPresentation.sizeLabel,
+                          }
+                        : undefined
+                    }
+                    presentationControlsRef={setInspectorHost}
                     onReuseGeneration={reuseGeneration}
                     readOriginal={readImageOriginal}
                     onCopyColor={(hex) => {
@@ -3437,8 +3528,28 @@ const App = ({
                     }
                   : undefined
               }
-              records={imageAssetItems}
-              selectedFileId={selectedRecord?.fileId}
+              records={projectAssetItems}
+              selectedFileId={
+                presentations.selected
+                  ? "html:" + presentations.selected.asset
+                  : selectedRecord?.fileId
+              }
+              onSelectPresentation={(item) => {
+                const api = excalidrawAPIRef.current;
+                if (!api) return;
+                const element = api
+                  .getSceneElements()
+                  .find((el) => item.elementIds.includes(el.id));
+                if (!element) {
+                  projectNoticeRendererActions.show(copy.workbench.offCanvas);
+                  return;
+                }
+                runCanvasElementsLocateAction({
+                  elements: [element],
+                  updateScene: api.updateScene,
+                  setViewport: api.setViewport,
+                });
+              }}
               onVisibleFileIdsChange={loadVisibleImageAssetThumbnails}
               thumbnailProjectPath={currentProject.projectPath}
               thumbnailStore={imageAssetThumbnailStore}
@@ -3506,6 +3617,11 @@ const App = ({
         </div>
       </ProjectRenderBoundary>
     </div>
+  );
+  return (
+    <PresentationInspectorHost.Provider value={inspectorTarget}>
+      {workbench}
+    </PresentationInspectorHost.Provider>
   );
 };
 

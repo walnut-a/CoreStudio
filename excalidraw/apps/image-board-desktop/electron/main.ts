@@ -4,7 +4,11 @@ import {
   setPresentationFullscreen,
 } from "./htmlPresentationWindow";
 import { bindPresentationKeyboard, openHtmlPresentation } from "./htmlPresentationProtocol";
-import { importHtmlPresentation } from "./project/htmlPresentations";
+import { copyDroppedImage } from "./project/projectImageWriteback";
+import {
+  importHtmlPresentation,
+  listHtmlPresentations,
+} from "./project/htmlPresentations";
 import { PRESENTATION_SCHEME } from "../src/shared/htmlPresentation";
 import { registerDesktopSettingsIpc } from "./desktopSettingsIpc";
 import { matchesBridgeToken } from "./agent/bridgeToken";
@@ -515,17 +519,23 @@ const projectRoomIpcController = createProjectRoomIpcController({
   openProject: (projectPath) => projectRoomService.openProject(projectPath),
   validateOperationAssets: validateProjectRoomOperationAssets,
 });
-const persistAndPublishProjectRoomAssets = async (
-  input: Parameters<typeof persistImageAssets>[0],
+const publishProjectImageRecords = async (
+  projectPath: string,
+  imageRecords: Awaited<ReturnType<typeof persistImageAssets>>,
 ) => {
-  const imageRecords = await persistImageAssets(input);
-  const room = await projectRoomService.findOpenRoom(input.projectPath);
+  const room = await projectRoomService.findOpenRoom(projectPath);
   if (
     room &&
     (room.lifecycle === "active" || room.lifecycle === "storage-error")
   ) {
     room.publishAssetRecords(imageRecords);
   }
+};
+const persistAndPublishProjectRoomAssets = async (
+  input: Parameters<typeof persistImageAssets>[0],
+) => {
+  const imageRecords = await persistImageAssets(input);
+  await publishProjectImageRecords(input.projectPath, imageRecords);
   return imageRecords;
 };
 const generationRequestController = createGenerationRequestController({
@@ -3035,6 +3045,35 @@ const registerIpcHandlers = () => {
       projectViewRegistry?.setBounds(getProjectViewBounds(mainWindow));
     },
   );
+  ipcMain.handle(IPC_CHANNELS.copyDroppedImage, async (event, input) => {
+    if (event.senderFrame !== event.sender.mainFrame)
+      throw new Error("仅项目窗口可导入图片");
+    const { projectPath } = requireProjectRendererSender(
+      event.sender,
+      input.projectPath,
+    );
+    const ext = path.extname(input.sourcePath).slice(1).toLowerCase();
+    const mime =
+      IMAGE_MIME_TYPE_BY_EXTENSION[
+        ext as keyof typeof IMAGE_MIME_TYPE_BY_EXTENSION
+      ];
+    if (!mime) return null;
+    const { record, imageRecords } = await copyDroppedImage(
+      projectPath,
+      input.sourcePath,
+      mime,
+      intakeDecoder.decode,
+    );
+    await publishProjectImageRecords(projectPath, imageRecords);
+    return record;
+  });
+  ipcMain.handle(IPC_CHANNELS.listHtmlPresentations, async (event, path) => {
+    if (event.senderFrame !== event.sender.mainFrame)
+      throw new Error("仅项目窗口可读取素材");
+    return listHtmlPresentations(
+      requireProjectRendererSender(event.sender, path).projectPath,
+    );
+  });
   ipcMain.handle(IPC_CHANNELS.importHtmlPresentation, async (event, input) => {
     if (event.senderFrame !== event.sender.mainFrame) {
       throw new Error("仅项目窗口可导入 HTML");
@@ -3043,7 +3082,7 @@ const registerIpcHandlers = () => {
       event.sender,
       input.projectPath,
     );
-    return importHtmlPresentation(projectPath, input.name, input.bytes);
+    return importHtmlPresentation(projectPath, input.sourcePath);
   });
   ipcMain.handle(IPC_CHANNELS.openHtmlPresentation, async (event, input) => {
     if (event.senderFrame !== event.sender.mainFrame) {

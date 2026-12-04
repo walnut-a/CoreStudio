@@ -21,3 +21,10 @@ export const presentationAssetFromLink = (link?: string | null) => {
     return null;
   }
 };
+
+export interface PresentationFile {
+  name?: string;
+  asset: string;
+  size: number;
+  createdAt: number;
+}

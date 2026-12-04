@@ -10,7 +10,12 @@ import {
   type UIEvent,
 } from "react";
 
-import type { ImageAssetListItem } from "../imageAssetViewModel";
+import {
+  filterProjectAssets,
+  type ProjectAssetItem,
+  type HtmlAssetListItem,
+  type AssetFilter,
+} from "../projectAssetList";
 import type { ImageAssetThumbnailStore } from "../imageAssetThumbnailStore";
 import { copy } from "../copy";
 import { gridViewIcon } from "./CoreStudioIcons";
@@ -26,7 +31,8 @@ interface ImageAssetSidebarProps {
     generation: ReactNode;
   };
   onOpenChange: (open: boolean) => void;
-  records: readonly ImageAssetListItem[];
+  records: readonly ProjectAssetItem[];
+  onSelectPresentation?: (record: HtmlAssetListItem) => void;
   selectedFileId?: string | null;
   revealRequest?: { fileId: string; requestId: number } | null;
   onBrowse?: () => void;
@@ -76,6 +82,7 @@ export const ImageAssetSidebar = ({
   revealRequest,
   onBrowse,
   onSelectRecord,
+  onSelectPresentation,
   onVisibleFileIdsChange,
   thumbnailProjectPath,
   thumbnailStore,
@@ -85,7 +92,10 @@ export const ImageAssetSidebar = ({
     contentDrawer?.generation && contentDrawer.tab === "generate",
   );
   const assetsVisible = open && !showingGeneration;
-  const [filter, setFilter] = useState<"all" | "generated" | "imported">("all");
+  const [filter, setFilter] = useState<AssetFilter>("all");
+  const [imageSource, setImageSource] = useState<
+    "all" | "generated" | "imported"
+  >("all");
   const [searchQuery, setSearchQuery] = useState("");
   const listRef = useRef<HTMLDivElement | null>(null);
   const revealTargetRef = useRef<HTMLButtonElement | null>(null);
@@ -102,17 +112,29 @@ export const ImageAssetSidebar = ({
     scrollTop: 0,
     height: IMAGE_ASSET_ROW_HEIGHT * IMAGE_ASSET_DEFAULT_VISIBLE_ROWS,
   });
-  const normalizedSearchQuery = searchQuery.trim().toLocaleLowerCase();
   const filteredRecords = useMemo(
     () =>
-      records.filter(
-        (record) =>
-          (filter === "all" || record.sourceType === filter) &&
-          (!normalizedSearchQuery ||
-            record.searchText.includes(normalizedSearchQuery)),
+      filterProjectAssets(
+        records,
+        filter === "image" && imageSource !== "all" ? imageSource : filter,
+        searchQuery,
       ),
-    [filter, normalizedSearchQuery, records],
+    [records, filter, searchQuery, imageSource],
   );
+  const filters: readonly (readonly [AssetFilter, string])[] = contentDrawer
+    ? [
+        ["all", copy.agentUi.imageAssetFilterAll],
+        ["image", copy.workbench.image],
+        ["html", "HTML"],
+      ]
+    : [
+        ["all", copy.agentUi.imageAssetFilterAll],
+        ["generated", copy.agentUi.imageAssetFilterGenerated],
+        ["imported", copy.agentUi.imageAssetFilterImported],
+      ];
+  const searchLabel = contentDrawer
+    ? copy.workbench.search
+    : copy.agentUi.imageAssetSearch;
   const { startIndex, endIndex } = getVirtualRange({
     itemCount: filteredRecords.length,
     scrollTop: viewport.scrollTop,
@@ -123,7 +145,10 @@ export const ImageAssetSidebar = ({
     [endIndex, filteredRecords, startIndex],
   );
   const visibleFileIds = useMemo(
-    () => visibleRecords.map((record) => record.fileId),
+    () =>
+      visibleRecords.flatMap((record) =>
+        record.kind === "image" ? [record.fileId] : [],
+      ),
     [visibleRecords],
   );
 
@@ -177,7 +202,8 @@ export const ImageAssetSidebar = ({
       return;
     }
     const index = filteredRecords.findIndex(
-      (record) => record.fileId === revealRequest.fileId,
+      (record) =>
+        record.kind === "image" && record.fileId === revealRequest.fileId,
     );
     const list = listRef.current;
     if (index < 0 || !list) {
@@ -269,25 +295,43 @@ export const ImageAssetSidebar = ({
       ) : (
         <div className="image-asset-sidebar">
           <div className="image-asset-sidebar__controls">
-            <input
-              type="search"
-              className="image-asset-sidebar__search"
-              aria-label={copy.agentUi.imageAssetSearch}
-              placeholder={copy.agentUi.imageAssetSearch}
-              value={searchQuery}
-              onChange={(event) => setSearchQuery(event.target.value)}
-            />
+            <div className="project-asset-search">
+              <input
+                type="search"
+                className="image-asset-sidebar__search"
+                aria-label={searchLabel}
+                placeholder={searchLabel}
+                value={searchQuery}
+                onChange={(event) => setSearchQuery(event.target.value)}
+              />
+              {contentDrawer && filter === "image" && (
+                <select
+                  aria-label={copy.workbench.imageSource}
+                  title={copy.workbench.imageSource}
+                  value={imageSource}
+                  onChange={(e) =>
+                    setImageSource(e.target.value as typeof imageSource)
+                  }
+                >
+                  <option value="all">{copy.workbench.allSources}</option>
+                  <option value="imported">
+                    {copy.agentUi.imageAssetFilterImported}
+                  </option>
+                  <option value="generated">
+                    {copy.agentUi.imageAssetFilterGenerated}
+                  </option>
+                </select>
+              )}
+            </div>
             <div
               className="image-asset-sidebar__segments"
-              aria-label={copy.agentUi.imageAssetFilter}
+              aria-label={
+                contentDrawer
+                  ? copy.workbench.type
+                  : copy.agentUi.imageAssetFilter
+              }
             >
-              {(
-                [
-                  ["all", copy.agentUi.imageAssetFilterAll],
-                  ["generated", copy.agentUi.imageAssetFilterGenerated],
-                  ["imported", copy.agentUi.imageAssetFilterImported],
-                ] as const
-              ).map(([value, label]) => (
+              {filters.map(([value, label]) => (
                 <button
                   key={value}
                   type="button"
@@ -303,7 +347,11 @@ export const ImageAssetSidebar = ({
             <div
               ref={listRef}
               className="image-asset-sidebar__list"
-              aria-label={copy.agentUi.imageAssetsList}
+              aria-label={
+                contentDrawer
+                  ? copy.workbench.assets
+                  : copy.agentUi.imageAssetsList
+              }
               onScroll={handleListScroll}
             >
               <div
@@ -325,23 +373,39 @@ export const ImageAssetSidebar = ({
                       key={record.id}
                       type="button"
                       className={`image-asset-sidebar__item${
-                        record.fileId === selectedFileId
+                        record.id === selectedFileId
                           ? " image-asset-sidebar__item--selected"
                           : ""
                       }`}
                       aria-current={
-                        record.fileId === selectedFileId ? "true" : undefined
+                        record.id === selectedFileId ? "true" : undefined
                       }
                       ref={
+                        record.kind === "image" &&
                         record.fileId === revealRequest?.fileId
                           ? revealTargetRef
                           : undefined
                       }
-                      disabled={!onSelectRecord}
-                      onClick={() => onSelectRecord?.(record.fileId)}
+                      disabled={
+                        record.kind === "html"
+                          ? !onSelectPresentation
+                          : !onSelectRecord
+                      }
+                      onClick={() =>
+                        record.kind === "html"
+                          ? onSelectPresentation?.(record)
+                          : onSelectRecord?.(record.fileId)
+                      }
                     >
-                      {thumbnailDataUrls[record.fileId] ||
-                      record.thumbnailDataUrl ? (
+                      {record.kind === "html" ? (
+                        <span
+                          className="image-asset-sidebar__thumbnail image-asset-sidebar__html"
+                          aria-hidden="true"
+                        >
+                          HTML
+                        </span>
+                      ) : thumbnailDataUrls[record.fileId] ||
+                        record.thumbnailDataUrl ? (
                         <img
                           src={
                             thumbnailDataUrls[record.fileId] ??
@@ -363,7 +427,7 @@ export const ImageAssetSidebar = ({
                       )}
                       <span className="image-asset-sidebar__item-body">
                         <span className="image-asset-sidebar__item-heading">
-                          <strong>{record.title}</strong>
+                          <strong title={record.title}>{record.title}</strong>
                           <span className="image-asset-sidebar__badges">
                             {record.statusLabels.map((label) => (
                               <span
@@ -395,6 +459,12 @@ export const ImageAssetSidebar = ({
                 </div>
               </div>
             </div>
+          ) : contentDrawer ? (
+            <p className="image-asset-sidebar__empty" role="status">
+              {records.length
+                ? copy.workbench.noMatches
+                : copy.workbench.noAssets}
+            </p>
           ) : null}
         </div>
       )}

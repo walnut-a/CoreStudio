@@ -1,4 +1,5 @@
 import {
+  type CSSProperties,
   type ReactNode,
   useCallback,
   useEffect,
@@ -28,7 +29,6 @@ import {
 import { copy } from "../copy";
 import {
   closeIcon,
-  browseDownIcon,
   browsePreviousIcon,
   browseNextIcon,
   browseUpIcon,
@@ -138,41 +138,50 @@ const OriginalImage = ({
           transform: `translate3d(${transform.x}px, ${transform.y}px, 0) scale(${transform.scale})`,
         }}
       >
-        {!displayed && thumbnail && !previewFailed && (
-          <img
-            className="image-browse-original__preview"
-            src={thumbnail}
-            alt=""
-            draggable={false}
-            onError={() => setPreviewFailed(true)}
-          />
-        )}
-        {frames.map((frame) => {
-          const isPending = "loaded" in frame;
-          return (
+        <div
+          className="image-browse-original__frame"
+            style={
+              {
+                "--image-aspect-ratio": String(Math.max(0.01, item.aspectRatio)),
+              } as CSSProperties
+            }
+        >
+          {!displayed && thumbnail && !previewFailed && (
             <img
-              key={frame.asset.fileId}
-              className={`image-browse-original__full${
-                isPending
-                  ? " image-browse-original__full--pending"
-                  : " image-browse-original__full--ready"
-              }`}
-              src={`data:${frame.asset.mimeType};base64,${frame.asset.dataBase64}`}
-              alt={frame.title}
+              className="image-browse-original__preview"
+              src={thumbnail}
+              alt=""
               draggable={false}
-              width={frame.asset.width}
-              height={frame.asset.height}
-              onLoad={
-                isPending
-                  ? (event) => {
-                      void frame.loaded(event.currentTarget);
-                    }
-                  : undefined
-              }
-              onError={isPending ? frame.failed : undefined}
+              onError={() => setPreviewFailed(true)}
             />
-          );
-        })}
+          )}
+          {frames.map((frame) => {
+            const isPending = "loaded" in frame;
+            return (
+              <img
+                key={frame.asset.fileId}
+                className={`image-browse-original__full${
+                  isPending
+                    ? " image-browse-original__full--pending"
+                    : " image-browse-original__full--ready"
+                }`}
+                src={`data:${frame.asset.mimeType};base64,${frame.asset.dataBase64}`}
+                alt={frame.title}
+                draggable={false}
+                width={frame.asset.width}
+                height={frame.asset.height}
+                onLoad={
+                  isPending
+                    ? (event) => {
+                        void frame.loaded(event.currentTarget);
+                      }
+                    : undefined
+                }
+                onError={isPending ? frame.failed : undefined}
+              />
+            );
+          })}
+        </div>
       </div>
       {failed && (
         <div className="image-browse-original__status" role="status">
@@ -475,80 +484,192 @@ const ImageDetail = ({
       >
       <div className="image-browse-detail__body">
         <div
-          ref={imageStageRef}
-          className="image-browse-detail__image"
-          data-panning={panning ? "true" : "false"}
-          data-zoomed={viewTransform.scale > MIN_DETAIL_ZOOM ? "true" : "false"}
-          onWheel={(event) => {
-            event.preventDefault();
-            zoomBy(Math.exp(-event.deltaY * 0.002), {
-              x: event.clientX,
-              y: event.clientY,
-            });
-          }}
-          onPointerDown={(event) => {
+          className="image-browse-detail__stage"
+          onClick={(event) => {
             if (
-              (event.button ?? 0) !== 0 ||
-              viewTransform.scale <= MIN_DETAIL_ZOOM
+              viewTransform.scale > MIN_DETAIL_ZOOM ||
+              !(event.target instanceof Element)
             ) {
               return;
             }
-            panGestureRef.current = {
-              pointerId: event.pointerId,
-              startX: event.clientX,
-              startY: event.clientY,
-              originX: viewTransform.x,
-              originY: viewTransform.y,
-            };
-            event.currentTarget.setPointerCapture?.(event.pointerId);
-            setPanning(true);
-          }}
-          onPointerMove={(event) => {
-            const gesture = panGestureRef.current;
-            if (!gesture || gesture.pointerId !== event.pointerId) return;
-            const bounds = event.currentTarget.getBoundingClientRect();
-            setViewTransform((current) =>
-              clampDetailTransform(
-                {
-                  ...current,
-                  x: gesture.originX + event.clientX - gesture.startX,
-                  y: gesture.originY + event.clientY - gesture.startY,
-                },
-                bounds,
-                item.aspectRatio,
-              ),
-            );
-          }}
-          onPointerUp={(event) => {
-            if (panGestureRef.current?.pointerId !== event.pointerId) return;
-            panGestureRef.current = null;
-            event.currentTarget.releasePointerCapture?.(event.pointerId);
-            setPanning(false);
-          }}
-          onPointerCancel={() => {
-            panGestureRef.current = null;
-            setPanning(false);
+            if (
+              !event.target.closest(".image-browse-original__frame") &&
+              !event.target.closest(".image-browse-detail__floating-close") &&
+              !event.target.closest(".image-browse-detail__nav-arrow") &&
+              !event.target.closest(".image-browse-detail__pill") &&
+              !event.target.closest(".image-browse-original__status")
+            ) {
+              requestClose();
+            }
           }}
         >
+          <button
+            type="button"
+            className="image-browse-detail__floating-close"
+            aria-label={copy.browse.close}
+            title={copy.browse.close}
+            disabled={motion === "closing"}
+            onClick={requestClose}
+          >
+            {closeIcon}
+          </button>
+          {count > 1 && (
+            <>
+              <button
+                type="button"
+                className="image-browse-detail__nav-arrow image-browse-detail__nav-arrow--prev"
+                aria-label={copy.browse.previous}
+                title={copy.browse.previous}
+                disabled={index === 0}
+                onClick={() => onNavigate(-1)}
+              >
+                {browsePreviousIcon}
+              </button>
+              <button
+                type="button"
+                className="image-browse-detail__nav-arrow image-browse-detail__nav-arrow--next"
+                aria-label={copy.browse.next}
+                title={copy.browse.next}
+                disabled={index === count - 1}
+                onClick={() => onNavigate(1)}
+              >
+                {browseNextIcon}
+              </button>
+            </>
+          )}
           <div
-            className="image-browse-detail__media"
-            onAnimationEnd={(event) => {
-              if (event.target !== event.currentTarget) return;
-              if (motion === "closing") {
-                onClose();
-              } else if (motion === "opening") {
-                setMotion("idle");
+            ref={imageStageRef}
+            className="image-browse-detail__image"
+            data-panning={panning ? "true" : "false"}
+            data-zoomed={viewTransform.scale > MIN_DETAIL_ZOOM ? "true" : "false"}
+            onWheel={(event) => {
+              event.preventDefault();
+              zoomBy(Math.exp(-event.deltaY * 0.002), {
+                x: event.clientX,
+                y: event.clientY,
+              });
+            }}
+            onPointerDown={(event) => {
+              if (
+                (event.button ?? 0) !== 0 ||
+                viewTransform.scale <= MIN_DETAIL_ZOOM
+              ) {
+                return;
               }
+              panGestureRef.current = {
+                pointerId: event.pointerId,
+                startX: event.clientX,
+                startY: event.clientY,
+                originX: viewTransform.x,
+                originY: viewTransform.y,
+              };
+              event.currentTarget.setPointerCapture?.(event.pointerId);
+              setPanning(true);
+            }}
+            onPointerMove={(event) => {
+              const gesture = panGestureRef.current;
+              if (!gesture || gesture.pointerId !== event.pointerId) return;
+              const bounds = event.currentTarget.getBoundingClientRect();
+              setViewTransform((current) =>
+                clampDetailTransform(
+                  {
+                    ...current,
+                    x: gesture.originX + event.clientX - gesture.startX,
+                    y: gesture.originY + event.clientY - gesture.startY,
+                  },
+                  bounds,
+                  item.aspectRatio,
+                ),
+              );
+            }}
+            onPointerUp={(event) => {
+              if (panGestureRef.current?.pointerId !== event.pointerId) return;
+              panGestureRef.current = null;
+              event.currentTarget.releasePointerCapture?.(event.pointerId);
+              setPanning(false);
+            }}
+            onPointerCancel={() => {
+              panGestureRef.current = null;
+              setPanning(false);
             }}
           >
-            <OriginalImage
-              item={item}
-              readOriginal={readOriginal}
-              thumbnail={thumbnail}
-              onReady={onImageReady}
-              transform={viewTransform}
-              panning={panning}
-            />
+            <div
+              className="image-browse-detail__media"
+              onAnimationEnd={(event) => {
+                if (event.target !== event.currentTarget) return;
+                if (motion === "closing") {
+                  onClose();
+                } else if (motion === "opening") {
+                  setMotion("idle");
+                }
+              }}
+            >
+              <OriginalImage
+                item={item}
+                readOriginal={readOriginal}
+                thumbnail={thumbnail}
+                onReady={onImageReady}
+                transform={viewTransform}
+                panning={panning}
+              />
+            </div>
+          </div>
+          <div
+            className="image-browse-detail__pill"
+            role="toolbar"
+            aria-label={copy.browse.imageActions}
+          >
+            <button
+              type="button"
+              className="image-browse-detail__pill-btn"
+              aria-label={copy.browse.locateOnCanvas}
+              title={copy.browse.locateOnCanvas}
+              data-label={copy.browse.locateOnCanvas}
+              onClick={() => onLocateImage(item.fileId)}
+            >
+              {locateImageIcon}
+            </button>
+            <span className="image-browse-detail__pill-sep" />
+            <button
+              type="button"
+              className="image-browse-detail__pill-btn"
+              aria-label={copy.browse.zoomOut}
+              title={copy.browse.zoomOut}
+              data-label={copy.browse.zoomOut}
+              disabled={viewTransform.scale <= MIN_DETAIL_ZOOM}
+              onClick={() => zoomBy(1 / DETAIL_ZOOM_STEP)}
+            >
+              {ZoomOutIcon}
+            </button>
+            <button
+              type="button"
+              className="image-browse-detail__pill-btn"
+              aria-label={copy.browse.zoomIn}
+              title={copy.browse.zoomIn}
+              data-label={copy.browse.zoomIn}
+              disabled={viewTransform.scale >= MAX_DETAIL_ZOOM}
+              onClick={() => zoomBy(DETAIL_ZOOM_STEP)}
+            >
+              {ZoomInIcon}
+            </button>
+            <span className="image-browse-detail__pill-sep" />
+            <span className="image-browse-detail__counter">
+              {index + 1} / {count}
+            </span>
+            <span className="image-browse-detail__pill-sep" />
+            <button
+              type="button"
+              className="image-browse-detail__pill-btn"
+              aria-label={copy.browse.properties}
+              title={copy.browse.properties}
+              data-label={copy.browse.properties}
+              aria-expanded={propertiesOpen}
+              aria-controls={propertiesId}
+              aria-pressed={propertiesOpen}
+              onClick={() => setPropertiesOpen((open) => !open)}
+            >
+              {rightDockIcon}
+            </button>
           </div>
         </div>
         {propertiesOpen && relationships && (
@@ -582,98 +703,6 @@ const ImageDetail = ({
             </div>
           </aside>
         )}
-      </div>
-      <div
-        className="image-browse-detail__actions"
-        role="toolbar"
-        aria-label={copy.browse.imageActions}
-      >
-        <div className="image-browse-detail__action-group">
-          <DesktopButton
-            size="small"
-            className="image-browse-detail__action"
-            aria-label={copy.browse.close}
-            title={copy.browse.close}
-            data-label={copy.browse.close}
-            disabled={motion === "closing"}
-            onClick={requestClose}
-          >
-            {closeIcon}
-          </DesktopButton>
-          <span className="image-browse-detail__action-separator" />
-          <DesktopButton
-            size="small"
-            className="image-browse-detail__action"
-            aria-label={copy.browse.locateOnCanvas}
-            title={copy.browse.locateOnCanvas}
-            data-label={copy.browse.locateOnCanvas}
-            onClick={() => onLocateImage(item.fileId)}
-          >
-            {locateImageIcon}
-          </DesktopButton>
-          <DesktopButton
-            size="small"
-            className="image-browse-detail__action"
-            aria-label={copy.browse.zoomOut}
-            title={copy.browse.zoomOut}
-            data-label={copy.browse.zoomOut}
-            disabled={viewTransform.scale <= MIN_DETAIL_ZOOM}
-            onClick={() => zoomBy(1 / DETAIL_ZOOM_STEP)}
-          >
-            {ZoomOutIcon}
-          </DesktopButton>
-          <DesktopButton
-            size="small"
-            className="image-browse-detail__action"
-            aria-label={copy.browse.zoomIn}
-            title={copy.browse.zoomIn}
-            data-label={copy.browse.zoomIn}
-            disabled={viewTransform.scale >= MAX_DETAIL_ZOOM}
-            onClick={() => zoomBy(DETAIL_ZOOM_STEP)}
-          >
-            {ZoomInIcon}
-          </DesktopButton>
-          <DesktopButton
-            size="small"
-            className="image-browse-detail__action"
-            aria-label={copy.browse.properties}
-            title={copy.browse.properties}
-            data-label={copy.browse.properties}
-            aria-expanded={propertiesOpen}
-            aria-controls={propertiesId}
-            aria-pressed={propertiesOpen}
-            onClick={() => setPropertiesOpen((open) => !open)}
-          >
-            {rightDockIcon}
-          </DesktopButton>
-        </div>
-        <div className="image-browse-detail__navigation">
-          <DesktopButton
-            size="small"
-            className="image-browse-detail__action"
-            aria-label={copy.browse.previous}
-            title={copy.browse.previous}
-            data-label={copy.browse.previous}
-            disabled={index === 0}
-            onClick={() => onNavigate(-1)}
-          >
-            {browseUpIcon}
-          </DesktopButton>
-          <span className="image-browse-detail__counter">
-            {index + 1} / {count}
-          </span>
-          <DesktopButton
-            size="small"
-            className="image-browse-detail__action"
-            aria-label={copy.browse.next}
-            title={copy.browse.next}
-            data-label={copy.browse.next}
-            disabled={index === count - 1}
-            onClick={() => onNavigate(1)}
-          >
-            {browseDownIcon}
-          </DesktopButton>
-        </div>
       </div>
       {statusToast}
       </div>

@@ -63,32 +63,9 @@ export const useGenerateDialogPanelController = ({
       onClose();
     };
 
-    const handlePointerDown = (event: globalThis.PointerEvent) => {
-      const target = event.target;
-
-      if (!(target instanceof Node)) {
-        return;
-      }
-
-      if (panelRef.current?.contains(target)) {
-        return;
-      }
-
-      if (persistent) {
-        setAdvancedOpen(false);
-        return;
-      }
-
-      onClose();
-    };
-
-    document.addEventListener("keydown", handleKeyDown);
-    document.addEventListener("pointerdown", handlePointerDown);
-
-    return () => {
-      document.removeEventListener("keydown", handleKeyDown);
-      document.removeEventListener("pointerdown", handlePointerDown);
-    };
+    const owner = panelRef.current;
+    owner?.addEventListener("keydown", handleKeyDown);
+    return () => owner?.removeEventListener("keydown", handleKeyDown);
   }, [onClose, open, panelRef, persistent]);
 
   return {

@@ -1,0 +1,142 @@
+.workbench-topbar {
+  box-sizing: border-box;
+  flex: 0 0 auto;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr);
+  align-items: center;
+  gap: var(--ui-space-md);
+  height: var(--corestudio-topbar-height, 46px);
+  min-height: var(--corestudio-topbar-height, 46px);
+  padding: 0 var(--corestudio-chrome-edge-gap, 12px);
+  background: var(--island-bg-color);
+  border-bottom: 1px solid var(--corestudio-chrome-border);
+  color: var(--text-primary-color);
+  -webkit-app-region: drag;
+  user-select: none;
+  z-index: calc(var(--side-dock-z-index) + 1);
+}
+
+.image-board-app--nav-collapsed .workbench-topbar {
+  padding-left: var(--corestudio-nav-toggle-left);
+}
+
+.workbench-topbar button,
+.workbench-topbar button *,
+.workbench-topbar__mode-tabs,
+.workbench-topbar__mode-tabs * {
+  -webkit-app-region: no-drag;
+}
+
+.workbench-topbar__left,
+.workbench-topbar__center,
+.workbench-topbar__right {
+  display: flex;
+  align-items: center;
+  min-width: 0;
+}
+
+.workbench-topbar__left {
+  gap: 4px;
+}
+
+.workbench-topbar__center {
+  justify-content: center;
+}
+
+.workbench-topbar__right {
+  justify-content: flex-end;
+  gap: 4px;
+}
+
+.workbench-topbar__icon-button,
+.workbench-topbar .project-nav-toggle {
+  display: grid;
+  place-items: center;
+  flex: none;
+  width: var(--corestudio-topbar-control-height, 32px);
+  height: var(--corestudio-topbar-control-height, 32px);
+  padding: 0;
+  border: 0;
+  border-radius: var(--border-radius-md);
+  background: transparent;
+  color: var(--corestudio-secondary-text-color);
+  cursor: pointer;
+  transition: background-color 0.14s ease, color 0.14s ease;
+}
+
+.workbench-topbar__icon-button:hover,
+.workbench-topbar .project-nav-toggle:hover {
+  background: color-mix(in srgb, var(--text-primary-color) 6%, transparent);
+  color: var(--text-primary-color);
+}
+
+.workbench-topbar__icon-button[aria-pressed="true"] {
+  background: color-mix(in srgb, var(--color-primary) 12%, var(--island-bg-color));
+  color: var(--color-primary);
+}
+
+.workbench-topbar__icon-button:focus-visible,
+.workbench-topbar .project-nav-toggle:focus-visible,
+.workbench-topbar__mode-tabs button:focus-visible {
+  outline: 2px solid var(--color-primary);
+  outline-offset: 1px;
+}
+
+.workbench-topbar__icon-button svg,
+.workbench-topbar .project-nav-toggle svg {
+  width: 18px;
+  height: 18px;
+  stroke-width: 1.65;
+}
+
+.workbench-topbar__title {
+  margin-left: 6px;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: var(--ui-text-size-md);
+  font-weight: var(--font-weight-semibold);
+  color: var(--text-primary-color);
+}
+
+.workbench-topbar__mode-tabs {
+  display: inline-grid;
+  grid-auto-flow: column;
+  grid-auto-columns: minmax(0, 1fr);
+  align-items: center;
+  gap: 2px;
+  padding: 2px;
+  border-radius: var(--border-radius-md);
+  background: color-mix(in srgb, var(--text-primary-color) 6%, transparent);
+  -webkit-app-region: no-drag;
+}
+
+.workbench-topbar__mode-tabs button {
+  min-width: 56px;
+  height: 26px;
+  padding: 0 12px;
+  border: 0;
+  border-radius: calc(var(--border-radius-md) - 2px);
+  background: transparent;
+  color: var(--corestudio-secondary-text-color);
+  font: inherit;
+  font-size: var(--ui-text-size-sm);
+  font-weight: var(--font-weight-medium);
+  line-height: 1;
+  cursor: pointer;
+  transition: background-color 0.14s ease, color 0.14s ease,
+    box-shadow 0.14s ease;
+}
+
+.workbench-topbar__mode-tabs button:hover {
+  color: var(--text-primary-color);
+}
+
+.workbench-topbar__mode-tabs button[aria-selected="true"] {
+  background: var(--island-bg-color);
+  color: var(--text-primary-color);
+  font-weight: var(--font-weight-semibold);
+  box-shadow: 0 1px 2px
+    color-mix(in srgb, var(--text-primary-color) 12%, transparent);
+}

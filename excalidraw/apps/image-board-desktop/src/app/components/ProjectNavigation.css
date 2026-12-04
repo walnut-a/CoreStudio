@@ -1,0 +1,189 @@
+.desktop-shell {
+  height: 100%;
+  box-sizing: border-box;
+  padding-inline-start: var(--project-navigation-width);
+}
+
+.project-nav {
+  position: fixed;
+  inset: 0 auto 0 0;
+  width: var(--project-navigation-width);
+  display: flex;
+  flex-direction: column;
+  --nav-rule: var(
+    --corestudio-chrome-border,
+    color-mix(in srgb, var(--text-primary-color) 10%, transparent)
+  );
+  --nav-selected: color-mix(in srgb, var(--text-primary-color) 8%, transparent);
+  padding: 0 var(--corestudio-chrome-edge-gap, 12px)
+    var(--corestudio-chrome-edge-gap, 12px);
+  background: color-mix(in srgb, var(--island-bg-color) 97%, var(--text-primary-color));
+  color: var(--text-primary-color);
+  border-right: 1px solid var(--nav-rule);
+}
+.project-nav__cap {
+  box-sizing: border-box;
+  height: var(--corestudio-topbar-height, 46px);
+  min-height: var(--corestudio-topbar-height, 46px);
+  margin: 0 calc(var(--corestudio-chrome-edge-gap, 12px) * -1) 10px;
+  padding: 0 var(--corestudio-chrome-edge-gap, 12px);
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  border-bottom: 1px solid var(--nav-rule);
+  -webkit-app-region: drag;
+}
+.project-nav :where(button),
+.project-nav-toggle {
+  color: inherit;
+  font: inherit;
+  border: 0;
+  background: transparent;
+  cursor: pointer;
+  -webkit-app-region: no-drag;
+}
+.project-nav :where(button) *,
+.project-nav-toggle * {
+  -webkit-app-region: no-drag;
+}
+.project-nav-toggle,
+.project-nav__close {
+  display: grid;
+  place-items: center;
+  width: 32px;
+  height: 32px;
+  padding: 0;
+  border-radius: var(--border-radius-md);
+}
+.project-nav-toggle svg,
+.project-nav__actions svg,
+.project-nav__board-icon {
+  width: 20px;
+  height: 20px;
+  flex: none;
+  stroke-width: 1.65;
+}
+.project-nav__actions {
+  display: grid;
+  gap: 2px;
+}
+.project-nav__actions button,
+.project-nav__tab {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-height: 36px;
+  padding: 0 10px;
+  font-size: var(--ui-text-size-md);
+  text-align: left;
+  border-radius: var(--border-radius-md);
+}
+.project-nav button:hover,
+.project-nav-toggle:hover,
+.project-nav__tab-shell:hover {
+  background: color-mix(in srgb, var(--text-primary-color) 5%, transparent);
+}
+.project-nav__actions [aria-current="page"],
+.project-nav__tab-shell--active {
+  background: var(--nav-selected);
+  color: var(--text-primary-color);
+  font-weight: var(--font-weight-semibold);
+}
+.project-nav__heading {
+  border-top: 1px solid var(--nav-rule);
+  margin: 16px 0 4px;
+  padding: 16px 10px 3px;
+  font-size: var(--ui-text-size-xs);
+  font-weight: var(--font-weight-medium);
+  color: var(--corestudio-secondary-text-color);
+}
+.project-nav__list {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  overflow-y: auto;
+  min-height: 0;
+}
+.project-nav__tab-shell {
+  display: flex;
+  align-items: center;
+  position: relative;
+  padding-right: 4px;
+  border-radius: var(--border-radius-md);
+}
+.project-nav__tab {
+  flex: 1;
+  min-width: 0;
+}
+.project-nav__board-icon {
+  color: var(--corestudio-secondary-text-color);
+}
+.project-nav__tab-shell--active .project-nav__board-icon {
+  color: var(--color-primary);
+}
+.project-nav .project-nav__tab:hover {
+  background: transparent;
+}
+.project-nav__label {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.project-nav__close {
+  width: 26px;
+  height: 26px;
+  opacity: 0;
+}
+.project-nav__close svg {
+  width: 16px;
+  height: 16px;
+}
+.project-nav__tab-shell:hover .project-nav__close,
+.project-nav__tab-shell:focus-within .project-nav__close {
+  opacity: 1;
+}
+.project-nav__tab-shell--dragging {
+  opacity: 0.5;
+}
+.project-nav__tab-shell--drop-before {
+  box-shadow: inset 0 2px var(--color-primary);
+}
+.project-nav__tab-shell--drop-after {
+  box-shadow: inset 0 -2px var(--color-primary);
+}
+
+.image-board-app > .project-nav-toggle--restore {
+  position: fixed;
+  z-index: calc(var(--side-dock-z-index) + 1);
+  left: var(--corestudio-nav-toggle-left);
+  top: var(--corestudio-topbar-inset-y);
+  width: var(--corestudio-topbar-control-height);
+  height: var(--corestudio-topbar-control-height);
+  background: transparent;
+  color: var(--corestudio-secondary-text-color);
+}
+.image-board-app > .project-nav-toggle--restore:hover {
+  color: var(--text-primary-color);
+}
+.image-board-app--nav-collapsed {
+  --canvas-menu-left: var(--corestudio-nav-toggle-left);
+  --project-navigation-corner: var(--corestudio-nav-collapsed-content-left);
+}
+.image-board-app:has(> .project-nav-toggle--restore)::before {
+  content: "";
+  position: fixed;
+  top: 0;
+  left: 0;
+  width: var(--corestudio-nav-toggle-left);
+  height: var(--corestudio-topbar-height);
+  z-index: var(--side-dock-z-index);
+  -webkit-app-region: drag;
+}
+.image-board-app--nav-collapsed .image-browse-navigation {
+  padding-left: var(--corestudio-nav-collapsed-content-left);
+}
+
+.image-board-app:has(.dialog-backdrop) > .project-nav-toggle--restore,
+.image-board-app:has(.dialog-backdrop)::before {
+  visibility: hidden;
+}

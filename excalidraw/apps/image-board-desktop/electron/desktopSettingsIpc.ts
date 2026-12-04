@@ -27,6 +27,21 @@ export const registerDesktopSettingsIpc = (
       return localeSettingsController.savePreference(preference);
     },
   );
+  ipcMain.handle(
+    IPC_CHANNELS.saveNavigationCollapsed,
+    (event, collapsed: unknown) => {
+      requireSender(event.sender);
+      const controller = interaction();
+      if (
+        !controller ||
+        typeof collapsed !== "boolean" ||
+        event.senderFrame !== event.sender.mainFrame
+      ) {
+        throw new Error("无效的项目导航设置");
+      }
+      return controller.saveNavigationCollapsed(collapsed);
+    },
+  );
   ipcMain.handle(IPC_CHANNELS.loadCanvasInteractionSettings, async (event) => {
     requireSender(event.sender);
     const canvasInteractionSettingsController = interaction();

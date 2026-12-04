@@ -1,3 +1,22 @@
+import {
+  importDocument,
+  listDocuments,
+  readMarkdown,
+  resolveDocument,
+  saveMarkdown,
+} from "./project/documentAssets";
+import { projectNavigationBounds } from "../src/shared/projectNavigationLayout";
+import {
+  hasFullscreenPresentation,
+  setPresentationFullscreen,
+} from "./htmlPresentationWindow";
+import { bindPresentationKeyboard, openHtmlPresentation } from "./htmlPresentationProtocol";
+import { copyDroppedImage } from "./project/projectImageWriteback";
+import {
+  importHtmlPresentation,
+  listHtmlPresentations,
+} from "./project/htmlPresentations";
+import { PRESENTATION_SCHEME } from "../src/shared/htmlPresentation";
 import { registerDesktopSettingsIpc } from "./desktopSettingsIpc";
 import { matchesBridgeToken } from "./agent/bridgeToken";
 import { guardDesktopNavigation } from "./desktopNavigation";
@@ -37,6 +56,8 @@ import {
   dialog,
   ipcMain,
   nativeImage,
+  nativeTheme,
+  protocol,
   shell,
   webContents,
 } from "electron";
@@ -47,6 +68,7 @@ import {
   type DesktopMenuEvent,
   type DesktopAgentBridgeStatus,
   type DesktopProjectStateChangedPayload,
+  type DesktopProjectTheme,
   type DesktopProjectViewsState,
   type DesktopProjectViewOpenOptions,
   type DesktopProjectBundle,
@@ -270,10 +292,23 @@ let modelCatalogService: ReturnType<typeof createModelCatalogService> | null =
   null;
 let appUpdateService: ReturnType<typeof createAppUpdateService> | null = null;
 let projectViewRegistry: ProjectViewRegistry | null = null;
+const pendingProjectViewRevealByWebContentsId = new Map<number, () => void>();
+const projectViewBackgroundColorUpdaterByWebContentsId = new Map<
+  number,
+  (theme: DesktopProjectTheme) => void
+>();
+const getSurfaceBackgroundColor = (theme?: DesktopProjectTheme) =>
+  (theme ?? (nativeTheme.shouldUseDarkColors ? "dark" : "light")) === "dark"
+    ? "#121212"
+    : "#ffffff";
 let projectRoomSenderBindings: ProjectRoomSenderBindings | null = null;
 const quitState = createQuitState();
 const agentSessionPath = desktopRuntime.sessionPath;
 const taskGrantStore = createTaskGrantStore();
+protocol.registerSchemesAsPrivileged([
+  { scheme: PRESENTATION_SCHEME, privileges: { standard: true, secure: true } },
+]);
+
 const participantIssuerToken = randomUUID();
 const localAgentSessionStore = createLocalAgentSessionStore();
 const projectRoomTicketStore = createProjectRoomTicketStore();
@@ -502,17 +537,23 @@ const projectRoomIpcController = createProjectRoomIpcController({
   openProject: (projectPath) => projectRoomService.openProject(projectPath),
   validateOperationAssets: validateProjectRoomOperationAssets,
 });
-const persistAndPublishProjectRoomAssets = async (
-  input: Parameters<typeof persistImageAssets>[0],
+const publishProjectImageRecords = async (
+  projectPath: string,
+  imageRecords: Awaited<ReturnType<typeof persistImageAssets>>,
 ) => {
-  const imageRecords = await persistImageAssets(input);
-  const room = await projectRoomService.findOpenRoom(input.projectPath);
+  const room = await projectRoomService.findOpenRoom(projectPath);
   if (
     room &&
     (room.lifecycle === "active" || room.lifecycle === "storage-error")
   ) {
     room.publishAssetRecords(imageRecords);
   }
+};
+const persistAndPublishProjectRoomAssets = async (
+  input: Parameters<typeof persistImageAssets>[0],
+) => {
+  const imageRecords = await persistImageAssets(input);
+  await publishProjectImageRecords(input.projectPath, imageRecords);
   return imageRecords;
 };
 const generationRequestController = createGenerationRequestController({
@@ -762,7 +803,7 @@ const desktopStartupIdentity = buildDesktopStartupIdentity({
       .toLowerCase()
       .replaceAll(" ", "-")}`,
 });
-const DESKTOP_TITLEBAR_HEIGHT = 44;
+
 const configuredLauncherPid = Number(process.env.CORESTUDIO_LAUNCHER_PID);
 if (
   desktopInstanceKind === "source-dev" &&
@@ -802,12 +843,13 @@ const getProjectRoomSenderBindings = () => {
 
 const getProjectViewBounds = (targetWindow: BrowserWindow) => {
   const { width, height } = targetWindow.getContentBounds();
-  return {
-    x: 0,
-    y: DESKTOP_TITLEBAR_HEIGHT,
+  return projectNavigationBounds(
     width,
-    height: Math.max(0, height - DESKTOP_TITLEBAR_HEIGHT),
-  };
+    height,
+    canvasInteractionSettingsController?.getSettings().navigationCollapsed ??
+      false,
+    hasFullscreenPresentation(targetWindow),
+  );
 };
 
 const requireShellSender = (sender: WebContents) => {
@@ -931,9 +973,30 @@ const agentProjectLifecycle = createAgentProjectLifecycle({
 });
 const observeAgentProjectRoom = agentProjectLifecycle.observeRoom;
 
+let lastNavigationCollapsed = false;
 const publishCanvasInteractionSettings = (
   settings: DesktopCanvasInteractionSettings,
 ) => {
+  const collapsed = settings.navigationCollapsed ?? false;
+  if (
+    collapsed !== lastNavigationCollapsed &&
+    mainWindow &&
+    !mainWindow.isDestroyed()
+  ) {
+    projectViewRegistry?.setBounds(getProjectViewBounds(mainWindow));
+    if (mainWindow.isFocused()) {
+      const state = projectViewRegistry?.snapshot();
+      const active = state?.projects.find(
+        (project) => project.projectPath === state.activeProjectPath,
+      );
+      const target =
+        collapsed && active?.status === "ready"
+          ? webContents.fromId(active.webContentsId)
+          : mainWindow.webContents;
+      target?.focus();
+    }
+  }
+  lastNavigationCollapsed = collapsed;
   const rendererIds = new Set<number>();
   if (mainWindow && !mainWindow.isDestroyed()) {
     rendererIds.add(mainWindow.webContents.id);
@@ -1032,16 +1095,18 @@ const configureProjectRendererPermissions = (
   const isTrustedProjectRenderer = (candidate: WebContents | null) =>
     Boolean(candidate && candidate.id === targetWebContents.id);
   targetWebContents.session.setPermissionRequestHandler(
-    (webContents, permission, callback) => {
+    (webContents, permission, callback, details) => {
       callback(
         isTrustedProjectRenderer(webContents) &&
+          details.isMainFrame &&
           isClipboardPermission(permission),
       );
     },
   );
   targetWebContents.session.setPermissionCheckHandler(
-    (webContents, permission) =>
+    (webContents, permission, _origin, details) =>
       isTrustedProjectRenderer(webContents) &&
+      details.isMainFrame &&
       isClipboardPermission(permission),
   );
 };
@@ -2340,7 +2405,7 @@ const openProjectView = async (
       ? getProjectViewBounds(mainWindow)
       : {
           x: 0,
-          y: DESKTOP_TITLEBAR_HEIGHT,
+          y: 0,
           width: 0,
           height: 0,
         },
@@ -2415,6 +2480,7 @@ const registerIpcHandlers = () => {
         event.sender.id,
         payload.currentProject.projectPath,
       );
+      pendingProjectViewRevealByWebContentsId.get(event.sender.id)?.();
       if (
         getProjectViewRegistry().snapshot().activeProjectPath ===
         payload.currentProject.projectPath
@@ -2437,6 +2503,9 @@ const registerIpcHandlers = () => {
     const registry = getProjectViewRegistry();
     registry.requireSenderProject(event.sender.id, payload.projectPath);
     registry.setTheme(event.sender.id, payload.theme);
+    projectViewBackgroundColorUpdaterByWebContentsId.get(event.sender.id)?.(
+      payload.theme,
+    );
   });
 
   ipcMain.handle(IPC_CHANNELS.loadProjectViewsState, async (event) => {
@@ -2553,7 +2622,7 @@ const registerIpcHandlers = () => {
           ? getProjectViewBounds(mainWindow)
           : {
               x: 0,
-              y: DESKTOP_TITLEBAR_HEIGHT,
+              y: 0,
               width: 0,
               height: 0,
             },
@@ -2977,6 +3046,127 @@ const registerIpcHandlers = () => {
     return rollbackProjectImageWriteback(input);
   });
 
+  ipcMain.handle(
+    IPC_CHANNELS.setPresentationFullscreen,
+    (event, enabled: unknown) => {
+      if (
+        !mainWindow ||
+        event.senderFrame !== event.sender.mainFrame ||
+        typeof enabled !== "boolean"
+      ) {
+        throw new Error("无效的全屏请求");
+      }
+      const project = requireProjectRendererSender(event.sender);
+      if (
+        enabled &&
+        getProjectViewRegistry().snapshot().activeProjectPath !== project.projectPath
+      ) {
+        throw new Error("仅当前项目可全屏演示");
+      }
+      setPresentationFullscreen(mainWindow, event.sender, enabled);
+      projectViewRegistry?.setBounds(getProjectViewBounds(mainWindow));
+    },
+  );
+  ipcMain.handle(IPC_CHANNELS.copyDroppedImage, async (event, input) => {
+    if (event.senderFrame !== event.sender.mainFrame)
+      throw new Error("仅项目窗口可导入图片");
+    const { projectPath } = requireProjectRendererSender(
+      event.sender,
+      input.projectPath,
+    );
+    const ext = path.extname(input.sourcePath).slice(1).toLowerCase();
+    const mime =
+      IMAGE_MIME_TYPE_BY_EXTENSION[
+        ext as keyof typeof IMAGE_MIME_TYPE_BY_EXTENSION
+      ];
+    if (!mime) return null;
+    const { record, imageRecords } = await copyDroppedImage(
+      projectPath,
+      input.sourcePath,
+      mime,
+      intakeDecoder.decode,
+    );
+    await publishProjectImageRecords(projectPath, imageRecords);
+    return record;
+  });
+  const projectForDocument = (
+    event: Electron.IpcMainInvokeEvent,
+    projectPath: string,
+  ) => {
+    if (event.senderFrame !== event.sender.mainFrame)
+      throw new Error("仅项目窗口可访问文件");
+    return requireProjectRendererSender(event.sender, projectPath).projectPath;
+  };
+  ipcMain.handle(IPC_CHANNELS.importDocument, async (event, project, source) =>
+    importDocument(
+      projectForDocument(event, project),
+      source,
+      async (name, size) => {
+        const options: Electron.MessageBoxOptions = {
+          type: "question",
+          message: "将大附件复制到项目？",
+          detail: name + " · " + Math.ceil(size / 1024 / 1024) + " MB",
+          buttons: ["取消", "复制到项目"],
+          defaultId: 0,
+          cancelId: 0,
+        };
+        const result = mainWindow
+          ? await dialog.showMessageBox(mainWindow, options)
+          : await dialog.showMessageBox(options);
+        return result.response === 1;
+      },
+    ),
+  );
+  ipcMain.handle(
+    IPC_CHANNELS.accessDocument,
+    async (event, project, asset, action) => {
+      const root = projectForDocument(event, project);
+      if (action === "read") return readMarkdown(root, asset);
+      const target = await resolveDocument(root, asset);
+      if (action === "reveal") shell.showItemInFolder(target);
+      else if (action === "open") {
+        const error = await shell.openPath(target);
+        if (error) throw new Error(error);
+      } else throw new Error("未知文件操作");
+      return "";
+    },
+  );
+  ipcMain.handle(
+    IPC_CHANNELS.saveMarkdown,
+    (event, project, asset, before, source) =>
+      saveMarkdown(projectForDocument(event, project), asset, before, source),
+  );
+  ipcMain.handle(IPC_CHANNELS.listHtmlPresentations, async (event, path) => {
+    if (event.senderFrame !== event.sender.mainFrame)
+      throw new Error("仅项目窗口可读取素材");
+    const root = projectForDocument(event, path);
+    const [presentations, documents] = await Promise.all([
+      listHtmlPresentations(root),
+      listDocuments(root),
+    ]);
+    return [...presentations, ...documents];
+  });
+  ipcMain.handle(IPC_CHANNELS.importHtmlPresentation, async (event, input) => {
+    if (event.senderFrame !== event.sender.mainFrame) {
+      throw new Error("仅项目窗口可导入 HTML");
+    }
+    const { projectPath } = requireProjectRendererSender(
+      event.sender,
+      input.projectPath,
+    );
+    return importHtmlPresentation(projectPath, input.sourcePath);
+  });
+  ipcMain.handle(IPC_CHANNELS.openHtmlPresentation, async (event, input) => {
+    if (event.senderFrame !== event.sender.mainFrame) {
+      throw new Error("仅项目窗口可运行 HTML");
+    }
+    const { projectPath } = requireProjectRendererSender(
+      event.sender,
+      input.projectPath,
+    );
+    return openHtmlPresentation(event.sender.session, projectPath, input.asset);
+  });
+
   ipcMain.handle(IPC_CHANNELS.importImages, async (event) => {
     requireProjectRendererSender(event.sender);
     return importImagesFromDisk();
@@ -3050,8 +3240,10 @@ const registerIpcHandlers = () => {
 
   ipcMain.handle(IPC_CHANNELS.loadProviderSettings, async (event) => {
     requireShellOrProjectRendererSender(event.sender);
+    const settings = await loadProviderSettings();
+    updateGenerationMenu(settings.composerVisible !== false);
     return {
-      ...(await loadProviderSettings()),
+      ...settings,
       modelCatalog: modelCatalogService?.getState(),
     };
   });
@@ -3081,8 +3273,16 @@ const registerIpcHandlers = () => {
     IPC_CHANNELS.setGenerateComposerVisible,
     async (event, visible: boolean) => {
       requireShellOrProjectRendererSender(event.sender);
+      const settings = await setGenerateComposerVisible(visible);
+      updateGenerationMenu(settings.composerVisible !== false);
+      for (const project of projectViewRegistry?.snapshot().projects ?? []) {
+        const target = webContents.fromId(project.webContentsId);
+        if (target && !target.isDestroyed()) {
+          target.send(IPC_CHANNELS.generationEnabledChanged, generationEnabled);
+        }
+      }
       return {
-        ...(await setGenerateComposerVisible(visible)),
+        ...settings,
         modelCatalog: modelCatalogService?.getState(),
       };
     },
@@ -3214,6 +3414,14 @@ const hasActiveReadyProject = () => {
   );
 };
 
+let generationEnabled = false;
+const updateGenerationMenu = (enabled: boolean) => {
+  if (generationEnabled !== enabled) {
+    generationEnabled = enabled;
+    Menu.setApplicationMenu(buildMenu());
+  }
+};
+
 const buildMenu = () =>
   Menu.buildFromTemplate(
     createAppMenuTemplate(
@@ -3224,6 +3432,7 @@ const buildMenu = () =>
         platform: process.platform,
         locale: DESKTOP_LANG_CODE,
         projectActionsEnabled: hasActiveReadyProject(),
+        generationEnabled,
       },
     ),
   );
@@ -3273,10 +3482,67 @@ const createProjectViewRegistryForWindow = (targetWindow: BrowserWindow) =>
       });
       guardDesktopNavigation(projectWebContents);
       configureProjectRendererPermissions(projectWebContents);
+      bindPresentationKeyboard(projectWebContents);
+      const leavePresentation = () => {
+        if (setPresentationFullscreen(targetWindow, projectWebContents, false)) {
+          projectViewRegistry?.setBounds(getProjectViewBounds(targetWindow));
+        }
+      };
+      projectWebContents.on("render-process-gone", leavePresentation);
+      projectWebContents.once("destroyed", leavePresentation);
       registerDesktopEditShortcuts(projectWebContents);
       view.setVisible(false);
       view.setBounds(getProjectViewBounds(targetWindow));
-      view.setBackgroundColor("#f5f3ef");
+      view.setBackgroundColor(getSurfaceBackgroundColor());
+
+      let readyToReveal = false;
+      let wantsVisible = false;
+      let wantsFocus = false;
+      let revealFallbackTimer: ReturnType<typeof setTimeout> | null = null;
+      const clearRevealFallbackTimer = () => {
+        if (revealFallbackTimer) {
+          clearTimeout(revealFallbackTimer);
+          revealFallbackTimer = null;
+        }
+      };
+      const revealIfWanted = () => {
+        if (readyToReveal) {
+          return;
+        }
+        readyToReveal = true;
+        clearRevealFallbackTimer();
+        pendingProjectViewRevealByWebContentsId.delete(projectWebContentsId);
+        if (
+          !wantsVisible ||
+          targetWindow.isDestroyed() ||
+          projectWebContents.isDestroyed()
+        ) {
+          return;
+        }
+        view.setVisible(true);
+        if (wantsFocus) {
+          wantsFocus = false;
+          projectWebContents.focus();
+        }
+      };
+      const scheduleRevealFallback = (delayMs: number) => {
+        if (readyToReveal) {
+          return;
+        }
+        clearRevealFallbackTimer();
+        revealFallbackTimer = setTimeout(revealIfWanted, delayMs);
+      };
+      pendingProjectViewRevealByWebContentsId.set(projectWebContentsId, () => {
+        scheduleRevealFallback(48);
+      });
+      projectViewBackgroundColorUpdaterByWebContentsId.set(
+        projectWebContentsId,
+        (theme) => {
+          if (!projectWebContents.isDestroyed()) {
+            view.setBackgroundColor(getSurfaceBackgroundColor(theme));
+          }
+        },
+      );
 
       const resetZoom = () => {
         if (projectWebContents.isDestroyed()) {
@@ -3292,7 +3558,12 @@ const createProjectViewRegistryForWindow = (targetWindow: BrowserWindow) =>
         event.preventDefault();
         resetZoom();
       });
-      projectWebContents.on("did-finish-load", resetZoom);
+      projectWebContents.on("did-finish-load", () => {
+        resetZoom();
+        if (!readyToReveal) {
+          scheduleRevealFallback(320);
+        }
+      });
       projectWebContents.on(
         "console-message",
         (_event, level, message, line, sourceId) => {
@@ -3324,9 +3595,15 @@ const createProjectViewRegistryForWindow = (targetWindow: BrowserWindow) =>
             errorDescription,
             validatedURL,
           });
+          revealIfWanted();
         },
       );
       projectWebContents.once("destroyed", () => {
+        clearRevealFallbackTimer();
+        pendingProjectViewRevealByWebContentsId.delete(projectWebContentsId);
+        projectViewBackgroundColorUpdaterByWebContentsId.delete(
+          projectWebContentsId,
+        );
         projectRendererLifecycle.release();
       });
       void loadProjectRenderer(
@@ -3347,13 +3624,30 @@ const createProjectViewRegistryForWindow = (targetWindow: BrowserWindow) =>
           targetWindow.contentView.addChildView(view);
         },
         detachView: () => {
+          leavePresentation();
           targetWindow.contentView.removeChildView(view);
         },
         setVisible: (visible) => {
-          view.setVisible(visible);
+          wantsVisible = visible;
+          if (!visible) {
+            wantsFocus = false;
+            view.setVisible(false);
+            return;
+          }
+          if (readyToReveal) {
+            view.setVisible(true);
+            return;
+          }
+          if (!revealFallbackTimer) {
+            scheduleRevealFallback(1200);
+          }
         },
         focusContents: () => {
-          projectWebContents.focus();
+          if (readyToReveal) {
+            projectWebContents.focus();
+            return;
+          }
+          wantsFocus = true;
         },
         setBounds: (bounds) => {
           view.setBounds(bounds);
@@ -3382,7 +3676,7 @@ const createWindow = async () => {
     height: 1000,
     minWidth: 1180,
     minHeight: 760,
-    backgroundColor: "#f5f3ef",
+    backgroundColor: getSurfaceBackgroundColor(),
     title: desktopWindowTitle,
     ...(process.platform === "darwin"
       ? {

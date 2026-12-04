@@ -1,4 +1,4 @@
-import { buildSelectionReference } from "./selectionReference";
+import { buildSelectionReference, getVisualGenerationScene } from "./selectionReference";
 import {
   buildGenerationErrorDisplayRequest,
   prepareBuiltinGenerationRequestAction,
@@ -88,7 +88,7 @@ export const prepareBuiltinGenerationRequestRendererAction = async ({
     loadOriginalScene,
     readSelectionReference: (scene): Promise<GenerationReferencePayload | null> =>
       buildSelectionReference({
-        scene,
+        scene: getVisualGenerationScene(scene),
         includeImage: true,
         imageRecords,
       }),

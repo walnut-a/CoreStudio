@@ -6,23 +6,26 @@ import type {
   RecentProjectEntry,
 } from "../../shared/desktopBridgeTypes";
 import { AppErrorBanners } from "./AppErrorBanners";
-import { type ProviderConfigurationStatus, WelcomePane } from "./WelcomePane";
+import { WelcomePane } from "./WelcomePane";
 import type { RecentProjectsLoadStatus } from "../desktopStartupState";
 
 interface AppProjectEntryScreenProps {
-  titlebar?: ReactNode;
+  navigation?: ReactNode;
+  navigationToggle?: ReactNode;
+  navigationCollapsed?: boolean;
   content?: ReactNode;
   startupError: string | null;
   projectError: string | null;
   loadingProject: boolean;
   recentProjects: RecentProjectEntry[];
+  openProjectPaths?: string[];
   agentActiveProjects?: DesktopAgentActiveProject[];
   recentProjectsLoadStatus: RecentProjectsLoadStatus;
-  providerConfigurationStatus: ProviderConfigurationStatus;
+
   onCreateProject: () => void;
   onOpenProject: () => void;
   onReloadRecentProjects?: () => void | Promise<void>;
-  onOpenProviderSettings: () => void;
+
   onOpenRecentProject: (projectPath: string) => void;
   onEndAgentConnection?: (actorId: string) => Promise<void>;
   onOpenAgentProject?: (projectPath: string) => void;
@@ -34,19 +37,22 @@ interface AppProjectEntryScreenProps {
 }
 
 export const AppProjectEntryScreen = ({
-  titlebar,
+  navigation,
+  navigationToggle,
+  navigationCollapsed = false,
   content,
   startupError,
   projectError,
   loadingProject,
   recentProjects,
+  openProjectPaths,
   agentActiveProjects = [],
   recentProjectsLoadStatus,
-  providerConfigurationStatus,
+
   onCreateProject,
   onOpenProject,
   onReloadRecentProjects,
-  onOpenProviderSettings,
+
   onOpenRecentProject,
   onEndAgentConnection,
   onOpenAgentProject,
@@ -56,20 +62,30 @@ export const AppProjectEntryScreen = ({
   globalDialogs,
   theme = "light",
 }: AppProjectEntryScreenProps) => (
-  <div className="image-board-app" data-theme={theme}>
-    {titlebar}
+  <div
+    className={[
+      "image-board-app",
+      "image-board-app--home",
+      navigationCollapsed ? "image-board-app--nav-collapsed" : "",
+    ]
+      .filter(Boolean)
+      .join(" ")}
+    data-theme={theme}
+  >
+    {navigation}
+    {content ? navigationToggle : null}
     <AppErrorBanners startupError={startupError} projectError={projectError} />
     {content ?? (
       <WelcomePane
+        navigationToggle={navigationToggle}
         loading={loadingProject}
         onCreateProject={onCreateProject}
         onOpenProject={onOpenProject}
         onReloadRecentProjects={onReloadRecentProjects}
         recentProjects={recentProjects}
+        openProjectPaths={openProjectPaths}
         agentActiveProjects={agentActiveProjects}
         recentProjectsLoadStatus={recentProjectsLoadStatus}
-        providerConfigurationStatus={providerConfigurationStatus}
-        onOpenProviderSettings={onOpenProviderSettings}
         onOpenRecentProject={onOpenRecentProject}
         onEndAgentConnection={onEndAgentConnection}
         onOpenAgentProject={onOpenAgentProject}

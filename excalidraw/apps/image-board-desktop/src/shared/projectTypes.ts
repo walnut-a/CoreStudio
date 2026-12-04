@@ -1,5 +1,6 @@
 export const PROJECT_FORMAT_VERSION = 2;
 export const PROJECT_FILENAMES = {
+  presentationNames: "html-presentations.json",
   project: "project.json",
   scene: "scene.excalidraw.json",
   imageRecords: "image-records.json",

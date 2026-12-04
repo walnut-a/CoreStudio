@@ -1,6 +1,6 @@
 {
   "name": "image-board-desktop",
-  "version": "1.1.67",
+  "version": "1.1.68",
   "private": true,
   "license": "MIT",
   "description": "CoreStudio desktop image board",
@@ -41,7 +41,9 @@
   },
   "dependencies": {
     "@lexical/react": "0.44.0",
+    "dompurify": "3.4.14",
     "lexical": "0.44.0",
+    "marked": "^16.3.0",
     "ws": "8.23.1",
     "yjs": "13.6.33"
   },

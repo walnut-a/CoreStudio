@@ -11,7 +11,7 @@ import { enCopy } from "./copy.en";
 export const DESKTOP_APP_NAME = "CoreStudio";
 export let DESKTOP_LANG_CODE: DesktopLocale = "zh-CN";
 
-const formatFileSize = (bytes: number) => {
+export const formatFileSize = (bytes: number) => {
   if (!Number.isFinite(bytes) || bytes <= 0) {
     return "0 B";
   }
@@ -26,6 +26,59 @@ const formatFileSize = (bytes: number) => {
 };
 
 const zhCnCopy = {
+  workbench: {
+    attachment: "附件",
+    fileUnavailable: "文件无法读取",
+    vectorSource: "查看 SVG 源码",
+    copySource: "复制源码",
+    editMarkdown: "编辑 Markdown",
+    openFile: "打开文件",
+    revealFile: "在 Finder 中显示",
+    saveNote: "保存",
+    noteConflict: "笔记已更新，请重新打开后合并修改。",
+    noteLength: (n: number) => n + "个字符",
+    imageSource: "图片来源",
+    allSources: "全部来源",
+    image: "图片",
+    presentation: "HTML 演示",
+    search: "搜索素材",
+    noMatches: "没有匹配的素材",
+    noAssets: "项目中还没有素材",
+    type: "素材类型",
+    offCanvas: "此素材当前没有画布元素。",
+
+    assets: "素材",
+    content: "项目内容",
+    generate: "生成",
+    canvas: "画布",
+    grid: "网格",
+    viewMode: "视图切换",
+    menu: "项目菜单",
+    imageGeneration: "生成图片",
+    reuse: "基于此参数再生成",
+    retry: "重试生成",
+    arrangeTitle: "整理素材",
+    arrangeDescription:
+      "拖入图片、SVG、Markdown、HTML 演示或项目附件，也可以在画布上绘制流程图。",
+    agentTitle: "按需接入 Agent",
+    agentDescription: "通过本地集成读取选区，把结果写回当前项目。",
+  },
+  projectNavigation: {
+    label: "项目导航",
+    home: "项目首页",
+    openProjects: "打开的项目",
+    expand: "展开项目导航",
+    collapse: "收起项目导航",
+    close: (name: string) => `关闭项目 ${name}`,
+  },
+  htmlPresentation: {
+    restart: "重新运行",
+    run: "运行",
+    opening: "打开中…",
+    stop: "停止",
+    fullScreen: "全屏",
+    exitFullScreen: "退出全屏",
+  },
   imageColors: {
     palette: "配色",
     copyColor: (hex: string) => `复制色值 ${hex}`,
@@ -58,10 +111,20 @@ const zhCnCopy = {
   },
   welcome: {
     eyebrow: "本地项目",
+    studioTitle: "CoreStudio",
     title: "选择项目开始",
     description:
-      "新建一个本地项目，或打开之前的项目。画板、图片、提示词和生成记录都会保存在项目文件夹里。",
-    recentTitle: "项目列表",
+      "本地优先的富媒体画布，支持图片、流程图、SVG、Markdown 与 HTML 演示，所有素材均保存在项目文件夹中。",
+    newProjectHint: "创建空白画布与本地素材文件夹",
+    openProjectHint: "从本地文件夹继续已有画布",
+    recentTitle: "最近项目",
+    searchPlaceholder: "搜索项目…",
+    searchEmpty: (query: string) => `没有找到与“${query}”匹配的项目`,
+    openBadge: "已打开",
+    justNow: "刚刚",
+    minutesAgo: (minutes: number) => `${minutes} 分钟前`,
+    todayAt: (time: string) => `今天 ${time}`,
+    yesterday: "昨天",
     agentActiveTitle: "Agent 正在使用",
     agentWorking: "正在工作",
     agentConnected: "已连接",
@@ -95,7 +158,7 @@ const zhCnCopy = {
     projectSelectionEmptyDescription:
       "请先在 CoreStudio 中新建或打开另一个项目，再回到这里重新加载。",
     gettingStartedTitle: "三步开始创作",
-    gettingStartedDescription: "这些步骤不会阻断操作，你可以按自己的顺序开始。",
+    gettingStartedDescription: "画布和素材保存在本地项目中。",
     setupProviderTitle: "配置图片生成服务",
     setupProviderDescription: "添加至少一个服务的 API Key，才能生成图片。",
     providerConfigured: "已配置",
@@ -204,7 +267,7 @@ const zhCnCopy = {
   },
   inspector: {
     title: "图片信息",
-    sidebarTitle: "详情",
+    sidebarTitle: "检视",
     selectElementHint: "选中元素后可在这里调整样式。",
     sidebarToggle: "侧边栏",
     empty:
@@ -445,9 +508,9 @@ const zhCnCopy = {
       },
     },
     imageGenerationPage: {
-      composerVisibilityTitle: "在画布显示图片生成输入框",
-      composerVisibilityLabel: "显示图片生成输入框",
-      composerVisibilitySaveFailed: "无法保存输入框显示设置。",
+      composerVisibilityTitle: "启用内置生成",
+      composerVisibilityLabel: "启用内置生成",
+      composerVisibilitySaveFailed: "无法保存内置生成设置。",
       servicesTitle: "图片来源",
       secondarySettingsLabel: "其他设置",
       addService: "添加来源",
@@ -548,7 +611,6 @@ const zhCnCopy = {
       },
     },
     agentPage: {
-
       description: "安装通用 Skill 和 CLI，或通过本地 MCP 接入。",
       refresh: "重新检测",
       loading: "正在检测 Agent 集成...",
@@ -618,7 +680,8 @@ const zhCnCopy = {
       copyInstructions: "复制使用指令",
       agentPermissions: "Agent 权限",
       imageGenerationPermissionTitle: "允许 Agent 使用 CoreStudio 图片生成",
-      imageGenerationPermissionDescription: "开启后，所有已连接任务都可使用选定的图片服务，生成会消耗服务商额度。",
+      imageGenerationPermissionDescription:
+        "开启后，所有已连接任务都可使用选定的图片服务，生成会消耗服务商额度。",
       imageGenerationPermissionLabel: "允许 Agent 使用 CoreStudio 图片生成",
       imageGenerationPermissionSaveFailed: "无法保存 Agent 图片生成权限",
       imageGenerationNotConfigured:

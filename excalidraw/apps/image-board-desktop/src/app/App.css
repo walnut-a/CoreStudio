@@ -1,4 +1,5 @@
 @import "./styles/designTokens.css";
+@import "./styles/desktopToolbarTheme.css";
 @import "./styles/dialogPrimitives.css";
 
 html,
@@ -16,7 +17,6 @@ body {
 .image-board-app {
   height: 100%;
   box-sizing: border-box;
-  padding-top: var(--desktop-window-top-inset, 0px);
   color: var(--text-primary-color);
   font-family: var(--ui-font);
   background: radial-gradient(
@@ -31,18 +31,8 @@ body {
     );
 }
 
-.image-board-app::before {
-  content: "";
-  position: fixed;
-  top: 0;
-  left: 0;
-  right: 0;
-  height: var(--desktop-window-top-inset, 0px);
-  -webkit-app-region: drag;
-  z-index: 60;
-}
-
-.image-board-app--project-open {
+.image-board-app--project-open,
+.image-board-app--home {
   background: var(--color-surface-lowest);
 }
 
@@ -51,9 +41,9 @@ body {
   box-sizing: border-box;
 }
 
-html.image-board-desktop-titlebar-hidden {
-  --desktop-window-top-inset: 44px;
-  --desktop-window-control-safe-left: 94px;
+html.image-board-desktop-titlebar-hidden,
+html.image-board-desktop-project-renderer {
+  --desktop-window-control-safe-left: 80px;
 }
 
 .image-board-shell {
@@ -69,10 +59,7 @@ html.image-board-desktop-titlebar-hidden {
 }
 
 .image-board-app .excalidraw .floating-status-stack {
-  bottom: max(
-    calc(30px + var(--sab, 0px)),
-    calc(var(--generate-panel-occlusion-height, 0px) + var(--ui-space-lg))
-  );
+  bottom: calc(30px + var(--sab, 0px));
 }
 
 .image-board-canvas--editor-initializing .LoadingMessage {
@@ -86,8 +73,24 @@ html.image-board-desktop-titlebar-hidden {
   display: grid;
   place-items: center;
   padding: 24px;
-  background: rgba(246, 246, 249, 0.84);
+  background: color-mix(in srgb, var(--color-surface-lowest) 86%, transparent);
   backdrop-filter: blur(3px);
+}
+
+.image-board-canvas__loading:not(
+    :has(.image-board-canvas__loading-card--refresh-required)
+  ) {
+  animation: image-board-loading-fade-in 0.16s ease 0.18s both;
+}
+
+@keyframes image-board-loading-fade-in {
+  from {
+    opacity: 0;
+  }
+
+  to {
+    opacity: 1;
+  }
 }
 
 .image-board-canvas__loading-card {
@@ -224,4 +227,12 @@ html.image-board-desktop-titlebar-hidden {
     scroll-behavior: auto !important;
     transition-duration: 0.01ms !important;
   }
+}
+
+.canvas-generation-retry {
+  position: absolute;
+  bottom: var(--canvas-footer-edge-offset);
+  left: 50%;
+  transform: translateX(-50%);
+  z-index: var(--canvas-footer-overlay-z-index);
 }

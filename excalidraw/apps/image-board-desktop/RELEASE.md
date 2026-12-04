@@ -1328,3 +1328,11 @@ sha256: c9f4565fee75fb87de2c5672ff6efb7c5fa22585b4ffaf59ac2f145f3e4fc673
 - [源码 PR #191](https://github.com/walnut-a/CoreStudio/pull/191) 已合入。标签 `v1.1.67` 指向 `fa20262404f53475c40b6763756d614f9a3505ba`，与签名构建的文件树一致。[主线 CI](https://github.com/walnut-a/CoreStudio/actions/runs/47160838587) 通过。
 - Apple 公证 `fb614fcb-7476-4bd4-89fb-56b6b40ed02a` 已获 Accepted。App 和 DMG 票据、Gatekeeper、DMG 完整性、打包冒烟与产物扫描通过。
 - [公开 Release](https://github.com/walnut-a/CoreStudio/releases/tag/v1.1.67) 的 DMG 与本地公证包逐字节相同，共 137009609 字节，SHA-256 为 `a6303426d397f8dc506a273083f28b00be47151e0580b3ceb37c44731601ecbc`。
+
+## 1.1.68 发布说明
+
+- 工作台改用可折叠项目导航、左侧检视和右侧素材与生成抽屉。绘图工具栏移至底部，首页可搜索最近项目。
+- 本地 HTML 可拖入画布、并排运行和单独全屏。图片、SVG、Markdown、HTML 与附件可在同一素材列表中筛选、搜索并定位。
+- SVG 支持查看原始源码，Markdown 可在画布内编辑，附件可交给系统打开。Agent 集成 3.1.0 增加 Markdown 写入，支持 CLI 和本地 MCP。
+
+适用于 Apple Silicon Mac，最低系统版本为 macOS 13。

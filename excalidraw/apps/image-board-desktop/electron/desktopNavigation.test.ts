@@ -18,6 +18,17 @@ it("keeps renderer-initiated navigation on the current document and denies popup
   expect(preventDefault).not.toHaveBeenCalled();
   navigate({ url: "https://example.org/", preventDefault });
   expect(preventDefault).toHaveBeenCalledOnce();
+  const frameNavigate = contents.on.mock.calls.find(
+    ([name]) => name === "will-frame-navigate",
+  )![1];
+  preventDefault.mockClear();
+  frameNavigate({ initiator: { url: documentUrl }, preventDefault });
+  expect(preventDefault).not.toHaveBeenCalled();
+  frameNavigate({
+    initiator: { url: "corestudio-demo://presentation/example" },
+    preventDefault,
+  });
+  expect(preventDefault).toHaveBeenCalledOnce();
   expect(contents.setWindowOpenHandler.mock.calls[0][0]()).toEqual({
     action: "deny",
   });

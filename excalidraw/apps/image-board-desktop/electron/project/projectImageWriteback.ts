@@ -4,7 +4,8 @@ import {
   writeProjectDataJson as writeJsonAtomic,
 } from "./projectDocument";
 import fs from "fs/promises";
-import { randomUUID } from "node:crypto";
+import { constants } from "node:fs";
+import { createHash, randomUUID } from "node:crypto";
 import path from "path";
 
 import type { PersistedImageAssetInput } from "../../src/shared/desktopBridgeTypes";
@@ -416,47 +417,115 @@ export const withSettledProjectWriteback = <T>(
     return work();
   });
 
-export const registerProjectOriginal = async ({
+const registerOriginalUnderLock = async (
+  projectPath: string,
+  record: ImageRecord,
+) => {
+  if (!record.contentHash || !/^[a-f0-9]{64}$/.test(record.contentHash))
+    throw new Error("就地入库需要有效内容身份。");
+  const parsed = parseProjectImageRecords({ [record.fileId]: record });
+  if (parsed.issues.length) throw new Error("原图记录不完整。");
+  await readRegisteredProjectAsset(projectPath, record);
+  const snapshot = await readImageRecordsWritebackSnapshot(
+    getImageRecordsPath(projectPath),
+  );
+  if (snapshot.unsafeFileIds.has(record.fileId))
+    throw createWritebackConflict("原图 ID 与无法读取的旧记录冲突。");
+  const existing = snapshot.imageRecords[record.fileId];
+  if (
+    existing &&
+    (existing.assetPath !== record.assetPath ||
+      existing.contentHash !== record.contentHash)
+  )
+    throw createWritebackConflict("原图 ID 与已有资产冲突。");
+  const pending = await listJournals(projectPath);
+  if (
+    pending.invalidJournals.length ||
+    pending.journals.some((journal) => journal.nextRecords[record.fileId])
+  )
+    throw createWritebackConflict("原图仍有未完成或无法解析的写回事务。");
+  if (!existing)
+    await writeJsonAtomic(
+      getImageRecordsPath(projectPath),
+      buildPersistedImageRecords({
+        snapshot,
+        updates: { [record.fileId]: record },
+      }),
+    );
+  return { ...snapshot.imageRecords, [record.fileId]: existing ?? record };
+};
+export const registerProjectOriginal = ({
   projectPath,
   record,
 }: {
   projectPath: string;
   record: ImageRecord;
 }) =>
-  withProjectWritebackLock(projectPath, async () => {
-    if (!record.contentHash || !/^[a-f0-9]{64}$/.test(record.contentHash))
-      throw new Error("就地入库需要有效内容身份。");
-    const parsed = parseProjectImageRecords({ [record.fileId]: record });
-    if (parsed.issues.length) throw new Error("原图记录不完整。");
-    await readRegisteredProjectAsset(projectPath, record);
-    const snapshot = await readImageRecordsWritebackSnapshot(
-      getImageRecordsPath(projectPath),
-    );
-    if (snapshot.unsafeFileIds.has(record.fileId))
-      throw createWritebackConflict("原图 ID 与无法读取的旧记录冲突。");
-    const existing = snapshot.imageRecords[record.fileId];
-    if (
-      existing &&
-      (existing.assetPath !== record.assetPath ||
-        existing.contentHash !== record.contentHash)
-    )
-      throw createWritebackConflict("原图 ID 与已有资产冲突。");
-    const pending = await listJournals(projectPath);
-    if (
-      pending.invalidJournals.length ||
-      pending.journals.some((journal) => journal.nextRecords[record.fileId])
-    )
-      throw createWritebackConflict("原图仍有未完成或无法解析的写回事务。");
-    if (!existing)
-      await writeJsonAtomic(
+  withProjectWritebackLock(projectPath, () =>
+    registerOriginalUnderLock(projectPath, record),
+  );
+
+// Take the snapshot before decoding so the stored bytes, dimensions and hashes agree.
+export async function copyDroppedImage(
+  projectPath: string,
+  sourcePath: string,
+  mimeType: string,
+  decode: (
+    bytes: Buffer,
+    mimeType: string,
+  ) => Promise<{ width: number; height: number }>,
+) {
+  if (!path.isAbsolute(sourcePath) || !(await fs.lstat(sourcePath)).isFile())
+    throw new Error("无效的图片文件");
+  const dir = path.join(
+    await fs.realpath(projectPath),
+    PROJECT_FILENAMES.assetsDir,
+  );
+  if (!(await fs.lstat(dir)).isDirectory())
+    throw new Error("无效的项目素材目录");
+  const token = randomUUID();
+  const staging = path.join(dir, "." + token + ".tmp");
+  try {
+    await fs.copyFile(sourcePath, staging, constants.COPYFILE_EXCL);
+    const bytes = await fs.readFile(staging);
+    const fileId = createHash("sha1").update(bytes).digest("hex");
+    return await withProjectWritebackLock(projectPath, async () => {
+      const snapshot = await readImageRecordsWritebackSnapshot(
         getImageRecordsPath(projectPath),
-        buildPersistedImageRecords({
-          snapshot,
-          updates: { [record.fileId]: record },
-        }),
       );
-    return { ...snapshot.imageRecords, [record.fileId]: existing ?? record };
-  });
+      const existing = snapshot.imageRecords[fileId];
+      if (existing)
+        return { record: existing, imageRecords: snapshot.imageRecords };
+      const { width, height } = await decode(bytes, mimeType);
+      const asset = token + path.extname(sourcePath).toLowerCase();
+      const record: ImageRecord = {
+        fileId,
+        assetPath: path.posix.join(PROJECT_FILENAMES.assetsDir, asset),
+        sourceType: "imported",
+        sourceFileName: path.basename(sourcePath),
+        mimeType,
+        width,
+        height,
+        createdAt: new Date().toISOString(),
+        contentHash: createHash("sha256").update(bytes).digest("hex"),
+      };
+      const target = path.join(dir, asset);
+      await fs.rename(staging, target);
+      try {
+        const imageRecords = await registerOriginalUnderLock(
+          projectPath,
+          record,
+        );
+        return { record, imageRecords };
+      } catch (error) {
+        await fs.unlink(target);
+        throw error;
+      }
+    });
+  } finally {
+    await fs.rm(staging, { force: true });
+  }
+}
 
 export const beginProjectImageWriteback = async ({
   projectPath,

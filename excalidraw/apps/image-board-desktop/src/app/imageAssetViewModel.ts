@@ -3,6 +3,8 @@ import { copy, DESKTOP_LANG_CODE } from "./copy";
 import { buildImageProvenanceViewModel } from "./imageProvenance";
 
 export interface ImageAssetListItem {
+  kind: "image" | "svg";
+  createdAt: number;
   id: string;
   fileId: string;
   title: string;
@@ -46,7 +48,7 @@ export const getImageAssetTitle = (record: ImageRecord) => {
   return prompt.length > 36 ? `${prompt.slice(0, 36)}...` : prompt;
 };
 
-const getImageAssetTimeLabel = (createdAt: string) => {
+export const getImageAssetTimeLabel = (createdAt: string) => {
   const date = new Date(createdAt);
   if (Number.isNaN(date.getTime())) {
     return "";
@@ -95,7 +97,7 @@ export const buildImageAssetItems = ({
       createdAtTime: normalizeCreatedAtTime(record.createdAt),
     }))
     .sort(compareNewestFirst)
-    .map(({ record }) => {
+    .map(({ record, createdAtTime }) => {
       const statusLabels = [
         ...(onBoardFileIds.has(record.fileId)
           ? [copy.agentUi.imageAsset.onBoard]
@@ -111,6 +113,8 @@ export const buildImageAssetItems = ({
         buildImageProvenanceViewModel(record);
       const title = getImageAssetTitle(record);
       return {
+        kind: record.mimeType === "image/svg+xml" ? "svg" : "image",
+        createdAt: createdAtTime,
         id: record.fileId,
         fileId: record.fileId,
         title,

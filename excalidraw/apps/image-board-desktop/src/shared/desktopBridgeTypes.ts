@@ -67,6 +67,14 @@ export const IPC_CHANNELS = {
   beginImageWriteback: "image-board:begin-image-writeback",
   commitImageWriteback: "image-board:commit-image-writeback",
   rollbackImageWriteback: "image-board:rollback-image-writeback",
+  setPresentationFullscreen: "image-board:set-presentation-fullscreen",
+  copyDroppedImage: "image-board:copy-dropped-image",
+  importDocument: "image-board:import-document",
+  accessDocument: "image-board:access-document",
+  saveMarkdown: "image-board:save-markdown",
+  listHtmlPresentations: "image-board:list-html-presentations",
+  importHtmlPresentation: "image-board:import-html-presentation",
+  openHtmlPresentation: "image-board:open-html-presentation",
   importImages: "image-board:import-images",
   cleanProjectCache: "image-board:clean-project-cache",
   revealProjectInFinder: "image-board:reveal-project-in-finder",
@@ -84,6 +92,7 @@ export const IPC_CHANNELS = {
   saveProjectGenerationModelSelection:
     "image-board:save-project-generation-model-selection",
   deleteProviderSettings: "image-board:delete-provider-settings",
+  generationEnabledChanged: "image-board:generation-enabled-changed",
   setGenerateComposerVisible: "image-board:set-generate-composer-visible",
   refreshModelCatalog: "image-board:refresh-model-catalog",
   generateImages: "image-board:generate-images",
@@ -94,6 +103,7 @@ export const IPC_CHANNELS = {
   loadLocaleSettings: "image-board:load-locale-settings",
   saveLocalePreference: "image-board:save-locale-preference",
   loadCanvasInteractionSettings: "image-board:load-canvas-interaction-settings",
+  saveNavigationCollapsed: "image-board:save-navigation-collapsed",
   saveTrackpadZoomSpeed: "image-board:save-trackpad-zoom-speed",
   saveCanvasPreferences: "image-board:save-canvas-preferences",
   canvasInteractionSettingsChanged:
@@ -553,6 +563,31 @@ export interface DesktopBridgeApi {
     projectPath: string;
     transactionId: string;
   }): Promise<ImageRecordMap>;
+  setPresentationFullscreen?(enabled: boolean): Promise<void>;
+  copyDroppedImage?(
+    projectPath: string,
+    file: File,
+  ): Promise<ImageRecordMap[string] | null>;
+  importDocument?(projectPath: string, file: File): Promise<string | null>;
+  accessDocument?(
+    projectPath: string,
+    asset: string,
+    action: "read" | "reveal" | "open",
+  ): Promise<string>;
+  saveMarkdown?(
+    projectPath: string,
+    asset: string,
+    before: string,
+    source: string,
+  ): Promise<void>;
+  listHtmlPresentations?(
+    projectPath: string,
+  ): Promise<import("./htmlPresentation").PresentationFile[]>;
+  importHtmlPresentation?(projectPath: string, file: File): Promise<string>;
+  openHtmlPresentation?(input: {
+    projectPath: string;
+    asset: string;
+  }): Promise<string>;
   importImages(): Promise<ImportedImagePayload[]>;
   revealProjectInFinder(projectPath: string): Promise<void>;
   getStableAgentBoardUrl?(projectPath: string): Promise<string | null>;
@@ -565,10 +600,8 @@ export interface DesktopBridgeApi {
   ): () => void;
   openExternal?(url: string): Promise<void>;
   inspectAgentIntegration?(): Promise<AgentIntegrationStatus>;
-  installAgentIntegration?(
-  ): Promise<AgentIntegrationInstallResult>;
-  removeAgentIntegration?(
-  ): Promise<AgentIntegrationInstallResult>;
+  installAgentIntegration?(): Promise<AgentIntegrationInstallResult>;
+  removeAgentIntegration?(): Promise<AgentIntegrationInstallResult>;
   loadProviderSettings(): Promise<ProviderConfigurationSnapshot>;
   saveProviderSettings(
     input: SaveProviderSettingsInput,
@@ -580,6 +613,7 @@ export interface DesktopBridgeApi {
   deleteProviderSettings(
     input: DeleteProviderSettingsInput,
   ): Promise<ProviderConfigurationSnapshot>;
+  onGenerationEnabledChanged?(listener: (enabled: boolean) => void): () => void;
   setGenerateComposerVisible?(
     visible: boolean,
   ): Promise<ProviderConfigurationSnapshot>;
@@ -604,6 +638,9 @@ export interface DesktopBridgeApi {
   loadCanvasInteractionSettings?(): Promise<DesktopCanvasInteractionSettings>;
   saveCanvasPreferences?(
     preferences: DesktopCanvasPreferences,
+  ): Promise<DesktopCanvasInteractionSettings>;
+  saveNavigationCollapsed?(
+    collapsed: boolean,
   ): Promise<DesktopCanvasInteractionSettings>;
   saveTrackpadZoomSpeed?(
     speed: TrackpadZoomSpeed,

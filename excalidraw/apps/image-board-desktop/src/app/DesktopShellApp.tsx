@@ -1,21 +1,20 @@
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useState, type CSSProperties } from "react";
 
 import type {
   DesktopAgentActiveProject,
   DesktopProjectBundle,
   DesktopProjectTheme,
   DesktopProjectViewsState,
-  ProviderConfigurationSnapshot,
   RecentProjectEntry,
 } from "../shared/desktopBridgeTypes";
 import type { DesktopLocalePreference } from "../shared/desktopLocale";
 import type { TrackpadZoomSpeed } from "../shared/canvasInteractionSettings";
-import { getConfiguredProviderIds } from "../shared/providerCatalog";
 import { maybeGetDesktopBridge } from "./desktopBridge";
 import { AppProjectEntryScreen } from "./components/AppProjectEntryScreen";
 import type { ApplicationSettingsCategory } from "./components/ApplicationSettingsDialog";
 import { DesktopButton } from "./components/DesktopButton";
-import { DesktopProjectTabs } from "./components/DesktopProjectTabs";
+import { ProjectNavigation, NavigationToggle } from "./components/ProjectNavigation";
+import { PROJECT_NAVIGATION_WIDTH } from "../shared/projectNavigationLayout";
 import { ShellApplicationSettings } from "./components/ShellApplicationSettings";
 import type { RecentProjectsLoadStatus } from "./desktopStartupState";
 import { formatProjectOpenError } from "./currentProjectState";
@@ -32,6 +31,7 @@ const getInitialShellTheme = (): DesktopProjectTheme =>
     : "light";
 
 export interface DesktopShellAppProps {
+  navigationCollapsed?: boolean;
   localePreference?: DesktopLocalePreference;
   onLocalePreferenceChange?: (
     preference: DesktopLocalePreference,
@@ -43,6 +43,7 @@ export interface DesktopShellAppProps {
 }
 
 export const DesktopShellApp = ({
+  navigationCollapsed = false,
   localePreference = "system",
   onLocalePreferenceChange = () => undefined,
   trackpadZoomSpeed = "standard",
@@ -59,8 +60,6 @@ export const DesktopShellApp = ({
   >([]);
   const [recentProjectsLoadStatus, setRecentProjectsLoadStatus] =
     useState<RecentProjectsLoadStatus>("loading");
-  const [providerConfiguration, setProviderConfiguration] =
-    useState<ProviderConfigurationSnapshot | null>(null);
   const [loadingProject, setLoadingProject] = useState(false);
   const [startupError, setStartupError] = useState<string | null>(null);
   const [projectError, setProjectError] = useState<string | null>(null);
@@ -139,6 +138,16 @@ export const DesktopShellApp = ({
 
   const openVisibleProject = useCallback(
     (projectPath: string) => {
+      const existingOpenProject = projectViewsState.projects.find(
+        (project) =>
+          project.projectPath === projectPath && project.status === "ready",
+      );
+      if (existingOpenProject && bridge?.activateProjectView) {
+        void runProjectViewAction(() =>
+          bridge.activateProjectView?.(projectPath),
+        );
+        return;
+      }
       if (!bridge?.openProjectView) {
         return;
       }
@@ -160,7 +169,7 @@ export const DesktopShellApp = ({
           setLoadingProject(false);
         });
     },
-    [bridge],
+    [bridge, projectViewsState.projects, runProjectViewAction],
   );
 
   useEffect(() => {
@@ -199,14 +208,6 @@ export const DesktopShellApp = ({
           );
         }
       });
-    void bridge
-      .loadProviderSettings()
-      .then((configuration) => {
-        if (!disposed) {
-          setProviderConfiguration(configuration);
-        }
-      })
-      .catch(() => undefined);
     const unsubscribeProjectViews =
       bridge.onProjectViewsState?.(setProjectViewsState);
     const unsubscribeAgentActiveProjects =
@@ -254,8 +255,16 @@ export const DesktopShellApp = ({
     );
   }
 
-  const titlebar = (
-    <DesktopProjectTabs
+  const setNavigationCollapsed = (collapsed: boolean) => {
+    void bridge.saveNavigationCollapsed?.(collapsed).catch((error: Error) => {
+      setProjectError(error.message);
+    });
+  };
+  const navigation = navigationCollapsed ? null : (
+    <ProjectNavigation
+      onCollapse={() => setNavigationCollapsed(true)}
+      onCreate={() => void runProjectAction(() => bridge.createProject())}
+      onOpen={() => void runProjectAction(() => bridge.openProject())}
       tabs={projectViewsState.projects.map((project) => ({
         projectPath: project.projectPath,
         name: project.name,
@@ -280,6 +289,9 @@ export const DesktopShellApp = ({
       }}
     />
   );
+  const restoreNavigationToggle = navigationCollapsed ? (
+    <NavigationToggle collapsed onClick={() => setNavigationCollapsed(false)} />
+  ) : null;
   const projectFailureContent =
     activeProject?.status === "crashed" ? (
       <div className="welcome-pane">
@@ -319,15 +331,30 @@ export const DesktopShellApp = ({
       onLocalePreferenceChange={onLocalePreferenceChange}
       trackpadZoomSpeed={trackpadZoomSpeed}
       onTrackpadZoomSpeedChange={onTrackpadZoomSpeedChange}
-      onProviderConfigurationChange={setProviderConfiguration}
       onClose={() => setAppSettingsOpen(false)}
     />
   );
 
+  const projectViewActive =
+    Boolean(projectViewsState.activeProjectPath) &&
+    activeProject?.status !== "crashed";
+
   return (
-    <>
+    <div
+      className={[
+        "desktop-shell",
+        projectViewActive ? "desktop-shell--project-active" : "",
+      ]
+        .filter(Boolean)
+        .join(" ")}
+      style={{
+        "--project-navigation-width": `${navigationCollapsed ? 0 : PROJECT_NAVIGATION_WIDTH}px`,
+      } as CSSProperties}
+    >
       <AppProjectEntryScreen
-        titlebar={titlebar}
+        navigation={navigation}
+        navigationToggle={restoreNavigationToggle}
+        navigationCollapsed={navigationCollapsed}
         content={projectFailureContent}
         startupError={startupError}
         projectError={
@@ -335,15 +362,11 @@ export const DesktopShellApp = ({
         }
         loadingProject={loadingProject}
         recentProjects={recentProjects}
+        openProjectPaths={projectViewsState.projects.map(
+          (project) => project.projectPath,
+        )}
         agentActiveProjects={agentActiveProjects}
         recentProjectsLoadStatus={recentProjectsLoadStatus}
-        providerConfigurationStatus={
-          providerConfiguration === null
-            ? "loading"
-            : getConfiguredProviderIds(providerConfiguration.providers).length
-            ? "configured"
-            : "not-configured"
-        }
         onCreateProject={() => {
           void runProjectAction(() => bridge.createProject());
         }}
@@ -351,10 +374,7 @@ export const DesktopShellApp = ({
           void runProjectAction(() => bridge.openProject());
         }}
         onReloadRecentProjects={reloadRecentProjects}
-        onOpenProviderSettings={() => {
-          setAppSettingsCategory("image-generation");
-          setAppSettingsOpen(true);
-        }}
+
         onOpenRecentProject={openVisibleProject}
         onOpenAgentProject={openVisibleProject}
         onEndAgentConnection={
@@ -380,6 +400,6 @@ export const DesktopShellApp = ({
         globalDialogs={applicationSettings}
         theme={currentShellTheme}
       />
-    </>
+    </div>
   );
 };

@@ -11,7 +11,7 @@ CoreStudio 项目是可在应用外整理的本地文件夹，项目内原图是
 
 安装位置为 `~/.agents/skills/corestudio/SKILL.md`。命令行使用 `~/.local/bin/corestudio`。本地 MCP 客户端配置这个可执行文件的绝对路径和唯一参数 `mcp`，通过 stdio 启动。
 
-每个任务运行一次 `corestudio agent connect --json` 或 MCP 工具 `agent_connect`，保存返回的 sessionRef。使用 `read_board_url` 取得 Board 地址，读取用户选择页面的连接引用，通过 `board_claim` 认领。之后可用 `read_context`、`read_image_paths`、`write_diagram` 和 `read_preview`。同一任务始终使用同一 sessionRef。客户端不能操作浏览器时，可使用用户从目标 Board 复制的连接引用。
+每个任务运行一次 `corestudio agent connect --json` 或 MCP 工具 `agent_connect`，保存返回的 sessionRef。使用 `read_board_url` 取得 Board 地址，读取用户选择页面的连接引用，通过 `board_claim` 认领。之后可用 `read_context`、`read_image_paths`、`write_diagram`、`write_markdown` 和 `read_preview`。同一任务始终使用同一 sessionRef。客户端不能操作浏览器时，可使用用户从目标 Board 复制的连接引用。
 
 ## 开放项目与存储状态
 
@@ -158,6 +158,10 @@ corestudio generate image \
 - CLI 失败时保留原始错误码、消息和 details，不绕过 Local Bridge 手工改文件。上方公开 layout 整理流程只在身份、读取与存储状态均正常时使用。`PERSISTENCE_FAILED` 只按保存失败报告，不自行创建恢复副本。
 
 可见参考图是 CoreStudio 当前进程内的临时文件，退出后失效。导出失败或旧客户端不支持时，报告错误，不回退到原图。调用 CoreStudio `generate image` 时传入已读取的 `--reference-element-ids`，由服务端应用可见区域；无需再将导出文件写入项目。逐图导出保留引用顺序，但不合成多选布局、文字或批注；需要空间关系时同时读取 Board。
+
+## 写入 Markdown 评审笔记
+
+使用 `corestudio write markdown --file /absolute/path/review.md --request-id <id> --agent-session <sessionRef> --json` 将 UTF-8 文档作为可编辑卡片写入已认领的项目。MCP 使用 `write_markdown`，传入同一 sessionRef、Markdown 原文 source 和 requestId。单次写入上限 256 KiB。相同内容重试时复用 requestId。
 
 <!-- diagram-guide:start -->
 

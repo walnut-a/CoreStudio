@@ -44,6 +44,21 @@ describe("桌面画布偏好持久化", () => {
     expect((await store.load()).canvasPreferences?.fontTopPicks).toBeNull();
   });
 
+  it("重启后保留导航折叠状态，更新其他偏好仍保留", async () => {
+    const dir = await fs.mkdtemp(path.join(os.tmpdir(), "corestudio-sidebar-"));
+    temporaryDirectories.push(dir);
+    const settingsPath = path.join(dir, "settings.json");
+    const store = createCanvasInteractionSettingsStore({ settingsPath });
+    await store.saveNavigationCollapsed(true);
+    await store.save("fast");
+    expect(
+      (await createCanvasInteractionSettingsStore({ settingsPath }).load())
+        .navigationCollapsed,
+    ).toBe(true);
+    await store.saveNavigationCollapsed(false);
+    expect((await store.load()).navigationCollapsed).toBe(false);
+  });
+
   it("兼容仅含滚轮速度的旧设置文件", async () => {
     const dir = await fs.mkdtemp(
       path.join(os.tmpdir(), "corestudio-preferences-"),

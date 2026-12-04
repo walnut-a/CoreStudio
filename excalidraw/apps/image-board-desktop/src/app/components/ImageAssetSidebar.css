@@ -1,10 +1,11 @@
 .image-asset-sidebar {
+  box-sizing: border-box;
   display: grid;
   grid-template-rows: auto minmax(0, 1fr);
   height: 100%;
   min-height: 0;
   padding: var(--side-dock-content-padding-block)
-    var(--side-dock-content-padding-inline) var(--side-dock-section-gap);
+    var(--side-dock-content-padding-inline) var(--ui-space-lg);
   background: transparent;
 }
 
@@ -12,23 +13,33 @@
   display: grid;
   gap: var(--ui-space-sm);
   padding-bottom: var(--side-dock-content-padding-block);
+  border-bottom: 1px solid
+    color-mix(in srgb, var(--text-primary-color) 8%, transparent);
+  margin-bottom: var(--ui-space-sm);
 }
 
 .image-asset-sidebar__search {
   box-sizing: border-box;
   width: 100%;
-  height: var(--lg-button-size);
+  height: 32px;
   padding: 0 var(--ui-space-md);
-  border: 1px solid var(--default-border-color);
+  border: 1px solid transparent;
   border-radius: var(--border-radius-md);
-  background: var(--island-bg-color);
+  background: color-mix(in srgb, var(--text-primary-color) 5%, transparent);
   color: var(--text-primary-color);
   font: inherit;
   font-size: var(--ui-text-size-sm);
   outline: 0;
+  transition: background-color 0.15s ease, border-color 0.15s ease,
+    box-shadow 0.15s ease;
+}
+
+.image-asset-sidebar__search:hover {
+  background: color-mix(in srgb, var(--text-primary-color) 7%, transparent);
 }
 
 .image-asset-sidebar__search:focus {
+  background: var(--island-bg-color);
   border-color: var(--color-primary);
   box-shadow: 0 0 0 2px
     color-mix(in srgb, var(--color-primary) 14%, transparent);
@@ -87,7 +98,8 @@
   align-items: center;
   gap: var(--ui-space-sm);
   width: 100%;
-  height: 62px;
+  box-sizing: border-box;
+  height: 54px;
   min-width: 0;
   padding: var(--ui-space-xs);
   border: 1px solid transparent;
@@ -99,9 +111,17 @@
   cursor: pointer;
 }
 
-.image-asset-sidebar__item:hover,
-.image-asset-sidebar__item--selected {
-  background: var(--button-hover-bg);
+.image-asset-sidebar__item:hover {
+  background: var(--color-surface-mid);
+}
+.image-asset-sidebar__item--selected,
+.image-asset-sidebar__item--selected:hover {
+  background: color-mix(
+    in srgb,
+    var(--color-primary) 9%,
+    var(--island-bg-color)
+  );
+  border-color: color-mix(in srgb, var(--color-primary) 22%, transparent);
 }
 
 .image-asset-sidebar__item:disabled {
@@ -207,4 +227,70 @@
 .image-asset-sidebar__browse:focus-visible {
   outline: 2px solid var(--color-primary);
   outline-offset: 2px;
+}
+
+.image-asset-sidebar__file {
+  display: grid;
+  place-items: center;
+  font: 600 10px/1 var(--ui-font);
+  letter-spacing: 0.03em;
+  color: var(--corestudio-secondary-text-color);
+  background: color-mix(in srgb, var(--text-primary-color) 6%, transparent);
+  border-color: color-mix(in srgb, var(--text-primary-color) 10%, transparent);
+}
+.image-asset-sidebar__file[data-kind="markdown"] {
+  color: var(--color-primary);
+  background: color-mix(in srgb, var(--color-primary) 10%, var(--island-bg-color));
+  border-color: color-mix(in srgb, var(--color-primary) 22%, transparent);
+}
+.image-asset-sidebar__file[data-kind="html"] {
+  color: color-mix(in srgb, #189578 72%, var(--text-primary-color));
+  background: color-mix(in srgb, #189578 11%, var(--island-bg-color));
+  border-color: color-mix(in srgb, #189578 24%, transparent);
+}
+.image-asset-sidebar__empty {
+  margin: 0;
+  padding: var(--ui-space-2xl) var(--ui-space-sm);
+  text-align: center;
+  font-size: var(--ui-text-size-sm);
+  line-height: var(--ui-line-height-relaxed);
+  color: var(--corestudio-secondary-text-color);
+}
+.project-asset-search {
+  display: flex;
+  align-items: center;
+}
+.project-asset-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 5px;
+}
+.project-asset-chip {
+  height: 24px;
+  padding: 0 9px;
+  border: 1px solid color-mix(in srgb, var(--text-primary-color) 10%, transparent);
+  border-radius: var(--ui-radius-pill);
+  background: transparent;
+  color: var(--corestudio-secondary-text-color);
+  font: inherit;
+  font-size: var(--ui-text-size-xs);
+  font-weight: var(--font-weight-medium);
+  line-height: 1;
+  cursor: pointer;
+  transition: background-color 0.14s ease, border-color 0.14s ease,
+    color 0.14s ease;
+}
+.project-asset-chip:hover {
+  background: color-mix(in srgb, var(--text-primary-color) 5%, transparent);
+  color: var(--text-primary-color);
+}
+.project-asset-chip[aria-pressed="true"] {
+  border-color: color-mix(in srgb, var(--color-primary) 32%, transparent);
+  background: color-mix(in srgb, var(--color-primary) 11%, var(--island-bg-color));
+  color: var(--color-primary);
+  font-weight: var(--font-weight-semibold);
+}
+.project-asset-chip:focus-visible {
+  outline: 2px solid var(--color-primary);
+  outline-offset: 1px;
 }

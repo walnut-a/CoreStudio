@@ -152,6 +152,10 @@ describe("GenerateImageDialog user flow", () => {
       screen.queryByLabelText(copy.generateDialog.negativePrompt),
     ).toBeNull();
     fireEvent.keyDown(document, { key: "Escape" });
+    expect(screen.getByLabelText(copy.generateDialog.width)).toBeVisible();
+    fireEvent.keyDown(screen.getByLabelText(copy.generateDialog.width), {
+      key: "Escape",
+    });
     expect(screen.queryByLabelText(copy.generateDialog.width)).toBeNull();
     expect(onClose).not.toHaveBeenCalled();
     fireEvent.click(screen.getByRole("button", { name: /展开设置/ }));

@@ -384,6 +384,15 @@ export const getSelectedReferenceElements = (
   return selectedElements;
 };
 
+/** 内置生图只处理可导出的视觉元素。Agent 上下文仍读取完整选区。 */
+export const getVisualGenerationScene = (scene: SceneSnapshot | null) =>
+  scene && {
+    ...scene,
+    elements: getSelectedReferenceElements(scene).filter(
+      (element) => element.type !== "embeddable" && element.type !== "iframe",
+    ),
+  };
+
 export const getSelectionReferenceSignature = (scene: SceneSnapshot | null) => {
   const selectedElements = getSelectedReferenceElements(scene);
   if (!selectedElements.length) {

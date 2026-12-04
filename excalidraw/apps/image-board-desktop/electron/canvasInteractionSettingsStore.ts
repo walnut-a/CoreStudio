@@ -31,6 +31,9 @@ const readSettings = async (
     );
     return {
       ...defaults,
+      ...(typeof parsed.navigationCollapsed === "boolean"
+        ? { navigationCollapsed: parsed.navigationCollapsed }
+        : {}),
       trackpadZoomSpeed: isTrackpadZoomSpeed(parsed.trackpadZoomSpeed)
         ? parsed.trackpadZoomSpeed
         : DEFAULT_TRACKPAD_ZOOM_SPEED,
@@ -64,6 +67,8 @@ export const createCanvasInteractionSettingsStore = ({
   };
   return {
     load: () => readSettings(settingsPath),
+    saveNavigationCollapsed: (navigationCollapsed: boolean) =>
+      update({ navigationCollapsed }),
     save: (speed: TrackpadZoomSpeed) =>
       update({
         trackpadZoomSpeed: isTrackpadZoomSpeed(speed)

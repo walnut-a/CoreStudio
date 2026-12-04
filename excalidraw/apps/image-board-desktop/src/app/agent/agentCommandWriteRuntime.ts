@@ -3,7 +3,8 @@ import type {
   AgentWriterCommandContext,
   PreparedAgentWriterCommand,
 } from "../../shared/agentBridgeTypes";
-import { newElementWith } from "@excalidraw/element";
+import { noteLink } from "../../shared/projectDocumentAsset";
+import { newElementWith, newEmbeddableElement } from "@excalidraw/element";
 import { randomId } from "@excalidraw/common";
 import type { ExcalidrawElement } from "@excalidraw/element/types";
 import type { DesktopProjectBundle } from "../../shared/desktopBridgeTypes";
@@ -456,11 +457,27 @@ export const handleAgentWriteCommand = async (
     const placementViewport =
       getPlacementViewportFromAgentBoardContext(agentBoardContext) ??
       DEFAULT_AGENT_VIEWPORT;
-    const element = createAgentPromptTextElement({
-      text: request.payload.text,
-      anchorPoint: parseAgentAnchorPoint(request.payload.anchorPoint),
-      viewportCenter: placementViewport.viewportCenter,
-    });
+    const point =
+      parseAgentAnchorPoint(request.payload.anchorPoint) ??
+      placementViewport.viewportCenter;
+    const element =
+      request.payload.format === "markdown"
+        ? newEmbeddableElement({
+            type: "embeddable",
+            x: point.x,
+            y: point.y,
+            width: 420,
+            height: 280,
+            link: noteLink,
+            strokeColor: "transparent",
+            roughness: 0,
+            customData: { markdown: request.payload.text },
+          })
+        : createAgentPromptTextElement({
+            text: request.payload.text,
+            anchorPoint: parseAgentAnchorPoint(request.payload.anchorPoint),
+            viewportCenter: placementViewport.viewportCenter,
+          });
     prepared = {
       type: "agent-writer.prepared",
       elements: assignRoomIndices(context.scene.elements, [element]),

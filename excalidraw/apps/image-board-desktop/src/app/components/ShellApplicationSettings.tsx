@@ -42,9 +42,6 @@ export interface ShellApplicationSettingsProps {
   ) => Promise<void> | void;
   trackpadZoomSpeed: TrackpadZoomSpeed;
   onTrackpadZoomSpeedChange: (speed: TrackpadZoomSpeed) => Promise<void> | void;
-  onProviderConfigurationChange?: (
-    configuration: ProviderConfigurationSnapshot,
-  ) => void;
   onClose: () => void;
 }
 
@@ -57,7 +54,6 @@ export const ShellApplicationSettings = ({
   onLocalePreferenceChange,
   trackpadZoomSpeed,
   onTrackpadZoomSpeedChange,
-  onProviderConfigurationChange,
   onClose,
 }: ShellApplicationSettingsProps) => {
   const [providerConfiguration, setProviderConfiguration] =
@@ -95,7 +91,6 @@ export const ShellApplicationSettings = ({
             applyRemoteModelCatalog(configuration.modelCatalog.catalog);
           }
           setProviderConfiguration(configuration);
-          onProviderConfigurationChange?.(configuration);
         }
       })
       .catch((error) => {
@@ -118,7 +113,7 @@ export const ShellApplicationSettings = ({
     return () => {
       active = false;
     };
-  }, [bridge, onProviderConfigurationChange, open]);
+  }, [bridge, open]);
 
   useEffect(() => {
     if (!open) {
@@ -167,13 +162,11 @@ export const ShellApplicationSettings = ({
             discardToken={discardToken}
             onSave={async (input) => {
               const result = await providerSettingsActions.saveSettings(input);
-              onProviderConfigurationChange?.(result.providerConfiguration);
             }}
             onDelete={async (input) => {
               const result = await providerSettingsActions.deleteSettings(
                 input,
               );
-              onProviderConfigurationChange?.(result.providerConfiguration);
             }}
             onRefreshCatalog={async () => {
               if (!bridge.refreshModelCatalog) {
@@ -201,7 +194,6 @@ export const ShellApplicationSettings = ({
                 visible,
               );
               setProviderConfiguration(configuration);
-              onProviderConfigurationChange?.(configuration);
             }}
           />
         </>

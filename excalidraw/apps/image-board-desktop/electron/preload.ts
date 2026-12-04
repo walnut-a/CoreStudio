@@ -1,4 +1,4 @@
-import { contextBridge, ipcRenderer } from "electron";
+import { contextBridge, ipcRenderer, webUtils } from "electron";
 
 import {
   IPC_CHANNELS,
@@ -83,6 +83,42 @@ const desktopBridge: DesktopBridgeApi = {
     ipcRenderer.invoke(IPC_CHANNELS.commitImageWriteback, input),
   rollbackImageWriteback: (input) =>
     ipcRenderer.invoke(IPC_CHANNELS.rollbackImageWriteback, input),
+  setPresentationFullscreen: (enabled) =>
+    ipcRenderer.invoke(IPC_CHANNELS.setPresentationFullscreen, enabled),
+  copyDroppedImage: async (projectPath, file) => {
+    const sourcePath = webUtils.getPathForFile(file);
+    return sourcePath
+      ? ipcRenderer.invoke(IPC_CHANNELS.copyDroppedImage, {
+          projectPath,
+          sourcePath,
+        })
+      : null;
+  },
+  importDocument: (projectPath, file) =>
+    ipcRenderer.invoke(
+      IPC_CHANNELS.importDocument,
+      projectPath,
+      webUtils.getPathForFile(file),
+    ),
+  accessDocument: (projectPath, asset, action) =>
+    ipcRenderer.invoke(IPC_CHANNELS.accessDocument, projectPath, asset, action),
+  saveMarkdown: (projectPath, asset, before, source) =>
+    ipcRenderer.invoke(
+      IPC_CHANNELS.saveMarkdown,
+      projectPath,
+      asset,
+      before,
+      source,
+    ),
+  listHtmlPresentations: (projectPath) =>
+    ipcRenderer.invoke(IPC_CHANNELS.listHtmlPresentations, projectPath),
+  importHtmlPresentation: (projectPath, file) =>
+    ipcRenderer.invoke(IPC_CHANNELS.importHtmlPresentation, {
+      projectPath,
+      sourcePath: webUtils.getPathForFile(file),
+    }),
+  openHtmlPresentation: (input) =>
+    ipcRenderer.invoke(IPC_CHANNELS.openHtmlPresentation, input),
   importImages: () => ipcRenderer.invoke(IPC_CHANNELS.importImages),
   revealProjectInFinder: (projectPath) =>
     ipcRenderer.invoke(IPC_CHANNELS.revealProjectInFinder, projectPath),
@@ -106,9 +142,12 @@ const desktopBridge: DesktopBridgeApi = {
     };
   },
   openExternal: (url) => ipcRenderer.invoke(IPC_CHANNELS.openExternal, url),
-  inspectAgentIntegration: () => ipcRenderer.invoke(IPC_CHANNELS.inspectAgentIntegration),
-  installAgentIntegration: () => ipcRenderer.invoke(IPC_CHANNELS.installAgentIntegration),
-  removeAgentIntegration: () => ipcRenderer.invoke(IPC_CHANNELS.removeAgentIntegration),
+  inspectAgentIntegration: () =>
+    ipcRenderer.invoke(IPC_CHANNELS.inspectAgentIntegration),
+  installAgentIntegration: () =>
+    ipcRenderer.invoke(IPC_CHANNELS.installAgentIntegration),
+  removeAgentIntegration: () =>
+    ipcRenderer.invoke(IPC_CHANNELS.removeAgentIntegration),
   loadProviderSettings: () =>
     ipcRenderer.invoke(IPC_CHANNELS.loadProviderSettings),
   saveProviderSettings: (input) =>
@@ -117,6 +156,15 @@ const desktopBridge: DesktopBridgeApi = {
     ipcRenderer.invoke(IPC_CHANNELS.saveProjectGenerationModelSelection, input),
   deleteProviderSettings: (input) =>
     ipcRenderer.invoke(IPC_CHANNELS.deleteProviderSettings, input),
+  onGenerationEnabledChanged: (listener) => {
+    const handler = (_event: unknown, enabled: boolean) => listener(enabled);
+    ipcRenderer.on(IPC_CHANNELS.generationEnabledChanged, handler);
+    return () =>
+      ipcRenderer.removeListener(
+        IPC_CHANNELS.generationEnabledChanged,
+        handler,
+      );
+  },
   setGenerateComposerVisible: (visible) =>
     ipcRenderer.invoke(IPC_CHANNELS.setGenerateComposerVisible, visible),
   refreshModelCatalog: () =>
@@ -135,6 +183,8 @@ const desktopBridge: DesktopBridgeApi = {
     ipcRenderer.invoke(IPC_CHANNELS.saveLocalePreference, preference),
   loadCanvasInteractionSettings: () =>
     ipcRenderer.invoke(IPC_CHANNELS.loadCanvasInteractionSettings),
+  saveNavigationCollapsed: (collapsed) =>
+    ipcRenderer.invoke(IPC_CHANNELS.saveNavigationCollapsed, collapsed),
   saveTrackpadZoomSpeed: (speed) =>
     ipcRenderer.invoke(IPC_CHANNELS.saveTrackpadZoomSpeed, speed),
   saveCanvasPreferences: (preferences) =>
@@ -176,10 +226,7 @@ const desktopBridge: DesktopBridgeApi = {
   getAgentIntegrationSettings: () =>
     ipcRenderer.invoke(IPC_CHANNELS.getAgentIntegrationSettings),
   setAgentImageGenerationEnabled: (enabled) =>
-    ipcRenderer.invoke(
-      IPC_CHANNELS.setAgentImageGenerationEnabled,
-      enabled,
-    ),
+    ipcRenderer.invoke(IPC_CHANNELS.setAgentImageGenerationEnabled, enabled),
   joinProjectRoom: (input) =>
     ipcRenderer.invoke(IPC_CHANNELS.projectRoomJoin, input),
   resyncProjectRoom: (sessionId) =>

@@ -1,0 +1,43 @@
+import { fireEvent, render } from "@testing-library/react";
+import { expect, it, vi } from "vitest";
+import { ProjectNavigation } from "./ProjectNavigation";
+
+it("keeps home, project selection, closing and vertical reordering accessible", () => {
+  const activate = vi.fn(),
+    close = vi.fn(),
+    reorder = vi.fn(),
+    home = vi.fn(),
+    collapse = vi.fn();
+  const view = render(
+    <ProjectNavigation
+      tabs={[
+        { projectPath: "/first", name: "项目一" },
+        { projectPath: "/second", name: "项目二" },
+      ]}
+      activeProjectPath="/first"
+      onCollapse={collapse}
+      onCreate={vi.fn()}
+      onOpen={vi.fn()}
+      onShowHome={home}
+      onActivateProject={activate}
+      onCloseProject={close}
+      onReorderProjects={reorder}
+    />,
+  );
+  expect(view.getByRole("tablist")).toHaveAttribute(
+    "aria-orientation",
+    "vertical",
+  );
+  const first = view.getByRole("tab", { name: "项目一" });
+  expect(first).toHaveAttribute("aria-selected", "true");
+  fireEvent.keyDown(first, { key: "ArrowDown", altKey: true });
+  expect(reorder).toHaveBeenCalledWith(["/second", "/first"]);
+  fireEvent.click(view.getByRole("tab", { name: "项目二" }));
+  expect(activate).toHaveBeenCalledWith("/second");
+  fireEvent.click(view.getByRole("button", { name: "关闭项目 项目二" }));
+  expect(close).toHaveBeenCalledWith("/second");
+  fireEvent.click(view.getByRole("button", { name: "项目首页" }));
+  fireEvent.click(view.getByRole("button", { name: "收起项目导航" }));
+  expect(home).toHaveBeenCalledOnce();
+  expect(collapse).toHaveBeenCalledOnce();
+});

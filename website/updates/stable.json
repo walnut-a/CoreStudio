@@ -1,22 +1,24 @@
 {
   "schemaVersion": 1,
   "channel": "stable",
-  "version": "1.1.67",
-  "publishedAt": "2026-12-03T17:21:01Z",
+  "version": "1.1.68",
+  "publishedAt": "2026-12-04T19:09:24Z",
   "minimumSystemVersion": "13.0",
   "downloadPageURL": "https://getcorestudio.com/",
-  "releaseNotesURL": "https://github.com/walnut-a/CoreStudio/releases/tag/v1.1.67",
+  "releaseNotesURL": "https://github.com/walnut-a/CoreStudio/releases/tag/v1.1.68",
   "asset": {
-    "url": "https://github.com/walnut-a/CoreStudio/releases/download/v1.1.67/CoreStudio-1.1.67-arm64.dmg",
-    "size": 137009609,
-    "sha256": "a6303426d397f8dc506a273083f28b00be47151e0580b3ceb37c44731601ecbc"
+    "url": "https://github.com/walnut-a/CoreStudio/releases/download/v1.1.68/CoreStudio-1.1.68-arm64.dmg",
+    "size": 137057732,
+    "sha256": "6228ad4f6f50d5862fa25773e36163210438184b5ba8d915eb55f74be789b4dd"
   },
   "summary": {
     "zh-CN": [
-      "添加或确认图片引用时，生成输入框的模型选择器和发送按钮保持垂直居中。"
+      "在同一画布中整理图片、SVG、Markdown、HTML 演示和附件，支持搜索、筛选与定位。",
+      "本地 HTML 可并排运行或全屏演示，Markdown 可直接编辑，也可通过 CLI 或 MCP 写入。"
     ],
     "en": [
-      "The model selector and send button stay vertically centered when adding or confirming an image reference."
+      "Organize images, SVGs, Markdown, HTML presentations and attachments in a searchable canvas library.",
+      "Run local HTML presentations side by side or full screen, and edit Markdown on the canvas or add notes via the CLI or MCP."
     ]
   }
 }

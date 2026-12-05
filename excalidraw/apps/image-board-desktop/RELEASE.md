@@ -1384,3 +1384,18 @@ sha256: c9f4565fee75fb87de2c5672ff6efb7c5fa22585b4ffaf59ac2f145f3e4fc673
 - [PR #200](https://github.com/walnut-a/CoreStudio/pull/200) 的桌面 CI 已通过。签名构建及发布标签对应主线合并提交 `432236819141f4d962bae43d2b0984c52e1c5e18`。
 - 开发版已验证两张首页卡片的悬停和键盘焦点反馈，打包预览版已验证帮助窗口跟随设置切换语言。签名包通过正式模式与 QA 模式冒烟检查。
 - App 与 DMG 已通过签名、公证票据及 Gatekeeper 检查，DMG 完整性检查通过。[公开安装包](https://github.com/walnut-a/CoreStudio/releases/tag/v1.1.71) 已重新下载并与本地公证包逐字节比对。共 137067632 字节，SHA-256 为 `b65bbbf15088ead2afd899b0a58a6d17fe4e1067a635591320623a24b29abaad`。
+
+## 1.1.72 发布说明
+
+- 修复部分本地 HTML 演示打开后白屏的问题，包括使用浏览器存储的页面及内嵌 3D 模型。
+- 每份 HTML 可单独授权加载本地配套文件、访问 HTTPS 在线资源和运行 WebAssembly。资源被拦截或缺失时，卡片会显示原因。
+- 修复全屏演示中退出按钮无法点击的问题，移除卡片上额外的「点击以开始交互」提示。
+
+适用于 Apple Silicon Mac，macOS 13 或更高版本。
+
+### 1.1.72 发布验收
+
+- [桌面修复 PR #203](https://github.com/walnut-a/CoreStudio/pull/203) 已合入。签名构建及版本标签对应提交 `62a05eea2e151cb9b8c4d7e935490177cc3ebd7f`。
+- 在源码开发版用 24 个 HTML 样本验证本地文件和联网权限的四种组合。另对原 WebAssembly 样本验证了单独授权、停止后重跑及撤销。
+- 正式包与 QA 模式启动冒烟通过。App 和 DMG 的签名、公证票据及 Gatekeeper 校验通过。
+- [公开 DMG](https://github.com/walnut-a/CoreStudio/releases/download/v1.1.72/CoreStudio-1.1.72-arm64.dmg) 已重新下载并逐字节比对，共 137069590 字节，SHA-256 为 `422b420eef13ce4ba17c01ead0ea2524e9bdac9cd14e11f0673712e1b636ee47`。

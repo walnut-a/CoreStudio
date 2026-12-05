@@ -205,10 +205,6 @@ import {
   type DesktopProjectRuntime,
 } from "./desktopProjectRuntime";
 import {
-  shouldAutoCollapseNavigationForDualDocks,
-  shouldRestoreAutoCollapsedNavigation,
-} from "./workbenchDockLayout";
-import {
   CORESTUDIO_OPEN_SOURCE_DEPENDENCIES,
   CORESTUDIO_REPOSITORY_URL,
 } from "./aboutMetadata";
@@ -790,57 +786,6 @@ const App = ({
   const [isEditorInitializing, setIsEditorInitializing] = useState(false);
   const [projectRenderNonce, setProjectRenderNonce] = useState(0);
   const [inspectorDockOpen, setInspectorDockOpen] = useState(false);
-  const prevDualDocksOpenRef = useRef(false);
-  const prevNavigationCollapsedRef = useRef(navigationCollapsed);
-  const autoCollapsedNavByDualDocksRef = useRef(false);
-  const dualDocksOpen = inspectorDockOpen && contentDrawerOpen;
-
-  useEffect(() => {
-    const prevDualDocksOpen = prevDualDocksOpenRef.current;
-    const prevNavigationCollapsed = prevNavigationCollapsedRef.current;
-    prevDualDocksOpenRef.current = dualDocksOpen;
-    prevNavigationCollapsedRef.current = navigationCollapsed;
-
-    if (prevNavigationCollapsed && !navigationCollapsed) {
-      autoCollapsedNavByDualDocksRef.current = false;
-    }
-
-    if (
-      shouldAutoCollapseNavigationForDualDocks({
-        isDesktopProjectRenderer,
-        browsing,
-        prevDualDocksOpen,
-        dualDocksOpen,
-        navigationCollapsed,
-        viewportWidth: typeof window === "undefined" ? 0 : window.innerWidth,
-      })
-    ) {
-      autoCollapsedNavByDualDocksRef.current = true;
-      void desktopBridge.saveNavigationCollapsed?.(true).catch(() => {
-        autoCollapsedNavByDualDocksRef.current = false;
-      });
-      return;
-    }
-
-    if (
-      shouldRestoreAutoCollapsedNavigation({
-        isDesktopProjectRenderer,
-        autoCollapsedByDualDocks: autoCollapsedNavByDualDocksRef.current,
-        prevDualDocksOpen,
-        dualDocksOpen,
-        navigationCollapsed,
-      })
-    ) {
-      autoCollapsedNavByDualDocksRef.current = false;
-      void desktopBridge.saveNavigationCollapsed?.(false).catch(() => {});
-    }
-  }, [
-    browsing,
-    desktopBridge,
-    dualDocksOpen,
-    isDesktopProjectRenderer,
-    navigationCollapsed,
-  ]);
   useEffect(
     () =>
       desktopBridge.onGenerationEnabledChanged?.((enabled) => {
@@ -3157,7 +3102,6 @@ const App = ({
     <NavigationToggle
       collapsed
       onClick={() => {
-        autoCollapsedNavByDualDocksRef.current = false;
         void desktopBridge.saveNavigationCollapsed?.(false).catch((error: Error) =>
           setProjectError(error.message),
         );

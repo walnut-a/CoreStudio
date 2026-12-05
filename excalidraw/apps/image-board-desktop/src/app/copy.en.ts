@@ -15,6 +15,18 @@ const formatFileSize = (bytes: number) => {
 };
 
 export const enCopy: DesktopCopy = {
+  help: {
+    website: "CoreStudio website",
+    assetsTitle: "Organize assets",
+    presentTitle: "Present and export",
+    generateTitle: "Generate images",
+    agentsTitle: "Connect an agent",
+    about: "CoreStudio is a local-first design tool built on the open-source Excalidraw canvas.",
+    assets: "Drag images, SVG, Markdown, single-file HTML or attachments onto the desktop canvas to copy them into the project folder. Use Assets to search, filter and locate files on the canvas.",
+    present: "Select Run on an HTML cover to start a presentation. Compare presentations side by side or open one full screen. To share a still image, export a PNG or SVG from the project menu.",
+    generate: "Enable built-in generation and configure an image provider in Settings, then use Generate to enter a prompt and add reference images. Results appear in the current project.",
+    agents: "Install the Skill and CLI in Settings under Agent Integration. Agents can read a selection and write results back to the canvas through the CLI or local MCP server.",
+  },
   workbench: {
     attachment: "Attachments",
     fileUnavailable: "File unavailable",

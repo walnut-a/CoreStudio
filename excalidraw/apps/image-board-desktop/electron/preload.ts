@@ -181,6 +181,16 @@ const desktopBridge: DesktopBridgeApi = {
   loadLocaleSettings: () => ipcRenderer.invoke(IPC_CHANNELS.loadLocaleSettings),
   saveLocalePreference: (preference) =>
     ipcRenderer.invoke(IPC_CHANNELS.saveLocalePreference, preference),
+  onLocaleSettingsChanged: (listener) => {
+    const handler = (
+      _event: unknown,
+      settings: Parameters<typeof listener>[0],
+    ) => listener(settings);
+    ipcRenderer.on(IPC_CHANNELS.localeSettingsChanged, handler);
+    return () => {
+      ipcRenderer.removeListener(IPC_CHANNELS.localeSettingsChanged, handler);
+    };
+  },
   loadCanvasInteractionSettings: () =>
     ipcRenderer.invoke(IPC_CHANNELS.loadCanvasInteractionSettings),
   saveNavigationCollapsed: (collapsed) =>

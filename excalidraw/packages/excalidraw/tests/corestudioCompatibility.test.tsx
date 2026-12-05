@@ -54,6 +54,21 @@ describe("CoreStudio Excalidraw compatibility", () => {
     expect(container.querySelector(".sidebar")).toBeNull();
   });
 
+  it("shows the host's help header alongside the canvas shortcuts", async () => {
+    await render(
+      <Excalidraw
+        UIOptions={{ helpDialogHeader: <p>Host guide</p> }}
+        handleKeyboardGlobally
+      />,
+    );
+    Keyboard.keyDown(KEYS.QUESTION_MARK);
+    expect(queryByText(document.body, "Host guide")).not.toBeNull();
+    expect(queryByText(document.body, "Keyboard shortcuts")).not.toBeNull();
+    expect(
+      document.querySelector('a[href="https://docs.excalidraw.com"]'),
+    ).toBeNull();
+  });
+
   it("does not expose disabled canvas utilities through shortcuts or help", async () => {
     await render(
       <Excalidraw

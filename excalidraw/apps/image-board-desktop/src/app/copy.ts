@@ -26,6 +26,18 @@ export const formatFileSize = (bytes: number) => {
 };
 
 const zhCnCopy = {
+  help: {
+    website: "CoreStudio 官网",
+    assetsTitle: "整理项目素材",
+    presentTitle: "演示与导出",
+    generateTitle: "生成图片",
+    agentsTitle: "接入 Agent",
+    about: "CoreStudio 是基于开源画布 Excalidraw 开发的本地优先设计工具。",
+    assets: "将图片、SVG、Markdown、单文件 HTML 或附件拖入桌面画布，文件会复制到项目文件夹。用「素材」搜索、筛选并定位文件。",
+    present: "在 HTML 封面点「运行」即可播放演示，可并排比较或单独全屏。需要分享静态画面时，可从项目菜单导出 PNG 或 SVG。",
+    generate: "在设置中启用内置生成并配置图片服务。在「生成」中输入提示词、添加参考图，结果会保存到当前项目。",
+    agents: "在设置的「Agent 集成」中安装 Skill 和 CLI。外部 Agent 可通过 CLI 或本地 MCP 读取选区并把结果写回画布。",
+  },
   workbench: {
     attachment: "附件",
     fileUnavailable: "文件无法读取",

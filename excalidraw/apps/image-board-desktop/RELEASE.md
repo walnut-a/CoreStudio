@@ -1378,3 +1378,9 @@ sha256: c9f4565fee75fb87de2c5672ff6efb7c5fa22585b4ffaf59ac2f145f3e4fc673
 - 帮助与快捷键说明跟随应用语言，已打开的项目也会同步切换简体中文或英文。
 
 适用于 Apple Silicon Mac，macOS 13 或更高版本。
+
+### 1.1.71 发布验收
+
+- [PR #200](https://github.com/walnut-a/CoreStudio/pull/200) 的桌面 CI 已通过。签名构建及发布标签对应主线合并提交 `432236819141f4d962bae43d2b0984c52e1c5e18`。
+- 开发版已验证两张首页卡片的悬停和键盘焦点反馈，打包预览版已验证帮助窗口跟随设置切换语言。签名包通过正式模式与 QA 模式冒烟检查。
+- App 与 DMG 已通过签名、公证票据及 Gatekeeper 检查，DMG 完整性检查通过。[公开安装包](https://github.com/walnut-a/CoreStudio/releases/tag/v1.1.71) 已重新下载并与本地公证包逐字节比对。共 137067632 字节，SHA-256 为 `b65bbbf15088ead2afd899b0a58a6d17fe4e1067a635591320623a24b29abaad`。

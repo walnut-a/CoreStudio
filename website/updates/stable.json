@@ -1,24 +1,26 @@
 {
   "schemaVersion": 1,
   "channel": "stable",
-  "version": "1.1.70",
-  "publishedAt": "2026-12-05T02:48:26Z",
+  "version": "1.1.71",
+  "publishedAt": "2026-12-05T07:48:25Z",
   "minimumSystemVersion": "13.0",
   "downloadPageURL": "https://getcorestudio.com/",
-  "releaseNotesURL": "https://github.com/walnut-a/CoreStudio/releases/tag/v1.1.70",
+  "releaseNotesURL": "https://github.com/walnut-a/CoreStudio/releases/tag/v1.1.71",
   "asset": {
-    "url": "https://github.com/walnut-a/CoreStudio/releases/download/v1.1.70/CoreStudio-1.1.70-arm64.dmg",
-    "size": 137047450,
-    "sha256": "e416e46fd4b5e3354c40ae44d44a571f0e8be7823c19ebf72c6c490a8785cddd"
+    "url": "https://github.com/walnut-a/CoreStudio/releases/download/v1.1.71/CoreStudio-1.1.71-arm64.dmg",
+    "size": 137067632,
+    "sha256": "b65bbbf15088ead2afd899b0a58a6d17fe4e1067a635591320623a24b29abaad"
   },
   "summary": {
     "zh-CN": [
-      "修复素材较多时「素材 / 生成」标签被裁切的问题。",
-      "绘图工具栏会根据可用画布宽度与缩放、撤销控件同排或分行。"
+      "底部绘图工具栏按类型分组，素材类型可从下拉菜单筛选。",
+      "项目首页集中提供新建与打开入口，两张卡片支持一致的鼠标和键盘反馈。",
+      "帮助页新增 CoreStudio 使用说明和官网入口，快捷键说明随应用语言同步切换。"
     ],
     "en": [
-      "Keep the Assets and Generate tabs fully visible in large libraries.",
-      "Keep drawing tools aligned with zoom and undo when space permits and move them up in narrower canvases."
+      "Drawing tools are grouped by type, and the asset panel now has a compact type filter.",
+      "Create or open projects from Project Home, with matching hover and keyboard focus feedback.",
+      "Help includes a CoreStudio guide and website link. Shortcut descriptions update when you change the app language."
     ]
   }
 }

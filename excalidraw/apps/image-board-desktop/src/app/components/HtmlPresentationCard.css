@@ -1,3 +1,8 @@
+.excalidraw__embeddable-container__inner:has(.html-presentation)
+  > .excalidraw__embeddable-hint {
+  display: none;
+}
+
 .html-presentation {
   box-sizing: border-box;
   position: static;
@@ -257,3 +262,23 @@
   cursor: not-allowed;
   opacity: 0.5;
 }
+
+.html-presentation__permissions,
+.html-presentation__issues {
+  padding: 6px 12px;
+  overflow: auto;
+  max-height: 60%;
+  flex: 0 1 auto;
+  pointer-events: auto;
+  font: 0.75rem / 1.4 var(--ui-font);
+  overflow-wrap: anywhere;
+  border-bottom: 1px solid var(--corestudio-chrome-border);
+}
+.html-presentation__permissions label {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  font-weight: 600;
+}
+.html-presentation__permissions p { margin: 2px 0 6px; }
+.html-presentation__issues { max-height: 30%; }

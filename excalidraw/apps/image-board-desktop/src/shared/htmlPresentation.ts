@@ -4,6 +4,7 @@ export const PRESENTATION_LINK_PREFIX = "https://html.corestudio.invalid/";
 export const PRESENTATION_EXIT_MESSAGE =
   "corestudio:exit-presentation-fullscreen";
 export const PRESENTATION_SCHEME = "corestudio-demo";
+export const PRESENTATION_SANDBOX = "allow-scripts allow-same-origin";
 export const isHtmlFile = (name: string) => /\.html?$/i.test(name);
 const assetPattern =
   /^[\p{L}\p{N} _.-]+-[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}\.html$/u;
@@ -28,3 +29,23 @@ export interface PresentationFile {
   size: number;
   createdAt: number;
 }
+
+export type PresentationPermission = "local" | "network" | "wasm";
+export interface PresentationAccess {
+  local: boolean;
+  network: boolean;
+  wasm: boolean;
+  bundled: boolean;
+}
+export interface PresentationChange {
+  permission: PresentationPermission;
+  enabled: boolean;
+}
+export type PresentationEvent =
+  | { type: "access"; asset: string; access: PresentationAccess }
+  | {
+      type: "resource";
+      url: string;
+      reason: PresentationPermission | "policy" | "missing" | "load";
+      resource: string;
+    };

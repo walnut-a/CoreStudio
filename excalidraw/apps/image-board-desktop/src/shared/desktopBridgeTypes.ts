@@ -75,6 +75,8 @@ export const IPC_CHANNELS = {
   listHtmlPresentations: "image-board:list-html-presentations",
   importHtmlPresentation: "image-board:import-html-presentation",
   openHtmlPresentation: "image-board:open-html-presentation",
+  htmlPresentationAccess: "image-board:html-presentation-access",
+  htmlPresentationEvent: "image-board:html-presentation-event",
   importImages: "image-board:import-images",
   cleanProjectCache: "image-board:clean-project-cache",
   revealProjectInFinder: "image-board:reveal-project-in-finder",
@@ -586,6 +588,8 @@ export interface DesktopBridgeApi {
     projectPath: string,
   ): Promise<import("./htmlPresentation").PresentationFile[]>;
   importHtmlPresentation?(projectPath: string, file: File): Promise<string>;
+  htmlPresentationAccess?(projectPath: string, asset: string, change?: import("./htmlPresentation").PresentationChange, folderFile?: File): Promise<import("./htmlPresentation").PresentationAccess>;
+  onHtmlPresentationEvent?(listener: (event: import("./htmlPresentation").PresentationEvent) => void): () => void;
   openHtmlPresentation?(input: {
     projectPath: string;
     asset: string;

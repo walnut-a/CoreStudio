@@ -21,6 +21,11 @@
   padding-left: var(--corestudio-nav-toggle-left);
 }
 
+/* Electron hit-tests window drag regions even underneath a top-layer popover. */
+.image-board-app:has(.html-presentation:popover-open) .workbench-topbar {
+  -webkit-app-region: no-drag;
+}
+
 .workbench-topbar button,
 .workbench-topbar button * {
   -webkit-app-region: no-drag;

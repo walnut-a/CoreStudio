@@ -13,7 +13,8 @@ import {
   hasFullscreenPresentation,
   setPresentationFullscreen,
 } from "./htmlPresentationWindow";
-import { bindPresentationKeyboard, openHtmlPresentation } from "./htmlPresentationProtocol";
+import { presentationAccess } from "./project/presentationPermissions";
+import { bindPresentationDiagnostics, bindPresentationKeyboard, openHtmlPresentation } from "./htmlPresentationProtocol";
 import { copyDroppedImage } from "./project/projectImageWriteback";
 import {
   importHtmlPresentation,
@@ -309,7 +310,7 @@ const quitState = createQuitState();
 const agentSessionPath = desktopRuntime.sessionPath;
 const taskGrantStore = createTaskGrantStore();
 protocol.registerSchemesAsPrivileged([
-  { scheme: PRESENTATION_SCHEME, privileges: { standard: true, secure: true } },
+  { scheme: PRESENTATION_SCHEME, privileges: { standard: true, secure: true, supportFetchAPI: true, corsEnabled: true } },
 ]);
 
 const participantIssuerToken = randomUUID();
@@ -3242,6 +3243,13 @@ const registerIpcHandlers = () => {
     );
     return importHtmlPresentation(projectPath, input.sourcePath);
   });
+  ipcMain.handle(IPC_CHANNELS.htmlPresentationAccess, async (event, input) => {
+    if (event.senderFrame !== event.sender.mainFrame) throw new Error("仅项目窗口可设置 HTML 权限");
+    const { projectPath } = requireProjectRendererSender(event.sender, input.projectPath);
+    const access = await presentationAccess(desktopRuntime.settingsDirectory, projectPath, input.asset, input.change, input.folder);
+    if (input.change) event.sender.send(IPC_CHANNELS.htmlPresentationEvent, { type: "access", asset: input.asset, access });
+    return access;
+  });
   ipcMain.handle(IPC_CHANNELS.openHtmlPresentation, async (event, input) => {
     if (event.senderFrame !== event.sender.mainFrame) {
       throw new Error("仅项目窗口可运行 HTML");
@@ -3250,7 +3258,7 @@ const registerIpcHandlers = () => {
       event.sender,
       input.projectPath,
     );
-    return openHtmlPresentation(event.sender.session, projectPath, input.asset);
+    return openHtmlPresentation(event.sender.session, projectPath, input.asset, desktopRuntime.settingsDirectory, event.sender.id);
   });
 
   ipcMain.handle(IPC_CHANNELS.importImages, async (event) => {
@@ -3569,6 +3577,7 @@ const createProjectViewRegistryForWindow = (targetWindow: BrowserWindow) =>
       guardDesktopNavigation(projectWebContents);
       configureProjectRendererPermissions(projectWebContents);
       bindPresentationKeyboard(projectWebContents);
+      bindPresentationDiagnostics(projectWebContents);
       const leavePresentation = () => {
         if (setPresentationFullscreen(targetWindow, projectWebContents, false)) {
           projectViewRegistry?.setBounds(getProjectViewBounds(targetWindow));

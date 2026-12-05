@@ -1,7 +1,21 @@
 import { createPortal } from "react-dom";
-import { createContext, useContext, useEffect, useRef, useState } from "react";
+import {
+  createContext,
+  useCallback,
+  useContext,
+  useEffect,
+  useRef,
+  useState,
+} from "react";
 import type { DesktopBridgeApi } from "../../shared/desktopBridgeTypes";
-import { PRESENTATION_EXIT_MESSAGE } from "../../shared/htmlPresentation";
+import {
+  PRESENTATION_EXIT_MESSAGE,
+  PRESENTATION_SANDBOX,
+} from "../../shared/htmlPresentation";
+import {
+  HtmlPresentationPermissions,
+  type PresentationControls,
+} from "./HtmlPresentationPermissions";
 import { copy } from "../copy";
 import "./HtmlPresentationCard.css";
 
@@ -17,7 +31,9 @@ export function HtmlPresentationCard({
   projectPath,
   open,
   fullscreenWindow,
+  permissions,
 }: {
+  permissions?: PresentationControls;
   elementId?: string;
   asset: string;
   name: string;
@@ -32,6 +48,61 @@ export function HtmlPresentationCard({
   const [pending, setPending] = useState(false);
   const [error, setError] = useState("");
   const [fullscreen, setFullscreen] = useState(false);
+  const [showPermissions, setShowPermissions] = useState(false);
+  const [issues, setIssues] = useState<string[]>([]);
+  const playback = useRef("");
+  const wantsPlayback = useRef(false);
+  const start = useCallback(async () => {
+    if (!open) return;
+    wantsPlayback.current = true;
+    setIssues([]);
+    const id = ++requestId.current;
+    setError("");
+    setPending(true);
+    try {
+      const nextUrl = await open({ projectPath, asset });
+      if (id === requestId.current) {
+        playback.current = nextUrl;
+        setUrl(nextUrl);
+      }
+    } catch (err) {
+      if (id === requestId.current)
+        setError(err instanceof Error ? err.message : String(err));
+    } finally {
+      if (id === requestId.current) setPending(false);
+    }
+  }, [open, projectPath, asset]);
+  useEffect(
+    () =>
+      permissions?.onHtmlPresentationEvent?.((event) => {
+        if (event.type === "access") {
+          if (event.asset !== asset || !wantsPlayback.current || !open) return;
+          playback.current = "";
+          setUrl("");
+          void start();
+          return;
+        }
+        if (
+          event.url !== playback.current &&
+          !(
+            event.reason === "missing" &&
+            playback.current.startsWith(event.url + "/")
+          )
+        )
+          return;
+        const message = copy.htmlPresentation.resourceIssue(
+          event.reason,
+          event.resource,
+        );
+        setIssues((previous) =>
+          previous.includes(message) || previous.length >= 12
+            ? previous
+            : [...previous, message],
+        );
+      }),
+    [permissions, asset, open, start],
+  );
+
   useEffect(() => {
     const node = card.current;
     const win = node?.ownerDocument.defaultView;
@@ -67,20 +138,8 @@ export function HtmlPresentationCard({
     };
   }, [fullscreen, fullscreenWindow]);
 
-  const run = async () => {
-    if (!open || pending) return;
-    const id = ++requestId.current;
-    setError("");
-    setPending(true);
-    try {
-      const nextUrl = await open({ projectPath, asset });
-      if (id === requestId.current) setUrl(nextUrl);
-    } catch (err) {
-      if (id === requestId.current)
-        setError(err instanceof Error ? err.message : String(err));
-    } finally {
-      if (id === requestId.current) setPending(false);
-    }
+  const run = () => {
+    if (!pending) void start();
   };
   const toggleFullscreen = async () => {
     const node = card.current;
@@ -101,6 +160,9 @@ export function HtmlPresentationCard({
 
   const stop = () => {
     requestId.current++;
+    wantsPlayback.current = false;
+    playback.current = "";
+    setIssues([]);
     setPending(false);
     setFullscreen(false);
     setUrl("");
@@ -176,8 +238,35 @@ export function HtmlPresentationCard({
         <strong className="html-presentation__title" title={name}>
           {name}
         </strong>
-        {url && <div className="html-presentation__bar-actions">{runningControls}</div>}
+        {permissions?.htmlPresentationAccess && (
+          <button
+            type="button"
+            aria-expanded={showPermissions}
+            onClick={() => setShowPermissions((value) => !value)}
+          >
+            {copy.htmlPresentation.permissions}
+          </button>
+        )}
+        {url && (
+          <div className="html-presentation__bar-actions">
+            {runningControls}
+          </div>
+        )}
       </div>
+      {showPermissions && permissions && (
+        <HtmlPresentationPermissions
+          bridge={permissions}
+          projectPath={projectPath}
+          asset={asset}
+        />
+      )}
+      {issues.length > 0 && (
+        <div className="html-presentation__issues" role="status">
+          {issues.map((message) => (
+            <div key={message}>{message}</div>
+          ))}
+        </div>
+      )}
       {error && (
         <div role="alert" className="html-presentation__error">
           {error}
@@ -187,13 +276,11 @@ export function HtmlPresentationCard({
         <iframe
           title={name}
           src={url}
-          sandbox="allow-scripts"
+          sandbox={PRESENTATION_SANDBOX}
           referrerPolicy="no-referrer"
         />
       ) : (
-        <div className="html-presentation__cover">
-          {startControl}
-        </div>
+        <div className="html-presentation__cover">{startControl}</div>
       )}
     </div>
   );

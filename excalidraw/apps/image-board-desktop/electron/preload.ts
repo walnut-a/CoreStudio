@@ -53,6 +53,12 @@ if (document.readyState === "loading") {
   markHiddenDesktopTitlebar();
 }
 
+type PresentationListener = Parameters<NonNullable<DesktopBridgeApi["onHtmlPresentationEvent"]>>[0];
+const presentationListeners = new Set<PresentationListener>();
+ipcRenderer.on(IPC_CHANNELS.htmlPresentationEvent, (_event, data: Parameters<PresentationListener>[0]) => {
+  for (const listener of presentationListeners) listener(data);
+});
+
 const desktopBridge: DesktopBridgeApi = {
   createProject: () => ipcRenderer.invoke(IPC_CHANNELS.createProject),
   openProject: () => ipcRenderer.invoke(IPC_CHANNELS.openProject),
@@ -117,6 +123,20 @@ const desktopBridge: DesktopBridgeApi = {
       projectPath,
       sourcePath: webUtils.getPathForFile(file),
     }),
+  htmlPresentationAccess: (projectPath, asset, change, file) => {
+    let folder: string | undefined;
+    if (file) {
+      const relative = file.webkitRelativePath.split("/").slice(1).join("/");
+      const absolute = webUtils.getPathForFile(file).replace(/\\/g, "/");
+      if (!relative || !absolute.endsWith("/" + relative)) throw new Error("请选择配套文件夹");
+      folder = absolute.slice(0, -(relative.length + 1));
+    }
+    return ipcRenderer.invoke(IPC_CHANNELS.htmlPresentationAccess, { projectPath, asset, change, folder });
+  },
+  onHtmlPresentationEvent: (listener) => {
+    presentationListeners.add(listener);
+    return () => { presentationListeners.delete(listener); };
+  },
   openHtmlPresentation: (input) =>
     ipcRenderer.invoke(IPC_CHANNELS.openHtmlPresentation, input),
   importImages: () => ipcRenderer.invoke(IPC_CHANNELS.importImages),

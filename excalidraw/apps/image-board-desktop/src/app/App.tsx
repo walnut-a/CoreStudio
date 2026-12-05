@@ -3532,6 +3532,7 @@ const App = ({
                       projectPath={currentProject.projectPath}
                       asset={asset}
                       name={typeof name === "string" ? name : asset}
+                      permissions={desktopBridge}
                       fullscreenWindow={desktopBridge.setPresentationFullscreen}
                       open={desktopBridge.openHtmlPresentation}
                     />

@@ -14,6 +14,7 @@ import {
   importHtmlPresentation,
   listHtmlPresentations,
   serveHtmlPresentation,
+  presentationPolicy,
 } from "./htmlPresentations";
 
 describe("local HTML presentation assets", () => {
@@ -42,7 +43,7 @@ describe("local HTML presentation assets", () => {
     const response = await serveHtmlPresentation(root, b);
     expect(await response.text()).toBe("<button>v2</button>");
     expect(response.headers.get("Content-Security-Policy")).toContain(
-      "sandbox allow-scripts",
+      "sandbox allow-scripts allow-same-origin;",
     );
     expect(response.headers.get("Content-Security-Policy")).toContain(
       "default-src 'none'",
@@ -83,4 +84,13 @@ describe("local HTML presentation assets", () => {
     await symlink(path.join(root, "other"), path.join(root, "assets", id));
     await expect(serveHtmlPresentation(root, id)).rejects.toThrow();
   });
+});
+
+it("allows Wasm compilation independently of filesystem, network, and JavaScript eval", () => {
+  const grants = { local: false, network: false, wasm: false };
+  expect(presentationPolicy({ ...grants, local: true, network: true })).not.toContain("'wasm-unsafe-eval'");
+  const policy = presentationPolicy({ ...grants, wasm: true });
+  expect(policy.split("; ").find(directive => directive.startsWith("script-src "))).toContain("'wasm-unsafe-eval'");
+  expect(policy).not.toContain("'unsafe-eval'");
+  expect(policy).not.toMatch(/'self'|https:/);
 });

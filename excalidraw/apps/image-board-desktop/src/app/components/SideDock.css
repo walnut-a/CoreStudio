@@ -411,7 +411,7 @@
 }
 .workbench-tabs button {
   min-width: 56px;
-  height: 26px;
+  height: 28px;
   padding: 0 var(--ui-space-md);
   border: 0;
   border-radius: calc(var(--border-radius-md) - 2px);

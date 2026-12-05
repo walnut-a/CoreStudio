@@ -32,14 +32,14 @@
     (1 - var(--desktop-toolbar-raise)) * var(--desktop-toolbar-row1-left) +
       var(--desktop-toolbar-raise) * var(--desktop-toolbar-center)
   );
-  bottom: calc(14px + var(--desktop-toolbar-raise) * 44px);
+  bottom: calc(16px + var(--desktop-toolbar-raise) * 44px);
   transform: translateX(-50%);
   z-index: 20;
   display: inline-flex;
   align-items: center;
   gap: 2px;
-  padding: 3px;
-  border-radius: var(--toolbar-radius, 11px);
+  padding: 2px;
+  border-radius: 9px;
   background: var(--island-bg-color);
   box-shadow: 0 0 0 1px var(--toolbar-line, var(--corestudio-chrome-border)),
     0 6px 20px color-mix(in srgb, #000 10%, transparent);

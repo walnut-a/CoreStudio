@@ -39,7 +39,7 @@
   box-sizing: border-box;
   height: var(--corestudio-topbar-height, 46px);
   min-height: var(--corestudio-topbar-height, 46px);
-  margin: 0 calc(var(--corestudio-chrome-edge-gap, 12px) * -1) 10px;
+  margin: 0 calc(var(--corestudio-chrome-edge-gap, 12px) * -1) 12px;
   padding: 0 var(--corestudio-chrome-edge-gap, 12px);
   display: flex;
   align-items: center;
@@ -86,7 +86,7 @@
   display: flex;
   align-items: center;
   gap: 10px;
-  min-height: 36px;
+  min-height: 32px;
   padding: 0 10px;
   font-size: var(--ui-text-size-md);
   text-align: left;
@@ -130,7 +130,7 @@
   display: flex;
   align-items: center;
   gap: 10px;
-  min-height: 36px;
+  min-height: 32px;
   padding: 0 10px;
   font-size: var(--ui-text-size-md);
   text-align: left;

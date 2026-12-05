@@ -1,6 +1,6 @@
 # CoreStudio website third-party image assets
 
-The CoreStudio website includes the following resized WebP reference images from Wikimedia Commons. Each derivative remains available under its source license. The website only crops these files with CSS and does not claim ownership of the depicted product designs.
+The CoreStudio website includes the following resized WebP reference images from Wikimedia Commons. Each derivative remains available under its source license. The homepage displays the images with CSS cropping. The English and Chinese social preview images reproduce the same homepage composition.
 
 | Local file | Work | Photographer / illustrator | Source | License |
 | --- | --- | --- | --- | --- |

@@ -1,4 +1,4 @@
-import { getLocalizedContent } from "./integrations-content.mjs?v=20261203-1";
+import { getLocalizedContent } from "./integrations-content.mjs?v=20261205-1";
 const content = getLocalizedContent(document.body.dataset.locale);
 const copyStatus = document.querySelector("[data-copy-status]");
 

@@ -2,7 +2,7 @@
 
 这是 CoreStudio 的静态官方网站实现，页面不依赖前端框架或远程字体，可直接部署到任意静态托管服务。
 
-首页把轻量的 CoreStudio 模拟画布组织成一张“工业设计编辑桌”：四张 Dieter Rams 参考素材在左侧组成双排拼贴，右侧按原始 3:2 比例完整展示生成结果，中间以一条 Excalidraw 原生箭头连接。近黑 slogan 与本地项目、模型自由、Agent 协作三个利益点共同构成底部内容带。访客可以选中画布对象、缩放或拖动画布，并触发一次图片生成演示。这些交互只用于展示，不把官网伪装成完整的网页版应用。
+首页把轻量的 CoreStudio 模拟画布组织成一张“工业设计编辑桌”：四张 Dieter Rams 参考素材在左侧组成双排拼贴，右侧按原始 3:2 比例完整展示生成结果，中间以一条 Excalidraw 原生箭头连接。近黑 slogan 与本地项目、并排演示、Agent 协作三个利益点共同构成底部内容带。访客可以选中画布对象、缩放或拖动画布，并播放可选的固定生图示例。这些交互只用于展示，不把官网伪装成完整的网页版应用。
 
 ## 本地预览
 
@@ -13,11 +13,11 @@ python3 -m http.server 4173
 ```
 
 然后访问 `http://127.0.0.1:4173/website/`。英文版使用该路径，中文版位于
-`http://127.0.0.1:4173/website/zh/`；从仓库根目录提供静态文件，是为了让官网加载仓库内的 Excalidraw 字体资源。两个版本在页头与页脚提供固定切换入口，不按浏览器语言自动跳转。
+`http://127.0.0.1:4173/website/zh/`；从仓库根目录提供静态文件，是为了让官网加载仓库内的 Excalidraw 字体资源。两个版本在页头提供固定切换入口，不按浏览器语言自动跳转。
 原 `/en/` 路径保留为英文首页的兼容跳转。
 
 Agent 集成中心位于 `http://127.0.0.1:4173/website/integrations/` 与
-`http://127.0.0.1:4173/website/zh/integrations/`。页面提供 Codex、Cursor、Claude Code、WorkBuddy、千问办公、豆包工作的 Skill / CLI 安装指南与只读 WebMCP 渐进增强。英文和中文首页也注册同一组只读教程工具，让只访问官网入口页的浏览器 Agent 能直接发现接入能力；工具结果仍将完整教程指向对应集成页。不支持 WebMCP 或关闭 JavaScript 时，首页和核心教程照常工作。
+`http://127.0.0.1:4173/website/zh/integrations/`。页面提供面向本地 Agent 的通用 Skill、CLI 与 stdio MCP 接入指南与只读 WebMCP 渐进增强。英文和中文首页也注册同一组只读教程工具，让只访问官网入口页的浏览器 Agent 能直接发现接入能力；工具结果仍将完整教程指向对应集成页。不支持 WebMCP 或关闭 JavaScript 时，首页和核心教程照常工作。
 
 ## 文件结构
 
@@ -54,7 +54,7 @@ website/
     ├── corestudio-icon-*.{png,webp}
     ├── corestudio-favicon-32.png
     ├── corestudio-apple-touch-icon.png
-    ├── corestudio-social-card.jpeg
+    ├── corestudio-social-card*.jpeg
     ├── corestudio-product.jpeg
     ├── corestudio-product-*.webp
     └── fonts/
@@ -71,7 +71,7 @@ website/
 `excalidraw/apps/image-board-desktop/build/icon.png`，官网不另行重绘或替代。页面使用的
 PNG / WebP 是从这张原始图标生成的尺寸与格式衍生文件，网站目录不重复保存原图。
 
-`dieter-rams-*.webp` 是四张独立的画布参考图片，`corestudio-canvas-result-rams-v2.webp` 是与这些参考在材质、配色上对应的演示生成结果。参考图保持为无圆角的独立图片对象，不预合成为网页卡片；生成结果只出现一次，并按素材原始比例完整缩放，不做额外放大裁切。旧版产品截图仍保留在 `assets/` 中，但当前首页不再加载它们。
+`dieter-rams-*.webp` 是四张独立的画布参考图片，`corestudio-canvas-result-rams-v2.webp` 是与这些参考在材质、配色上对应的演示生成结果。参考图保持为无圆角的独立图片对象，不预合成为网页卡片；生成结果只出现一次，并按素材原始比例完整缩放，不做额外放大裁切。旧版产品截图仅作归档。首页和接入页的分享预览取自对应语言的官网画布。
 
 ## 定向验证
 
@@ -113,11 +113,11 @@ Assistant 字体文件只保留 Basic Latin 字符。中文版仅按需使用 Se
 正式英文版地址为 `https://getcorestudio.com/`，中文版位于
 `https://getcorestudio.com/zh/`。
 
-接入内容唯一维护入口是仓库根 `docs/agent-integration/content.mjs`，工作流补充为同目录 `workflows.md`，宿主深度参考来自应用的 `resources/agent-integration/hosts/`。修改后运行：
+接入内容唯一维护入口是仓库根 `docs/agent-integration/content.mjs`，工作流补充为同目录 `workflows.md`。修改后运行：
 
 ```sh
 node docs/agent-integration/generate.mjs
 node docs/agent-integration/generate.mjs --check
 ```
 
-生成器同时输出官网浏览器/WebMCP 内容模块、中英文 HTML 正文、仓库用户指南和随包 USER_GUIDE.md。禁止手改生成文件。官网 CI 和桌面 CI 都检查生成结果，源文件变化也触发官网部署。安装优先使用签名应用包内 setup.sh，不依赖 Computer Use；只有浏览器工具的 Agent 请用户执行一次命令。宿主登录与浏览器授权不等于安装。
+生成器同时输出官网浏览器/WebMCP 内容模块、中英文 HTML 正文、仓库用户指南和随包 USER_GUIDE.md。禁止手改生成文件。官网 CI 和桌面 CI 都检查生成结果，源文件变化也触发官网部署。用户可从应用设置安装统一集成，也可运行签名应用自带的 setup.sh。

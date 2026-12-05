@@ -5,7 +5,7 @@ import {
   getCliExample,
   getIntegrationGuide,
   getTroubleshootingGuide,
-} from "./integrations-content.mjs?v=20261203-1";
+} from "./integrations-content.mjs?v=20261205-1";
 
 const localizedMetadata = {
   en: {

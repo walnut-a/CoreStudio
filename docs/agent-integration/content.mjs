@@ -1,6 +1,6 @@
 export const INSTALL_COMMAND = '/bin/bash "/Applications/CoreStudio.app/Contents/Resources/agent-integration/setup.sh"';
 export const INSTALL_NOTES = {en:"These instructions require integration 3.0 or later (check corestudio --version --json). For stdio MCP, configure the absolute path to corestudio and the single argument mcp. If your client does not scan the shared Skill directory, import the Skill path shown in Settings.", "zh-CN":"此流程适用于集成 3.0 及以上版本，可用 corestudio --version --json 查看。本地 MCP 配置使用 corestudio 的绝对路径，启动参数为 mcp。客户端未扫描通用目录时，可从设置复制 Skill 路径并导入。"};
-export const CONTENT_REVISION = "20261203-1";
+export const CONTENT_REVISION = "20261205-1";
 export const LOCALES = ["en","zh-CN"];
 const REPOSITORY_BASE = "https://github.com/walnut-a/CoreStudio/blob/main/";
 const SITE_BASE = "https://getcorestudio.com";
@@ -38,7 +38,7 @@ const CONTENT = {
     },
     "hero": {
       "title": "Use CoreStudio in your Agent",
-      "intro": "Install the shared CoreStudio Skill and connect to the canvas with the local CLI or stdio MCP.",
+      "intro": "Connect an agent to your local project with the shared Skill and CLI or stdio MCP. It can read your selection, add an editable diagram, or leave a Markdown note on the canvas.",
       "localNote": "The website explains the process. It does not inspect your Mac or run an installer."
     },
     "facts": {
@@ -145,7 +145,7 @@ const CONTENT = {
     },
     "hero": {
       "title": "在你的 Agent 中使用 CoreStudio",
-      "intro": "安装通用 CoreStudio Skill，通过本地 CLI 或 stdio MCP 连接画布。",
+      "intro": "安装通用 Skill，通过本地 CLI 或 stdio MCP 将 Agent 连到项目。它可以读取选区、画可编辑的讲解图，也可以在画布上留下 Markdown 笔记。",
       "localNote": "官网只负责说明流程，不会检测你的 Mac，也不会执行安装。"
     },
     "facts": {
@@ -256,6 +256,16 @@ const CLI_TASKS = {
     purpose: {
       en: "Get the stable local Agent Board URL for the current project or project chooser.",
       "zh-CN": "取得当前项目或项目选择页的稳定本地 Agent Board 地址。",
+    },
+  },
+  "write-markdown": {
+    command: "corestudio write markdown --file /absolute/path/notes.md --request-id <requestId> --agent-session <sessionRef> --json",
+    requiresCoreStudioRunning: true,
+    requiresOpenProject: false,
+    requiresAgentSession: true,
+    purpose: {
+      en: "Add a Markdown file as an editable note on the canvas.",
+      "zh-CN": "把 Markdown 文件的内容写成可在画布中编辑的笔记。",
     },
   },
   "write-image": {

@@ -10,7 +10,7 @@
 
 Use CoreStudio in your Agent
 
-Install the shared CoreStudio Skill and connect to the canvas with the local CLI or stdio MCP.
+Connect an agent to your local project with the shared Skill and CLI or stdio MCP. It can read your selection, add an editable diagram, or leave a Markdown note on the canvas.
 
 ### Install CoreStudio
 
@@ -60,6 +60,12 @@ Get the stable local Agent Board URL for the current project or project chooser.
 
 ```sh
 corestudio read board-url --json
+```
+
+Add a Markdown file as an editable note on the canvas.
+
+```sh
+corestudio write markdown --file /absolute/path/notes.md --request-id <requestId> --agent-session <sessionRef> --json
 ```
 
 Write an existing local generated image and its actual final prompt through CoreStudio validation and persistence; omit the prompt only when none is available.
@@ -248,7 +254,7 @@ Read capabilities reports supported, authorized, and configured as true before g
 
 在你的 Agent 中使用 CoreStudio
 
-安装通用 CoreStudio Skill，通过本地 CLI 或 stdio MCP 连接画布。
+安装通用 Skill，通过本地 CLI 或 stdio MCP 将 Agent 连到项目。它可以读取选区、画可编辑的讲解图，也可以在画布上留下 Markdown 笔记。
 
 ### 安装 CoreStudio
 
@@ -298,6 +304,12 @@ corestudio read selection --agent-session <sessionRef> --json
 
 ```sh
 corestudio read board-url --json
+```
+
+把 Markdown 文件的内容写成可在画布中编辑的笔记。
+
+```sh
+corestudio write markdown --file /absolute/path/notes.md --request-id <requestId> --agent-session <sessionRef> --json
 ```
 
 通过 CoreStudio 校验和持久化写回本地生成图片及其实际最终提示词；确实没有提示词时可以省略。

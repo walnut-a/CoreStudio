@@ -5,18 +5,18 @@
     <meta name="viewport" content="width=device-width, initial-scale=1" />
     <meta
       name="description"
-      content="CoreStudio is a local-first image-generation canvas built on Excalidraw, with your choice of models and agent collaboration."
+      content="CoreStudio is a local-first rich media canvas built on Excalidraw. Arrange images, SVGs and Markdown, run HTML demos side by side, and work with agents in one project."
     />
     <meta name="theme-color" content="#f8f8f7" />
     <meta property="og:type" content="website" />
     <meta property="og:locale" content="en_US" />
     <meta
       property="og:title"
-      content="CoreStudio · A local-first canvas for image generation"
+      content="CoreStudio · A local-first rich media canvas"
     />
     <meta
       property="og:description"
-      content="Keep the canvas, references, generated images, and agent collaboration in one local project."
+      content="CoreStudio is a local-first rich media canvas built on Excalidraw. Arrange images, SVGs and Markdown, run HTML demos side by side, and work with agents in one project."
     />
     <meta property="og:url" content="https://getcorestudio.com/" />
     <meta
@@ -27,10 +27,10 @@
     <meta property="og:image:height" content="630" />
     <meta
       property="og:image:alt"
-      content="An industrial-design concept on the CoreStudio canvas"
+      content="Design references and an audio concept on a rich media canvas, with notes on local files, HTML demos, and agents"
     />
     <meta name="twitter:card" content="summary_large_image" />
-    <title>CoreStudio · A local-first canvas for image generation</title>
+    <title>CoreStudio · A local-first rich media canvas</title>
     <link rel="icon" href="assets/corestudio-favicon-32.png" type="image/png" />
     <link
       rel="apple-touch-icon"
@@ -48,19 +48,11 @@
       hreflang="x-default"
       href="https://getcorestudio.com/"
     />
-    <link rel="stylesheet" href="styles.css?v=20260903-1" />
+    <link rel="stylesheet" href="styles.css?v=20261205-1" />
     <script type="module" src="main.js?v=20260831-3"></script>
-    <script type="module" src="webmcp-adapter.mjs?v=20261203-1"></script>
+    <script type="module" src="webmcp-adapter.mjs?v=20261205-1"></script>
   </head>
   <body class="page-en" data-locale="en">
-    <!--
-    THESIS: The CoreStudio website is an operable industrial-design editorial desk, not a conventional marketing page or a screenshot of an editor.
-    OWN-WORLD: Cool paper grid, near-black editorial type, warm ivory and aluminum imagery; violet belongs only to authentic CoreStudio interaction states.
-    STORY: Visitors move from real references to a large generated result, then inspect its material details on the same local canvas before downloading the macOS app.
-    FIRST VIEWPORT: One near-black title field and a compact reference strip occupy the left while an aggressively cropped result owns the right; detail studies and secondary annotations appear only after generation.
-    FORM: User-delegated industrial-design editorial desk; approved comp industrial-editorial-wide.png; direction seed 5cad0bdf is recorded for reproducibility, and the explicit user-pinned direction overrides its assigned challenger.
-    FINISH: unreviewed and undocumented is unfinished; this build ends with the finish review, the verdict, and DESIGN.md
-    -->
     <a class="skip-link" href="#main">Skip to the canvas</a>
 
     <div class="canvas-app" data-canvas-app>
@@ -99,6 +91,7 @@
             >中文</a
           >
           <a
+            title="For Apple Silicon Macs running macOS 13 or later"
             class="download-button"
             href="https://github.com/walnut-a/CoreStudio/releases/latest"
             target="_blank"
@@ -133,10 +126,9 @@
                     class="canvas-transform-handle canvas-handle-rotation"
                   ></span>
                 </div>
-                <h1>A local-first canvas<br />for image generation.</h1>
+                <h1>A local-first<br />rich media canvas.</h1>
                 <p>
-                  Built on Excalidraw. Keep the project local, choose your
-                  models, and collaborate with agents.
+                  Collect references, sketch a flowchart, and prepare a presentation with your agent on one Excalidraw canvas.
                 </p>
               </div>
             </section>
@@ -157,7 +149,7 @@
               </div>
               <span class="canvas-annotation-title">Local project</span>
               <span class="canvas-annotation-detail"
-                >Projects, references, and results stay on your device.</span
+                >Drop in images, SVGs, Markdown, and attachments. Back them up with the project folder.</span
               >
             </div>
 
@@ -260,7 +252,7 @@
             </svg>
 
             <div
-              class="canvas-annotation canvas-annotation-model"
+              class="canvas-annotation canvas-annotation-presentation"
               data-scene-object
             >
               <div class="canvas-selection-overlay" aria-hidden="true">
@@ -273,9 +265,9 @@
                   class="canvas-transform-handle canvas-handle-rotation"
                 ></span>
               </div>
-              <span class="canvas-annotation-title">Your models</span>
+              <span class="canvas-annotation-title">Present HTML</span>
               <span class="canvas-annotation-detail"
-                >Choose services and models for quality, speed, or budget.</span
+                >Run single-file HTML demos side by side, or take one full screen.</span
               >
             </div>
 
@@ -304,7 +296,7 @@
                   ></span>
                 </div>
               </div>
-              <figcaption>Illustrative generation demo</figcaption>
+              <figcaption>An audio concept generated from the references. In the desktop app, use your own image service in the optional Generate panel.</figcaption>
             </figure>
 
             <a
@@ -325,8 +317,7 @@
               </div>
               <span class="canvas-annotation-title">Agent collaboration</span>
               <span class="canvas-annotation-detail"
-                >Agents read the canvas and selection, generate images, and write
-                them back here.</span
+                >Let an agent read your selection and add a diagram or Markdown note to the canvas.</span
               >
             </a>
 
@@ -375,10 +366,12 @@
           data-status-generated="Image generated"
         >
           <label class="sr-only" for="generation-prompt-en"
-            >Describe the image to generate</label
+            >Example prompt for image generation</label
           >
+          <span class="demo-label" aria-hidden="true">Image demo</span>
           <input
             id="generation-prompt-en"
+            readonly
             data-prompt-input
             value="A modular tabletop audio controller in warm white, charcoal, and muted orange"
             autocomplete="off"
@@ -390,7 +383,7 @@
               />
               <path d="m11.05 14.7 3.7-3.7" />
             </svg>
-            <span class="sr-only">Generate</span>
+            <span class="sr-only">Play the image generation example</span>
           </button>
           <p
             class="sr-only"

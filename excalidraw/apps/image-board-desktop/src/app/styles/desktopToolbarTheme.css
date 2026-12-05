@@ -45,6 +45,7 @@
 }
 
 .image-board-app--desktop-project .side-dock__header {
+  flex: none;
   height: auto;
   min-height: 0;
   padding: var(--side-dock-content-padding-block, 12px)
@@ -101,36 +102,22 @@
 /* 画布工具栏下沉到底部居中，随左右侧栏展开自动居中在可见画布正中央。 */
 .image-board-app--desktop-project .excalidraw .shapes-section {
   position: fixed;
-  left: calc(
-    var(--workbench-left-inset) +
-      (100vw - var(--workbench-left-inset) - var(--workbench-right-inset)) / 2
-  );
-  bottom: 14px;
+  --canvas-width: calc(100vw - var(--workbench-left-inset) - var(--workbench-right-inset));
+  /* 工具栏 460px；两侧各留出 178px 控件、16px 页边距和 8px 间隙。 */
+  --single-row-width: calc(460px + 2 * (178px + 16px + 8px));
+  --raise-toolbar: max(0, sign(var(--single-row-width) - var(--canvas-width)));
+  left: calc(var(--workbench-left-inset) + var(--canvas-width) / 2);
+  bottom: calc(14px + var(--raise-toolbar) * 44px);
   transform: translateX(-50%);
   z-index: 20;
   width: fit-content;
-  max-width: calc(
-    100vw - var(--workbench-left-inset) - var(--workbench-right-inset) - 24px
-  );
+  max-width: calc(var(--canvas-width) - 24px);
   overflow: visible;
   pointer-events: auto;
   transition: left var(--side-dock-motion-duration, 180ms)
       var(--side-dock-motion-easing, cubic-bezier(0.25, 1, 0.5, 1)),
     bottom var(--side-dock-motion-duration, 180ms)
       var(--side-dock-motion-easing, cubic-bezier(0.25, 1, 0.5, 1));
-}
-
-/* 双栏同开或较窄视口下，底部工具栏抬升至左下角缩放/撤销条上方，避免碰撞。 */
-.image-board-app--desktop-project.image-board-app--left-dock-open.image-board-app--right-dock-open
-  .excalidraw
-  .shapes-section {
-  bottom: 58px;
-}
-
-@media (max-width: 1120px) {
-  .image-board-app--desktop-project .excalidraw .shapes-section {
-    bottom: 58px;
-  }
 }
 
 .image-board-app--desktop-project .excalidraw .shapes-section .App-toolbar {

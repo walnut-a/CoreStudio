@@ -1355,3 +1355,10 @@ sha256: c9f4565fee75fb87de2c5672ff6efb7c5fa22585b4ffaf59ac2f145f3e4fc673
 - [工作台 PR #196](https://github.com/walnut-a/CoreStudio/pull/196) 已合入。标签与签名构建均对应提交 `4e993713697f82a87527b86f6785641a22cb484e`。
 - App 和 DMG 通过签名、公证票据、Gatekeeper 与安装包完整性检查。已通过打包冒烟、Agent 文档线上一致性检查及桌面体积预算检查。
 - [公开安装包](https://github.com/walnut-a/CoreStudio/releases/tag/v1.1.69) 已重新下载，与本地公证包逐字节一致。大小为 137049554 字节，SHA-256 为 `aa3a7a3eaf4e2366055183e0c48939b4a9b0da0aa2cfcbe7f328f7a372c139cf`。
+
+## 1.1.70 发布说明
+
+- 修复素材较多时，右侧抽屉顶部的「素材 / 生成」标签被裁切的问题。
+- 底部绘图工具栏现在根据两侧面板之间的可用宽度排列。空间充足时与缩放和撤销控件同排，空间不足时上移避让。
+
+适用于 Apple Silicon Mac，最低系统版本为 macOS 13。

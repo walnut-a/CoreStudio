@@ -1047,14 +1047,7 @@ const animateProjectViewNavigationBounds = (
   }, 16);
 };
 
-const publishCanvasInteractionSettings = (
-  settings: DesktopCanvasInteractionSettings,
-) => {
-  const collapsed = settings.navigationCollapsed ?? false;
-  const navigationChanged =
-    collapsed !== lastNavigationCollapsed &&
-    mainWindow &&
-    !mainWindow.isDestroyed();
+const forEachDesktopRenderer = (visit: (target: WebContents) => void) => {
   const rendererIds = new Set<number>();
   if (mainWindow && !mainWindow.isDestroyed()) {
     rendererIds.add(mainWindow.webContents.id);
@@ -1065,9 +1058,22 @@ const publishCanvasInteractionSettings = (
   for (const rendererId of rendererIds) {
     const target = webContents.fromId(rendererId);
     if (target && !target.isDestroyed()) {
-      target.send(IPC_CHANNELS.canvasInteractionSettingsChanged, settings);
+      visit(target);
     }
   }
+};
+
+const publishCanvasInteractionSettings = (
+  settings: DesktopCanvasInteractionSettings,
+) => {
+  const collapsed = settings.navigationCollapsed ?? false;
+  const navigationChanged =
+    collapsed !== lastNavigationCollapsed &&
+    mainWindow &&
+    !mainWindow.isDestroyed();
+  forEachDesktopRenderer((target) => {
+    target.send(IPC_CHANNELS.canvasInteractionSettingsChanged, settings);
+  });
   if (navigationChanged && mainWindow && !mainWindow.isDestroyed()) {
     animateProjectViewNavigationBounds(mainWindow, collapsed);
     if (mainWindow.isFocused()) {
@@ -3946,8 +3952,11 @@ if (hasSingleInstanceLock) {
         ),
         getSystemLocales: () => app.getPreferredSystemLanguages(),
       }),
-      onLocaleChanged: (locale) => {
-        setActiveDesktopLocale(locale);
+      onSettingsChanged: (settings) => {
+        setActiveDesktopLocale(settings.locale);
+        forEachDesktopRenderer((target) => {
+          target.send(IPC_CHANNELS.localeSettingsChanged, settings);
+        });
         if (mainWindow && !mainWindow.isDestroyed()) {
           Menu.setApplicationMenu(buildMenu());
         }

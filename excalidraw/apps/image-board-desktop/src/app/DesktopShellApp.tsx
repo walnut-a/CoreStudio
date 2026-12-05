@@ -282,8 +282,6 @@ export const DesktopShellApp = ({
     <ProjectNavigation
       collapsed={navigationCollapsed}
       onCollapse={() => setNavigationCollapsed(true)}
-      onCreate={() => void runProjectAction(() => bridge.createProject())}
-      onOpen={() => void runProjectAction(() => bridge.openProject())}
       tabs={projectViewsState.projects.map((project) => ({
         projectPath: project.projectPath,
         name: project.name,

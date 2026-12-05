@@ -101,6 +101,7 @@ export const IPC_CHANNELS = {
   saveProjectImageExport: "image-board:save-project-image-export",
   writeProjectClipboard: "image-board:write-project-clipboard",
   loadLocaleSettings: "image-board:load-locale-settings",
+  localeSettingsChanged: "image-board:locale-settings-changed",
   saveLocalePreference: "image-board:save-locale-preference",
   loadCanvasInteractionSettings: "image-board:load-canvas-interaction-settings",
   saveNavigationCollapsed: "image-board:save-navigation-collapsed",
@@ -632,6 +633,9 @@ export interface DesktopBridgeApi {
     projectPath: string;
     elements: readonly ProjectRoomSceneElement[];
   }): Promise<void>;
+  onLocaleSettingsChanged?(
+    listener: (settings: DesktopLocaleSettings) => void,
+  ): () => void;
   loadLocaleSettings?(): Promise<DesktopLocaleSettings>;
   saveLocalePreference?(
     preference: DesktopLocalePreference,

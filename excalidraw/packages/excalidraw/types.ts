@@ -1224,6 +1224,8 @@ export type CanvasActions = Partial<{
 }>;
 
 export type UIOptions = Partial<{
+  /** Replaces the upstream resource links above the native shortcut list. */
+  helpDialogHeader: React.ReactNode;
   dockedSidebarBreakpoint: number;
   defaultSidebar: boolean;
   canvasActions: CanvasActions;

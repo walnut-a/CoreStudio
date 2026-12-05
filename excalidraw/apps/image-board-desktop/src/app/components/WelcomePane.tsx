@@ -6,6 +6,7 @@ import type {
   RecentProjectEntry,
 } from "../../shared/desktopBridgeTypes";
 import type { RecentProjectsLoadStatus } from "../desktopStartupState";
+import { CoreStudioWebsiteLink } from "./CoreStudioHelp";
 import { DesktopButton } from "./DesktopButton";
 import {
   LineIcon,
@@ -226,12 +227,18 @@ export const WelcomePane = ({
               {projectSelectionMode
                 ? copy.welcome.projectSelectionDescription
                 : copy.welcome.description}
+              {!projectSelectionMode && (
+                <>
+                  {" "}
+                  <CoreStudioWebsiteLink />
+                </>
+              )}
             </p>
             {manualProjectActionsVisible ? (
               <div className="welcome-quick-actions">
                 <button
                   type="button"
-                  className="welcome-quick-card welcome-quick-card--primary welcome-pane__primary"
+                  className="welcome-quick-card welcome-pane__primary"
                   onClick={onCreateProject}
                   disabled={loading}
                 >

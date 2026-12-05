@@ -1,5 +1,4 @@
 import type {
-  DesktopLocale,
   DesktopLocalePreference,
   DesktopLocaleSettings,
 } from "../src/shared/desktopLocale";
@@ -11,12 +10,12 @@ interface LocaleSettingsStore {
 
 interface LocaleSettingsControllerOptions {
   store: LocaleSettingsStore;
-  onLocaleChanged: (locale: DesktopLocale) => void;
+  onSettingsChanged: (settings: DesktopLocaleSettings) => void;
 }
 
 export const createLocaleSettingsController = ({
   store,
-  onLocaleChanged,
+  onSettingsChanged,
 }: LocaleSettingsControllerOptions) => {
   let settings: DesktopLocaleSettings = {
     preference: "system",
@@ -25,7 +24,7 @@ export const createLocaleSettingsController = ({
 
   const apply = (nextSettings: DesktopLocaleSettings) => {
     settings = nextSettings;
-    onLocaleChanged(settings.locale);
+    onSettingsChanged(settings);
     return settings;
   };
 

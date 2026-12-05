@@ -51,6 +51,7 @@
       "groups": [
         "clipboard-and-images",
         "file-replacement",
+        "host-ui-action-policy",
         "inspector-integration",
         "trackpad-wheel-zoom"
       ],
@@ -105,12 +106,13 @@
     },
     {
       "id": "host-ui-action-policy",
-      "purpose": "Prevent shortcuts and help entries from exposing canvas actions disabled by the host.",
+      "purpose": "Honor the host's canvas action policy and allow host resources above the native help shortcuts.",
       "disposition": "keep-core-patch",
       "corePaths": [
         "packages/excalidraw/components/App.tsx",
         "packages/excalidraw/components/HelpDialog.tsx",
-        "packages/excalidraw/components/main-menu/MainMenu.tsx"
+        "packages/excalidraw/components/main-menu/MainMenu.tsx",
+        "packages/excalidraw/types.ts"
       ],
       "contractTests": [
         "packages/excalidraw/tests/corestudioCompatibility.test.tsx"

@@ -17,8 +17,6 @@ it("keeps home, project selection, closing and vertical reordering accessible", 
       ]}
       activeProjectPath="/first"
       onCollapse={collapse}
-      onCreate={vi.fn()}
-      onOpen={vi.fn()}
       onShowHome={home}
       onActivateProject={activate}
       onCloseProject={close}
@@ -38,6 +36,8 @@ it("keeps home, project selection, closing and vertical reordering accessible", 
   expect(activate).toHaveBeenCalledWith("/second");
   fireEvent.click(view.getByRole("button", { name: "关闭项目 项目二" }));
   expect(close).toHaveBeenCalledWith("/second");
+  expect(view.queryByRole("button", { name: "新建项目" })).toBeNull();
+  expect(view.queryByRole("button", { name: "打开项目" })).toBeNull();
   fireEvent.click(view.getByRole("button", { name: "项目首页" }));
   fireEvent.click(view.getByRole("button", { name: "收起项目导航" }));
   fireEvent.click(view.getByRole("button", { name: "设置" }));

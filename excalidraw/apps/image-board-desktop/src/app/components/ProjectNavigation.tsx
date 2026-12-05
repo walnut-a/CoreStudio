@@ -7,9 +7,7 @@ import {
   closeIcon,
   homeIcon,
   leftSidebarIcon,
-  plusIcon,
   projectBoardIcon,
-  projectFolderIcon,
   settingsGearIcon,
 } from "./CoreStudioIcons";
 
@@ -24,8 +22,6 @@ interface ProjectNavigationProps {
   collapsed?: boolean;
   tabs: DesktopProjectTabItem[];
   onCollapse: () => void;
-  onCreate: () => void;
-  onOpen: () => void;
   activeProjectPath: string | null;
   theme?: DesktopProjectTheme;
   onShowHome: () => void;
@@ -63,8 +59,6 @@ export const ProjectNavigation = ({
   collapsed = false,
   tabs,
   onCollapse,
-  onCreate,
-  onOpen,
   activeProjectPath,
   theme = "light",
   onShowHome,
@@ -188,14 +182,6 @@ export const ProjectNavigation = ({
         >
           {homeIcon}
           {copy.projectNavigation.home}
-        </button>
-        <button type="button" onClick={onCreate}>
-          {plusIcon}
-          {copy.menu.newProject}
-        </button>
-        <button type="button" onClick={onOpen}>
-          {projectFolderIcon}
-          {copy.menu.openProject}
         </button>
       </div>
       {tabs.length > 0 && (

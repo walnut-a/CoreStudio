@@ -11,10 +11,10 @@ import {
 } from "../actions";
 import { getShortcutFromShortcutName } from "../actions/shortcuts";
 import { probablySupportsClipboardBlob } from "../clipboard";
-import { t } from "../i18n";
+import { t, useI18n } from "../i18n";
 import { getShortcutKey } from "../shortcut";
 
-import { useExcalidrawActionManager } from "./App";
+import { useAppProps, useExcalidrawActionManager } from "./App";
 import { Dialog } from "./Dialog";
 import { ExternalLinkIcon, GithubIcon, youtubeIcon } from "./icons";
 
@@ -130,6 +130,8 @@ const ShortcutKey = (props: { children: React.ReactNode }) => (
 );
 
 export const HelpDialog = ({ onClose }: { onClose?: () => void }) => {
+  const { t } = useI18n();
+  const { UIOptions } = useAppProps();
   const actionManager = useExcalidrawActionManager();
   const handleClose = React.useCallback(() => {
     if (onClose) {
@@ -144,7 +146,7 @@ export const HelpDialog = ({ onClose }: { onClose?: () => void }) => {
         title={t("helpDialog.title")}
         className={"HelpDialog"}
       >
-        <Header />
+        {UIOptions.helpDialogHeader ?? <Header />}
         <Section title={t("helpDialog.shortcuts")}>
           <ShortcutIsland
             className="HelpDialog__island--tools"
@@ -345,19 +347,19 @@ export const HelpDialog = ({ onClose }: { onClose?: () => void }) => {
           >
             <Shortcut
               label={t("helpDialog.createFlowchart")}
-              shortcuts={[getShortcutKey(`CtrlOrCmd+Arrow Key`)]}
+              shortcuts={[getShortcutKey(`CtrlOrCmd+↑↓←→`)]}
               isOr={true}
             />
             <Shortcut
               label={t("helpDialog.navigateFlowchart")}
-              shortcuts={[getShortcutKey(`Alt+Arrow Key`)]}
+              shortcuts={[getShortcutKey(`Alt+↑↓←→`)]}
               isOr={true}
             />
             <Shortcut
               label={t("labels.moveCanvas")}
               shortcuts={[
                 getShortcutKey(`Space+${t("helpDialog.drag")}`),
-                getShortcutKey(`Wheel+${t("helpDialog.drag")}`),
+                getShortcutKey(`${t("keys.mmb")}+${t("helpDialog.drag")}`),
               ]}
               isOr={true}
             />
@@ -445,19 +447,19 @@ export const HelpDialog = ({ onClose }: { onClose?: () => void }) => {
             />
             <Shortcut
               label={t("labels.alignTop")}
-              shortcuts={[getShortcutKey("CtrlOrCmd+Shift+Up")]}
+              shortcuts={[getShortcutKey("CtrlOrCmd+Shift+↑")]}
             />
             <Shortcut
               label={t("labels.alignBottom")}
-              shortcuts={[getShortcutKey("CtrlOrCmd+Shift+Down")]}
+              shortcuts={[getShortcutKey("CtrlOrCmd+Shift+↓")]}
             />
             <Shortcut
               label={t("labels.alignLeft")}
-              shortcuts={[getShortcutKey("CtrlOrCmd+Shift+Left")]}
+              shortcuts={[getShortcutKey("CtrlOrCmd+Shift+←")]}
             />
             <Shortcut
               label={t("labels.alignRight")}
-              shortcuts={[getShortcutKey("CtrlOrCmd+Shift+Right")]}
+              shortcuts={[getShortcutKey("CtrlOrCmd+Shift+→")]}
             />
             <Shortcut
               label={t("labels.duplicateSelection")}

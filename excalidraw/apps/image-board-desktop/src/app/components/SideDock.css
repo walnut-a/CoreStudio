@@ -335,13 +335,15 @@
     padding-right: var(--canvas-top-control-inline-end-reserve);
   }
 
-  .image-board-app:not(.image-board-app--agent-board) .shapes-section {
+  .image-board-app:not(.image-board-app--agent-board):not(.image-board-app--desktop-project)
+    .shapes-section {
     min-width: 0;
     justify-content: stretch;
     overflow: hidden;
   }
 
-  .image-board-app:not(.image-board-app--agent-board) .App-toolbar {
+  .image-board-app:not(.image-board-app--agent-board):not(.image-board-app--desktop-project)
+    .App-toolbar {
     width: 100%;
     flex: 1 1 auto;
     min-width: 0;
@@ -353,12 +355,12 @@
     scrollbar-width: none;
   }
 
-  .image-board-app:not(.image-board-app--agent-board)
+  .image-board-app:not(.image-board-app--agent-board):not(.image-board-app--desktop-project)
     .App-toolbar::-webkit-scrollbar {
     display: none;
   }
 
-  .image-board-app:not(.image-board-app--agent-board)
+  .image-board-app:not(.image-board-app--agent-board):not(.image-board-app--desktop-project)
     .App-toolbar
     .Stack_horizontal {
     min-width: max-content;
@@ -409,7 +411,7 @@
 }
 .workbench-tabs button {
   min-width: 56px;
-  height: 26px;
+  height: 28px;
   padding: 0 var(--ui-space-md);
   border: 0;
   border-radius: calc(var(--border-radius-md) - 2px);

@@ -1026,19 +1026,14 @@
     transform 0.16s ease, background-color 0.16s ease;
 }
 
-.welcome-quick-card:hover {
-  border-color: color-mix(
-    in srgb,
-    var(--text-primary-color) 18%,
-    transparent
-  );
+.welcome-quick-card:enabled:hover {
   box-shadow: 0 6px 18px -6px
       color-mix(in srgb, var(--text-primary-color) 10%, transparent),
     0 1px 2px color-mix(in srgb, var(--text-primary-color) 5%, transparent);
   transform: translateY(-1px);
 }
 
-.welcome-quick-card--primary:hover {
+.welcome-quick-card:enabled:is(:hover, :focus-visible) {
   border-color: color-mix(in srgb, var(--color-primary) 36%, transparent);
 }
 
@@ -1085,7 +1080,7 @@
   color: var(--color-primary);
 }
 
-.welcome-quick-card:hover .welcome-quick-card__icon--primary {
+.welcome-quick-card:enabled:is(:hover, :focus-visible) .welcome-quick-card__icon {
   background: var(--color-primary);
   border-color: var(--color-primary);
   color: var(--color-icon-white);
@@ -1121,13 +1116,10 @@
   transition: transform 0.16s ease, opacity 0.16s ease, color 0.16s ease;
 }
 
-.welcome-quick-card:hover .welcome-quick-card__arrow {
+.welcome-quick-card:enabled:is(:hover, :focus-visible) .welcome-quick-card__arrow {
+  color: var(--color-primary);
   opacity: 0.9;
   transform: translateX(2px);
-}
-
-.welcome-quick-card--primary:hover .welcome-quick-card__arrow {
-  color: var(--color-primary);
 }
 
 /* Section header & inline search */

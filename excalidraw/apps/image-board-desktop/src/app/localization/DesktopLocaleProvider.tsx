@@ -46,15 +46,23 @@ export const DesktopLocaleProvider = ({
 
   useEffect(() => {
     let active = true;
+    let receivedChange = false;
+    const unsubscribe = window.imageBoardDesktop?.onLocaleSettingsChanged?.(
+      (nextSettings) => {
+        receivedChange = true;
+        setSettings(nextSettings);
+      },
+    );
     void window.imageBoardDesktop
       ?.loadLocaleSettings?.()
       .then((loadedSettings) => {
-        if (active) {
+        if (active && !receivedChange) {
           setSettings(loadedSettings);
         }
       });
     return () => {
       active = false;
+      unsubscribe?.();
     };
   }, []);
 
@@ -68,7 +76,9 @@ export const DesktopLocaleProvider = ({
               preference,
               locale: resolveDesktopLocale(preference, getSystemLocales()),
             };
-        setSettings(savedSettings);
+        if (!window.imageBoardDesktop?.onLocaleSettingsChanged) {
+          setSettings(savedSettings);
+        }
       },
     }),
     [settings],

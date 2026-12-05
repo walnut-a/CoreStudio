@@ -195,6 +195,7 @@ import { AgentIntegrationSettings } from "./components/AgentIntegrationSettings"
 import { AppProjectEntryScreen } from "./components/AppProjectEntryScreen";
 import { EditorLoadingOverlay } from "./components/EditorLoadingOverlay";
 import { ProjectStatusToast } from "./components/ProjectStatusToast";
+import { CoreStudioHelpHeader } from "./components/CoreStudioHelp";
 import { ProjectRenderBoundary } from "./components/ProjectRenderBoundary";
 import { AgentBoardSelectionBar } from "./components/AgentBoardSelectionBar";
 import { AgentBoardClaimInstructions } from "./components/AgentBoardClaimInstructions";
@@ -314,6 +315,10 @@ const LazyProjectImageExportDialog = lazy(
   () => import("./components/ProjectImageExportDialog"),
 );
 
+const LazyProjectCanvasToolbar = lazy(
+  () => import("./components/ProjectCanvasToolbar"),
+);
+
 const LazyProjectMainMenu = lazy(async () => {
   const { ProjectMainMenu } = await import("./components/ProjectMainMenu");
   return { default: ProjectMainMenu };
@@ -383,6 +388,13 @@ const App = ({
   appTheme,
   onAppThemeChange = () => undefined,
 }: AppProps) => {
+  const canvasUIOptions = useMemo(
+    () => ({
+      ...CANVAS_UI_OPTIONS,
+      helpDialogHeader: <CoreStudioHelpHeader locale={locale} />,
+    }),
+    [locale],
+  );
   const {
     isAgentBrowserRoute,
     stableBoardId,
@@ -1042,6 +1054,7 @@ const App = ({
     const active = currentProjectRef.current;
     if (!active || active.projectPath !== project?.projectPath)
       throw new Error(copy.inspector.missingBoardElement);
+
     if (!active.imageRecords[record.fileId])
       updateCurrentProject({
         ...active,
@@ -1049,7 +1062,6 @@ const App = ({
       });
     return record.fileId;
   });
-
 
   const currentProjectEditorInitializingRendererActions =
     createCurrentProjectEditorInitializingRendererActions({
@@ -3151,6 +3163,7 @@ const App = ({
         navigationCollapsed={navigationCollapsed}
         startupError={startupError}
         projectError={projectError ?? projectRoomError}
+
         loadingProject={loadingProject}
         recentProjects={recentProjects}
         recentProjectsLoadStatus={recentProjectsLoadStatus}
@@ -3159,7 +3172,6 @@ const App = ({
         onReloadRecentProjects={
           desktopStartupRendererActions.loadRecentProjects
         }
-
         onOpenRecentProject={
           currentProjectEntryRendererActions.openRecentProject
         }
@@ -3544,7 +3556,7 @@ const App = ({
                 }
                 onPaste={projectImageImportRendererActions.pasteClipboardImage}
                 onChange={handleCanvasSceneChange}
-                UIOptions={CANVAS_UI_OPTIONS}
+                UIOptions={canvasUIOptions}
                 detectScroll={false}
                 handleKeyboardGlobally={!browsing}
                 autoFocus={true}
@@ -3673,6 +3685,11 @@ const App = ({
                       : undefined
                   }
                 />
+                {isDesktopProjectRenderer && !browsing && (
+                  <Suspense fallback={null}>
+                    <LazyProjectCanvasToolbar targetRef={canvasContainerRef} />
+                  </Suspense>
+                )}
                 <ExcalidrawThemeTokenBridge targetRef={appRootRef} />
               </LazyExcalidraw>
             </Suspense>

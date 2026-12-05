@@ -4,9 +4,17 @@
   flex-direction: column;
   --workbench-left-inset: 0px;
   --workbench-right-inset: 0px;
+  --workbench-canvas-width: calc(
+    100vw - var(--workbench-left-inset) - var(--workbench-right-inset)
+  );
+  /* 画布窄于 732px 时自动进入紧凑单行模式，避免双栏同开过早抬升换行。 */
+  --toolbar-compact: max(0, sign(732px - var(--workbench-canvas-width)));
   --toolbar-padding: 3px;
-  --toolbar-control: 32px;
-  --toolbar-icon: 18px;
+  --toolbar-control: calc(32px - var(--toolbar-compact) * 5px);
+  --toolbar-icon: calc(18px - var(--toolbar-compact) * 2px);
+  --toolbar-gap: calc(2px - var(--toolbar-compact) * 1px);
+  --footer-control-size: calc(36px - var(--toolbar-compact) * 6px);
+  --footer-zoom-width: calc(60px - var(--toolbar-compact) * 12px);
   --toolbar-radius: 11px;
   --toolbar-button-radius: 7px;
   --toolbar-line: var(
@@ -99,19 +107,47 @@
   visibility: visible;
 }
 
-/* 画布工具栏下沉到底部居中，随左右侧栏展开自动居中在可见画布正中央。 */
+/* 画布工具栏下沉到底部：宽画布正居中；中等宽度向右弹性避让左下控件；窄画布紧凑单行；极窄兜底抬升。 */
 .image-board-app--desktop-project .excalidraw .shapes-section {
   position: fixed;
-  --canvas-width: calc(100vw - var(--workbench-left-inset) - var(--workbench-right-inset));
-  /* 工具栏 460px；两侧各留出 178px 控件、16px 页边距和 8px 间隙。 */
-  --single-row-width: calc(460px + 2 * (178px + 16px + 8px));
-  --raise-toolbar: max(0, sign(var(--single-row-width) - var(--canvas-width)));
-  left: calc(var(--workbench-left-inset) + var(--canvas-width) / 2);
-  bottom: calc(14px + var(--raise-toolbar) * 44px);
+  /* 正常态：工具栏 460px，左预留 16+178+10=204px，右预留 16+36+10=62px（总 726px）；
+     紧凑态：工具栏 384px，左预留 16+144+8=168px，右预留 16+30+8=54px（总 606px）。 */
+  --toolbar-est-width: calc(460px - var(--toolbar-compact) * 76px);
+  --footer-left-reserve: calc(204px - var(--toolbar-compact) * 36px);
+  --footer-right-reserve: calc(62px - var(--toolbar-compact) * 8px);
+  --single-row-width: calc(
+    var(--toolbar-est-width) + var(--footer-left-reserve) +
+      var(--footer-right-reserve)
+  );
+  --raise-toolbar: max(
+    0,
+    sign(var(--single-row-width) - var(--workbench-canvas-width))
+  );
+  --toolbar-center-left: calc(
+    var(--workbench-left-inset) + var(--workbench-canvas-width) / 2
+  );
+  --toolbar-min-left: calc(
+    var(--workbench-left-inset) + var(--footer-left-reserve) +
+      var(--toolbar-est-width) / 2
+  );
+  --toolbar-max-left: calc(
+    var(--workbench-left-inset) + var(--workbench-canvas-width) -
+      var(--footer-right-reserve) - var(--toolbar-est-width) / 2
+  );
+  --toolbar-row1-left: clamp(
+    var(--toolbar-min-left),
+    var(--toolbar-center-left),
+    var(--toolbar-max-left)
+  );
+  left: calc(
+    (1 - var(--raise-toolbar)) * var(--toolbar-row1-left) +
+      var(--raise-toolbar) * var(--toolbar-center-left)
+  );
+  bottom: calc(14px + var(--raise-toolbar) * (var(--footer-control-size) + 8px));
   transform: translateX(-50%);
   z-index: 20;
   width: fit-content;
-  max-width: calc(var(--canvas-width) - 24px);
+  max-width: calc(var(--workbench-canvas-width) - 24px);
   overflow: visible;
   pointer-events: auto;
   transition: left var(--side-dock-motion-duration, 180ms)
@@ -123,6 +159,7 @@
 .image-board-app--desktop-project .excalidraw .shapes-section .App-toolbar {
   position: relative;
   top: 0;
+  max-width: 100%;
   padding: var(--toolbar-padding);
   border-radius: var(--toolbar-radius);
   background: var(--island-bg-color);
@@ -156,7 +193,7 @@
   .shapes-section
   .App-toolbar
   > .Stack_horizontal {
-  gap: 2px;
+  gap: var(--toolbar-gap);
 }
 
 .image-board-app--desktop-project .shapes-section .App-toolbar__divider {
@@ -188,6 +225,8 @@
 .image-board-app--desktop-project
   .excalidraw
   :is(.zoom-actions, .undo-redo-buttons, .help-icon) {
+  --lg-button-size: var(--footer-control-size);
+  --lg-icon-size: calc(16px - var(--toolbar-compact) * 1px);
   --button-hover-bg: var(--toolbar-hover);
   --button-active-bg: color-mix(
     in srgb,
@@ -200,6 +239,10 @@
   border-radius: 9px;
   box-shadow: 0 0 0 1px var(--toolbar-line),
     0 4px 14px color-mix(in srgb, #000 8%, transparent);
+}
+
+.image-board-app--desktop-project .excalidraw .undo-redo-buttons {
+  margin-inline-start: calc(10px - var(--toolbar-compact) * 4px);
 }
 
 .image-board-app--desktop-project
@@ -223,6 +266,8 @@
   .excalidraw
   .zoom-actions
   :is(.zoom-menu-trigger, .reset-zoom-button) {
+  width: var(--footer-zoom-width);
+  padding: 0 calc(10px - var(--toolbar-compact) * 4px);
   color: var(--text-primary-color);
   font-size: var(--ui-text-size-sm);
   font-weight: var(--font-weight-medium);

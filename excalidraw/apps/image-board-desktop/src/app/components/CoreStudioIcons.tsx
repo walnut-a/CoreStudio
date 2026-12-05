@@ -276,3 +276,161 @@ export const zoomOutIcon = (
     <path d="M8.25 11h5.5" />
   </LineIcon>
 );
+
+export const toolSelectIcon = (
+  <LineIcon size={18}>
+    <path d="M5.5 4.5 10.75 19l2.4-5.4 5.35-2.35L5.5 4.5Z" />
+  </LineIcon>
+);
+
+export const toolHandIcon = (
+  <LineIcon size={18}>
+    <path d="M18 11.5V6.75a1.25 1.25 0 0 0-2.5 0V11" />
+    <path d="M15.5 10.5V5.25a1.25 1.25 0 0 0-2.5 0v5.5" />
+    <path d="M13 10.5V4.75a1.25 1.25 0 0 0-2.5 0v6.25" />
+    <path d="M10.5 11.25V7.5a1.25 1.25 0 0 0-2.5 0v6.25l-1.35-1.5a1.3 1.3 0 0 0-2 1.65l2.7 4.25A4.25 4.25 0 0 0 10.95 20h2.55a4.5 4.5 0 0 0 4.5-4.5v-4Z" />
+  </LineIcon>
+);
+
+export const toolRectangleIcon = (
+  <LineIcon size={18}>
+    <rect x="4.5" y="5.5" width="15" height="13" rx="2.25" />
+  </LineIcon>
+);
+
+export const toolDiamondIcon = (
+  <LineIcon size={18}>
+    <path d="M12 4.25 19.75 12 12 19.75 4.25 12 12 4.25Z" />
+  </LineIcon>
+);
+
+export const toolEllipseIcon = (
+  <LineIcon size={18}>
+    <circle cx="12" cy="12" r="7.5" />
+  </LineIcon>
+);
+
+export const toolArrowIcon = (
+  <LineIcon size={18}>
+    <path d="M5.5 18.5 18.5 5.5" />
+    <path d="M10.5 5.5h8v8" />
+  </LineIcon>
+);
+
+export const toolLineIcon = (
+  <LineIcon size={18}>
+    <path d="M5.5 18.5 18.5 5.5" />
+  </LineIcon>
+);
+
+export const toolFreedrawIcon = (
+  <LineIcon size={18}>
+    <path d="M15.75 5.25 18.75 8.25 8.75 18.25 4.75 19.25 5.75 15.25 15.75 5.25Z" />
+    <path d="m13.5 7.5 3 3" />
+  </LineIcon>
+);
+
+export const toolTextIcon = (
+  <LineIcon size={18}>
+    <path d="M5.5 6.25h13" />
+    <path d="M12 6.25v12" />
+    <path d="M9 18.25h6" />
+  </LineIcon>
+);
+
+export const toolEraserIcon = (
+  <LineIcon size={18}>
+    <path d="m7.25 19.25-3.25-3.25a1.75 1.75 0 0 1 0-2.5l8.25-8.25a1.75 1.75 0 0 1 2.5 0l5 5a1.75 1.75 0 0 1 0 2.5l-6.5 6.5H7.25Z" />
+    <path d="M12.5 19.25h7.25" />
+    <path d="m9 10.5 5.25 5.25" />
+  </LineIcon>
+);
+
+export const toolMoreIcon = (
+  <LineIcon size={18}>
+    <circle cx="6.5" cy="12" r="1.25" fill="currentColor" stroke="none" />
+    <circle cx="12" cy="12" r="1.25" fill="currentColor" stroke="none" />
+    <circle cx="17.5" cy="12" r="1.25" fill="currentColor" stroke="none" />
+  </LineIcon>
+);
+
+export const toolImageIcon = (
+  <LineIcon size={18}>
+    <rect x="4" y="5" width="16" height="14" rx="2.25" />
+    <path d="m5.5 16.5 4.25-4.25 3.25 3.25 2.25-2.25 3.25 3.25" />
+    <circle cx="15.25" cy="9.25" r="1.1" fill="currentColor" stroke="none" />
+  </LineIcon>
+);
+
+export const toolStickyNoteIcon = (
+  <LineIcon size={18}>
+    <path d="M5 5.5a1.5 1.5 0 0 1 1.5-1.5h11A1.5 1.5 0 0 1 19 5.5v8.75L14.25 19H6.5A1.5 1.5 0 0 1 5 17.5v-12Z" />
+    <path d="M14 19v-4.25a.75.75 0 0 1 .75-.75H19" />
+  </LineIcon>
+);
+
+export const toolFrameIcon = (
+  <LineIcon size={18}>
+    <path d="M7.5 4v16M16.5 4v16M4 7.5h16M4 16.5h16" />
+  </LineIcon>
+);
+
+export const toolLassoIcon = (
+  <LineIcon size={18}>
+    <ellipse cx="12" cy="10.5" rx="7" ry="5" />
+    <path d="M9.5 15.25c0 2.25 1.75 3.75 4 3.75" />
+    <circle cx="9.5" cy="15.25" r="1.35" fill="currentColor" stroke="none" />
+  </LineIcon>
+);
+
+export const toolLaserIcon = (
+  <LineIcon size={18}>
+    <path d="m14.75 9.25-9 9" />
+    <circle cx="15.75" cy="8.25" r="1.75" />
+    <path d="M15.75 3.5v1.5M20.5 8.25H19M19.25 4.75l-1 1" />
+  </LineIcon>
+);
+
+export const toolBucketFillIcon = (
+  <LineIcon size={18}>
+    <path d="m12.75 5.25 5.75 5.75a1.5 1.5 0 0 1 0 2.12l-3.88 3.88a1.5 1.5 0 0 1-2.12 0L6.75 11.25a1.5 1.5 0 0 1 0-2.12l3.88-3.88a1.5 1.5 0 0 1 2.12 0Z" />
+    <path d="m9.5 6.5 2-2" />
+    <path d="M19 15.5c.85 1.2 1.25 2 1.25 2.75a1.5 1.5 0 1 1-3 0c0-.75.4-1.55 1.25-2.75h.5Z" />
+  </LineIcon>
+);
+
+export const toolAutoShapeIcon = (
+  <LineIcon size={18}>
+    <rect x="4.5" y="9.5" width="9.5" height="9.5" rx="2" />
+    <path d="M16.5 4.25 17.5 6.5l2.25 1-2.25 1-1 2.25-1-2.25-2.25-1 2.25-1 1-2.25Z" />
+  </LineIcon>
+);
+
+export const toolEmbedIcon = (
+  <LineIcon size={18}>
+    <rect x="3.75" y="5" width="16.5" height="14" rx="2.25" />
+    <path d="m9.75 10-2 2 2 2M14.25 10l2 2-2 2" />
+  </LineIcon>
+);
+
+export const toolMermaidIcon = (
+  <LineIcon size={18}>
+    <rect x="4" y="4.5" width="6.5" height="5" rx="1.25" />
+    <rect x="13.5" y="14.5" width="6.5" height="5" rx="1.25" />
+    <rect x="4" y="14.5" width="6.5" height="5" rx="1.25" />
+    <path d="M7.25 9.5v5M7.25 12h9.5v2.5" />
+  </LineIcon>
+);
+
+export const toolLockIcon = (
+  <LineIcon size={18}>
+    <rect x="5.5" y="10.75" width="13" height="8.75" rx="2" />
+    <path d="M8.5 10.75V8a3.5 3.5 0 0 1 7 0v2.75" />
+  </LineIcon>
+);
+
+export const toolbarCaretIcon = (
+  <LineIcon size={10}>
+    <path d="m7 14 5-5 5 5" />
+  </LineIcon>
+);

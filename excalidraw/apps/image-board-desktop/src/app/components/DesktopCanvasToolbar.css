@@ -1,0 +1,334 @@
+.desktop-canvas-toolbar {
+  position: fixed;
+  /* 7 组精简工具总宽约 274px：宽屏正居中；窄屏向右弹性避让左下缩放/撤销条；极窄(<546px)才抬升第二排。 */
+  --desktop-toolbar-width: 278px;
+  --desktop-toolbar-left-reserve: 204px;
+  --desktop-toolbar-right-reserve: 62px;
+  --desktop-toolbar-single-row: calc(
+    var(--desktop-toolbar-width) + var(--desktop-toolbar-left-reserve) +
+      var(--desktop-toolbar-right-reserve)
+  );
+  --desktop-toolbar-raise: max(
+    0,
+    sign(var(--desktop-toolbar-single-row) - var(--workbench-canvas-width))
+  );
+  --desktop-toolbar-center: calc(
+    var(--workbench-left-inset) + var(--workbench-canvas-width) / 2
+  );
+  --desktop-toolbar-min-left: calc(
+    var(--workbench-left-inset) + var(--desktop-toolbar-left-reserve) +
+      var(--desktop-toolbar-width) / 2
+  );
+  --desktop-toolbar-max-left: calc(
+    var(--workbench-left-inset) + var(--workbench-canvas-width) -
+      var(--desktop-toolbar-right-reserve) - var(--desktop-toolbar-width) / 2
+  );
+  --desktop-toolbar-row1-left: clamp(
+    var(--desktop-toolbar-min-left),
+    var(--desktop-toolbar-center),
+    var(--desktop-toolbar-max-left)
+  );
+  left: calc(
+    (1 - var(--desktop-toolbar-raise)) * var(--desktop-toolbar-row1-left) +
+      var(--desktop-toolbar-raise) * var(--desktop-toolbar-center)
+  );
+  bottom: calc(14px + var(--desktop-toolbar-raise) * 44px);
+  transform: translateX(-50%);
+  z-index: 20;
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  padding: 3px;
+  border-radius: var(--toolbar-radius, 11px);
+  background: var(--island-bg-color);
+  box-shadow: 0 0 0 1px var(--toolbar-line, var(--corestudio-chrome-border)),
+    0 6px 20px color-mix(in srgb, #000 10%, transparent);
+  color: var(--text-primary-color);
+  user-select: none;
+  pointer-events: auto;
+  transition: left var(--side-dock-motion-duration, 180ms)
+      var(--side-dock-motion-easing, cubic-bezier(0.25, 1, 0.5, 1)),
+    bottom var(--side-dock-motion-duration, 180ms)
+      var(--side-dock-motion-easing, cubic-bezier(0.25, 1, 0.5, 1));
+}
+
+.desktop-canvas-toolbar__btn {
+  position: relative;
+  display: grid;
+  place-items: center;
+  flex: none;
+  width: 32px;
+  height: 32px;
+  padding: 0;
+  border: 0;
+  border-radius: var(--toolbar-button-radius, 7px);
+  background: transparent;
+  color: var(--corestudio-secondary-text-color);
+  cursor: pointer;
+  transition: background-color 0.12s ease, color 0.12s ease;
+}
+
+.desktop-canvas-toolbar__btn svg {
+  width: 18px;
+  height: 18px;
+}
+
+.desktop-canvas-toolbar__btn:hover {
+  background: var(
+    --toolbar-hover,
+    color-mix(in srgb, var(--text-primary-color) 7%, var(--island-bg-color))
+  );
+  color: var(--text-primary-color);
+}
+
+.desktop-canvas-toolbar__btn[aria-pressed="true"] {
+  background: var(
+    --toolbar-selection,
+    color-mix(in srgb, var(--color-primary) 15%, var(--island-bg-color))
+  );
+  color: var(--color-primary-darkest);
+}
+
+.desktop-canvas-toolbar__btn:focus-visible,
+.desktop-canvas-toolbar__group-caret:focus-visible,
+.desktop-canvas-toolbar__menu-item:focus-visible {
+  outline: 2px solid var(--color-primary);
+  outline-offset: 1px;
+}
+
+.desktop-canvas-toolbar__divider {
+  flex: none;
+  width: 1px;
+  height: 16px;
+  margin: 0 3px;
+  background: var(--toolbar-line, var(--corestudio-chrome-border));
+}
+
+/* Split shape group */
+.desktop-canvas-toolbar__group {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  border-radius: var(--toolbar-button-radius, 7px);
+  transition: background-color 0.12s ease;
+}
+
+.desktop-canvas-toolbar__group:hover {
+  background: var(
+    --toolbar-hover,
+    color-mix(in srgb, var(--text-primary-color) 6%, var(--island-bg-color))
+  );
+}
+
+.desktop-canvas-toolbar__group--active {
+  background: var(
+    --toolbar-selection,
+    color-mix(in srgb, var(--color-primary) 15%, var(--island-bg-color))
+  );
+}
+
+.desktop-canvas-toolbar__group-main {
+  width: 30px;
+  border-top-right-radius: 3px;
+  border-bottom-right-radius: 3px;
+}
+
+.desktop-canvas-toolbar__group--active .desktop-canvas-toolbar__group-main,
+.desktop-canvas-toolbar__group--active .desktop-canvas-toolbar__group-caret {
+  background: transparent;
+  color: var(--color-primary-darkest);
+}
+
+.desktop-canvas-toolbar__group-caret {
+  display: grid;
+  place-items: center;
+  flex: none;
+  width: 16px;
+  height: 32px;
+  padding: 0;
+  border: 0;
+  border-radius: 3px var(--toolbar-button-radius, 7px)
+    var(--toolbar-button-radius, 7px) 3px;
+  background: transparent;
+  color: var(--corestudio-secondary-text-color);
+  cursor: pointer;
+  transition: background-color 0.12s ease, color 0.12s ease;
+}
+
+.desktop-canvas-toolbar__group-caret:hover,
+.desktop-canvas-toolbar__group--open .desktop-canvas-toolbar__group-caret {
+  background: color-mix(in srgb, var(--text-primary-color) 8%, transparent);
+  color: var(--text-primary-color);
+}
+
+.desktop-canvas-toolbar__group-caret svg {
+  width: 12px;
+  height: 12px;
+  stroke-width: 1.8;
+  transition: transform 0.14s ease;
+}
+
+.desktop-canvas-toolbar__group--open .desktop-canvas-toolbar__group-caret svg {
+  transform: rotate(180deg);
+}
+
+/* More trigger & lock indicator */
+.desktop-canvas-toolbar__more-wrap {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+}
+
+.desktop-canvas-toolbar__more-trigger--locked::after {
+  content: "";
+  position: absolute;
+  top: 5px;
+  right: 5px;
+  width: 5px;
+  height: 5px;
+  border-radius: 999px;
+  background: var(--color-primary);
+}
+
+/* Upward popover menu */
+.desktop-canvas-toolbar__popover {
+  position: absolute;
+  left: 0;
+  bottom: calc(100% + 10px);
+  z-index: 30;
+  min-width: 184px;
+  padding: 5px;
+  border: 1px solid var(--corestudio-chrome-border);
+  border-radius: 10px;
+  background: var(--island-bg-color);
+  box-shadow: 0 12px 32px -6px rgb(15 23 42 / 14%),
+    0 2px 6px rgb(15 23 42 / 6%);
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  animation: desktop-canvas-toolbar-popover-in 120ms
+    cubic-bezier(0.25, 1, 0.5, 1) both;
+}
+
+.desktop-canvas-toolbar__popover--align-end {
+  left: auto;
+  right: 0;
+  min-width: 198px;
+}
+
+@keyframes desktop-canvas-toolbar-popover-in {
+  from {
+    opacity: 0;
+    transform: translateY(4px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+.desktop-canvas-toolbar__menu-item {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  width: 100%;
+  height: 32px;
+  min-height: 32px;
+  padding: 0 9px;
+  border: 0;
+  border-radius: 6px;
+  background: transparent;
+  color: var(--text-primary-color);
+  font: inherit;
+  font-size: var(--ui-text-size-md);
+  text-align: left;
+  cursor: pointer;
+  white-space: nowrap;
+  transition: background-color 0.12s ease, color 0.12s ease;
+}
+
+.desktop-canvas-toolbar__menu-item:hover {
+  background: color-mix(in srgb, var(--text-primary-color) 6%, transparent);
+}
+
+.desktop-canvas-toolbar__menu-item--selected {
+  background: color-mix(
+    in srgb,
+    var(--color-primary) 12%,
+    var(--island-bg-color)
+  );
+  color: var(--color-primary-darkest);
+  font-weight: var(--font-weight-medium);
+}
+
+.desktop-canvas-toolbar__menu-item--selected:hover {
+  background: color-mix(
+    in srgb,
+    var(--color-primary) 16%,
+    var(--island-bg-color)
+  );
+}
+
+.desktop-canvas-toolbar__menu-icon {
+  display: grid;
+  place-items: center;
+  flex: none;
+  width: 16px;
+  height: 16px;
+  color: var(--corestudio-secondary-text-color);
+}
+
+.desktop-canvas-toolbar__menu-item:hover .desktop-canvas-toolbar__menu-icon {
+  color: var(--text-primary-color);
+}
+
+.desktop-canvas-toolbar__menu-item--selected
+  .desktop-canvas-toolbar__menu-icon {
+  color: var(--color-primary);
+}
+
+.desktop-canvas-toolbar__menu-icon svg {
+  width: 16px;
+  height: 16px;
+}
+
+.desktop-canvas-toolbar__menu-label {
+  flex: 1 1 auto;
+  min-width: 0;
+}
+
+.desktop-canvas-toolbar__menu-shortcut {
+  flex: none;
+  font-family: var(--ui-font);
+  font-size: var(--ui-text-size-xs);
+  color: var(--corestudio-secondary-text-color);
+  opacity: 0.72;
+}
+
+.desktop-canvas-toolbar__menu-check {
+  display: grid;
+  place-items: center;
+  flex: none;
+  width: 14px;
+  height: 14px;
+  color: var(--color-primary);
+}
+
+.desktop-canvas-toolbar__menu-check svg {
+  width: 14px;
+  height: 14px;
+}
+
+.desktop-canvas-toolbar__menu-sep {
+  height: 1px;
+  margin: 3px 4px;
+  background: var(--corestudio-chrome-border);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .desktop-canvas-toolbar,
+  .desktop-canvas-toolbar__popover {
+    transition: none;
+    animation: none;
+  }
+}

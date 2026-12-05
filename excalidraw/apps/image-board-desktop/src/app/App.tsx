@@ -199,6 +199,7 @@ import { ProjectRenderBoundary } from "./components/ProjectRenderBoundary";
 import { AgentBoardSelectionBar } from "./components/AgentBoardSelectionBar";
 import { AgentBoardClaimInstructions } from "./components/AgentBoardClaimInstructions";
 import { DesktopButton } from "./components/DesktopButton";
+import { DesktopCanvasToolbar } from "./components/DesktopCanvasToolbar";
 import { ExcalidrawThemeTokenBridge } from "./components/ExcalidrawThemeTokenBridge";
 import {
   createDesktopProjectRuntime,
@@ -820,6 +821,11 @@ const App = ({
   }, [generationActive]);
 
   const [isImageCropping, setIsImageCropping] = useState(false);
+  const [canvasToolbarState, setCanvasToolbarState] = useState({
+    activeToolType: "selection",
+    toolLocked: false,
+    hidden: false,
+  });
   const [thumbnailMaintenance, setThumbnailMaintenance] =
     useState<ThumbnailMaintenanceState | null>(null);
 
@@ -2297,6 +2303,22 @@ const App = ({
       files: BinaryFiles,
     ) => {
       setIsImageCropping(Boolean(appState.croppingElementId));
+      const nextActiveToolType = appState.activeTool.type;
+      const nextToolLocked = Boolean(appState.activeTool.locked);
+      const nextToolbarHidden = Boolean(
+        appState.viewModeEnabled || appState.zenModeEnabled,
+      );
+      setCanvasToolbarState((current) =>
+        current.activeToolType === nextActiveToolType &&
+        current.toolLocked === nextToolLocked &&
+        current.hidden === nextToolbarHidden
+          ? current
+          : {
+              activeToolType: nextActiveToolType,
+              toolLocked: nextToolLocked,
+              hidden: nextToolbarHidden,
+            },
+      );
       reportDesktopProjectTheme(appState);
       const getNavigationSnapshot = () => ({
         appState,
@@ -3676,6 +3698,37 @@ const App = ({
                 <ExcalidrawThemeTokenBridge targetRef={appRootRef} />
               </LazyExcalidraw>
             </Suspense>
+            {isDesktopProjectRenderer &&
+            !browsing &&
+            !canvasToolbarState.hidden ? (
+              <DesktopCanvasToolbar
+                activeToolType={canvasToolbarState.activeToolType}
+                toolLocked={canvasToolbarState.toolLocked}
+                onSelectTool={(type) => {
+                  excalidrawAPIRef.current?.setActiveTool({ type });
+                }}
+                onToggleToolLock={() => {
+                  const api = excalidrawAPIRef.current;
+                  if (!api) {
+                    return;
+                  }
+                  const currentTool = api.getAppState().activeTool;
+                  api.updateScene({
+                    appState: {
+                      activeTool: {
+                        ...currentTool,
+                        locked: !currentTool.locked,
+                      },
+                    },
+                  });
+                }}
+                onOpenMermaidDialog={() => {
+                  excalidrawAPIRef.current?.updateScene({
+                    appState: { openDialog: { name: "ttd", tab: "mermaid" } },
+                  });
+                }}
+              />
+            ) : null}
             {isAgentBrowserRoute ? (
               <AgentBoardSelectionBar
                 projectName={currentProject.project.name}

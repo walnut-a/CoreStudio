@@ -7,14 +7,9 @@
   --workbench-canvas-width: calc(
     100vw - var(--workbench-left-inset) - var(--workbench-right-inset)
   );
-  /* 画布窄于 732px 时自动进入紧凑单行模式，避免双栏同开过早抬升换行。 */
-  --toolbar-compact: max(0, sign(732px - var(--workbench-canvas-width)));
   --toolbar-padding: 3px;
-  --toolbar-control: calc(32px - var(--toolbar-compact) * 5px);
-  --toolbar-icon: calc(18px - var(--toolbar-compact) * 2px);
-  --toolbar-gap: calc(2px - var(--toolbar-compact) * 1px);
-  --footer-control-size: calc(36px - var(--toolbar-compact) * 6px);
-  --footer-zoom-width: calc(60px - var(--toolbar-compact) * 12px);
+  --toolbar-control: 32px;
+  --toolbar-icon: 18px;
   --toolbar-radius: 11px;
   --toolbar-button-radius: 7px;
   --toolbar-line: var(
@@ -107,126 +102,15 @@
   visibility: visible;
 }
 
-/* 画布工具栏下沉到底部：宽画布正居中；中等宽度向右弹性避让左下控件；窄画布紧凑单行；极窄兜底抬升。 */
+/* 桌面项目模式使用宿主分组精简工具栏（DesktopCanvasToolbar），隐藏原生平铺工具栏以释放空间并统一图标体系。 */
 .image-board-app--desktop-project .excalidraw .shapes-section {
-  position: fixed;
-  /* 正常态：工具栏 460px，左预留 16+178+10=204px，右预留 16+36+10=62px（总 726px）；
-     紧凑态：工具栏 384px，左预留 16+144+8=168px，右预留 16+30+8=54px（总 606px）。 */
-  --toolbar-est-width: calc(460px - var(--toolbar-compact) * 76px);
-  --footer-left-reserve: calc(204px - var(--toolbar-compact) * 36px);
-  --footer-right-reserve: calc(62px - var(--toolbar-compact) * 8px);
-  --single-row-width: calc(
-    var(--toolbar-est-width) + var(--footer-left-reserve) +
-      var(--footer-right-reserve)
-  );
-  --raise-toolbar: max(
-    0,
-    sign(var(--single-row-width) - var(--workbench-canvas-width))
-  );
-  --toolbar-center-left: calc(
-    var(--workbench-left-inset) + var(--workbench-canvas-width) / 2
-  );
-  --toolbar-min-left: calc(
-    var(--workbench-left-inset) + var(--footer-left-reserve) +
-      var(--toolbar-est-width) / 2
-  );
-  --toolbar-max-left: calc(
-    var(--workbench-left-inset) + var(--workbench-canvas-width) -
-      var(--footer-right-reserve) - var(--toolbar-est-width) / 2
-  );
-  --toolbar-row1-left: clamp(
-    var(--toolbar-min-left),
-    var(--toolbar-center-left),
-    var(--toolbar-max-left)
-  );
-  left: calc(
-    (1 - var(--raise-toolbar)) * var(--toolbar-row1-left) +
-      var(--raise-toolbar) * var(--toolbar-center-left)
-  );
-  bottom: calc(14px + var(--raise-toolbar) * (var(--footer-control-size) + 8px));
-  transform: translateX(-50%);
-  z-index: 20;
-  width: fit-content;
-  max-width: calc(var(--workbench-canvas-width) - 24px);
-  overflow: visible;
-  pointer-events: auto;
-  transition: left var(--side-dock-motion-duration, 180ms)
-      var(--side-dock-motion-easing, cubic-bezier(0.25, 1, 0.5, 1)),
-    bottom var(--side-dock-motion-duration, 180ms)
-      var(--side-dock-motion-easing, cubic-bezier(0.25, 1, 0.5, 1));
-}
-
-.image-board-app--desktop-project .excalidraw .shapes-section .App-toolbar {
-  position: relative;
-  top: 0;
-  max-width: 100%;
-  padding: var(--toolbar-padding);
-  border-radius: var(--toolbar-radius);
-  background: var(--island-bg-color);
-  box-shadow: 0 0 0 1px var(--toolbar-line),
-    0 6px 20px color-mix(in srgb, #000 10%, transparent);
-}
-
-/* 底部工具栏的操作提示上浮至工具栏正上方。 */
-.image-board-app--desktop-project .excalidraw .shapes-section .HintViewer {
-  top: auto;
-  bottom: calc(100% + 8px);
-  margin-top: 0;
-}
-
-/* 限定在原生工具按钮上，菜单和提示框继续使用各自的主题变量。 */
-.image-board-app--desktop-project
-  .shapes-section
-  .App-toolbar
-  :is(.ToolIcon, .App-toolbar__extra-tools-trigger) {
-  --lg-button-size: var(--toolbar-control);
-  --default-button-size: var(--toolbar-control);
-  --lg-icon-size: var(--toolbar-icon);
-  --border-radius-lg: var(--toolbar-button-radius);
-  --icon-fill-color: var(--corestudio-secondary-text-color);
-  --button-hover-bg: var(--toolbar-hover);
-  --color-surface-primary-container: var(--toolbar-selection);
-  --color-on-primary-container: var(--color-primary-darkest);
-}
-
-.image-board-app--desktop-project
-  .shapes-section
-  .App-toolbar
-  > .Stack_horizontal {
-  gap: var(--toolbar-gap);
-}
-
-.image-board-app--desktop-project .shapes-section .App-toolbar__divider {
-  height: 16px;
-  background: var(--toolbar-line);
-}
-
-/* 每个工具的原生提示和无障碍标签仍提供快捷键。 */
-.image-board-app--desktop-project .shapes-section .ToolIcon__keybinding {
   display: none;
-}
-
-.image-board-app--desktop-project
-  .shapes-section
-  .App-toolbar__extra-tools-trigger {
-  width: var(--toolbar-control);
-  height: var(--toolbar-control);
-  padding: 0;
-  border-radius: var(--toolbar-button-radius);
-}
-
-.image-board-app--desktop-project
-  .shapes-section
-  .App-toolbar__extra-tools-trigger:not(.App-toolbar__extra-tools-trigger--selected):is(:hover, [aria-expanded="true"]) {
-  background: var(--toolbar-hover);
 }
 
 /* 统一画布底栏（左下角缩放/小地图、撤销/重做、右下角帮助）与底部浮岛工具栏的表面语言。 */
 .image-board-app--desktop-project
   .excalidraw
   :is(.zoom-actions, .undo-redo-buttons, .help-icon) {
-  --lg-button-size: var(--footer-control-size);
-  --lg-icon-size: calc(16px - var(--toolbar-compact) * 1px);
   --button-hover-bg: var(--toolbar-hover);
   --button-active-bg: color-mix(
     in srgb,
@@ -239,10 +123,6 @@
   border-radius: 9px;
   box-shadow: 0 0 0 1px var(--toolbar-line),
     0 4px 14px color-mix(in srgb, #000 8%, transparent);
-}
-
-.image-board-app--desktop-project .excalidraw .undo-redo-buttons {
-  margin-inline-start: calc(10px - var(--toolbar-compact) * 4px);
 }
 
 .image-board-app--desktop-project
@@ -266,8 +146,6 @@
   .excalidraw
   .zoom-actions
   :is(.zoom-menu-trigger, .reset-zoom-button) {
-  width: var(--footer-zoom-width);
-  padding: 0 calc(10px - var(--toolbar-compact) * 4px);
   color: var(--text-primary-color);
   font-size: var(--ui-text-size-sm);
   font-weight: var(--font-weight-medium);

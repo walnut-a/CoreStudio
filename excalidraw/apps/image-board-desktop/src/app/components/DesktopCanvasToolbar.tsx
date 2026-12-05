@@ -77,6 +77,7 @@ export interface DesktopCanvasToolbarProps {
   activeToolType: string;
   toolLocked: boolean;
   onSelectTool: (type: DesktopCanvasToolType) => void;
+  onStickyNotePointerDown: (event: PointerEvent) => void;
   onToggleToolLock: () => void;
   onOpenMermaidDialog: () => void;
 }
@@ -113,6 +114,7 @@ export const DesktopCanvasToolbar = ({
   activeToolType,
   toolLocked,
   onSelectTool,
+  onStickyNotePointerDown,
   onToggleToolLock,
   onOpenMermaidDialog,
 }: DesktopCanvasToolbarProps) => {
@@ -128,10 +130,11 @@ export const DesktopCanvasToolbar = ({
   }, [activeToolType]);
 
   useEffect(() => {
-    if (!openMenu) {
+    const ownerDocument = rootRef.current?.ownerDocument;
+    if (!openMenu || !ownerDocument) {
       return;
     }
-    const handlePointerDown = (event: PointerEvent) => {
+    const closeOutside = (event: Event) => {
       const target = event.target as Node | null;
       if (target && rootRef.current?.contains(target)) {
         return;
@@ -144,11 +147,13 @@ export const DesktopCanvasToolbar = ({
         setOpenMenu(null);
       }
     };
-    document.addEventListener("pointerdown", handlePointerDown, true);
-    document.addEventListener("keydown", handleKeyDown, true);
+    ownerDocument.addEventListener("pointerdown", closeOutside, true);
+    ownerDocument.addEventListener("focusin", closeOutside, true);
+    ownerDocument.addEventListener("keydown", handleKeyDown, true);
     return () => {
-      document.removeEventListener("pointerdown", handlePointerDown, true);
-      document.removeEventListener("keydown", handleKeyDown, true);
+      ownerDocument.removeEventListener("pointerdown", closeOutside, true);
+      ownerDocument.removeEventListener("focusin", closeOutside, true);
+      ownerDocument.removeEventListener("keydown", handleKeyDown, true);
     };
   }, [openMenu]);
 
@@ -263,7 +268,13 @@ export const DesktopCanvasToolbar = ({
         aria-pressed={activeToolType === "selection"}
         title={formatTitle(t.selection, "V")}
         data-testid="desktop-toolbar-selection"
-        onClick={() => selectAndClose("selection")}
+        onClick={(event) =>
+          selectAndClose(
+            activeToolType === "selection" && event.detail > 0
+              ? "lasso"
+              : "selection",
+          )
+        }
       >
         {toolSelectIcon}
       </button>
@@ -452,6 +463,11 @@ export const DesktopCanvasToolbar = ({
                     .filter(Boolean)
                     .join(" ")}
                   data-testid={`desktop-toolbar-extra-${item.type}`}
+                  onPointerDown={
+                    item.type === "stickynote"
+                      ? (event) => onStickyNotePointerDown(event.nativeEvent)
+                      : undefined
+                  }
                   onClick={() => selectAndClose(item.type)}
                 >
                   <span className="desktop-canvas-toolbar__menu-icon">

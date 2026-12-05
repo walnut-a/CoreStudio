@@ -68,3 +68,20 @@ it("keeps SVGs out of the image type when narrowing by source", () => {
   expect(view.queryByText("image/svg+xml")).toBeNull();
   expect(view.getByText("image/png")).toBeTruthy();
 });
+
+it("dismisses the type picker when the drawer closes from the keyboard", () => {
+  const drawer = (open: boolean) => (
+    <ImageAssetSidebar
+      open={open}
+      records={[]}
+      onOpenChange={() => {}}
+      contentDrawer={{ tab: "assets", onTabChange: () => {}, generation: null }}
+    />
+  );
+  const view = render(drawer(true));
+  fireEvent.click(view.getByRole("button", { name: /^素材类型/ }));
+  expect(view.getByRole("menu")).toBeTruthy();
+  view.rerender(drawer(false));
+  view.rerender(drawer(true));
+  expect(view.queryByRole("menu")).toBeNull();
+});

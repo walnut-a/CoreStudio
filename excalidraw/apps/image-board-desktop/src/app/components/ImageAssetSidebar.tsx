@@ -246,6 +246,11 @@ export const ImageAssetSidebar = ({
     if (!filterMenuOpen) {
       return;
     }
+    const ownerDocument = filterMenuRef.current?.ownerDocument;
+    if (!assetsVisible || !ownerDocument) {
+      setFilterMenuOpen(false);
+      return;
+    }
     const handlePointerDown = (event: PointerEvent) => {
       const target = event.target as Node | null;
       if (target && filterMenuRef.current?.contains(target)) {
@@ -259,13 +264,13 @@ export const ImageAssetSidebar = ({
         setFilterMenuOpen(false);
       }
     };
-    document.addEventListener("pointerdown", handlePointerDown, true);
-    document.addEventListener("keydown", handleKeyDown, true);
+    ownerDocument.addEventListener("pointerdown", handlePointerDown, true);
+    ownerDocument.addEventListener("keydown", handleKeyDown, true);
     return () => {
-      document.removeEventListener("pointerdown", handlePointerDown, true);
-      document.removeEventListener("keydown", handleKeyDown, true);
+      ownerDocument.removeEventListener("pointerdown", handlePointerDown, true);
+      ownerDocument.removeEventListener("keydown", handleKeyDown, true);
     };
-  }, [filterMenuOpen]);
+  }, [assetsVisible, filterMenuOpen]);
 
   const activeFilterLabel =
     filters.find(([value]) => value === filter)?.[1] ??

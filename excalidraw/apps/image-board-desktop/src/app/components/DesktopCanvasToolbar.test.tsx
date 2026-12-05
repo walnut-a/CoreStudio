@@ -8,6 +8,47 @@ afterEach(() => {
 });
 
 describe("DesktopCanvasToolbar", () => {
+  it("switches the active selection to lasso only for a pointer click", () => {
+    const onSelectTool = vi.fn();
+    render(
+      <DesktopCanvasToolbar
+        activeToolType="selection"
+        toolLocked={false}
+        onSelectTool={onSelectTool}
+        onToggleToolLock={vi.fn()}
+        onOpenMermaidDialog={vi.fn()}
+        onStickyNotePointerDown={vi.fn()}
+      />,
+    );
+    const selection = screen.getByTestId("desktop-toolbar-selection");
+    fireEvent.click(selection, { detail: 1 });
+    expect(onSelectTool).toHaveBeenLastCalledWith("lasso");
+    fireEvent.click(selection, { detail: 0 });
+    expect(onSelectTool).toHaveBeenLastCalledWith("selection");
+  });
+
+  it("arms the editor's sticky note drag on press and still selects on click", () => {
+    const onSelectTool = vi.fn();
+    const onStickyNotePointerDown = vi.fn();
+    render(
+      <DesktopCanvasToolbar
+        activeToolType="rectangle"
+        toolLocked={false}
+        onSelectTool={onSelectTool}
+        onToggleToolLock={vi.fn()}
+        onOpenMermaidDialog={vi.fn()}
+        onStickyNotePointerDown={onStickyNotePointerDown}
+      />,
+    );
+    fireEvent.click(screen.getByTestId("desktop-toolbar-more-toggle"));
+    const note = screen.getByTestId("desktop-toolbar-extra-stickynote");
+    fireEvent.pointerDown(note);
+    expect(onStickyNotePointerDown).toHaveBeenCalledOnce();
+    expect(onSelectTool).not.toHaveBeenCalled();
+    fireEvent.click(note);
+    expect(onSelectTool).toHaveBeenCalledWith("stickynote");
+  });
+
   it("selects primary tools and remembers the last active shape", () => {
     const onSelectTool = vi.fn();
     const { rerender } = render(
@@ -15,6 +56,7 @@ describe("DesktopCanvasToolbar", () => {
         activeToolType="selection"
         toolLocked={false}
         onSelectTool={onSelectTool}
+        onStickyNotePointerDown={vi.fn()}
         onToggleToolLock={vi.fn()}
         onOpenMermaidDialog={vi.fn()}
       />,
@@ -38,6 +80,7 @@ describe("DesktopCanvasToolbar", () => {
         activeToolType="arrow"
         toolLocked={false}
         onSelectTool={onSelectTool}
+        onStickyNotePointerDown={vi.fn()}
         onToggleToolLock={vi.fn()}
         onOpenMermaidDialog={vi.fn()}
       />,
@@ -53,6 +96,7 @@ describe("DesktopCanvasToolbar", () => {
         activeToolType="selection"
         toolLocked={false}
         onSelectTool={onSelectTool}
+        onStickyNotePointerDown={vi.fn()}
         onToggleToolLock={vi.fn()}
         onOpenMermaidDialog={vi.fn()}
       />,
@@ -73,6 +117,7 @@ describe("DesktopCanvasToolbar", () => {
         activeToolType="frame"
         toolLocked={true}
         onSelectTool={onSelectTool}
+        onStickyNotePointerDown={vi.fn()}
         onToggleToolLock={onToggleToolLock}
         onOpenMermaidDialog={onOpenMermaidDialog}
       />,

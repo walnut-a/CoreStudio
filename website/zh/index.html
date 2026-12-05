@@ -5,26 +5,26 @@
     <meta name="viewport" content="width=device-width, initial-scale=1" />
     <meta
       name="description"
-      content="CoreStudio 是基于 Excalidraw 的本地优先图片生成画布，支持自由选择模型并与 Codex 等 Agent 协作。"
+      content="CoreStudio 是基于 Excalidraw 的本地优先富媒体画布。整理图片、SVG 和 Markdown，并排运行 HTML 演示，或让 Agent 把讲解图写回项目。"
     />
     <meta name="theme-color" content="#f8f8f7" />
     <meta property="og:type" content="website" />
     <meta property="og:locale" content="zh_CN" />
-    <meta property="og:title" content="CoreStudio · 本地优先的图片生成画布" />
+    <meta property="og:title" content="CoreStudio · 本地优先的富媒体画布" />
     <meta
       property="og:description"
-      content="把画布、参考素材、生成结果和 Agent 协作放进同一个本地项目。"
+      content="CoreStudio 是基于 Excalidraw 的本地优先富媒体画布。整理图片、SVG 和 Markdown，并排运行 HTML 演示，或让 Agent 把讲解图写回项目。"
     />
     <meta property="og:url" content="https://getcorestudio.com/zh/" />
     <meta
       property="og:image"
-      content="https://getcorestudio.com/assets/corestudio-social-card.jpeg"
+      content="https://getcorestudio.com/assets/corestudio-social-card-zh.jpeg"
     />
     <meta property="og:image:width" content="1200" />
     <meta property="og:image:height" content="630" />
-    <meta property="og:image:alt" content="CoreStudio 画布中的工业设计概念图" />
+    <meta property="og:image:alt" content="四张设计参考图、音响概念图，以及本地项目、HTML 演示和 Agent 协作说明" />
     <meta name="twitter:card" content="summary_large_image" />
-    <title>CoreStudio · 本地优先的图片生成画布</title>
+    <title>CoreStudio · 本地优先的富媒体画布</title>
     <link
       rel="icon"
       href="../assets/corestudio-favicon-32.png"
@@ -46,22 +46,14 @@
       hreflang="x-default"
       href="https://getcorestudio.com/"
     />
-    <link rel="stylesheet" href="../styles.css?v=20260903-1" />
+    <link rel="stylesheet" href="../styles.css?v=20261205-1" />
     <script type="module" src="../main.js?v=20260831-3"></script>
     <script
       type="module"
-      src="../webmcp-adapter.mjs?v=20261203-1"
+      src="../webmcp-adapter.mjs?v=20261205-1"
     ></script>
   </head>
   <body data-locale="zh-CN">
-    <!--
-    THESIS: CoreStudio 官网是一张可操作的工业设计编辑桌，不把产品降格为传统营销页或编辑器截图。
-    OWN-WORLD: 冷白点阵画布、近黑编辑排版、暖白与铝灰产品图像；紫色只属于真实 CoreStudio 交互状态。
-    STORY: 访问者从真实参考素材读到大幅生成结果，再从细节带看见结果如何留在同一个本地画布中继续整理，最后下载 macOS 客户端。
-    FIRST VIEWPORT: 左侧只保留近黑标题场和紧凑参考带，右侧由大幅裁切结果占据；细节带与次要标注仅在生成后出现。
-    FORM: 用户委托选择的工业设计编辑部宽幅编辑桌；批准稿 industrial-editorial-wide.png；方向种子 5cad0bdf 仅用于复现，用户明确固定的方向优先于其分配挑战项。
-    FINISH: unreviewed and undocumented is unfinished; this build ends with the finish review, the verdict, and DESIGN.md
-    -->
     <a class="skip-link" href="#main">跳到画布演示</a>
 
     <div class="canvas-app" data-canvas-app>
@@ -100,6 +92,7 @@
             >EN</a
           >
           <a
+            title="适用于 Apple Silicon Mac，macOS 13 或更高版本"
             class="download-button"
             href="https://github.com/walnut-a/CoreStudio/releases/latest"
             target="_blank"
@@ -134,10 +127,9 @@
                     class="canvas-transform-handle canvas-handle-rotation"
                   ></span>
                 </div>
-                <h1>本地优先的<br />图片生成画布</h1>
+                <h1>本地优先的<br />富媒体画布</h1>
                 <p>
-                  基于 Excalidraw。项目留在本地，模型自由选择，与 Agent
-                  直接协作。
+                  在 Excalidraw 画布上整理参考素材、画流程图，和 Agent 一起准备下一次演示。
                 </p>
               </div>
             </section>
@@ -158,7 +150,7 @@
               </div>
               <span class="canvas-annotation-title">本地项目</span>
               <span class="canvas-annotation-detail"
-                >参考图片、生成结果和项目数据都保存在当前设备的项目文件夹中，可自行查看、管理、备份和迁移。</span
+                >拖入图片、SVG、Markdown 和附件。素材随项目文件夹一起备份或迁移。</span
               >
             </div>
 
@@ -261,7 +253,7 @@
             </svg>
 
             <div
-              class="canvas-annotation canvas-annotation-model"
+              class="canvas-annotation canvas-annotation-presentation"
               data-scene-object
             >
               <div class="canvas-selection-overlay" aria-hidden="true">
@@ -274,9 +266,9 @@
                   class="canvas-transform-handle canvas-handle-rotation"
                 ></span>
               </div>
-              <span class="canvas-annotation-title">模型自由</span>
+              <span class="canvas-annotation-title">并排演示</span>
               <span class="canvas-annotation-detail"
-                >可按需配置图片生成服务与模型，并直接查看、管理和复用历史提示词。</span
+                >点击单文件 HTML 的封面即可运行。多份演示可以并排比较，也可单独全屏。</span
               >
             </div>
 
@@ -305,7 +297,7 @@
                   ></span>
                 </div>
               </div>
-              <figcaption>示意生成演示</figcaption>
+              <figcaption>示例使用左侧参考图生成音响概念图。桌面版可在右侧「生成」面板中使用自己的图片服务。</figcaption>
             </figure>
 
             <a
@@ -326,7 +318,7 @@
               </div>
               <span class="canvas-annotation-title">Agent 协作</span>
               <span class="canvas-annotation-detail"
-                >Codex 等 Agent 可以读取项目内容，也可以将图片等结果直接写回画布。支持内置浏览器时，还可以在 Agent 中直接打开并使用 CoreStudio。</span
+                >让 Agent 读取画布选区，把讲解图或 Markdown 笔记写回项目。</span
               >
             </a>
 
@@ -375,10 +367,12 @@
           data-status-generated="图片已生成"
         >
           <label class="sr-only" for="generation-prompt-zh"
-            >描述想生成的图片</label
+            >生图示例的提示词</label
           >
+          <span class="demo-label" aria-hidden="true">生图示例</span>
           <input
             id="generation-prompt-zh"
+            readonly
             data-prompt-input
             value="一台暖白机身、黑色网格与橙色状态点的模块化桌面音响控制器"
             autocomplete="off"
@@ -390,7 +384,7 @@
               />
               <path d="m11.05 14.7 3.7-3.7" />
             </svg>
-            <span class="sr-only">生成</span>
+            <span class="sr-only">播放生图示例</span>
           </button>
           <p
             class="sr-only"

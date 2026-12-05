@@ -262,7 +262,7 @@ test("responsive layout and camera share the 820px compact breakpoint", async ()
 test("both localized entrypoints load the current website assets", async () => {
   for (const entrypoint of ["index.html", "zh/index.html"]) {
     const html = await readFile(new URL(entrypoint, import.meta.url), "utf8");
-    assert.match(html, /styles\.css\?v=20260903-1/);
+    assert.match(html, /styles\.css\?v=20261205-1/);
     assert.match(html, /main\.js\?v=20260831-3/);
   }
   const main = await readFile(new URL("main.js", import.meta.url), "utf8");
@@ -826,14 +826,23 @@ test("the opening composition balances a two-row reference set with an uncropped
     assert.equal([...html.matchAll(/class="canvas-annotation-outcome"/g)].length, 0);
   }
 
-  const zh = await readFile(new URL("zh/index.html", import.meta.url), "utf8");
-  assert.match(zh, /参考图片、生成结果和项目数据都保存在当前设备的项目文件夹中/);
-  assert.match(zh, /可按需配置图片生成服务与模型/);
-  assert.match(zh, /Codex 等 Agent 可以读取项目内容/);
-  assert.match(zh, /支持内置浏览器时/);
-
-  const en = await readFile(new URL("index.html", import.meta.url), "utf8");
-  assert.match(en, /Projects, references, and results stay on your device/);
-  assert.match(en, /Choose services and models for quality, speed, or budget/);
-  assert.match(en, /Agents read the canvas and selection/);
+  for (const [page, positioning, presentation] of [
+    ["index.html", /rich media canvas/i, /side by side/i],
+    ["zh/index.html", /富媒体画布/, /并排/],
+  ]) {
+    const html = await readFile(new URL(page, import.meta.url), "utf8");
+    for (const pattern of [
+      /<title>([^<]+)<\/title>/,
+      /<h1>([\s\S]+?)<\/h1>/,
+      /name="description"\s+content="([^"]+)"/,
+      /property="og:title"\s+content="([^"]+)"/,
+      /property="og:description"\s+content="([^"]+)"/,
+    ]) {
+      assert.match(html.match(pattern)?.[1] ?? "", positioning);
+    }
+    const scene = html.match(/<main\b[\s\S]+?<\/main>/)[0];
+    for (const feature of [/Markdown/, /SVG/, /HTML/, presentation, /Agent/i]) {
+      assert.match(scene, feature);
+    }
+  }
 });

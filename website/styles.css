@@ -27,20 +27,18 @@
 
 @font-face {
   font-family: "Xiaolai";
-  src: url("assets/fonts/Xiaolai-Canvas-CJK.woff2") format("woff2");
+  src: url("assets/fonts/Xiaolai-Canvas-CJK.woff2?v=20261205-1") format("woff2");
   font-style: normal;
   font-weight: 400;
   font-display: swap;
-  unicode-range: U+3001-3002, U+4E0E, U+4E2D, U+4E5F, U+4EE5, U+4EF6, U+4EFD,
-    U+4F5C, U+4F7F, U+4FDD, U+5185, U+5199, U+524D, U+52A1, U+534F, U+5386,
-    U+53C2, U+53D6, U+53EF, U+53F2, U+548C, U+5668, U+56DE, U+56FE, U+5728,
-    U+5730, U+578B, U+5907, U+590D, U+5939, U+5B58, U+5BB9, U+5C06, U+5E03,
-    U+5E76, U+5F00, U+5F53, U+6210, U+6253, U+6301, U+6309, U+636E, U+63A5,
-    U+63D0, U+652F, U+6570, U+6587, U+65F6, U+670D, U+672C, U+679C, U+67E5,
-    U+6A21, U+6D4F, U+7247, U+7406, U+751F, U+7528, U+7531, U+753B, U+7684,
-    U+76EE, U+76F4, U+770B, U+793A, U+79FB, U+7B49, U+7BA1, U+7ED3, U+7F6E,
-    U+8003, U+81EA, U+884C, U+89C8, U+8BBE, U+8BCD, U+8BFB, U+8FC1, U+8FD8,
-    U+90FD, U+914D, U+9700, U+9879, U+FF0C;
+  unicode-range: U+3001-3002, U+4E00, U+4E5F, U+4EE5, U+4EF6, U+4EFD, U+4F5C, U+5165,
+    U+5168, U+5199, U+51FB, U+533A, U+534F, U+5355, U+5373, U+53D6,
+    U+53EF, U+548C, U+56DE, U+56FE, U+5730, U+5907, U+591A, U+5939,
+    U+5C01, U+5C4F, U+5E03, U+5E76, U+6216, U+628A, U+62D6, U+6392,
+    U+6587, U+672C, U+6750, U+6BD4, U+6F14, U+70B9, U+7247, U+72EC,
+    U+753B, U+7684, U+76EE, U+793A, U+79FB, U+7B14, U+7D20, U+884C,
+    U+89E3, U+8BA9, U+8BB0, U+8BB2, U+8BFB, U+8D77, U+8F83, U+8FC1,
+    U+8FD0, U+9009, U+9644, U+968F, U+9762, U+9879, U+FF0C;
 }
 
 @font-face {
@@ -512,7 +510,7 @@ figure {
   left: 840px;
 }
 
-.canvas-annotation-model {
+.canvas-annotation-presentation {
   top: 600px;
   left: 1032px;
 }
@@ -790,7 +788,7 @@ figure {
   min-height: calc(var(--ui-control-size-sm) + 12px);
   padding: 4px 8px;
   display: grid;
-  grid-template-columns: minmax(0, 1fr) auto;
+  grid-template-columns: auto minmax(0, 1fr) auto;
   align-items: center;
   gap: 8px;
   background: var(--island-bg-color);
@@ -799,6 +797,12 @@ figure {
   transform: translateX(-50%);
   transition: background-color var(--motion-control) ease,
     box-shadow var(--motion-control) ease;
+}
+
+.demo-label {
+  color: var(--text-primary-color);
+  font-size: 0.8125rem;
+  font-weight: 600;
 }
 
 .generation-composer input {
@@ -1026,7 +1030,7 @@ select:focus-visible,
     min-width: 0;
     min-height: 40px;
     padding: 4px 8px;
-    grid-template-columns: minmax(0, 1fr) auto;
+    grid-template-columns: auto minmax(0, 1fr) auto;
     grid-template-rows: 28px;
     gap: 8px;
     transform: none;

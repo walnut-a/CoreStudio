@@ -110,6 +110,15 @@ const zhCnCopy = {
     close: (name: string) => `关闭项目 ${name}`,
   },
   htmlPresentation: {
+    permissions: "权限",
+    local: "加载本地配套文件",
+    localDescription: "请选择演示专用文件夹。目录及子目录中的脚本、样式、模型等资源将复制到项目中。",
+    network: "允许 HTTPS 联网",
+    wasm: "运行 WebAssembly",
+    wasmDescription: "允许此 HTML 编译并运行 WebAssembly 模块。",
+    networkDescription: "此 HTML 可下载并运行在线脚本，也可向外部网站发送数据。",
+    resourceIssue: (reason: "local" | "network" | "wasm" | "policy" | "missing" | "load", resource: string) =>
+      ({ wasm: "WebAssembly 运行权限未开启", local: "本地文件权限未开启", network: "联网权限未开启", policy: "运行策略已阻止", missing: "配套文件缺失或不可读取", load: "在线资源加载失败" }[reason]) + " · " + resource,
     restart: "重新运行",
     run: "运行",
     opening: "打开中…",

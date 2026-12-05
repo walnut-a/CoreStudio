@@ -100,6 +100,15 @@ export const enCopy: DesktopCopy = {
     close: (name: string) => `Close project ${name}`,
   },
   htmlPresentation: {
+    permissions: "Permissions",
+    local: "Load companion files",
+    localDescription: "Choose a folder dedicated to this demo. Supported files in it and its subfolders will be copied into the project.",
+    network: "Allow HTTPS network access",
+    wasm: "Run WebAssembly",
+    wasmDescription: "Allow this HTML to compile and run WebAssembly modules.",
+    networkDescription: "This HTML can download and run remote scripts and send data to websites.",
+    resourceIssue: (reason: "local" | "network" | "wasm" | "policy" | "missing" | "load", resource: string) =>
+      ({ wasm: "WebAssembly permission is off", local: "Local file access is off", network: "Network access is off", policy: "Blocked by the runtime policy", missing: "Companion file missing or unreadable", load: "Online resource failed to load" }[reason]) + " · " + resource,
     restart: "Restart",
     run: "Run",
     opening: "Opening…",

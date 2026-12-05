@@ -4,6 +4,8 @@ import fs from "node:fs/promises";
 import path from "node:path";
 import { Readable } from "node:stream";
 import {
+  PRESENTATION_SANDBOX,
+  type PresentationAccess,
   isHtmlFile,
   isPresentationAsset,
 } from "../../src/shared/htmlPresentation";
@@ -120,9 +122,23 @@ export const resolvePresentationAsset = (
   );
 };
 
+export function presentationPolicy(access: Omit<PresentationAccess, "bundled">) {
+  const sources = [access.local && "'self'", access.network && "https:"].filter(Boolean).join(" ");
+  const wasm = access.wasm ? " 'wasm-unsafe-eval'" : "";
+  return [
+    `sandbox ${PRESENTATION_SANDBOX}`, "default-src 'none'",
+    `script-src 'unsafe-inline'${wasm} data: blob: ${sources}`,
+    `style-src 'unsafe-inline' data: ${sources}`,
+    ...["img", "font", "media", "connect"].map(kind => `${kind}-src data: blob: ${sources}`),
+    `worker-src blob: data: ${access.local ? "'self'" : ""}`,
+    "base-uri 'none'", "form-action 'none'",
+  ].join("; ");
+}
+
 export const serveHtmlPresentation = async (
   projectPath: string,
   asset: string,
+  access = { local: false, network: false, wasm: false },
 ) => {
   const target = await resolvePresentationAsset(projectPath, asset);
   const handle = await fs.open(
@@ -138,8 +154,7 @@ export const serveHtmlPresentation = async (
         "Content-Type": "text/html; charset=utf-8",
         "Cache-Control": "no-store",
         "Referrer-Policy": "no-referrer",
-        "Content-Security-Policy":
-          "sandbox allow-scripts; default-src 'none'; script-src 'unsafe-inline' data: blob:; style-src 'unsafe-inline' data:; img-src data: blob:; media-src data: blob:; font-src data: blob:; base-uri 'none'; form-action 'none'",
+        "Content-Security-Policy": presentationPolicy(access),
       },
     },
   );

@@ -277,37 +277,145 @@
   display: flex;
   align-items: center;
 }
-.project-asset-chips {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 5px;
+.project-asset-filter {
+  position: relative;
+  flex: none;
 }
-.project-asset-chip {
-  height: 24px;
-  padding: 0 9px;
-  border: 1px solid color-mix(in srgb, var(--text-primary-color) 10%, transparent);
-  border-radius: var(--ui-radius-pill);
-  background: transparent;
+
+.project-asset-filter__trigger {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  height: var(--ui-control-size-md);
+  max-width: 96px;
+  padding: 0 8px 0 10px;
+  border: 1px solid transparent;
+  border-radius: var(--border-radius-md);
+  background: color-mix(in srgb, var(--text-primary-color) 5%, transparent);
   color: var(--corestudio-secondary-text-color);
   font: inherit;
-  font-size: var(--ui-text-size-xs);
+  font-size: var(--ui-text-size-sm);
   font-weight: var(--font-weight-medium);
-  line-height: 1;
   cursor: pointer;
   transition: background-color 0.14s ease, border-color 0.14s ease,
     color 0.14s ease;
 }
-.project-asset-chip:hover {
-  background: color-mix(in srgb, var(--text-primary-color) 5%, transparent);
+
+.project-asset-filter__trigger:hover,
+.project-asset-filter__trigger[aria-expanded="true"] {
+  background: color-mix(in srgb, var(--text-primary-color) 9%, transparent);
   color: var(--text-primary-color);
 }
-.project-asset-chip[aria-pressed="true"] {
-  border-color: color-mix(in srgb, var(--color-primary) 32%, transparent);
-  background: color-mix(in srgb, var(--color-primary) 11%, var(--island-bg-color));
+
+.project-asset-filter__trigger--active {
+  border-color: color-mix(in srgb, var(--color-primary) 26%, transparent);
+  background: color-mix(
+    in srgb,
+    var(--color-primary) 10%,
+    var(--island-bg-color)
+  );
   color: var(--color-primary);
   font-weight: var(--font-weight-semibold);
 }
-.project-asset-chip:focus-visible {
+
+.project-asset-filter__trigger--active:hover,
+.project-asset-filter__trigger--active[aria-expanded="true"] {
+  background: color-mix(
+    in srgb,
+    var(--color-primary) 15%,
+    var(--island-bg-color)
+  );
+  color: var(--color-primary);
+}
+
+.project-asset-filter__trigger:focus-visible,
+.project-asset-filter__option:focus-visible {
   outline: 2px solid var(--color-primary);
   outline-offset: 1px;
+}
+
+.project-asset-filter__label {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.project-asset-filter__chevron {
+  flex: none;
+  width: 12px;
+  height: 12px;
+  background: var(--corestudio-dropdown-icon) center / 12px 12px no-repeat;
+  opacity: 0.72;
+  transition: transform 0.14s ease, opacity 0.14s ease;
+}
+
+.project-asset-filter__trigger[aria-expanded="true"]
+  .project-asset-filter__chevron {
+  transform: rotate(180deg);
+  opacity: 1;
+}
+
+.project-asset-filter__menu {
+  position: absolute;
+  top: calc(100% + 6px);
+  right: 0;
+  z-index: 20;
+  min-width: 136px;
+  padding: 5px;
+  border: 1px solid var(--corestudio-chrome-border);
+  border-radius: 10px;
+  background: var(--island-bg-color);
+  box-shadow: 0 12px 32px -6px rgb(15 23 42 / 14%),
+    0 2px 6px rgb(15 23 42 / 6%);
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.project-asset-filter__option {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  width: 100%;
+  height: 30px;
+  padding: 0 9px;
+  border: 0;
+  border-radius: 6px;
+  background: transparent;
+  color: var(--text-primary-color);
+  font: inherit;
+  font-size: var(--ui-text-size-sm);
+  text-align: left;
+  cursor: pointer;
+  white-space: nowrap;
+  transition: background-color 0.12s ease, color 0.12s ease;
+}
+
+.project-asset-filter__option:hover {
+  background: color-mix(in srgb, var(--text-primary-color) 6%, transparent);
+}
+
+.project-asset-filter__option--selected {
+  background: color-mix(
+    in srgb,
+    var(--color-primary) 11%,
+    var(--island-bg-color)
+  );
+  color: var(--color-primary-darkest);
+  font-weight: var(--font-weight-semibold);
+}
+
+.project-asset-filter__check {
+  display: grid;
+  place-items: center;
+  flex: none;
+  width: 14px;
+  height: 14px;
+  color: var(--color-primary);
+}
+
+.project-asset-filter__check svg {
+  width: 14px;
+  height: 14px;
 }

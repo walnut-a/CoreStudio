@@ -18,7 +18,7 @@ import {
 } from "../projectAssetList";
 import type { ImageAssetThumbnailStore } from "../imageAssetThumbnailStore";
 import { copy } from "../copy";
-import { gridViewIcon } from "./CoreStudioIcons";
+import { checkIcon, gridViewIcon } from "./CoreStudioIcons";
 import { SideDock } from "./SideDock";
 
 import "./ImageAssetSidebar.css";
@@ -95,10 +95,12 @@ export const ImageAssetSidebar = ({
   );
   const assetsVisible = open && !showingGeneration;
   const [filter, setFilter] = useState<AssetFilter>("all");
+  const [filterMenuOpen, setFilterMenuOpen] = useState(false);
   const [imageSource, setImageSource] = useState<
     "all" | "generated" | "imported"
   >("all");
   const [searchQuery, setSearchQuery] = useState("");
+  const filterMenuRef = useRef<HTMLDivElement | null>(null);
   const listRef = useRef<HTMLDivElement | null>(null);
   const revealTargetRef = useRef<HTMLButtonElement | null>(null);
   const revealRequestId = revealRequest?.requestId;
@@ -240,6 +242,35 @@ export const ImageAssetSidebar = ({
     });
   };
 
+  useEffect(() => {
+    if (!filterMenuOpen) {
+      return;
+    }
+    const handlePointerDown = (event: PointerEvent) => {
+      const target = event.target as Node | null;
+      if (target && filterMenuRef.current?.contains(target)) {
+        return;
+      }
+      setFilterMenuOpen(false);
+    };
+    const handleKeyDown = (event: KeyboardEvent) => {
+      if (event.key === "Escape") {
+        event.stopPropagation();
+        setFilterMenuOpen(false);
+      }
+    };
+    document.addEventListener("pointerdown", handlePointerDown, true);
+    document.addEventListener("keydown", handleKeyDown, true);
+    return () => {
+      document.removeEventListener("pointerdown", handlePointerDown, true);
+      document.removeEventListener("keydown", handleKeyDown, true);
+    };
+  }, [filterMenuOpen]);
+
+  const activeFilterLabel =
+    filters.find(([value]) => value === filter)?.[1] ??
+    copy.agentUi.imageAssetFilterAll;
+
   const hasDrawerTabs = Boolean(contentDrawer?.generation);
   const hideHeader = Boolean(contentDrawer) && !hasDrawerTabs;
 
@@ -304,6 +335,75 @@ export const ImageAssetSidebar = ({
                   onChange={(event) => setSearchQuery(event.target.value)}
                 />
               </div>
+              {contentDrawer ? (
+                <div className="project-asset-filter" ref={filterMenuRef}>
+                  <button
+                    type="button"
+                    className={[
+                      "project-asset-filter__trigger",
+                      filter !== "all"
+                        ? "project-asset-filter__trigger--active"
+                        : "",
+                    ]
+                      .filter(Boolean)
+                      .join(" ")}
+                    aria-label={`${copy.workbench.type}：${activeFilterLabel}`}
+                    aria-haspopup="menu"
+                    aria-expanded={filterMenuOpen}
+                    title={copy.workbench.type}
+                    onClick={() => setFilterMenuOpen((current) => !current)}
+                  >
+                    <span className="project-asset-filter__label">
+                      {activeFilterLabel}
+                    </span>
+                    <span
+                      className="project-asset-filter__chevron"
+                      aria-hidden="true"
+                    />
+                  </button>
+                  {filterMenuOpen ? (
+                    <div
+                      className="project-asset-filter__menu"
+                      role="menu"
+                      aria-label={copy.workbench.type}
+                    >
+                      {filters.map(([value, label]) => {
+                        const selected = filter === value;
+                        return (
+                          <button
+                            key={value}
+                            type="button"
+                            role="menuitemradio"
+                            aria-checked={selected}
+                            className={[
+                              "project-asset-filter__option",
+                              selected
+                                ? "project-asset-filter__option--selected"
+                                : "",
+                            ]
+                              .filter(Boolean)
+                              .join(" ")}
+                            onClick={() => {
+                              setFilter(value);
+                              setFilterMenuOpen(false);
+                            }}
+                          >
+                            <span>{label}</span>
+                            {selected ? (
+                              <span
+                                className="project-asset-filter__check"
+                                aria-hidden="true"
+                              >
+                                {checkIcon}
+                              </span>
+                            ) : null}
+                          </button>
+                        );
+                      })}
+                    </div>
+                  ) : null}
+                </div>
+              ) : null}
               {onBrowse ? (
                 <button
                   type="button"
@@ -317,49 +417,30 @@ export const ImageAssetSidebar = ({
               ) : null}
             </div>
             {contentDrawer ? (
-              <>
+              filter === "image" ? (
                 <div
-                  className="project-asset-chips"
+                  className="image-asset-sidebar__segments"
                   role="group"
-                  aria-label={copy.workbench.type}
+                  aria-label={copy.workbench.imageSource}
                 >
-                  {filters.map(([value, label]) => (
+                  {(
+                    [
+                      ["all", copy.workbench.allSources],
+                      ["imported", copy.agentUi.imageAssetFilterImported],
+                      ["generated", copy.agentUi.imageAssetFilterGenerated],
+                    ] as const
+                  ).map(([value, label]) => (
                     <button
                       key={value}
                       type="button"
-                      className="project-asset-chip"
-                      aria-pressed={filter === value}
-                      onClick={() => setFilter(value)}
+                      aria-pressed={imageSource === value}
+                      onClick={() => setImageSource(value)}
                     >
                       {label}
                     </button>
                   ))}
                 </div>
-                {filter === "image" && (
-                  <div
-                    className="image-asset-sidebar__segments"
-                    role="group"
-                    aria-label={copy.workbench.imageSource}
-                  >
-                    {(
-                      [
-                        ["all", copy.workbench.allSources],
-                        ["imported", copy.agentUi.imageAssetFilterImported],
-                        ["generated", copy.agentUi.imageAssetFilterGenerated],
-                      ] as const
-                    ).map(([value, label]) => (
-                      <button
-                        key={value}
-                        type="button"
-                        aria-pressed={imageSource === value}
-                        onClick={() => setImageSource(value)}
-                      >
-                        {label}
-                      </button>
-                    ))}
-                  </div>
-                )}
-              </>
+              ) : null
             ) : (
               <div
                 className="image-asset-sidebar__segments"

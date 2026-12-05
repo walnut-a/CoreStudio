@@ -1,26 +1,26 @@
 {
   "schemaVersion": 1,
   "channel": "stable",
-  "version": "1.1.71",
-  "publishedAt": "2026-12-05T07:48:25Z",
+  "version": "1.1.72",
+  "publishedAt": "2026-12-05T08:46:41Z",
   "minimumSystemVersion": "13.0",
   "downloadPageURL": "https://getcorestudio.com/",
-  "releaseNotesURL": "https://github.com/walnut-a/CoreStudio/releases/tag/v1.1.71",
+  "releaseNotesURL": "https://github.com/walnut-a/CoreStudio/releases/tag/v1.1.72",
   "asset": {
-    "url": "https://github.com/walnut-a/CoreStudio/releases/download/v1.1.71/CoreStudio-1.1.71-arm64.dmg",
-    "size": 137067632,
-    "sha256": "b65bbbf15088ead2afd899b0a58a6d17fe4e1067a635591320623a24b29abaad"
+    "url": "https://github.com/walnut-a/CoreStudio/releases/download/v1.1.72/CoreStudio-1.1.72-arm64.dmg",
+    "size": 137069590,
+    "sha256": "422b420eef13ce4ba17c01ead0ea2524e9bdac9cd14e11f0673712e1b636ee47"
   },
   "summary": {
     "zh-CN": [
-      "底部绘图工具栏按类型分组，素材类型可从下拉菜单筛选。",
-      "项目首页集中提供新建与打开入口，两张卡片支持一致的鼠标和键盘反馈。",
-      "帮助页新增 CoreStudio 使用说明和官网入口，快捷键说明随应用语言同步切换。"
+      "修复部分本地 HTML 演示白屏，包括使用浏览器存储的页面和内嵌 3D 模型。",
+      "每份 HTML 可独立授权本地配套文件、HTTPS 联网和 WebAssembly。卡片会说明资源被拦截或缺失的原因。",
+      "修复全屏演示的退出按钮，移除多余的交互提示。"
     ],
     "en": [
-      "Drawing tools are grouped by type, and the asset panel now has a compact type filter.",
-      "Create or open projects from Project Home, with matching hover and keyboard focus feedback.",
-      "Help includes a CoreStudio guide and website link. Shortcut descriptions update when you change the app language."
+      "Fixed blank previews for local HTML presentations, including pages that use browser storage or embedded 3D models.",
+      "Each HTML presentation has separate permissions for companion files, HTTPS access and WebAssembly. The card explains blocked or missing resources.",
+      "Fixed the exit button in full-screen presentations and removed the extra interaction prompt."
     ]
   }
 }

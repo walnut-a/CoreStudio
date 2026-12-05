@@ -1,24 +1,24 @@
 {
   "schemaVersion": 1,
   "channel": "stable",
-  "version": "1.1.69",
-  "publishedAt": "2026-12-04T20:09:25Z",
+  "version": "1.1.70",
+  "publishedAt": "2026-12-05T02:48:26Z",
   "minimumSystemVersion": "13.0",
   "downloadPageURL": "https://getcorestudio.com/",
-  "releaseNotesURL": "https://github.com/walnut-a/CoreStudio/releases/tag/v1.1.69",
+  "releaseNotesURL": "https://github.com/walnut-a/CoreStudio/releases/tag/v1.1.70",
   "asset": {
-    "url": "https://github.com/walnut-a/CoreStudio/releases/download/v1.1.69/CoreStudio-1.1.69-arm64.dmg",
-    "size": 137049554,
-    "sha256": "aa3a7a3eaf4e2366055183e0c48939b4a9b0da0aa2cfcbe7f328f7a372c139cf"
+    "url": "https://github.com/walnut-a/CoreStudio/releases/download/v1.1.70/CoreStudio-1.1.70-arm64.dmg",
+    "size": 137047450,
+    "sha256": "e416e46fd4b5e3354c40ae44d44a571f0e8be7823c19ebf72c6c490a8785cddd"
   },
   "summary": {
     "zh-CN": [
-      "在项目名旁打开项目菜单，从左侧导航底部进入应用设置，统一调整外观与输入设备。",
-      "从素材抽屉进入图片网格，在灯箱中用方向键翻页、缩放、查看属性或定位回画布。"
+      "修复素材较多时「素材 / 生成」标签被裁切的问题。",
+      "绘图工具栏会根据可用画布宽度与缩放、撤销控件同排或分行。"
     ],
     "en": [
-      "Open the project menu next to the project name and manage appearance and input devices in Settings at the bottom of the sidebar.",
-      "Open the image grid from the asset drawer. Browse with the arrow keys, zoom, inspect image properties or locate an image on the canvas."
+      "Keep the Assets and Generate tabs fully visible in large libraries.",
+      "Keep drawing tools aligned with zoom and undo when space permits and move them up in narrower canvases."
     ]
   }
 }

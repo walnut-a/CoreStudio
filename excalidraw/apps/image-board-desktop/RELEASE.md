@@ -1362,3 +1362,10 @@ sha256: c9f4565fee75fb87de2c5672ff6efb7c5fa22585b4ffaf59ac2f145f3e4fc673
 - 底部绘图工具栏现在根据两侧面板之间的可用宽度排列。空间充足时与缩放和撤销控件同排，空间不足时上移避让。
 
 适用于 Apple Silicon Mac，最低系统版本为 macOS 13。
+
+### 1.1.70 发布验收
+
+- [工作台 PR #198](https://github.com/walnut-a/CoreStudio/pull/198) 已合入。标签与签名构建均对应提交 `2f77449cbd92af83252d697c085c821bed72c078`。
+- 在打包预览版中使用 500 张图片验证抽屉标题、长列表滚动及五组窗口宽度与侧栏组合。
+- App 和 DMG 通过签名、公证票据、Gatekeeper 与安装包完整性检查。已通过打包冒烟、Agent 文档线上一致性检查及桌面体积预算检查。
+- [公开安装包](https://github.com/walnut-a/CoreStudio/releases/tag/v1.1.70) 已重新下载，与本地公证包逐字节一致。大小为 137047450 字节，SHA-256 为 `e416e46fd4b5e3354c40ae44d44a571f0e8be7823c19ebf72c6c490a8785cddd`。

@@ -59,6 +59,7 @@ const parsePreparedCommand = (value: unknown): PreparedAgentWriterCommand => {
 
 export const executeProjectRoomAgentWriterCommand = async ({
   room,
+  settingsDirectory,
   actorId,
   displayLabel,
   prepare,
@@ -70,6 +71,7 @@ export const executeProjectRoomAgentWriterCommand = async ({
   request,
 }: {
   room: ProjectRoom;
+  settingsDirectory: string;
   actorId: string;
   displayLabel: string;
   prepare: (context: {
@@ -224,6 +226,7 @@ export const executeProjectRoomAgentWriterCommand = async ({
             room.identity.canonicalProjectPath,
             command.htmlWrite,
             apply,
+            settingsDirectory,
           )
         : apply();
       const receipt: AgentWriteReceipt = {

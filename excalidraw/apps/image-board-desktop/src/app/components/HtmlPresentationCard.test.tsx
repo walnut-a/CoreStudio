@@ -501,3 +501,65 @@ it("opens small far-zoom HTML cards directly in fullscreen (Plan B) and renders 
   expect(fullscreenWindow).toHaveBeenCalledWith(true);
   await waitFor(() => expect(open).toHaveBeenCalledOnce());
 });
+
+it("edits loaded Markdown from the HUD and reopens the latest text on double-click", async () => {
+  let source = "# Loaded";
+  const bridge = {
+    accessDocument: async () => source,
+    saveMarkdown: async (
+      _project: string,
+      _asset: string,
+      before: string,
+      next: string,
+    ) => {
+      expect(before).toBe(source);
+      source = next;
+    },
+  } as unknown as import("../../shared/desktopBridgeTypes").DesktopBridgeApi;
+  const view = render(
+    <>
+      <ProjectFileCard
+        id="md"
+        project="/board"
+        name="notes.md"
+        asset="notes.md"
+        editable
+        externalHud
+        bridge={bridge}
+        onSaveInline={vi.fn()}
+        onSave={vi.fn()}
+      />
+      <CanvasFileHudOverlay
+        items={[
+          {
+            id: "md",
+            kind: "markdown",
+            name: "notes.md",
+            x: 80,
+            y: 100,
+            width: 360,
+            height: 222,
+          },
+        ]}
+        viewport={{
+          scrollX: 0,
+          scrollY: 0,
+          offsetLeft: 0,
+          offsetTop: 0,
+          width: 800,
+          height: 600,
+          zoom: 1,
+        }}
+        selectedIds={["md"]}
+      />
+    </>,
+  );
+  await view.findByText("Loaded");
+  fireEvent.click(view.getByRole("button", { name: "编辑 Markdown" }));
+  const editor = view.getByRole("textbox");
+  expect(editor).toHaveValue("# Loaded");
+  fireEvent.change(editor, { target: { value: "# Saved" } });
+  fireEvent.keyDown(editor, { key: "Enter", metaKey: true });
+  fireEvent.doubleClick(await view.findByText("Saved"));
+  expect(view.getByRole("textbox")).toHaveValue("# Saved");
+});

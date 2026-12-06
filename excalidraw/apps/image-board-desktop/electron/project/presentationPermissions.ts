@@ -197,6 +197,51 @@ export const presentationKey = (project: string, asset: string) =>
     .digest("hex")
     .slice(0, 32);
 
+const permissionFile = (profile: string, project: string, asset: string) =>
+  path.join(
+    profile,
+    "html-permissions",
+    presentationKey(project, asset) + ".json",
+  );
+
+export async function presentationRevision(entry: string) {
+  const stat = await fs.lstat(entry, { bigint: true });
+  if (!stat.isFile()) throw new Error("无效的 HTML 文件");
+  return [stat.dev, stat.ino, stat.size, stat.ctimeNs].join("-");
+}
+
+// Called under the project write lock. Never re-authorize a stale grant or
+// rebuild its bundle manifest from potentially modified resources.
+export async function restorePresentationPermissions(
+  profile: string,
+  project: string,
+  asset: string,
+  previousRevision: string,
+  previous: Buffer,
+) {
+  const file = permissionFile(profile, project, asset);
+  let saved;
+  try {
+    saved = JSON.parse(await fs.readFile(file, "utf8"));
+  } catch (error) {
+    if (
+      (error as NodeJS.ErrnoException).code === "ENOENT" ||
+      error instanceof SyntaxError
+    )
+      return;
+    throw error;
+  }
+  if (saved?.revision !== previousRevision) return;
+  const entry = await resolvePresentationAsset(project, asset);
+  const revision = await presentationRevision(entry);
+  if (
+    !(await fs.readFile(entry)).equals(previous) ||
+    (await presentationRevision(entry)) !== revision
+  )
+    return;
+  await writeJsonAtomic(file, { ...saved, revision });
+}
+
 // Trust belongs to this installation. A project can carry resource files but
 // cannot grant those files (or a remote script) permission to run.
 export async function presentationAccess(
@@ -209,14 +254,8 @@ export async function presentationAccess(
   entrySubdirectory?: string,
 ): Promise<PresentationAccess> {
   const entry = await resolvePresentationAsset(project, asset);
-  const stat = await fs.stat(entry, { bigint: true });
-  // Replacing or editing an existing entry invalidates its previous consent.
-  const revision = [stat.dev, stat.ino, stat.size, stat.ctimeNs].join("-");
-  const file = path.join(
-    profile,
-    "html-permissions",
-    presentationKey(project, asset) + ".json",
-  );
+  const revision = await presentationRevision(entry);
+  const file = permissionFile(profile, project, asset);
   const bundle = path.join(
     await projectAssetsDirectory(project),
     "." + asset + ".files",

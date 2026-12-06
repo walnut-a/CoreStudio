@@ -645,6 +645,7 @@ const executeAgentImageGenerationWriterCommand = async ({
     : null;
   return executeProjectRoomAgentWriterCommand({
     room,
+    settingsDirectory: desktopRuntime.settingsDirectory,
     actorId: resolvedActorId,
     assertActorActive: () =>
       agentProjectLifecycle.assertActorActive(resolvedActorId),
@@ -1930,6 +1931,7 @@ const startLocalBridge = async () => {
         const room = await projectRoomService.openProject(project.projectPath);
         return executeProjectRoomAgentWriterCommand({
           room,
+          settingsDirectory: desktopRuntime.settingsDirectory,
           actorId: resolveAgentActorId({ actorId, threadId }),
           assertActorActive: () => {
             resolveAgentActorId({ actorId, threadId });

@@ -9,7 +9,15 @@ import {
   resolvePresentationAsset,
 } from "./htmlPresentations";
 import { withProjectWritebackLock } from "./projectImageWriteback";
-import { writeJsonAtomic, writeTextAtomic } from "./atomicProjectFile";
+import {
+  presentationRevision,
+  restorePresentationPermissions,
+} from "./presentationPermissions";
+import {
+  writeBufferAtomic,
+  writeJsonAtomic,
+  writeTextAtomic,
+} from "./atomicProjectFile";
 
 export type HtmlAssetWrite = {
   asset: string;
@@ -23,6 +31,7 @@ export async function applyHtmlWrite<T>(
   project: string,
   write: HtmlAssetWrite,
   apply: () => T,
+  profile: string,
 ) {
   if (
     !isPresentationAsset(write.asset) ||
@@ -49,12 +58,14 @@ export async function applyHtmlWrite<T>(
       await writeJsonAtomic(namesFile, previousNames).catch(() => {});
     };
     if (write.expectedVersion !== undefined) {
-      const previous = await fs.readFile(
-        await resolvePresentationAsset(project, write.asset),
-        "utf8",
-      );
+      const entry = await resolvePresentationAsset(project, write.asset);
+      const previousRevision = await presentationRevision(entry);
+      const previous = await fs.readFile(entry);
       const currentVersion = htmlVersion(previous);
-      if (currentVersion !== write.expectedVersion)
+      if (
+        currentVersion !== write.expectedVersion ||
+        (await presentationRevision(entry)) !== previousRevision
+      )
         throw Object.assign(new Error("HTML 已修改，请读取最新版本后重试"), {
           code: "WRITEBACK_CONFLICT",
           details: { asset: write.asset, currentVersion },
@@ -64,8 +75,24 @@ export async function applyHtmlWrite<T>(
         await syncName();
         return await apply();
       } catch (error) {
-        await writeTextAtomic(file, previous);
         await rollbackName();
+        // An external editor can save while the scene operation is pending.
+        const current = await resolvePresentationAsset(project, write.asset)
+          .then((target) => fs.readFile(target))
+          .catch((e) => {
+            if (e.code === "ENOENT") return null;
+            throw e;
+          });
+        if (current?.equals(Buffer.from(write.source))) {
+          await writeBufferAtomic(file, previous);
+          await restorePresentationPermissions(
+            profile,
+            project,
+            write.asset,
+            previousRevision,
+            previous,
+          );
+        }
         throw error;
       }
     }

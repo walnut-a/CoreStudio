@@ -359,7 +359,7 @@ export function ProjectFileCard({
       setError(String(e));
     }
   };
-  const activateMedia = useCallback(() => {
+  const activateMedia = () => {
     if (kind === "video") {
       setInteracting(true);
       const video = videoRef.current;
@@ -372,7 +372,7 @@ export function ProjectFileCard({
     }
     if (markdown) edit();
     else void act("open");
-  }, [kind, markdown]);
+  };
   const activateMediaRef = useRef<() => void>(() => {});
   activateMediaRef.current = activateMedia;
   const captureVideoRef = useRef<() => void>(() => {});
@@ -407,10 +407,11 @@ export function ProjectFileCard({
 
   useEffect(() => {
     const card = root.current;
-    card?.addEventListener("corestudio-file-activate", activateMedia);
+    const activate = () => activateMediaRef.current();
+    card?.addEventListener("corestudio-file-activate", activate);
     return () =>
-      card?.removeEventListener("corestudio-file-activate", activateMedia);
-  });
+      card?.removeEventListener("corestudio-file-activate", activate);
+  }, []);
   const controls = (
     <div className="file-inspector__actions">
       {kind === "video" && (

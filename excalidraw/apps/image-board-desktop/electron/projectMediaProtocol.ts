@@ -74,7 +74,12 @@ function ensureMediaServer() {
         res.end();
         return;
       }
-      const url = new URL(req.url ?? "/", "http://127.0.0.1");
+      const url = URL.parse(req.url ?? "/", "http://127.0.0.1");
+      if (!url) {
+        res.writeHead(400, corsHeaders);
+        res.end();
+        return;
+      }
       const token = url.pathname.split("/").filter(Boolean)[0];
       const entry = token ? entriesByToken.get(token) : undefined;
       if (!entry) {

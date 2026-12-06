@@ -16,8 +16,10 @@ import {
   resolvePresentationAsset,
 } from "./htmlPresentations";
 let root: string;
+let profile: string;
 beforeEach(async () => {
   root = await fs.mkdtemp(path.join(os.tmpdir(), "html-iteration-"));
+  profile = path.join(root, "profile");
   await fs.mkdir(path.join(root, "assets"));
 });
 afterEach(() => fs.rm(root, { recursive: true, force: true }));
@@ -42,13 +44,14 @@ it("identifies a folder entry and counts supported bytes, skipping hidden and li
 });
 it("rejects stale and concurrent HTML edits and rolls back when scene write fails", async () => {
   const asset = "draft-" + randomUUID() + ".html";
-  await applyHtmlWrite(root, { asset, source: "first" }, () => true);
+  await applyHtmlWrite(root, { asset, source: "first" }, () => true, profile);
   const changes = await Promise.allSettled(
     ["second", "third"].map((source) =>
       applyHtmlWrite(
         root,
         { asset, source, expectedVersion: htmlVersion("first") },
         () => true,
+        profile,
       ),
     ),
   );
@@ -61,6 +64,7 @@ it("rejects stale and concurrent HTML edits and rolls back when scene write fail
       () => {
         throw Error("scene moved");
       },
+      profile,
     ),
   ).rejects.toThrow();
   expect(await fs.readFile(path.join(root, "assets", asset), "utf8")).toBe(
@@ -76,7 +80,6 @@ it("invalidates local script access after an archived executable is edited", asy
     root,
     path.join(site, "index.html"),
   );
-  const profile = path.join(root, "profile");
   await presentationAccess(
     profile,
     root,
@@ -114,7 +117,6 @@ it("retains image grants only for registered IDs in the same project and entry r
   const entry = path.join(root, "gallery.html");
   await fs.writeFile(entry, "page");
   const asset = await importHtmlPresentation(projectPath, entry);
-  const profile = path.join(root, "settings");
   await expect(
     presentationAccess(profile, projectPath, asset, {
       permission: "images",
@@ -191,13 +193,13 @@ it("skips node_modules and guards corrupted permission files and malformed paths
     root,
     { asset, source: "<p>hello</p>", name: "Hero Demo.html" },
     () => true,
+    profile,
   );
   const listed = await listHtmlPresentations(root);
   expect(listed.find((item) => item.asset === asset)?.name).toBe(
     "Hero Demo.html",
   );
 
-  const profile = path.join(root, "corrupt-profile");
   await presentationAccess(profile, root, asset, {
     permission: "network",
     enabled: true,
@@ -215,4 +217,74 @@ it("skips node_modules and guards corrupted permission files and malformed paths
   await expect(
     readPresentationResource(root, asset, "/%E0%A4%A"),
   ).rejects.toThrow("无效的配套文件路径");
+});
+
+it("restores only the original revision's permissions after a failed HTML update", async () => {
+  const asset = "draft-" + randomUUID() + ".html";
+  const file = path.join(root, "assets", asset);
+  await fs.writeFile(file, "original");
+  await presentationAccess(profile, root, asset, {
+    permission: "network",
+    enabled: true,
+  });
+  const site = path.join(root, "site");
+  await fs.mkdir(site);
+  await fs.writeFile(path.join(site, "boot.js"), "trusted");
+  await presentationAccess(
+    profile,
+    root,
+    asset,
+    { permission: "local", enabled: true },
+    site,
+  );
+  const originalAccess = await presentationAccess(profile, root, asset, {
+    permission: "wasm",
+    enabled: true,
+  });
+  const fail = (source: string) =>
+    applyHtmlWrite(
+      root,
+      { asset, source: "discard", expectedVersion: htmlVersion(source) },
+      () => {
+        throw new Error("scene moved");
+      },
+      profile,
+    );
+  await expect(fail("original")).rejects.toThrow("scene moved");
+  expect(await fs.readFile(file, "utf8")).toBe("original");
+  expect(await presentationAccess(profile, root, asset)).toEqual(
+    originalAccess,
+  );
+  await fs.writeFile(
+    path.join(root, "assets", "." + asset + ".files", "boot.js"),
+    "modified",
+  );
+  await expect(fail("original")).rejects.toThrow("scene moved");
+  expect((await presentationAccess(profile, root, asset)).local).toBe(false);
+  await fs.writeFile(file, "external");
+  await expect(fail("external")).rejects.toThrow("scene moved");
+  expect((await presentationAccess(profile, root, asset)).network).toBe(false);
+});
+
+it("leaves an external edit made during a failed write untrusted and intact", async () => {
+  const asset = "draft-" + randomUUID() + ".html";
+  const file = path.join(root, "assets", asset);
+  await fs.writeFile(file, "original");
+  await presentationAccess(profile, root, asset, {
+    permission: "network",
+    enabled: true,
+  });
+  await expect(
+    applyHtmlWrite(
+      root,
+      { asset, source: "temporary", expectedVersion: htmlVersion("original") },
+      async () => {
+        await fs.writeFile(file, "external");
+        throw new Error("scene moved");
+      },
+      profile,
+    ),
+  ).rejects.toThrow("scene moved");
+  expect(await fs.readFile(file, "utf8")).toBe("external");
+  expect((await presentationAccess(profile, root, asset)).network).toBe(false);
 });

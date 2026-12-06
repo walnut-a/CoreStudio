@@ -1,5 +1,11 @@
 import { describe, expect, it } from "vitest";
-import { parseByteRange } from "./projectMediaProtocol";
+import { EventEmitter } from "node:events";
+import fs from "node:fs/promises";
+import http from "node:http";
+import os from "node:os";
+import path from "node:path";
+import type { WebContents } from "electron";
+import { openProjectMediaUrl, parseByteRange } from "./projectMediaProtocol";
 import {
   defaultCardSizeForAsset,
   previewKindForFile,
@@ -7,6 +13,38 @@ import {
 } from "../src/shared/projectDocumentAsset";
 
 describe("projectMediaProtocol & rich media classification", () => {
+  it("rejects malformed request targets and keeps serving authorized media", async () => {
+    const root = await fs.mkdtemp(path.join(os.tmpdir(), "media-http-"));
+    const owner = Object.assign(new EventEmitter(), { id: 205 });
+    try {
+      const asset = "files/00000000-0000-0000-0000-000000000001/demo.mp4";
+      const file = path.join(root, "assets", asset);
+      await fs.mkdir(path.dirname(file), { recursive: true });
+      await fs.writeFile(file, "media");
+      const url = new URL(
+        await openProjectMediaUrl(owner as unknown as WebContents, root, asset),
+      );
+      const get = (target: string) =>
+        new Promise<number | undefined>((resolve, reject) => {
+          const req = http.get(
+            { hostname: url.hostname, port: url.port, path: target },
+            (res) => {
+              res.resume();
+              res.on("end", () => resolve(res.statusCode));
+            },
+          );
+          req.setTimeout(1500, () => req.destroy(new Error("no response")));
+          req.on("error", reject);
+        });
+      expect(await get("//[")).toBe(400);
+      expect(await get("/unknown")).toBe(404);
+      expect(await get(url.pathname)).toBe(200);
+    } finally {
+      owner.emit("destroyed");
+      await fs.rm(root, { recursive: true, force: true });
+    }
+  });
+
   it("parses valid and invalid HTTP byte ranges accurately", () => {
     expect(parseByteRange(null, 100)).toBeNull();
     expect(parseByteRange("bytes=0-49", 100)).toEqual({ start: 0, end: 49 });

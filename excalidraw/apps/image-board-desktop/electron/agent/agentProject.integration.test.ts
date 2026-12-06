@@ -143,6 +143,7 @@ const harness = async () => {
       const room = await rooms.openProject(project.projectPath);
       return executeProjectRoomAgentWriterCommand({
         room,
+        settingsDirectory: path.join(root, "settings"),
         actorId: actorId!,
         displayLabel,
         prepare,

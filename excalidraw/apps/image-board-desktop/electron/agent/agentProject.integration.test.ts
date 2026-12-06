@@ -143,6 +143,7 @@ const harness = async () => {
       const room = await rooms.openProject(project.projectPath);
       return executeProjectRoomAgentWriterCommand({
         room,
+        settingsDirectory: path.join(root, "settings"),
         actorId: actorId!,
         displayLabel,
         prepare,
@@ -606,6 +607,38 @@ it("connects a standard MCP client, writes and previews a native diagram using t
       pageNonce: randomUUID(),
     });
     expect(claim.ok).toBe(true);
+    const create = {
+      sessionRef,
+      source: "<h1>First</h1>",
+      name: "Review.html",
+      requestId: "html-create",
+    };
+    const html = (await call("write_html", create)).reply;
+    expect(html.ok).toBe(true);
+    expect((await call("write_html", create)).reply.data.elementId).toBe(
+      html.data.elementId,
+    );
+    const updated = (
+      await call("write_html", {
+        ...create,
+        requestId: "html-update",
+        source: "<h1>Second</h1>",
+        elementId: html.data.elementId,
+        expectedVersion: html.data.version,
+      })
+    ).reply;
+    expect(updated.ok).toBe(true);
+    expect(updated.data.elementId).toBe(html.data.elementId);
+    expect(updated.data.version).not.toBe(html.data.version);
+    const stale = (
+      await call("write_html", {
+        ...create,
+        requestId: "html-stale",
+        elementId: html.data.elementId,
+        expectedVersion: html.data.version,
+      })
+    ).reply;
+    expect(stale.ok).toBe(false);
     const asset = await h.image(sessionRef, "mcp-product");
     const elements = [
       {

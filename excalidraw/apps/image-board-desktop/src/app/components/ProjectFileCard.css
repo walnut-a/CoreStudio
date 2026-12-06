@@ -1,3 +1,23 @@
+.excalidraw__embeddable-container__inner:has(.project-file-card)
+  > .excalidraw__embeddable-hint {
+  display: none;
+}
+
+.excalidraw__embeddable-container__inner:has(
+    .project-file-card[data-kind="video"][data-interacting="false"],
+    .project-file-card[data-kind="pdf"][data-interacting="false"]
+  ) {
+  pointer-events: none !important;
+}
+
+.excalidraw__embeddable-container__inner:has(
+    .project-file-card[data-interacting="true"],
+    .project-file-card[data-kind="audio"],
+    .project-file-card .project-file-card__editor
+  ) {
+  pointer-events: auto !important;
+}
+
 .project-file-card {
   box-sizing: border-box;
   width: 100%;
@@ -9,24 +29,20 @@
   background: var(--island-bg-color);
   font-family: var(--ui-font);
   border: 1px solid
-    color-mix(in srgb, var(--text-primary-color) 12%, transparent);
-  border-radius: 10px;
-  box-shadow: 0 2px 8px color-mix(in srgb, #000 6%, transparent);
+    color-mix(in srgb, var(--text-primary-color) 11%, transparent);
+  border-radius: 12px;
+  box-shadow: 0 2px 10px color-mix(in srgb, #000 7%, transparent);
 }
 
 .project-file-card header {
   display: flex;
   align-items: center;
   gap: 8px;
-  min-height: 36px;
-  padding: 6px 12px;
-  background: color-mix(
-    in srgb,
-    var(--text-primary-color) 3%,
-    var(--island-bg-color)
-  );
+  min-height: 34px;
+  padding: 6px 14px 4px;
+  background: transparent;
   border-bottom: 1px solid
-    color-mix(in srgb, var(--text-primary-color) 10%, transparent);
+    color-mix(in srgb, var(--text-primary-color) 6%, transparent);
 }
 
 .project-file-card header span {
@@ -379,6 +395,222 @@
 
 .project-file-card button,
 .project-file-card textarea,
-.project-file-card__editor {
+.project-file-card__editor,
+.project-file-card__audio-player {
   pointer-events: auto;
+}
+
+.project-file-card[data-interacting="true"]:not([data-external-hud="true"]) {
+  box-shadow:
+    0 0 0 2px var(--color-primary),
+    0 8px 24px color-mix(in srgb, #000 12%, transparent);
+}
+
+/* Native borderless video card */
+.project-file-card__video-wrap {
+  position: relative;
+  flex: 1;
+  min-height: 0;
+  width: 100%;
+  height: 100%;
+  background: #0d0f12;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  overflow: hidden;
+}
+
+.project-file-card__video-wrap video {
+  display: block;
+  width: 100%;
+  height: 100%;
+  object-fit: contain;
+  pointer-events: none;
+}
+
+.project-file-card[data-interacting="true"] .project-file-card__video-wrap video {
+  pointer-events: auto;
+}
+
+.project-file-card__media-hud {
+  position: absolute;
+  top: 10px;
+  left: 10px;
+  right: 10px;
+  z-index: 3;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  opacity: 0;
+  transform: translateY(-2px);
+  transition: opacity 0.16s ease, transform 0.16s ease;
+  pointer-events: none;
+}
+
+.project-file-card:hover .project-file-card__media-hud,
+.project-file-card:focus-within .project-file-card__media-hud,
+.project-file-card[data-interacting="true"] .project-file-card__media-hud {
+  opacity: 1;
+  transform: translateY(0);
+}
+
+.project-file-card__media-pill,
+.project-file-card__media-actions {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+  padding: 4px 8px;
+  border-radius: var(--ui-radius-pill, 999px);
+  border: 1px solid color-mix(in srgb, #fff 16%, transparent);
+  background: color-mix(in srgb, #14161a 78%, transparent);
+  backdrop-filter: blur(12px);
+  -webkit-backdrop-filter: blur(12px);
+  color: #f4f6f9;
+  pointer-events: auto;
+}
+
+.project-file-card__media-pill {
+  max-width: 55%;
+}
+
+.project-file-card__media-pill strong {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: 0.75rem;
+  font-weight: 500;
+}
+
+.project-file-card__media-badge {
+  flex: none;
+  padding: 1px 6px;
+  border-radius: 4px;
+  background: color-mix(in srgb, var(--color-primary) 22%, transparent);
+  color: color-mix(in srgb, var(--color-primary) 85%, white);
+  font-size: 10px;
+  font-weight: 700;
+  letter-spacing: 0.04em;
+}
+
+.project-file-card__media-actions {
+  padding: 3px;
+  gap: 4px;
+}
+
+.project-file-card__media-actions button {
+  height: 24px;
+  padding: 0 9px;
+  border: 0;
+  border-radius: var(--ui-radius-pill, 999px);
+  background: transparent;
+  color: #f4f6f9;
+  font-size: 11px;
+}
+
+.project-file-card__media-actions button:hover:not(:disabled) {
+  background: color-mix(in srgb, #fff 16%, transparent);
+}
+
+.project-file-card__media-loading {
+  color: var(--corestudio-secondary-text-color);
+  font-size: 0.8125rem;
+  padding: 16px;
+}
+
+/* Native PDF card */
+.project-file-card__pdf-wrap {
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  width: 100%;
+  height: 100%;
+}
+
+.project-file-card__pdf-bar {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 34px;
+  padding: 4px 10px;
+  background: color-mix(
+    in srgb,
+    var(--text-primary-color) 2.5%,
+    var(--island-bg-color)
+  );
+  border-bottom: 1px solid
+    color-mix(in srgb, var(--text-primary-color) 8%, transparent);
+}
+
+.project-file-card__pdf-bar strong {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: 0.75rem;
+  font-weight: 600;
+}
+
+.project-file-card__pdf-bar button {
+  height: 24px;
+  padding: 0 9px;
+  border-radius: var(--ui-radius-pill, 999px);
+}
+
+.project-file-card__pdf-frame {
+  flex: 1;
+  min-height: 0;
+  width: 100%;
+  border: 0;
+  background: white;
+  pointer-events: none;
+}
+
+.project-file-card[data-interacting="true"] .project-file-card__pdf-frame {
+  pointer-events: auto;
+}
+
+/* Native Audio card */
+.project-file-card__audio-wrap {
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  gap: 10px;
+  padding: 12px 14px;
+  background: color-mix(
+    in srgb,
+    var(--text-primary-color) 1.5%,
+    var(--island-bg-color)
+  );
+}
+
+.project-file-card__audio-head {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-width: 0;
+}
+
+.project-file-card__audio-player {
+  width: 100%;
+  height: 32px;
+}
+
+/* Native Text / JSON / CSV preview card */
+.project-file-card__text-preview {
+  flex: 1;
+  min-height: 0;
+  margin: 0;
+  padding: 12px 14px;
+  overflow: auto;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  font: 12px/1.55 ui-monospace, SFMono-Regular, Menlo, monospace;
+  color: var(--text-primary-color);
+  user-select: text;
 }

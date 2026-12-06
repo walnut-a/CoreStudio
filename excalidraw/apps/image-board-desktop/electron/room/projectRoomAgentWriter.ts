@@ -1,3 +1,4 @@
+import { applyHtmlWrite } from "../project/agentHtmlWrite";
 import { randomUUID } from "node:crypto";
 
 import type { PreparedAgentWriterCommand } from "../../src/shared/agentBridgeTypes";
@@ -58,6 +59,7 @@ const parsePreparedCommand = (value: unknown): PreparedAgentWriterCommand => {
 
 export const executeProjectRoomAgentWriterCommand = async ({
   room,
+  settingsDirectory,
   actorId,
   displayLabel,
   prepare,
@@ -69,6 +71,7 @@ export const executeProjectRoomAgentWriterCommand = async ({
   request,
 }: {
   room: ProjectRoom;
+  settingsDirectory: string;
   actorId: string;
   displayLabel: string;
   prepare: (context: {
@@ -208,11 +211,24 @@ export const executeProjectRoomAgentWriterCommand = async ({
           elementIds: command.elements.map((element) => element.id),
         };
       }
-      const result = room.applyAgentCommandOperation(
-        sessionId,
-        operation,
-        replacement,
-      );
+      const apply = () => {
+        assertActorActive();
+        if (replacement && room.sequence !== snapshot.sequence)
+          throw requestError("画布在更新期间已修改");
+        return room.applyAgentCommandOperation(
+          sessionId,
+          operation,
+          replacement,
+        );
+      };
+      const result = command.htmlWrite
+        ? await applyHtmlWrite(
+            room.identity.canonicalProjectPath,
+            command.htmlWrite,
+            apply,
+            settingsDirectory,
+          )
+        : apply();
       const receipt: AgentWriteReceipt = {
         ...(command.result ?? {}),
         ...(request ? { requestId: request.id } : {}),

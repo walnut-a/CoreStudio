@@ -1,0 +1,238 @@
+/* Suppress Excalidraw's built-in raw URL popup for internal CoreStudio file links */
+.excalidraw-hyperlinkContainer:has(
+    a[href^="https://html.corestudio.invalid/"],
+    a[href^="https://file.corestudio.invalid/"],
+    a[href^="https://note.corestudio.invalid/"]
+  ) {
+  display: none !important;
+}
+
+.canvas-file-hud-layer {
+  position: fixed;
+  inset: 0;
+  z-index: 12;
+  pointer-events: none;
+  overflow: hidden;
+  font-family: var(--ui-font);
+}
+
+/* Figma Frame-style constant screen-size external label above each file card */
+.canvas-file-hud__label {
+  position: fixed;
+  top: 0;
+  left: 0;
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  height: 20px;
+  padding: 0 7px;
+  border-radius: 6px;
+  background: color-mix(in srgb, var(--island-bg-color, white) 82%, transparent);
+  backdrop-filter: blur(8px);
+  -webkit-backdrop-filter: blur(8px);
+  border: 1px solid
+    color-mix(in srgb, var(--text-primary-color) 9%, transparent);
+  color: var(--corestudio-secondary-text-color, var(--color-gray-70));
+  font-size: 11px;
+  line-height: 1;
+  white-space: nowrap;
+  pointer-events: none;
+  will-change: transform;
+  transition: border-color 0.14s ease, color 0.14s ease, background-color 0.14s ease;
+}
+
+.canvas-file-hud__label[data-selected="true"] {
+  border-color: color-mix(in srgb, var(--color-primary) 34%, transparent);
+  color: var(--text-primary-color);
+}
+
+.canvas-file-hud__label[data-interacting="true"] {
+  background: var(--color-primary);
+  border-color: var(--color-primary);
+  color: var(--color-icon-white, white);
+  box-shadow: 0 2px 10px color-mix(in srgb, var(--color-primary) 28%, transparent);
+}
+
+.canvas-file-hud__dot {
+  flex: none;
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  border: 1.5px solid
+    color-mix(in srgb, var(--text-primary-color) 36%, transparent);
+  box-sizing: border-box;
+}
+
+.canvas-file-hud__dot[data-live="true"] {
+  border-color: transparent;
+  background: #189578;
+  box-shadow: 0 0 0 2px color-mix(in srgb, #189578 24%, transparent);
+}
+
+.canvas-file-hud__label[data-interacting="true"] .canvas-file-hud__dot {
+  background: #ffffff;
+  border-color: transparent;
+  box-shadow: 0 0 0 2px color-mix(in srgb, #ffffff 30%, transparent);
+}
+
+.canvas-file-hud__kind {
+  flex: none;
+  font-size: 9.5px;
+  font-weight: 700;
+  letter-spacing: 0.04em;
+  opacity: 0.85;
+}
+
+.canvas-file-hud__label[data-kind="html"]:not([data-interacting="true"]) .canvas-file-hud__kind {
+  color: color-mix(in srgb, #189578 82%, var(--text-primary-color));
+}
+
+.canvas-file-hud__label[data-kind="video"]:not([data-interacting="true"]) .canvas-file-hud__kind {
+  color: color-mix(in srgb, #e06c38 85%, var(--text-primary-color));
+}
+
+.canvas-file-hud__label[data-kind="pdf"]:not([data-interacting="true"]) .canvas-file-hud__kind {
+  color: color-mix(in srgb, #d44747 85%, var(--text-primary-color));
+}
+
+.canvas-file-hud__label[data-kind="audio"]:not([data-interacting="true"]) .canvas-file-hud__kind {
+  color: color-mix(in srgb, #8c5ce6 85%, var(--text-primary-color));
+}
+
+.canvas-file-hud__label[data-kind="markdown"]:not([data-interacting="true"]) .canvas-file-hud__kind {
+  color: var(--color-primary);
+}
+
+.canvas-file-hud__name {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  font-weight: 500;
+}
+
+.canvas-file-hud__state-chip {
+  flex: none;
+  padding: 1px 5px;
+  border-radius: 999px;
+  background: color-mix(in srgb, #ffffff 22%, transparent);
+  font-size: 9.5px;
+  font-weight: 600;
+}
+
+/* Constant 2px screen-pixel interactive focus ring */
+.canvas-file-hud__focus-ring {
+  position: fixed;
+  top: 0;
+  left: 0;
+  border-radius: 12px;
+  box-shadow:
+    0 0 0 2px var(--color-primary),
+    0 10px 30px color-mix(in srgb, var(--color-primary) 16%, transparent);
+  pointer-events: none;
+  will-change: transform;
+}
+
+/* Screen-space contextual floating toolbar above selected / interacting card */
+.canvas-file-hud__bar {
+  position: fixed;
+  top: 0;
+  left: 0;
+  z-index: 15;
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  height: 36px;
+  padding: 0 5px;
+  border-radius: var(--ui-radius-pill, 999px);
+  border: 1px solid
+    color-mix(in srgb, var(--text-primary-color) 12%, transparent);
+  background: color-mix(in srgb, var(--island-bg-color, white) 92%, transparent);
+  backdrop-filter: blur(16px);
+  -webkit-backdrop-filter: blur(16px);
+  box-shadow: 0 6px 22px color-mix(in srgb, #000 13%, transparent);
+  pointer-events: auto;
+  white-space: nowrap;
+  will-change: transform;
+}
+
+.canvas-file-hud__bar[data-interacting="true"] {
+  border-color: color-mix(in srgb, var(--color-primary) 32%, transparent);
+  box-shadow:
+    0 0 0 1px color-mix(in srgb, var(--color-primary) 16%, transparent),
+    0 8px 26px color-mix(in srgb, #000 15%, transparent);
+}
+
+.canvas-file-hud__bar-status {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 0 8px 0 6px;
+  font-size: 11.5px;
+  font-weight: 600;
+  color: var(--color-primary);
+}
+
+.canvas-file-hud__sep {
+  width: 1px;
+  height: 16px;
+  margin: 0 2px;
+  background: color-mix(in srgb, var(--text-primary-color) 12%, transparent);
+}
+
+.canvas-file-hud__btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 4px;
+  height: 26px;
+  padding: 0 10px;
+  border: 1px solid transparent;
+  border-radius: var(--ui-radius-pill, 999px);
+  background: transparent;
+  color: var(--text-primary-color);
+  font: 500 12px / 1 var(--ui-font);
+  cursor: pointer;
+  transition: background-color 0.14s ease, color 0.14s ease,
+    border-color 0.14s ease, transform 0.1s ease;
+}
+
+.canvas-file-hud__btn:hover:not(:disabled) {
+  background: color-mix(in srgb, var(--text-primary-color) 7%, transparent);
+}
+
+.canvas-file-hud__btn:active:not(:disabled) {
+  transform: scale(0.97);
+}
+
+.canvas-file-hud__btn:disabled {
+  opacity: 0.6;
+  cursor: not-allowed;
+}
+
+.canvas-file-hud__btn--primary {
+  background: var(--color-primary);
+  color: var(--color-icon-white, white);
+  font-weight: 600;
+}
+
+.canvas-file-hud__btn--primary:hover:not(:disabled) {
+  background: var(--color-primary-hover, var(--color-primary));
+  color: var(--color-icon-white, white);
+}
+
+.canvas-file-hud__btn--exit {
+  background: color-mix(in srgb, var(--text-primary-color) 7%, transparent);
+  color: var(--text-primary-color);
+  font-weight: 500;
+}
+
+.canvas-file-hud__btn--exit:hover:not(:disabled) {
+  background: color-mix(in srgb, var(--text-primary-color) 13%, transparent);
+}
+
+.canvas-file-hud__btn[data-snapshot-state="saved"] {
+  background: color-mix(in srgb, #189578 14%, var(--island-bg-color, white));
+  border-color: color-mix(in srgb, #189578 34%, transparent);
+  color: color-mix(in srgb, #189578 86%, var(--text-primary-color));
+  font-weight: 600;
+}

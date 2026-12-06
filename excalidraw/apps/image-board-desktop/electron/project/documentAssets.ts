@@ -112,6 +112,27 @@ export async function readMarkdown(project: string, asset: string) {
     await handle.close();
   }
 }
+export async function readTextPreview(project: string, asset: string) {
+  const handle = await fs.open(
+    await resolveDocument(project, asset),
+    constants.O_RDONLY | constants.O_NOFOLLOW,
+  );
+  try {
+    const info = await handle.stat();
+    const limit = 512 * 1024;
+    if (info.size <= limit) {
+      return new TextDecoder("utf-8").decode(await handle.readFile());
+    }
+    const buf = Buffer.allocUnsafe(limit);
+    const { bytesRead } = await handle.read(buf, 0, limit, 0);
+    return (
+      new TextDecoder("utf-8").decode(buf.subarray(0, bytesRead)) +
+      "\n\n… (文件较大，已截断前 512 KB)"
+    );
+  } finally {
+    await handle.close();
+  }
+}
 export async function saveMarkdown(
   project: string,
   asset: string,

@@ -58,6 +58,12 @@ Get the stable local Agent Board URL for the current project or project chooser.
 corestudio read board-url --json
 ```
 
+Create an HTML presentation. Update the same card with --element-id and --expected-version from the write receipt.
+
+```sh
+corestudio write html --file /absolute/path/review.html --request-id <requestId> --agent-session <sessionRef> --json
+```
+
 Add a Markdown file as an editable note on the canvas.
 
 ```sh
@@ -300,6 +306,12 @@ corestudio read selection --agent-session <sessionRef> --json
 
 ```sh
 corestudio read board-url --json
+```
+
+创建本地 HTML 演示。用写入回执中的 elementId 和 version 作为 --element-id 与 --expected-version，可原位更新卡片。
+
+```sh
+corestudio write html --file /absolute/path/review.html --request-id <requestId> --agent-session <sessionRef> --json
 ```
 
 把 Markdown 文件的内容写成可在画布中编辑的笔记。

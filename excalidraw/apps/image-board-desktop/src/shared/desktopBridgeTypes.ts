@@ -73,6 +73,11 @@ export const IPC_CHANNELS = {
   accessDocument: "image-board:access-document",
   saveMarkdown: "image-board:save-markdown",
   listHtmlPresentations: "image-board:list-html-presentations",
+  presentationCover: "image-board:presentation-cover",
+  presentationSurface: "image-board:presentation-surface",
+  presentationDeck: "image-board:presentation-deck",
+  presentationSource: "image-board:presentation-source",
+  importPresentationDirectory: "image-board:import-presentation-directory",
   importHtmlPresentation: "image-board:import-html-presentation",
   openHtmlPresentation: "image-board:open-html-presentation",
   htmlPresentationAccess: "image-board:html-presentation-access",
@@ -576,7 +581,7 @@ export interface DesktopBridgeApi {
   accessDocument?(
     projectPath: string,
     asset: string,
-    action: "read" | "reveal" | "open",
+    action: "read" | "read-text" | "url" | "reveal" | "open",
   ): Promise<string>;
   saveMarkdown?(
     projectPath: string,
@@ -587,9 +592,39 @@ export interface DesktopBridgeApi {
   listHtmlPresentations?(
     projectPath: string,
   ): Promise<import("./htmlPresentation").PresentationFile[]>;
+  presentationCover?(
+    project: string,
+    asset: string,
+    discard?: boolean,
+  ): Promise<string>;
+  presentationSurface?(
+    project: string,
+    url: string,
+    action: import("./htmlPresentation").PresentationSurfaceAction,
+  ): Promise<import("./htmlPresentation").PresentationBitmap | undefined>;
+  presentationDeck?(
+    project: string,
+    order?: string[],
+  ): Promise<string[] | null>;
+  presentationSource?(
+    project: string,
+    asset: string,
+    action: "read" | "edit",
+  ): Promise<string>;
+  importPresentationDirectory?(
+    projectPath: string,
+    folder: File,
+  ): Promise<{ asset: string; name: string; size: number } | null>;
   importHtmlPresentation?(projectPath: string, file: File): Promise<string>;
-  htmlPresentationAccess?(projectPath: string, asset: string, change?: import("./htmlPresentation").PresentationChange, folderFile?: File): Promise<import("./htmlPresentation").PresentationAccess>;
-  onHtmlPresentationEvent?(listener: (event: import("./htmlPresentation").PresentationEvent) => void): () => void;
+  htmlPresentationAccess?(
+    projectPath: string,
+    asset: string,
+    change?: import("./htmlPresentation").PresentationChange,
+    folderFile?: File,
+  ): Promise<import("./htmlPresentation").PresentationAccess>;
+  onHtmlPresentationEvent?(
+    listener: (event: import("./htmlPresentation").PresentationEvent) => void,
+  ): () => void;
   openHtmlPresentation?(input: {
     projectPath: string;
     asset: string;

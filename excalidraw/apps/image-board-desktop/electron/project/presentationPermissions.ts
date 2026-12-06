@@ -46,13 +46,72 @@ const mimeTypes: Record<string, string> = {
 const binaryExtensions = new Set(
   "bin stl obj mtl fbx ply dae hdr exr ktx ktx2 drc basis dat".split(" "),
 );
-function resourceMime(file: string) {
+export function resourceMime(file: string) {
   const ext = path.extname(file).slice(1).toLowerCase();
   return Object.hasOwn(mimeTypes, ext)
     ? mimeTypes[ext]
     : binaryExtensions.has(ext)
     ? "application/octet-stream"
     : undefined;
+}
+
+type BundleManifest = Record<string, string>;
+async function bundleManifest(root: string) {
+  const result: BundleManifest = Object.create(null);
+  async function visit(dir: string) {
+    for (const entry of await fs.readdir(dir, { withFileTypes: true })) {
+      if (entry.name.startsWith(".")) continue;
+      const file = path.join(dir, entry.name);
+      if (entry.isDirectory()) await visit(file);
+      else if (entry.isFile() && resourceMime(entry.name)) {
+        const st = await fs.stat(file, { bigint: true });
+        result[path.relative(root, file).replaceAll(path.sep, "/")] = [
+          st.dev,
+          st.ino,
+          st.size,
+          st.ctimeNs,
+        ].join("-");
+      }
+    }
+  }
+  await visit(root);
+  return result;
+}
+async function bundleUnchanged(
+  root: string,
+  saved: BundleManifest,
+  requestPath?: string,
+) {
+  if (requestPath) {
+    let relative: string;
+    try {
+      relative = decodeURIComponent(requestPath).slice(1);
+    } catch {
+      return false;
+    }
+    if (
+      relative
+        .split("/")
+        .some((p) => !p || p.startsWith(".") || p.includes("\\"))
+    )
+      return false;
+    const st = await fs
+      .lstat(path.join(root, ...relative.split("/")), { bigint: true })
+      .catch(() => null);
+    // Missing files are reported separately by the resource loader.
+    return (
+      !st ||
+      (st.isFile() &&
+        saved[relative] === [st.dev, st.ino, st.size, st.ctimeNs].join("-"))
+    );
+  }
+  const actual = await bundleManifest(root);
+  return (
+    Object.keys(actual).length === Object.keys(saved).length &&
+    Object.entries(actual).every(
+      ([name, signature]) => saved[name] === signature,
+    )
+  );
 }
 
 async function hasBundle(folder: string) {
@@ -66,12 +125,18 @@ async function hasBundle(folder: string) {
   }
 }
 
-async function snapshotFolder(source: string, destination: string) {
+async function snapshotFolder(
+  source: string,
+  destination: string,
+  entrySubdirectory?: string,
+) {
   const root = await fs.realpath(source);
   if (destination === root || destination.startsWith(root + path.sep)) {
     throw new Error("请选择只包含演示及其配套文件的目录");
   }
   let resources = 0;
+  let totalBytes = 0;
+  const skipDirs = new Set(["node_modules", "__MACOSX"]);
   const staging = await fs.mkdtemp(
     path.join(path.dirname(destination), ".html-import-"),
   );
@@ -79,16 +144,46 @@ async function snapshotFolder(source: string, destination: string) {
     await fs.cp(root, staging, {
       recursive: true,
       filter: async (src) => {
-        if (src !== root && path.basename(src).startsWith(".")) return false;
-        const stat = await fs.lstat(src);
-        if (stat.isDirectory()) return true;
-        if (!stat.isFile() || !resourceMime(src)) return false;
-        resources++;
+        if (src !== root) {
+          const base = path.basename(src);
+          if (base.startsWith(".")) return false;
+          const depth = path.relative(root, src).split(path.sep).length;
+          if (depth > 16)
+            throw new Error("文件夹层级过深，请选择更具体的演示目录");
+          const stat = await fs.lstat(src);
+          if (stat.isDirectory()) return !skipDirs.has(base);
+          if (!stat.isFile() || !resourceMime(src)) return false;
+          resources++;
+          if (resources > 2000)
+            throw new Error("文件夹内资源文件过多，请选择更具体的演示目录");
+          totalBytes += stat.size;
+          if (totalBytes > 256 * 1024 * 1024)
+            throw new Error("文件夹内资源总大小超过 256 MB 限制");
+          return true;
+        }
         return true;
       },
     });
-    if (!resources) throw new Error("所选文件夹中没有可导入的配套资源");
-    await fs.rename(staging, destination);
+    if (entrySubdirectory)
+      await fs.writeFile(
+        path.join(staging, ".entry-directory"),
+        entrySubdirectory,
+      );
+    if (!resources && entrySubdirectory === undefined)
+      throw new Error("所选文件夹中没有可导入的配套资源");
+    if (await hasBundle(destination)) {
+      const previous = staging + ".previous";
+      await fs.rename(destination, previous);
+      try {
+        await fs.rename(staging, destination);
+      } catch (error) {
+        await fs.rename(previous, destination);
+        throw error;
+      }
+      await fs.rm(previous, { recursive: true, force: true });
+    } else {
+      await fs.rename(staging, destination);
+    }
   } finally {
     await fs.rm(staging, { recursive: true, force: true });
   }
@@ -102,6 +197,51 @@ export const presentationKey = (project: string, asset: string) =>
     .digest("hex")
     .slice(0, 32);
 
+const permissionFile = (profile: string, project: string, asset: string) =>
+  path.join(
+    profile,
+    "html-permissions",
+    presentationKey(project, asset) + ".json",
+  );
+
+export async function presentationRevision(entry: string) {
+  const stat = await fs.lstat(entry, { bigint: true });
+  if (!stat.isFile()) throw new Error("无效的 HTML 文件");
+  return [stat.dev, stat.ino, stat.size, stat.ctimeNs].join("-");
+}
+
+// Called under the project write lock. Never re-authorize a stale grant or
+// rebuild its bundle manifest from potentially modified resources.
+export async function restorePresentationPermissions(
+  profile: string,
+  project: string,
+  asset: string,
+  previousRevision: string,
+  previous: Buffer,
+) {
+  const file = permissionFile(profile, project, asset);
+  let saved;
+  try {
+    saved = JSON.parse(await fs.readFile(file, "utf8"));
+  } catch (error) {
+    if (
+      (error as NodeJS.ErrnoException).code === "ENOENT" ||
+      error instanceof SyntaxError
+    )
+      return;
+    throw error;
+  }
+  if (saved?.revision !== previousRevision) return;
+  const entry = await resolvePresentationAsset(project, asset);
+  const revision = await presentationRevision(entry);
+  if (
+    !(await fs.readFile(entry)).equals(previous) ||
+    (await presentationRevision(entry)) !== revision
+  )
+    return;
+  await writeJsonAtomic(file, { ...saved, revision });
+}
+
 // Trust belongs to this installation. A project can carry resource files but
 // cannot grant those files (or a remote script) permission to run.
 export async function presentationAccess(
@@ -110,52 +250,98 @@ export async function presentationAccess(
   asset: string,
   change?: PresentationChange,
   source?: string,
+  requestPath?: string,
+  entrySubdirectory?: string,
 ): Promise<PresentationAccess> {
   const entry = await resolvePresentationAsset(project, asset);
-  const stat = await fs.stat(entry, { bigint: true });
-  // Replacing or editing an existing entry invalidates its previous consent.
-  const revision = [stat.dev, stat.ino, stat.size, stat.ctimeNs].join("-");
-  const file = path.join(
-    profile,
-    "html-permissions",
-    presentationKey(project, asset) + ".json",
-  );
+  const revision = await presentationRevision(entry);
+  const file = permissionFile(profile, project, asset);
   const bundle = path.join(
     await projectAssetsDirectory(project),
     "." + asset + ".files",
   );
+  let manifest: BundleManifest | undefined;
   const read = async () => {
+    let imageIds: string[] = [];
     let local = false,
       network = false,
       wasm = false;
     try {
       const saved = JSON.parse(await fs.readFile(file, "utf8"));
+      if (saved.revision === revision && Array.isArray(saved.imageIds))
+        imageIds = saved.imageIds.filter((v: unknown) => typeof v === "string");
+      manifest = saved.bundleManifest;
       wasm = saved.revision === revision && saved.wasm === true;
       local = saved.revision === revision && saved.local === true;
       network = saved.revision === revision && saved.network === true;
     } catch (error) {
-      if ((error as NodeJS.ErrnoException).code !== "ENOENT") throw error;
+      if (
+        (error as NodeJS.ErrnoException).code !== "ENOENT" &&
+        !(error instanceof SyntaxError)
+      )
+        throw error;
     }
     const bundled = await hasBundle(bundle);
-    return { local: local && bundled, network, wasm, bundled };
+    if (local && bundled && manifest)
+      local = await bundleUnchanged(bundle, manifest, requestPath);
+    return { local: local && bundled, network, wasm, bundled, imageIds };
   };
-  if (!change) return read();
+  if (!change) {
+    const current = await read();
+    if (!current.local || manifest) return current;
+    // Adopt the already-authorized 1.1.72 copy once to detect subsequent edits.
+    return withProjectWritebackLock(project, async () => {
+      const fresh = await read();
+      if (fresh.local && !manifest)
+        await writeJsonAtomic(file, {
+          ...fresh,
+          revision,
+          bundleManifest: await bundleManifest(bundle),
+        });
+      return fresh;
+    });
+  }
   if (
-    !["local", "network", "wasm"].includes(change.permission) ||
-    typeof change.enabled !== "boolean"
+    change.permission === "images"
+      ? !Array.isArray(change.imageIds) ||
+        change.imageIds.some(
+          (id) =>
+            typeof id !== "string" ||
+            !id ||
+            id.includes("/") ||
+            id.length > 256,
+        )
+      : !["local", "network", "wasm"].includes(change.permission) ||
+        typeof change.enabled !== "boolean"
   )
     throw new Error("无效的 HTML 授权");
+  if (change.permission === "images") {
+    const { readProjectImageRecords } = await import("../projectFs");
+    const records = await readProjectImageRecords(project);
+    if (change.imageIds.some((id) => !Object.hasOwn(records, id)))
+      throw new Error("请选择当前项目中的图片");
+  }
   return withProjectWritebackLock(project, async () => {
     const access = await read();
-    if (change.permission === "local" && change.enabled && !access.bundled) {
+    if (
+      change.permission === "local" &&
+      change.enabled &&
+      (source || !access.bundled)
+    ) {
       if (!source || !path.isAbsolute(source))
         throw new Error("请选择 HTML 配套文件夹");
-      await snapshotFolder(source, bundle);
+      await snapshotFolder(source, bundle, entrySubdirectory);
       access.bundled = true;
     }
-    access[change.permission] = change.enabled;
+    if (change.permission === "local" && change.enabled && access.bundled)
+      manifest = await bundleManifest(bundle);
+    if (change.permission === "images") {
+      access.imageIds = [...new Set(change.imageIds)];
+    } else access[change.permission] = change.enabled;
     await writeJsonAtomic(file, {
       revision,
+      bundleManifest: manifest,
+      imageIds: access.imageIds,
       local: access.local,
       network: access.network,
       wasm: access.wasm,
@@ -170,7 +356,13 @@ export async function readPresentationResource(
   pathname: string,
 ) {
   if (!isPresentationAsset(asset)) throw new Error("无效的 HTML 素材");
-  const parts = decodeURIComponent(pathname).slice(1).split("/");
+  let decoded: string;
+  try {
+    decoded = decodeURIComponent(pathname);
+  } catch {
+    throw new Error("无效的配套文件路径");
+  }
+  const parts = decoded.slice(1).split("/");
   const mime = resourceMime(parts.at(-1) ?? "");
   if (!mime || parts.some((p) => !p || p.startsWith(".") || /[\\\0]/.test(p)))
     throw new Error("无效的配套文件路径");
@@ -201,4 +393,22 @@ export async function readPresentationResource(
       },
     },
   );
+}
+
+export async function presentationContentSignature(
+  project: string,
+  asset: string,
+) {
+  const entry = await resolvePresentationAsset(project, asset),
+    st = await fs.stat(entry, { bigint: true });
+  const folder = path.join(path.dirname(entry), "." + asset + ".files");
+  const files = (await hasBundle(folder)) ? await bundleManifest(folder) : {};
+  return createHash("sha256")
+    .update(String(st.ctimeNs))
+    .update(
+      JSON.stringify(
+        Object.entries(files).sort(([a], [b]) => a.localeCompare(b)),
+      ),
+    )
+    .digest("hex");
 }

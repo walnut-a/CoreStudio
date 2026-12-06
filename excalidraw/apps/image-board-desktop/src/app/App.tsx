@@ -182,6 +182,19 @@ import { useProjectRoomFlushWiring } from "./useProjectRoomFlushWiring";
 import { useAppUpdate } from "./useAppUpdate";
 import { GenerateImageDialog } from "./components/GenerateImageDialog";
 import { AppBridgeUnavailable } from "./components/AppBridgeUnavailable";
+import { runProjectImageAssetInsertAction } from "./projectImageImportController";
+import {
+  PresentationDeck,
+  PresentationDeckTrigger,
+  deckSlides,
+  type SelectedComparePair,
+} from "./components/PresentationDeck";
+import {
+  CanvasFileHudOverlay,
+  extractCanvasFileOverlayItems,
+  type CanvasFileOverlayItem,
+  type CanvasViewportSnapshot,
+} from "./components/CanvasFileHudOverlay";
 import { ImageAssetSidebar } from "./components/ImageAssetSidebar";
 import { InspectorSidebar } from "./components/InspectorSidebar";
 import { AppErrorBanners } from "./components/AppErrorBanners";
@@ -519,8 +532,27 @@ const App = ({
       }),
     [desktopBridge.writeProjectClipboard, readProjectImageAssets],
   );
+  const openPresentationDeckRef = useRef<(() => void) | null>(null);
+  const openQuickLookByIdRef = useRef<((id: string) => void) | null>(null);
+  const selectedComparePairKeyRef = useRef("");
+  const [selectedComparePair, setSelectedComparePair] =
+    useState<SelectedComparePair | null>(null);
+  const canvasHudSigRef = useRef("");
+  const [canvasHudState, setCanvasHudState] = useState<{
+    items: CanvasFileOverlayItem[];
+    viewport: CanvasViewportSnapshot | null;
+    selectedIds: string[];
+  }>({ items: [], viewport: null, selectedIds: [] });
   const [currentProject, setCurrentProject] =
     useState<DesktopProjectBundle | null>(null);
+  const presentationImageOptions = useMemo(
+    () =>
+      Object.values(currentProject?.imageRecords ?? {}).map((record) => ({
+        id: record.fileId,
+        name: record.displayName ?? record.sourceFileName ?? record.fileId,
+      })),
+    [currentProject?.imageRecords],
+  );
   const [initialData, setInitialData] =
     useState<ExcalidrawInitialDataState | null>(null);
   const [agentBoardSelectionReference, setAgentBoardSelectionReference] =
@@ -2310,6 +2342,74 @@ const App = ({
     ) => {
       setIsImageCropping(Boolean(appState.croppingElementId));
       reportDesktopProjectTheme(appState);
+      if (isDesktopProjectRenderer) {
+        const activeEmbed = appState.activeEmbeddable?.element;
+        if (
+          activeEmbed &&
+          (presentationAssetFromLink(activeEmbed.link) ||
+            documentAssetFromLink(activeEmbed.link) ||
+            activeEmbed.link === noteLink)
+        ) {
+          excalidrawAPIRef.current?.updateScene({
+            appState: { activeEmbeddable: null },
+            captureUpdate: CaptureUpdateAction.NEVER,
+          });
+        }
+        const selectedIds = Object.keys(appState.selectedElementIds ?? {}).filter(
+          (id) => appState.selectedElementIds[id],
+        );
+        let nextPair: SelectedComparePair | null = null;
+        if (selectedIds.length === 2) {
+          const picked = deckSlides(
+            elements.filter((el) => selectedIds.includes(el.id)),
+            (id) => id,
+          );
+          if (picked.length === 2) {
+            nextPair = {
+              ids: [picked[0].id, picked[1].id],
+              bothImages:
+                picked[0].kind === "image" && picked[1].kind === "image",
+            };
+          }
+        }
+        const nextKey = nextPair
+          ? `${nextPair.ids[0]}|${nextPair.ids[1]}|${nextPair.bothImages}`
+          : "";
+        if (nextKey !== selectedComparePairKeyRef.current) {
+          selectedComparePairKeyRef.current = nextKey;
+          setSelectedComparePair(nextPair);
+        }
+        const items = extractCanvasFileOverlayItems(elements);
+        const viewport: CanvasViewportSnapshot = {
+          scrollX: appState.scrollX,
+          scrollY: appState.scrollY,
+          zoom: appState.zoom.value,
+          offsetLeft: appState.offsetLeft,
+          offsetTop: appState.offsetTop,
+          width: appState.width,
+          height: appState.height,
+        };
+        const hudSig = [
+          Math.round(viewport.scrollX * 10),
+          Math.round(viewport.scrollY * 10),
+          Math.round(viewport.zoom * 1000),
+          Math.round(viewport.offsetLeft),
+          Math.round(viewport.offsetTop),
+          Math.round(viewport.width),
+          Math.round(viewport.height),
+          selectedIds.join(","),
+          items
+            .map(
+              (i) =>
+                `${i.id}:${i.kind}:${i.name}:${Math.round(i.x)}:${Math.round(i.y)}:${Math.round(i.width)}:${Math.round(i.height)}`,
+            )
+            .join("|"),
+        ].join("#");
+        if (hudSig !== canvasHudSigRef.current) {
+          canvasHudSigRef.current = hudSig;
+          setCanvasHudState({ items, viewport, selectedIds });
+        }
+      }
       const getNavigationSnapshot = () => ({
         appState,
         elements,
@@ -3391,14 +3491,19 @@ const App = ({
               const projectPath = currentProject.projectPath;
               routeProjectFileDrop(
                 event,
-                async (cards, point) => {
+                async (cards, point, directories) => {
                   await dropHtmlPresentations(
                     cards,
                     point,
                     api,
                     projectPath,
                     (project, file) =>
-                      isHtmlFile(file.name)
+                      directories.has(file)
+                        ? desktopBridge.importPresentationDirectory!(
+                            project,
+                            file,
+                          )
+                        : isHtmlFile(file.name)
                         ? save(project, file)
                         : desktopBridge.importDocument!(project, file),
                     () =>
@@ -3465,6 +3570,51 @@ const App = ({
                 }
                 renderEmbeddable={(element) => {
                   const doc = documentAssetFromLink(element.link);
+                  const insertCardSnapshot = async (
+                    sourceName: unknown,
+                    bitmap: import("../shared/htmlPresentation").PresentationBitmap,
+                  ) => {
+                    const active = currentProjectRef.current;
+                    if (
+                      !active ||
+                      active.projectPath !== currentProject.projectPath
+                    )
+                      throw new Error(copy.workbench.fileUnavailable);
+                    await runProjectImageAssetInsertAction({
+                      project: active,
+                      activeProject: active,
+                      persistImageAssets: desktopBridge.persistImageAssets,
+                      setActiveProject: (saved) => {
+                        const latest = currentProjectRef.current;
+                        if (latest?.projectPath === saved.projectPath)
+                          updateCurrentProject({
+                            ...latest,
+                            imageRecords: {
+                              ...latest.imageRecords,
+                              ...saved.imageRecords,
+                            },
+                          });
+                      },
+                      insertAssetsIntoScene:
+                        generatedImageSceneInsertRendererActions.insertAssets,
+                      insertionOptions: {
+                        expectedProjectPath: active.projectPath,
+                        anchorBounds: element,
+                      },
+                      files: [
+                        {
+                          fileId: crypto.randomUUID(),
+                          mimeType: "image/png",
+                          dataBase64: bitmap.dataUrl.split(",")[1],
+                          width: bitmap.width,
+                          height: bitmap.height,
+                          createdAt: new Date().toISOString(),
+                          sourceType: "imported",
+                          sourceFileName: String(sourceName ?? "Frame") + ".png",
+                        },
+                      ],
+                    });
+                  };
                   if (doc || element.link === noteLink) {
                     const inline = doc
                       ? undefined
@@ -3472,15 +3622,15 @@ const App = ({
                     const metadata = doc
                       ? presentations.files.find((file) => file.asset === doc)
                       : undefined;
+                    const cardName =
+                      doc?.split("/").pop() ?? markdownTitle(inline ?? "");
                     return (
                       <ProjectFileCard
                         key={currentProject.projectPath + element.id}
                         id={element.id}
                         project={currentProject.projectPath}
                         asset={doc ?? undefined}
-                        name={
-                          doc?.split("/").pop() ?? markdownTitle(inline ?? "")
-                        }
+                        name={cardName}
                         size={
                           metadata?.size ??
                           (typeof element.customData?.size === "number"
@@ -3489,7 +3639,48 @@ const App = ({
                         }
                         inline={inline}
                         editable={isDesktopProjectRenderer}
+                        externalHud={isDesktopProjectRenderer}
                         bridge={desktopBridge}
+                        onSnapshot={(bitmap) =>
+                          insertCardSnapshot(cardName, bitmap)
+                        }
+                        onVideoAspect={(videoWidth, videoHeight) => {
+                          if (element.customData?.videoAspectFitted) return;
+                          const api = excalidrawAPIRef.current;
+                          if (!api) return;
+                          const ratio = videoWidth / videoHeight;
+                          const nextWidth =
+                            ratio >= 1
+                              ? 640
+                              : Math.max(
+                                  240,
+                                  Math.min(560, Math.round(560 * ratio)),
+                                );
+                          const nextHeight =
+                            ratio >= 1
+                              ? Math.max(
+                                  240,
+                                  Math.min(640, Math.round(640 / ratio)),
+                                )
+                              : 560;
+                          api.updateScene({
+                            elements: api
+                              .getSceneElementsIncludingDeleted()
+                              .map((el) =>
+                                el.id === element.id && !el.isDeleted
+                                  ? newElementWith(el, {
+                                      width: nextWidth,
+                                      height: nextHeight,
+                                      customData: {
+                                        ...el.customData,
+                                        videoAspectFitted: true,
+                                      },
+                                    })
+                                  : el,
+                              ),
+                            captureUpdate: CaptureUpdateAction.NEVER,
+                          });
+                        }}
                         onSaveInline={(before, source) => {
                           const api = excalidrawAPIRef.current;
                           const elements =
@@ -3527,7 +3718,41 @@ const App = ({
                   const name = element.customData?.presentationName;
                   return (
                     <HtmlPresentationCard
+                      images={presentationImageOptions}
+                      onInspect={() => {
+                        excalidrawAPIRef.current?.updateScene({
+                          appState: {
+                            selectedElementIds: { [element.id]: true },
+                          },
+                          captureUpdate: CaptureUpdateAction.NEVER,
+                        });
+                        setInspectorDockOpen(true);
+                      }}
+                      onSnapshot={(bitmap) =>
+                        insertCardSnapshot(name ?? "HTML", bitmap)
+                      }
+                      viewport={element.customData?.presentationViewport}
+                      onViewport={(mode) => {
+                        const api = excalidrawAPIRef.current;
+                        if (!api) return;
+                        api.updateScene({
+                          elements: api
+                            .getSceneElementsIncludingDeleted()
+                            .map((el) =>
+                              el.id === element.id && !el.isDeleted
+                                ? newElementWith(el, {
+                                    customData: {
+                                      ...el.customData,
+                                      presentationViewport: mode,
+                                    },
+                                  })
+                                : el,
+                            ),
+                          captureUpdate: CaptureUpdateAction.IMMEDIATELY,
+                        });
+                      }}
                       elementId={element.id}
+                      externalHud={isDesktopProjectRenderer}
                       key={currentProject.projectPath + asset}
                       projectPath={currentProject.projectPath}
                       asset={asset}
@@ -3550,7 +3775,29 @@ const App = ({
                 onInitialize={initializeCanvas}
                 onExcalidrawAPI={attachCanvasApi}
                 onPointerUpdate={trackCanvasPointer}
-                onScrollChange={viewportChangeRendererActions.changeViewport}
+                onScrollChange={(scrollX, scrollY, zoom) => {
+                  viewportChangeRendererActions.changeViewport(
+                    scrollX,
+                    scrollY,
+                    zoom,
+                  );
+                  if (!isDesktopProjectRenderer) return;
+                  const api = excalidrawAPIRef.current;
+                  if (!api) return;
+                  const appState = api.getAppState();
+                  const viewport: CanvasViewportSnapshot = {
+                    scrollX,
+                    scrollY,
+                    zoom: zoom.value,
+                    offsetLeft: appState.offsetLeft,
+                    offsetTop: appState.offsetTop,
+                    width: appState.width,
+                    height: appState.height,
+                  };
+                  setCanvasHudState((prev) =>
+                    prev.items.length ? { ...prev, viewport } : prev,
+                  );
+                }}
                 onCopy={projectClipboardRendererActions.copyElements}
                 onCopyAsPng={
                   projectClipboardRendererActions.prepareImageExportFiles
@@ -3702,7 +3949,56 @@ const App = ({
                 onClearSelection={clearAgentBoardSelection}
               />
             ) : null}
+            {isDesktopProjectRenderer ? (
+              <>
+                <CanvasFileHudOverlay
+                  items={canvasHudState.items}
+                  viewport={canvasHudState.viewport}
+                  selectedIds={canvasHudState.selectedIds}
+                  disabled={browsing}
+                  onQuickLook={(id) => openQuickLookByIdRef.current?.(id)}
+                />
+                <PresentationDeck
+                  key={currentProject.projectPath}
+                  project={currentProject.projectPath}
+                  bridge={desktopBridge}
+                  disabled={browsing}
+                  selectedComparePair={selectedComparePair}
+                  hideTrigger
+                  registerOpen={(fn) => {
+                    openPresentationDeckRef.current = fn;
+                  }}
+                  registerQuickLook={(fn) => {
+                    openQuickLookByIdRef.current = fn;
+                  }}
+                  getSelectedIds={() => {
+                    const selected =
+                      excalidrawAPIRef.current?.getAppState()
+                        .selectedElementIds ?? {};
+                    return Object.keys(selected).filter((id) => selected[id]);
+                  }}
+                  getSlides={() =>
+                    deckSlides(
+                      excalidrawAPIRef.current?.getSceneElements() ?? [],
+                      (id) =>
+                        currentProject.imageRecords[id]?.displayName ??
+                        currentProject.imageRecords[id]?.sourceFileName ??
+                        id,
+                    )
+                  }
+                  original={readImageOriginal}
+                />
+              </>
+            ) : null}
             <ImageAssetSidebar
+              presentationBridge={desktopBridge}
+              deck={
+                isDesktopProjectRenderer && (
+                  <PresentationDeckTrigger
+                    onClick={() => openPresentationDeckRef.current?.()}
+                  />
+                )
+              }
               hideToggle={isDesktopProjectRenderer}
               contentDrawer={
                 isDesktopProjectRenderer

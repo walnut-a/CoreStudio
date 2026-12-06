@@ -139,6 +139,7 @@ const createAgentWritebackHarness = async () => {
       const room = await projectRoomService.openProject(project.projectPath);
       return executeProjectRoomAgentWriterCommand({
         room,
+        settingsDirectory: path.join(root, "settings"),
         actorId: `codex:${threadId}`,
         displayLabel,
         prepare,

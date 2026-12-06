@@ -36,16 +36,64 @@ export interface PresentationAccess {
   network: boolean;
   wasm: boolean;
   bundled: boolean;
+  imageIds?: string[];
 }
-export interface PresentationChange {
-  permission: PresentationPermission;
-  enabled: boolean;
-}
+export type PresentationChange =
+  | { permission: PresentationPermission; enabled: boolean }
+  | { permission: "images"; imageIds: string[] };
 export type PresentationEvent =
+  | { type: "escape"; url: string }
+  | { type: "navigate"; url: string; delta: -1 | 1 }
+  | { type: "viewport"; url: string; mode: "desktop" | "slides" | "phone" }
+  | { type: "cover"; asset: string }
+  | { type: "changed"; asset: string }
   | { type: "access"; asset: string; access: PresentationAccess }
   | {
       type: "resource";
       url: string;
-      reason: PresentationPermission | "policy" | "missing" | "load";
+      reason:
+        | PresentationPermission
+        | "policy"
+        | "missing"
+        | "load"
+        | "script"
+        | "image";
       resource: string;
     };
+
+export type PresentationSurfaceAction =
+  | { type: "start"; asset: string }
+  | {
+      type: "layout";
+      x: number;
+      y: number;
+      width: number;
+      height: number;
+      zoom: number;
+      interactive: boolean;
+      clip?: { x: number; y: number; width: number; height: number };
+    }
+  | { type: "preview" | "cover" | "capture" | "popout" | "stop" };
+export interface PresentationBitmap {
+  dataUrl: string;
+  width: number;
+  height: number;
+}
+
+export function suggestedPresentationViewport(meta: string) {
+  const read = (key: string) =>
+    Number(
+      meta
+        .split(/[,;]/)
+        .map((s) => s.trim().split(/\s*=\s*/))
+        .find(([name]) => name.toLowerCase() === key)?.[1],
+    );
+  const ratio = read("width") / read("height");
+  if (!Number.isFinite(ratio) || ratio <= 0) return;
+  const presets = [
+    ["desktop", 1440 / 900],
+    ["slides", 16 / 9],
+    ["phone", 390 / 844],
+  ] as const;
+  return presets.find(([, value]) => Math.abs(ratio / value - 1) < 0.045)?.[0];
+}

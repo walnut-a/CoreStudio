@@ -10,9 +10,17 @@ import { createPortal } from "react-dom";
 import DOMPurify from "dompurify";
 import { Marked } from "marked";
 import type { DesktopBridgeApi } from "../../shared/desktopBridgeTypes";
-import { isMarkdownName } from "../../shared/projectDocumentAsset";
+import type { PresentationBitmap } from "../../shared/htmlPresentation";
+import {
+  previewKindForFile,
+  type CanvasFilePreviewKind,
+} from "../../shared/projectDocumentAsset";
 import { copy, formatFileSize } from "../copy";
 import { PresentationInspectorHost } from "./HtmlPresentationCard";
+import {
+  registerCanvasCardController,
+  unregisterCanvasCardController,
+} from "./canvasFileCardRegistry";
 import type { ReadPaletteOriginal } from "./ImagePalette";
 import "./ProjectFileCard.css";
 
@@ -24,7 +32,7 @@ const markdownParser = new Marked({
     image: ({ text }) => escapeText(text),
   },
 });
-function renderMarkdown(source: string) {
+export function renderMarkdown(source: string) {
   return DOMPurify.sanitize(markdownParser.parse(source, { async: false }), {
     ALLOWED_TAGS: [
       "p",
@@ -124,6 +132,9 @@ export function ProjectFileCard({
   editable,
   onSaveInline,
   onSave,
+  onSnapshot,
+  onVideoAspect,
+  externalHud = false,
 }: {
   id: string;
   project: string;
@@ -135,26 +146,52 @@ export function ProjectFileCard({
   editable: boolean;
   onSaveInline: (before: string, source: string) => void;
   onSave: () => void;
+  onSnapshot?: (bitmap: PresentationBitmap) => Promise<void>;
+  onVideoAspect?: (videoWidth: number, videoHeight: number) => void;
+  externalHud?: boolean;
 }) {
   const inspector = useContext(PresentationInspectorHost);
   const root = useRef<HTMLElement>(null);
-  const markdown = inline !== undefined || isMarkdownName(name);
+  const videoRef = useRef<HTMLVideoElement>(null);
+  const kind: CanvasFilePreviewKind =
+    inline !== undefined ? "markdown" : previewKindForFile(name);
+  const markdown = kind === "markdown";
+  const isMedia = kind === "video" || kind === "audio" || kind === "pdf";
+  const isText = kind === "text";
   const [source, setSource] = useState<string | null>(inline ?? null),
+    [mediaUrl, setMediaUrl] = useState(""),
+    [interacting, setInteracting] = useState(false),
+    [snapshotState, setSnapshotState] = useState<"idle" | "capturing" | "saved">(
+      "idle",
+    ),
     [draft, setDraft] = useState<string | null>(null),
     [error, setError] = useState(""),
     [saving, setSaving] = useState(false);
+  const snapshotTimerRef = useRef<number | null>(null);
   const initial = useRef("");
+  useEffect(
+    () => () => {
+      if (snapshotTimerRef.current !== null) {
+        window.clearTimeout(snapshotTimerRef.current);
+      }
+    },
+    [],
+  );
   const refresh = useCallback(
     async () =>
       inline !== undefined
         ? inline
-        : await bridge.accessDocument!(project, asset!, "read"),
-    [inline, bridge, asset, project],
+        : await bridge.accessDocument!(
+            project,
+            asset!,
+            markdown ? "read" : "read-text",
+          ),
+    [inline, bridge, asset, project, markdown],
   );
   const editing = draft !== null;
   const readable = inline !== undefined || Boolean(bridge.accessDocument);
   useEffect(() => {
-    if (!markdown || !readable || editing) return;
+    if ((!markdown && !isText) || !readable || editing) return;
     let active = true,
       version = 0;
     const update = (event?: Event) => {
@@ -177,14 +214,110 @@ export function ProjectFileCard({
     };
     const win = root.current?.ownerDocument.defaultView;
     update();
-    win?.addEventListener("focus", update);
-    win?.addEventListener("corestudio-markdown-saved", update);
+    if (markdown) {
+      win?.addEventListener("focus", update);
+      win?.addEventListener("corestudio-markdown-saved", update);
+    }
     return () => {
       active = false;
-      win?.removeEventListener("focus", update);
-      win?.removeEventListener("corestudio-markdown-saved", update);
+      if (markdown) {
+        win?.removeEventListener("focus", update);
+        win?.removeEventListener("corestudio-markdown-saved", update);
+      }
     };
-  }, [markdown, readable, refresh, editing, asset]);
+  }, [markdown, isText, readable, refresh, editing, asset]);
+
+  useEffect(() => {
+    if (!isMedia || !asset || !bridge.accessDocument) return;
+    let active = true;
+    setMediaUrl("");
+    void bridge
+      .accessDocument(project, asset, "url")
+      .then((url) => {
+        if (active) {
+          setMediaUrl(url);
+          setError("");
+        }
+      })
+      .catch((err) => {
+        if (active) setError(String(err));
+      });
+    return () => {
+      active = false;
+    };
+  }, [isMedia, asset, bridge, project]);
+
+  useEffect(() => {
+    if (!interacting) return;
+    const node = root.current;
+    if (!node) return;
+    const outside = (event: PointerEvent) => {
+      const path = event.composedPath();
+      const inHudBar = path.some(
+        (target) =>
+          target instanceof HTMLElement &&
+          target.classList.contains("canvas-file-hud__bar"),
+      );
+      if (
+        !inHudBar &&
+        !path.includes(node) &&
+        !(inspector && path.includes(inspector.node))
+      ) {
+        setInteracting(false);
+      }
+    };
+    const keydown = (event: KeyboardEvent) => {
+      if (event.key === "Escape") {
+        setInteracting(false);
+      }
+    };
+    node.ownerDocument.addEventListener("pointerdown", outside, true);
+    node.ownerDocument.addEventListener("keydown", keydown, true);
+    return () => {
+      node.ownerDocument.removeEventListener("pointerdown", outside, true);
+      node.ownerDocument.removeEventListener("keydown", keydown, true);
+    };
+  }, [interacting, inspector]);
+
+  const captureVideoFrame = useCallback(
+    async (button?: HTMLButtonElement | null) => {
+      button?.blur();
+      const video = videoRef.current;
+      if (!video || !onSnapshot || snapshotState === "capturing") return;
+      const width = video.videoWidth;
+      const height = video.videoHeight;
+      if (!width || !height) {
+        setError(copy.workbench.fileUnavailable);
+        return;
+      }
+      if (snapshotTimerRef.current !== null) {
+        window.clearTimeout(snapshotTimerRef.current);
+        snapshotTimerRef.current = null;
+      }
+      setSnapshotState("capturing");
+      try {
+        const canvas = video.ownerDocument.createElement("canvas");
+        canvas.width = width;
+        canvas.height = height;
+        const ctx = canvas.getContext("2d");
+        if (!ctx) throw new Error(copy.workbench.fileUnavailable);
+        ctx.drawImage(video, 0, 0, width, height);
+        const dataUrl = canvas.toDataURL("image/png");
+        await onSnapshot({ dataUrl, width, height });
+        setError("");
+        setSnapshotState("saved");
+        snapshotTimerRef.current = window.setTimeout(() => {
+          snapshotTimerRef.current = null;
+          setSnapshotState("idle");
+        }, 1800);
+      } catch (e) {
+        setSnapshotState("idle");
+        setError(String(e));
+      }
+    },
+    [onSnapshot, snapshotState],
+  );
+
   const html = useMemo(
     () => (markdown && source !== null ? renderMarkdown(source) : ""),
     [markdown, source],
@@ -226,18 +359,104 @@ export function ProjectFileCard({
       setError(String(e));
     }
   };
+  const activateMedia = () => {
+    if (kind === "video") {
+      setInteracting(true);
+      const video = videoRef.current;
+      if (video && video.paused) void video.play().catch(() => {});
+      return;
+    }
+    if (kind === "pdf") {
+      setInteracting(true);
+      return;
+    }
+    if (markdown) edit();
+    else void act("open");
+  };
+  const activateMediaRef = useRef<() => void>(() => {});
+  activateMediaRef.current = activateMedia;
+  const captureVideoRef = useRef<() => void>(() => {});
+  captureVideoRef.current = () => {
+    void captureVideoFrame();
+  };
+
+  useEffect(() => {
+    const controller = {
+      id,
+      kind,
+      name,
+      running: kind === "video" || kind === "pdf" || kind === "audio",
+      interacting: interacting || editing,
+      fullscreen: false,
+      snapshotState,
+      enterInteractive: () => activateMediaRef.current(),
+      exitInteractive: () => {
+        setInteracting(false);
+        if (videoRef.current && !videoRef.current.paused) {
+          videoRef.current.pause();
+        }
+      },
+      capture:
+        kind === "video" && onSnapshot && mediaUrl
+          ? () => captureVideoRef.current()
+          : undefined,
+    };
+    registerCanvasCardController(id, controller);
+    return () => unregisterCanvasCardController(id, controller);
+  }, [id, kind, name, interacting, editing, snapshotState, onSnapshot, mediaUrl]);
+
   useEffect(() => {
     const card = root.current;
-    const activate = () => {
-      if (markdown) edit();
-      else void act("open");
-    };
+    const activate = () => activateMediaRef.current();
     card?.addEventListener("corestudio-file-activate", activate);
     return () =>
       card?.removeEventListener("corestudio-file-activate", activate);
-  });
+  }, []);
   const controls = (
     <div className="file-inspector__actions">
+      {kind === "video" && (
+        <>
+          <button
+            type="button"
+            className="file-inspector__action--primary"
+            onClick={() => {
+              setInteracting(true);
+              const video = videoRef.current;
+              if (!video) return;
+              if (video.paused) void video.play().catch(() => {});
+              else video.pause();
+            }}
+          >
+            {copy.htmlPresentation.run}
+          </button>
+          {onSnapshot && (
+            <button
+              type="button"
+              className="html-presentation__snapshot-btn"
+              data-snapshot-state={snapshotState}
+              disabled={snapshotState === "capturing"}
+              onClick={(e) => void captureVideoFrame(e.currentTarget)}
+            >
+              {snapshotState === "capturing"
+                ? copy.htmlPresentation.snapshotting
+                : snapshotState === "saved"
+                ? `✓ ${copy.htmlPresentation.snapshotted}`
+                : copy.htmlPresentation.snapshot}
+            </button>
+          )}
+        </>
+      )}
+      {kind === "pdf" && (
+        <button
+          type="button"
+          className="file-inspector__action--primary"
+          onClick={() => setInteracting((v) => !v)}
+        >
+          {interacting
+            ? copy.htmlPresentation.stop
+            : copy.htmlPresentation.run}
+        </button>
+      )}
       {markdown && editable && (
         <button
           type="button"
@@ -248,7 +467,7 @@ export function ProjectFileCard({
           {copy.workbench.editMarkdown}
         </button>
       )}
-      {markdown && (
+      {(markdown || isText) && (
         <button
           type="button"
           disabled={source === null}
@@ -266,7 +485,11 @@ export function ProjectFileCard({
         <>
           <button
             type="button"
-            className={!markdown ? "file-inspector__action--primary" : undefined}
+            className={
+              kind === "attachment" || kind === "audio" || isText
+                ? "file-inspector__action--primary"
+                : undefined
+            }
             onClick={() => void act("open")}
           >
             {copy.workbench.openFile}
@@ -287,9 +510,11 @@ export function ProjectFileCard({
     <article
       data-file-card-id={id}
       className="project-file-card"
-      data-kind={markdown ? "markdown" : "attachment"}
+      data-kind={kind}
+      data-interacting={interacting}
+      data-external-hud={externalHud}
       ref={root}
-      onDoubleClick={markdown ? edit : () => void act("open")}
+      onDoubleClick={activateMedia}
     >
       {markdown ? (
         <>
@@ -339,6 +564,138 @@ export function ProjectFileCard({
               dangerouslySetInnerHTML={{ __html: html }}
             />
           )}
+        </>
+      ) : kind === "video" ? (
+        <div className="project-file-card__video-wrap">
+          {mediaUrl ? (
+            <video
+              ref={videoRef}
+              src={mediaUrl}
+              crossOrigin="anonymous"
+              preload="metadata"
+              playsInline
+              controls={interacting}
+              onLoadedMetadata={(e) => {
+                const { videoWidth, videoHeight } = e.currentTarget;
+                if (videoWidth > 0 && videoHeight > 0) {
+                  onVideoAspect?.(videoWidth, videoHeight);
+                }
+              }}
+            />
+          ) : (
+            <div className="project-file-card__media-loading">{name}</div>
+          )}
+          {!externalHud && (
+            <div className="project-file-card__media-hud">
+              <span className="project-file-card__media-pill" title={name}>
+                <span className="project-file-card__media-badge">
+                  {badgeText}
+                </span>
+                <strong>{name}</strong>
+              </span>
+              <div className="project-file-card__media-actions">
+                {onSnapshot && mediaUrl && (
+                  <button
+                    type="button"
+                    data-snapshot-state={snapshotState}
+                    disabled={snapshotState === "capturing"}
+                    onClick={(e) => {
+                      e.stopPropagation();
+                      void captureVideoFrame(e.currentTarget);
+                    }}
+                  >
+                    {snapshotState === "capturing"
+                      ? copy.htmlPresentation.snapshotting
+                      : snapshotState === "saved"
+                      ? `✓ ${copy.htmlPresentation.snapshotted}`
+                      : copy.htmlPresentation.snapshot}
+                  </button>
+                )}
+                <button
+                  type="button"
+                  onClick={(e) => {
+                    e.stopPropagation();
+                    setInteracting((v) => !v);
+                  }}
+                >
+                  {interacting
+                    ? copy.htmlPresentation.stop
+                    : copy.htmlPresentation.run}
+                </button>
+              </div>
+            </div>
+          )}
+        </div>
+      ) : kind === "pdf" ? (
+        <div className="project-file-card__pdf-wrap">
+          {!externalHud && (
+            <div className="project-file-card__pdf-bar">
+              <span className="project-file-card__media-badge">{badgeText}</span>
+              <strong title={name}>{name}</strong>
+              <button
+                type="button"
+                onClick={(e) => {
+                  e.stopPropagation();
+                  setInteracting((v) => !v);
+                }}
+              >
+                {interacting
+                  ? copy.htmlPresentation.stop
+                  : copy.htmlPresentation.run}
+              </button>
+            </div>
+          )}
+          {mediaUrl ? (
+            <iframe
+              title={name}
+              src={`${mediaUrl}#toolbar=0&view=FitH`}
+              className="project-file-card__pdf-frame"
+            />
+          ) : (
+            <div className="project-file-card__media-loading">{name}</div>
+          )}
+        </div>
+      ) : kind === "audio" ? (
+        <div className="project-file-card__audio-wrap">
+          <div className="project-file-card__audio-head">
+            <span
+              className="project-file-card__attachment-badge"
+              aria-hidden="true"
+            >
+              {badgeText}
+            </span>
+            <div className="project-file-card__attachment-meta">
+              <strong
+                className="project-file-card__attachment-name"
+                title={name}
+              >
+                {name}
+              </strong>
+              {size !== undefined && (
+                <small className="project-file-card__attachment-size">
+                  {formatFileSize(size)}
+                </small>
+              )}
+            </div>
+          </div>
+          {mediaUrl && (
+            <audio
+              className="project-file-card__audio-player"
+              src={mediaUrl}
+              preload="metadata"
+              controls
+            />
+          )}
+        </div>
+      ) : isText ? (
+        <>
+          <header>
+            <span>{badgeText}</span>
+            <strong title={name}>{name}</strong>
+          </header>
+          <pre className="project-file-card__text-preview">
+            {source ?? ""}
+          </pre>
         </>
       ) : (
         <div className="project-file-card__attachment-body">

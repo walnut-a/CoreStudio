@@ -265,6 +265,21 @@
   background: color-mix(in srgb, #189578 11%, var(--island-bg-color));
   border-color: color-mix(in srgb, #189578 24%, transparent);
 }
+.image-asset-sidebar__file[data-kind="video"] {
+  color: color-mix(in srgb, #e06c38 82%, var(--text-primary-color));
+  background: color-mix(in srgb, #e06c38 11%, var(--island-bg-color));
+  border-color: color-mix(in srgb, #e06c38 24%, transparent);
+}
+.image-asset-sidebar__file[data-kind="pdf"] {
+  color: color-mix(in srgb, #d44747 82%, var(--text-primary-color));
+  background: color-mix(in srgb, #d44747 11%, var(--island-bg-color));
+  border-color: color-mix(in srgb, #d44747 24%, transparent);
+}
+.image-asset-sidebar__file[data-kind="audio"] {
+  color: color-mix(in srgb, #8c5ce6 82%, var(--text-primary-color));
+  background: color-mix(in srgb, #8c5ce6 11%, var(--island-bg-color));
+  border-color: color-mix(in srgb, #8c5ce6 24%, transparent);
+}
 .image-asset-sidebar__empty {
   margin: 0;
   padding: var(--ui-space-2xl) var(--ui-space-sm);

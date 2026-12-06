@@ -1399,3 +1399,19 @@ sha256: c9f4565fee75fb87de2c5672ff6efb7c5fa22585b4ffaf59ac2f145f3e4fc673
 - 在源码开发版用 24 个 HTML 样本验证本地文件和联网权限的四种组合。另对原 WebAssembly 样本验证了单独授权、停止后重跑及撤销。
 - 正式包与 QA 模式启动冒烟通过。App 和 DMG 的签名、公证票据及 Gatekeeper 校验通过。
 - [公开 DMG](https://github.com/walnut-a/CoreStudio/releases/download/v1.1.72/CoreStudio-1.1.72-arm64.dmg) 已重新下载并逐字节比对，共 137069590 字节，SHA-256 为 `422b420eef13ce4ba17c01ead0ea2524e9bdac9cd14e11f0673712e1b636ee47`。
+
+## 1.1.73 发布说明
+
+- 在画布上直接播放视频和音频、翻阅 PDF、阅读 Markdown 和文本文件，还能把视频当前帧保存到画布。
+- 选中文件轻按空格即可速览。选中两个文件可并排对比，两张图片还支持拖动拉帘查看差异。
+- HTML 演示支持导入带配套资源的文件夹、全屏交互和画面定格。可通过 CLI 或 MCP 创建和更新 HTML 卡片。
+- 修复 Markdown 编辑时读不到最新内容的问题。改进媒体请求异常处理，HTML 写回失败时保留原有授权。
+
+适用于 Apple Silicon Mac，macOS 13 或更高版本。
+
+### 1.1.73 发布验收
+
+- [富媒体画布 PR #205](https://github.com/walnut-a/CoreStudio/pull/205) 已合入。签名构建及版本标签对应提交 `d1c74df84358475475b724a8aaf0c3452c202258`。
+- 桌面端 214 项测试、Agent 集成 12 项测试和官网 41 项测试通过。17 个接入文档及资源文件与 GitHub main 一致，中英文官网内容核验通过。
+- 正式模式及 QA 模式启动、临时 HOME 中的 Skill 迁移、CLI 和本地 MCP 冒烟通过。Apple 公证 `c4cc50cb-87a3-4889-adad-8d9270e05eac` 已获批准，App 与 DMG 的签名、票据及 Gatekeeper 检查通过。
+- [公开 DMG](https://github.com/walnut-a/CoreStudio/releases/download/v1.1.73/CoreStudio-1.1.73-arm64.dmg) 已重新下载并与公证包逐字节比对，共 137111131 字节，SHA-256 为 `41f37f9d8fc6c3be7abaf4700e55524f84d1169cd7c839a847e9b40ba4a32778`。

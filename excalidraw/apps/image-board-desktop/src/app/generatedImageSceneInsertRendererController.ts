@@ -28,6 +28,7 @@ import {
 } from "./sceneGeometry";
 
 export interface GeneratedImageSceneInsertOptions {
+  anchorBounds?: SceneBounds;
   anchorPoint?: { x: number; y: number } | null;
   expectedProjectPath?: string;
   placementViewport?: GeneratedImagePlacementViewport | null;
@@ -104,11 +105,13 @@ export const runGeneratedImageSceneInsertRendererAction = async ({
       height: asset.height,
     })),
     anchorPoint,
+    anchorBounds: options.anchorBounds,
     viewportCenter: placementViewport.viewportCenter,
     viewportSize: placementViewport.viewportSize,
     zoomValue: placementViewport.zoomValue,
     previousBatchBounds: getGeneratedImagePreviousBatchBounds({
       anchorPoint,
+      anchorBounds: options.anchorBounds,
       previousBatchBounds: getPreviousBatchBounds(),
     }),
     occupiedBounds: getSceneOccupiedBounds(elements),

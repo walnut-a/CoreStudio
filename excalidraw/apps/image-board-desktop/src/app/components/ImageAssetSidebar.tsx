@@ -19,6 +19,9 @@ import {
 import type { ImageAssetThumbnailStore } from "../imageAssetThumbnailStore";
 import { copy } from "../copy";
 import { checkIcon, gridViewIcon } from "./CoreStudioIcons";
+import type { DesktopBridgeApi } from "../../shared/desktopBridgeTypes";
+import { previewKindForFile } from "../../shared/projectDocumentAsset";
+import { PresentationThumbnail } from "./NativePresentationPage";
 import { SideDock } from "./SideDock";
 
 import "./ImageAssetSidebar.css";
@@ -36,6 +39,8 @@ interface ImageAssetSidebarProps {
   onSelectPresentation?: (record: FileAssetListItem) => void;
   selectedFileId?: string | null;
   revealRequest?: { fileId: string; requestId: number } | null;
+  presentationBridge?: DesktopBridgeApi;
+  deck?: ReactNode;
   onBrowse?: () => void;
   onSelectRecord?: (fileId: string) => void;
   onVisibleFileIdsChange?: (fileIds: string[]) => void;
@@ -82,6 +87,8 @@ export const ImageAssetSidebar = ({
   records,
   selectedFileId,
   revealRequest,
+  presentationBridge,
+  deck,
   onBrowse,
   onSelectRecord,
   onSelectPresentation,
@@ -116,16 +123,13 @@ export const ImageAssetSidebar = ({
     scrollTop: 0,
     height: IMAGE_ASSET_ROW_HEIGHT * IMAGE_ASSET_DEFAULT_VISIBLE_ROWS,
   });
-  const filteredRecords = useMemo(
-    () => {
-      const items = filterProjectAssets(records, filter, searchQuery);
-      if (filter !== "image" || imageSource === "all") return items;
-      return items.filter(
-        (item) => item.kind === "image" && item.sourceType === imageSource,
-      );
-    },
-    [records, filter, searchQuery, imageSource],
-  );
+  const filteredRecords = useMemo(() => {
+    const items = filterProjectAssets(records, filter, searchQuery);
+    if (filter !== "image" || imageSource === "all") return items;
+    return items.filter(
+      (item) => item.kind === "image" && item.sourceType === imageSource,
+    );
+  }, [records, filter, searchQuery, imageSource]);
   const filters: readonly (readonly [AssetFilter, string])[] = contentDrawer
     ? [
         ["all", copy.agentUi.imageAssetFilterAll],
@@ -409,6 +413,7 @@ export const ImageAssetSidebar = ({
                   ) : null}
                 </div>
               ) : null}
+              {deck}
               {onBrowse ? (
                 <button
                   type="button"
@@ -525,10 +530,23 @@ export const ImageAssetSidebar = ({
                           : onSelectRecord?.(record.fileId)
                       }
                     >
-                      {!("fileId" in record) ? (
+                      {!("fileId" in record) &&
+                      record.kind === "html" &&
+                      presentationBridge &&
+                      thumbnailProjectPath ? (
+                        <PresentationThumbnail
+                          bridge={presentationBridge}
+                          project={thumbnailProjectPath}
+                          asset={record.asset}
+                        />
+                      ) : !("fileId" in record) ? (
                         <span
                           className="image-asset-sidebar__thumbnail image-asset-sidebar__file"
-                          data-kind={record.kind}
+                          data-kind={
+                            record.kind === "attachment"
+                              ? previewKindForFile(record.title)
+                              : record.kind
+                          }
                           aria-hidden="true"
                         >
                           {record.kind === "markdown"

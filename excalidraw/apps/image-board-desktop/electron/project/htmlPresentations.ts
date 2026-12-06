@@ -24,7 +24,9 @@ export async function projectAssetsDirectory(projectPath: string) {
   return directory;
 }
 
-async function readNames(projectPath: string): Promise<Record<string, string>> {
+export async function readPresentationNames(
+  projectPath: string,
+): Promise<Record<string, string>> {
   const file = path.join(projectPath, PROJECT_FILENAMES.presentationNames);
   try {
     const handle = await fs.open(
@@ -52,9 +54,12 @@ async function readNames(projectPath: string): Promise<Record<string, string>> {
   }
 }
 
+const readNames = readPresentationNames;
+
 export async function importHtmlPresentation(
   projectPath: string,
   sourcePath: string,
+  configure?: (asset: string) => Promise<void>,
 ) {
   if (
     !path.isAbsolute(sourcePath) ||
@@ -86,6 +91,26 @@ export async function importHtmlPresentation(
         throw error;
       }
     });
+    if (configure) {
+      try {
+        await configure(asset);
+      } catch (error) {
+        await withProjectWritebackLock(projectPath, async () => {
+          const names = await readNames(projectPath);
+          delete names[asset];
+          await writeJsonAtomic(
+            path.join(projectPath, PROJECT_FILENAMES.presentationNames),
+            names,
+          );
+          await fs.rm(path.join(directory, asset), { force: true });
+          await fs.rm(path.join(directory, "." + asset + ".files"), {
+            recursive: true,
+            force: true,
+          });
+        });
+        throw error;
+      }
+    }
     return asset;
   } finally {
     await fs.rm(staging, { force: true });
@@ -126,12 +151,23 @@ export function presentationPolicy(access: Omit<PresentationAccess, "bundled">) 
   const sources = [access.local && "'self'", access.network && "https:"].filter(Boolean).join(" ");
   const wasm = access.wasm ? " 'wasm-unsafe-eval'" : "";
   return [
-    `sandbox ${PRESENTATION_SANDBOX}`, "default-src 'none'",
+    `sandbox ${PRESENTATION_SANDBOX}`,
+    "default-src 'none'",
     `script-src 'unsafe-inline'${wasm} data: blob: ${sources}`,
     `style-src 'unsafe-inline' data: ${sources}`,
-    ...["img", "font", "media", "connect"].map(kind => `${kind}-src data: blob: ${sources}`),
+    ...["img", "font", "media", "connect"].map(
+      (kind) =>
+        `${kind}-src data: blob: ${sources}${
+          access.imageIds?.length &&
+          !access.local &&
+          (kind === "img" || kind === "connect")
+            ? " 'self'"
+            : ""
+        }`,
+    ),
     `worker-src blob: data: ${access.local ? "'self'" : ""}`,
-    "base-uri 'none'", "form-action 'none'",
+    "base-uri 'none'",
+    "form-action 'none'",
   ].join("; ");
 }
 
@@ -159,3 +195,32 @@ export const serveHtmlPresentation = async (
     },
   );
 };
+
+export async function presentationEntryPrefix(file: string, asset: string) {
+  const marker = path.join(
+    path.dirname(file),
+    "." + asset + ".files",
+    ".entry-directory",
+  );
+  try {
+    if ((await fs.realpath(marker)) !== marker)
+      throw new Error("HTML 入口标识不能通过符号链接读取");
+    const fd = await fs.open(marker, constants.O_RDONLY | constants.O_NOFOLLOW);
+    try {
+      if ((await fd.stat()).size > 4096) throw new Error("HTML 入口目录无效");
+      const parts = (await fd.readFile("utf8")).split("/");
+      if (
+        parts.some(
+          (part) => !part || part.startsWith(".") || part.includes("\\"),
+        )
+      )
+        throw new Error("HTML 入口目录无效");
+      return parts.map(encodeURIComponent).join("/") + "/";
+    } finally {
+      await fd.close();
+    }
+  } catch (e) {
+    if ((e as NodeJS.ErrnoException).code === "ENOENT") return "";
+    throw e;
+  }
+}

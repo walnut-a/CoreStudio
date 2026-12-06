@@ -11,6 +11,7 @@ import {
 } from "../src/shared/htmlPresentation";
 import {
   resolvePresentationAsset,
+  presentationEntryPrefix,
   serveHtmlPresentation,
   presentationPolicy,
 } from "./project/htmlPresentations";
@@ -48,10 +49,54 @@ function playbackFor(session: Session) {
     try {
       const entry = playback.tickets.delete(request.url);
       const { profile, projectPath, asset } = source;
-      const access = await presentationAccess(profile, projectPath, asset);
+      const access = await presentationAccess(
+        profile,
+        projectPath,
+        asset,
+        undefined,
+        undefined,
+        entry || url.pathname.startsWith("/project-images/")
+          ? undefined
+          : url.pathname,
+      );
       if (entry) {
         source.access = access;
         return await serveHtmlPresentation(projectPath, asset, access);
+      }
+      if (url.pathname.startsWith("/project-images/")) {
+        const fileId = decodeURIComponent(
+          url.pathname.slice("/project-images/".length),
+        );
+        if (!access.imageIds?.includes(fileId)) throw new Error("图片未授权");
+        const { readProjectImageRecords } = await import("./projectFs");
+        const records = await readProjectImageRecords(projectPath);
+        if (!Object.hasOwn(records, fileId)) throw new Error("图片已移除");
+        const record = records[fileId];
+        const mime = record.mimeType;
+        if (
+          ![
+            "image/png",
+            "image/jpeg",
+            "image/webp",
+            "image/gif",
+            "image/avif",
+            "image/svg+xml",
+          ].includes(mime)
+        )
+          throw new Error("未知图片类型");
+        const { readRegisteredProjectAsset } = await import(
+          "./project/projectAssetAccess"
+        );
+        const bytes = await readRegisteredProjectAsset(projectPath, record);
+        return new Response(new Uint8Array(bytes), {
+          headers: {
+            "Content-Type": mime,
+            "Cache-Control": "no-store",
+            "X-Content-Type-Options": "nosniff",
+            "Cross-Origin-Resource-Policy": "same-origin",
+            "Content-Security-Policy": "sandbox; default-src 'none'",
+          },
+        });
       }
       if (!access.local) return new Response(null, { status: 404 });
       const response = await readPresentationResource(
@@ -78,6 +123,18 @@ function playbackFor(session: Session) {
       response.headers.set("Cross-Origin-Resource-Policy", "same-origin");
       return response;
     } catch {
+      if (url.pathname.startsWith("/project-images/")) {
+        const owner = webContents.fromId(source.contentsId);
+        if (owner && !owner.isDestroyed()) {
+          const event: PresentationEvent = {
+            type: "resource",
+            url: url.protocol + "//" + url.host,
+            reason: "image",
+            resource: displayPath(url),
+          };
+          owner.send(IPC_CHANNELS.htmlPresentationEvent, event);
+        }
+      }
       return new Response(null, { status: 404 });
     }
   });
@@ -92,11 +149,12 @@ export const openHtmlPresentation = async (
   profile: string,
   contentsId: number,
 ) => {
-  await resolvePresentationAsset(projectPath, asset);
+  const file = await resolvePresentationAsset(projectPath, asset);
+  const prefix = await presentationEntryPrefix(file, asset);
   const { tickets, sources } = playbackFor(session);
   const host = "asset-" + presentationKey(projectPath, asset);
   sources.set(host, { projectPath, asset, profile, contentsId });
-  const url = `${PRESENTATION_SCHEME}://${host}/${randomUUID()}`;
+  const url = `${PRESENTATION_SCHEME}://${host}/${prefix}${randomUUID()}`;
   tickets.add(url);
   setTimeout(() => tickets.delete(url), 60000).unref();
   return url;
@@ -129,7 +187,24 @@ export function presentationDiagnostic(
   }
   const csp = /Content Security Policy/i.test(message);
   const failed = /Failed to load resource/i.test(message);
-  if (!csp && !failed) return;
+  if (!csp && !failed) {
+    if (
+      !/Uncaught|SyntaxError|TypeError|ReferenceError|RangeError/i.test(message)
+    )
+      return;
+    return {
+      type: "resource",
+      url,
+      reason: "script",
+      resource: message
+        .replaceAll(/corestudio-demo:\/\/[^\s)'"]+/g, "[HTML]")
+        .replaceAll(
+          /https?:\/\/[^\s)'"]+/g,
+          (address) => URL.parse(address)?.origin ?? "[URL]",
+        )
+        .slice(0, 500),
+    };
+  }
   if (csp && /compiling or instantiating WebAssembly|wasm code generation disallowed/i.test(message)) {
     return { type: "resource", url, reason: access?.wasm ? "policy" : "wasm", resource: "WebAssembly" };
   }
@@ -149,7 +224,10 @@ export function presentationDiagnostic(
       )?.[0] ?? "CSP";
   if (target?.protocol === PRESENTATION_SCHEME + ":") {
     if (!csp) return; // The protocol handler reports the actual missing path.
-    if (target.host === new URL(url).host && !access?.local) reason = "local";
+    if (target.host === new URL(url).host) {
+      if (target.pathname.startsWith("/project-images/")) reason = "image";
+      else if (!access?.local) reason = "local";
+    }
     resource = displayPath(target);
   } else if (target && ["https:", "http:"].includes(target.protocol)) {
     if (!csp) reason = "load";
@@ -160,17 +238,38 @@ export function presentationDiagnostic(
   return { type: "resource", url, reason, resource };
 }
 
-export function bindPresentationDiagnostics(contents: WebContents) {
+export function isPresentationTicket(
+  owner: WebContents,
+  project: string,
+  asset: string,
+  url: string,
+) {
+  const playback = sessions.get(owner.session);
+  if (!playback?.tickets.has(url)) return false;
+  const source = playback.sources.get(new URL(url).host);
+  return (
+    source?.projectPath === project &&
+    source.asset === asset &&
+    source.contentsId === owner.id
+  );
+}
+
+export function bindPresentationDiagnostics(
+  contents: WebContents,
+  owner: WebContents = contents,
+) {
   const session = contents.session;
-  const id = contents.id;
-  contents.once("destroyed", () => {
-    const sources = sessions.get(session)?.sources;
-    sources?.forEach((source, host) => {
-      if (source.contentsId === id) sources.delete(host);
+  const id = owner.id;
+  if (contents === owner)
+    contents.once("destroyed", () => {
+      const sources = sessions.get(session)?.sources;
+      sources?.forEach((source, host) => {
+        if (source.contentsId === id) sources.delete(host);
+      });
     });
-  });
   contents.on("console-message", (event) => {
-    const url = event.frame?.url;
+    const url =
+      event.frame?.url ?? (contents !== owner ? contents.getURL() : undefined);
     if (!url?.startsWith(PRESENTATION_SCHEME + ":") || event.level !== "error")
       return;
     const source = sessions.get(session)?.sources.get(new URL(url).host);
@@ -181,7 +280,8 @@ export function bindPresentationDiagnostics(contents: WebContents) {
       event.sourceId,
       source.access,
     );
-    if (issue) contents.send(IPC_CHANNELS.htmlPresentationEvent, issue);
+    if (issue && !owner.isDestroyed())
+      owner.send(IPC_CHANNELS.htmlPresentationEvent, issue);
   });
 }
 

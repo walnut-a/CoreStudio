@@ -21,11 +21,16 @@ export const enCopy: DesktopCopy = {
     presentTitle: "Present and export",
     generateTitle: "Generate images",
     agentsTitle: "Connect an agent",
-    about: "CoreStudio is a local-first design tool built on the open-source Excalidraw canvas.",
-    assets: "Drag images, SVG, Markdown, single-file HTML or attachments onto the desktop canvas to copy them into the project folder. Use Assets to search, filter and locate files on the canvas.",
-    present: "Select Run on an HTML cover to start a presentation. Compare presentations side by side or open one full screen. To share a still image, export a PNG or SVG from the project menu.",
-    generate: "Enable built-in generation and configure an image provider in Settings, then use Generate to enter a prompt and add reference images. Results appear in the current project.",
-    agents: "Install the Skill and CLI in Settings under Agent Integration. Agents can read a selection and write results back to the canvas through the CLI or local MCP server.",
+    about:
+      "CoreStudio is a local-first design tool built on the open-source Excalidraw canvas.",
+    assets:
+      "Drag images, SVG, Markdown, single-file HTML or attachments onto the desktop canvas to copy them into the project folder. Use Assets to search, filter and locate files on the canvas.",
+    present:
+      "Select Run on an HTML cover to start a presentation. Compare presentations side by side or open one full screen. To share a still image, export a PNG or SVG from the project menu.",
+    generate:
+      "Enable built-in generation and configure an image provider in Settings, then use Generate to enter a prompt and add reference images. Results appear in the current project.",
+    agents:
+      "Install the Skill and CLI in Settings under Agent Integration. Agents can read a selection and write results back to the canvas through the CLI or local MCP server.",
   },
   workbench: {
     attachment: "Attachments",
@@ -100,15 +105,93 @@ export const enCopy: DesktopCopy = {
     close: (name: string) => `Close project ${name}`,
   },
   htmlPresentation: {
+    suggested: "Use suggested ratio",
+    snapshot: "Capture to canvas",
+    snapshotting: "Capturing…",
+    snapshotted: "Captured",
+    popout: "Pop out",
+    refreshCover: "Update cover",
+    advanced: "More tools",
+    doubleClickHint: "Double-click to interact · Space to Quick Look",
+    interactingBadge: "Live",
+    interactingHint: "Interacting · Click canvas or press Esc to return",
+    enterInteract: "Interact",
+    fullscreenInteract: "Open fullscreen",
+    doneInteracting: "Exit",
+    playMedia: "Play",
+    pauseMedia: "Pause",
+    browsePdf: "Browse",
+    exitPdf: "Exit",
+    deck: {
+      open: "Quick Look & Present",
+      quickLook: "Quick Look",
+      order: "Arrange order",
+      up: "Move up",
+      down: "Move down",
+      close: "Close",
+      play: "Start",
+      prev: "Previous",
+      next: "Next",
+      exit: "Exit",
+      arrange: "Arrange",
+      single: "Single",
+      splitCompare: "Side by side",
+      curtainCompare: "Curtain",
+      curtainSlider: "Drag comparison divider",
+      shortcutHint: "← / → Switch · Esc Exit",
+    },
+    images: "Canvas image access",
+    imagesDescription:
+      "Selected images can be read by this HTML. If HTTPS is enabled, it can also send them externally.",
+    source: "View source",
+    editSource: "Open in editor",
+    copyLog: "Copy error log",
+    scriptError: "Script error",
+    viewport: "Aspect",
+    viewports: {
+      auto: "Fit",
+      desktop: "Desktop",
+      slides: "Slides",
+      phone: "Phone",
+    },
+    retryAccess: {
+      network: "Allow HTTPS and retry",
+      wasm: "Allow WebAssembly and retry",
+      local: "Choose companion folder and retry",
+    },
     permissions: "Permissions",
     local: "Load companion files",
-    localDescription: "Choose a folder dedicated to this demo. Supported files in it and its subfolders will be copied into the project.",
+    localDescription:
+      "Choose a folder dedicated to this demo. Supported files in it and its subfolders will be copied into the project.",
     network: "Allow HTTPS network access",
     wasm: "Run WebAssembly",
     wasmDescription: "Allow this HTML to compile and run WebAssembly modules.",
-    networkDescription: "This HTML can download and run remote scripts and send data to websites.",
-    resourceIssue: (reason: "local" | "network" | "wasm" | "policy" | "missing" | "load", resource: string) =>
-      ({ wasm: "WebAssembly permission is off", local: "Local file access is off", network: "Network access is off", policy: "Blocked by the runtime policy", missing: "Companion file missing or unreadable", load: "Online resource failed to load" }[reason]) + " · " + resource,
+    networkDescription:
+      "This HTML can download and run remote scripts and send data to websites.",
+    resourceIssue: (
+      reason:
+        | "local"
+        | "network"
+        | "wasm"
+        | "policy"
+        | "missing"
+        | "load"
+        | "image"
+        | "script",
+      resource: string,
+    ) =>
+      ({
+        image: "Project image is unavailable or permission is missing",
+        script: "Script error",
+        wasm: "WebAssembly permission is off",
+        local: "Local file access is off",
+        network: "Network access is off",
+        policy: "Blocked by the runtime policy",
+        missing: "Companion file missing or unreadable",
+        load: "Online resource failed to load",
+      }[reason] +
+      " · " +
+      resource),
     restart: "Restart",
     run: "Run",
     opening: "Opening…",
@@ -521,7 +604,8 @@ export const enCopy: DesktopCopy = {
     themeLight: "Light",
     themeDark: "Dark",
     inputDevice: "Input device",
-    inputDeviceDescription: "Choose whether scrolling pans or zooms the canvas.",
+    inputDeviceDescription:
+      "Choose whether scrolling pans or zooms the canvas.",
     inputDeviceAuto: "Auto",
     inputDeviceTrackpad: "Trackpad",
     inputDeviceMouse: "Mouse",

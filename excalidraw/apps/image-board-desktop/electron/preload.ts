@@ -118,6 +118,20 @@ const desktopBridge: DesktopBridgeApi = {
     ),
   listHtmlPresentations: (projectPath) =>
     ipcRenderer.invoke(IPC_CHANNELS.listHtmlPresentations, projectPath),
+  presentationCover: (project, asset, discard) =>
+    ipcRenderer.invoke(IPC_CHANNELS.presentationCover, project, asset, discard),
+  presentationSurface: (project, url, action) =>
+    ipcRenderer.invoke(IPC_CHANNELS.presentationSurface, project, url, action),
+  presentationDeck: (project, order) =>
+    ipcRenderer.invoke(IPC_CHANNELS.presentationDeck, project, order),
+  presentationSource: (project, asset, action) =>
+    ipcRenderer.invoke(IPC_CHANNELS.presentationSource, project, asset, action),
+  importPresentationDirectory: (projectPath, folder) =>
+    ipcRenderer.invoke(
+      IPC_CHANNELS.importPresentationDirectory,
+      projectPath,
+      webUtils.getPathForFile(folder),
+    ),
   importHtmlPresentation: (projectPath, file) =>
     ipcRenderer.invoke(IPC_CHANNELS.importHtmlPresentation, {
       projectPath,
@@ -128,14 +142,22 @@ const desktopBridge: DesktopBridgeApi = {
     if (file) {
       const relative = file.webkitRelativePath.split("/").slice(1).join("/");
       const absolute = webUtils.getPathForFile(file).replace(/\\/g, "/");
-      if (!relative || !absolute.endsWith("/" + relative)) throw new Error("请选择配套文件夹");
+      if (!relative || !absolute.endsWith("/" + relative))
+        throw new Error("请选择配套文件夹");
       folder = absolute.slice(0, -(relative.length + 1));
     }
-    return ipcRenderer.invoke(IPC_CHANNELS.htmlPresentationAccess, { projectPath, asset, change, folder });
+    return ipcRenderer.invoke(IPC_CHANNELS.htmlPresentationAccess, {
+      projectPath,
+      asset,
+      change,
+      folder,
+    });
   },
   onHtmlPresentationEvent: (listener) => {
     presentationListeners.add(listener);
-    return () => { presentationListeners.delete(listener); };
+    return () => {
+      presentationListeners.delete(listener);
+    };
   },
   openHtmlPresentation: (input) =>
     ipcRenderer.invoke(IPC_CHANNELS.openHtmlPresentation, input),

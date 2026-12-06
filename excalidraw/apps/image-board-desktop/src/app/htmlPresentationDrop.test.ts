@@ -50,6 +50,13 @@ it("appends ordered cards to an existing scene after one file fails", async () =
   );
   const elements = updateScene.mock.calls[0][0].elements!;
   expect(elements).toHaveLength(3);
+  expect(elements.slice(1).map(({ width, height }) => [width, height])).toEqual(
+    [
+      [640, 400],
+      [640, 400],
+    ],
+  );
+  expect(elements[2].x).toBeGreaterThan(elements[1].x + elements[1].width);
   expect(elements.map((card) => card.index)).toEqual(["a0", "a1", "a2"]);
   expect(
     elements.slice(1).map((card) => card.customData?.presentationName),

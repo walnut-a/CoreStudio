@@ -36,6 +36,8 @@ it("defaults each import to closed, snapshots the chosen folder and revokes acce
     await fs.writeFile(path.join(folder, "sub", "a.js"), "updated");
     const resource = () => readPresentationResource(root, asset, "/sub/a.js");
     expect(await (await resource()).text()).toBe("original");
+    await access({ permission: "local", enabled: true }, folder);
+    expect(await(await resource()).text()).toBe("updated");
     for (const unavailable of ["/linked.js", "/.private.json"]) {
       await expect(
         readPresentationResource(root, asset, unavailable),

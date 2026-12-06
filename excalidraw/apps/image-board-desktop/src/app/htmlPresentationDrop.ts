@@ -3,9 +3,9 @@ import { viewportCoordsToSceneCoords } from "@excalidraw/common";
 import { CaptureUpdateAction, newEmbeddableElement } from "@excalidraw/element";
 import type { ExcalidrawImperativeAPI } from "@excalidraw/excalidraw/types";
 import {
+  defaultCardSizeForAsset,
   documentLink,
   isDocumentAsset,
-  isMarkdownName,
 } from "../shared/projectDocumentAsset";
 import { PRESENTATION_LINK_PREFIX } from "../shared/htmlPresentation";
 
@@ -17,7 +17,10 @@ export async function dropHtmlPresentations(
     "getSceneElementsIncludingDeleted" | "getAppState" | "updateScene"
   >,
   projectPath: string,
-  save: (project: string, file: File) => Promise<string | null>,
+  save: (
+    project: string,
+    file: File,
+  ) => Promise<string | { asset: string; name: string; size: number } | null>,
   isCurrent: () => boolean,
   report: (message: string) => void,
 ) {
@@ -25,28 +28,41 @@ export async function dropHtmlPresentations(
   const cards: ReturnType<typeof newEmbeddableElement>[] = [];
   const errors: string[] = [];
   const columns = Math.ceil(Math.sqrt(files.length));
+  let rowX = x,
+    rowY = y,
+    rowHeight = 0;
   for (const file of files) {
     if (!isCurrent()) return;
     try {
-      const asset = await save(projectPath, file);
-      if (!asset) continue;
-      const index = cards.length;
+      const imported = await save(projectPath, file);
+      if (!imported) continue;
+      const { asset, name, size } =
+        typeof imported === "string"
+          ? { asset: imported, name: file.name, size: file.size }
+          : imported;
+      const { width, height } = defaultCardSizeForAsset(asset, name);
+      if (cards.length && cards.length % columns === 0) {
+        rowY += rowHeight + 20;
+        rowX = x;
+        rowHeight = 0;
+      }
       cards.push(
         newEmbeddableElement({
           type: "embeddable",
-          x: x + (index % columns) * 380,
-          y: y + Math.floor(index / columns) * 242,
-          width: 360,
-          height:
-            isDocumentAsset(asset) && !isMarkdownName(file.name) ? 112 : 222,
+          x: rowX,
+          y: rowY,
+          width,
+          height,
           strokeColor: "transparent",
           roughness: 0,
           link: isDocumentAsset(asset)
             ? documentLink(asset)
             : PRESENTATION_LINK_PREFIX + encodeURIComponent(asset),
-          customData: { presentationName: file.name, size: file.size },
+          customData: { presentationName: name, size },
         }),
       );
+      rowX += width + 20;
+      rowHeight = Math.max(rowHeight, height);
     } catch (error) {
       errors.push(
         file.name +

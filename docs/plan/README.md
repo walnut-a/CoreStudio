@@ -6,6 +6,7 @@
 
 ## 当前计划文档
 
+- [本地 HTML 演示迭代计划](2026-12-06-corestudio-html-presentation-roadmap.md)，以 1.1.72 为基线，分批改善画布操作、权限恢复、封面、评审截图和 Agent 协作。
 - [富媒体工作台改版建议](2026-12-04-corestudio-rich-media-workbench-roadmap.md)，基于可折叠项目导航给出工作台布局、首期交付顺序和实机验收场景。
 
 - [2026-12-02-corestudio-diagram-upgrade-roadmap.md](2026-12-02-corestudio-diagram-upgrade-roadmap.md)：拆分为 3 个独立 PR 的实施路线——上游精准对齐至 `4a12effe`、Agent 讲解图闭环（`skeleton` / `--replace` / `read preview` / Skill）、以及桌面端非侵入式解锁原生图片导出。

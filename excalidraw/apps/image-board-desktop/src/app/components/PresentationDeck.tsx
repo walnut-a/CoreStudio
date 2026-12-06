@@ -1,0 +1,900 @@
+import { useCallback, useEffect, useRef, useState } from "react";
+import type { ExcalidrawElement } from "@excalidraw/element/types";
+import type {
+  DesktopBridgeApi,
+  ProjectAssetPayload,
+} from "../../shared/desktopBridgeTypes";
+import { presentationAssetFromLink } from "../../shared/htmlPresentation";
+import {
+  documentAssetFromLink,
+  noteLink,
+  previewKindForFile,
+} from "../../shared/projectDocumentAsset";
+import { renderMarkdown } from "./ProjectFileCard";
+import { HtmlPresentationCard } from "./HtmlPresentationCard";
+import { copy } from "../copy";
+
+export type SlideKind =
+  | "image"
+  | "html"
+  | "markdown"
+  | "video"
+  | "audio"
+  | "pdf"
+  | "text";
+
+export interface Slide {
+  id: string;
+  name: string;
+  kind: SlideKind;
+  asset: string;
+  inline?: string;
+  x?: number;
+  y?: number;
+}
+
+type CompareViewMode = "single" | "split" | "curtain";
+
+export function deckSlides(
+  elements: readonly ExcalidrawElement[],
+  imageName: (id: string) => string,
+): Slide[] {
+  const result: Slide[] = [];
+  for (const el of elements) {
+    if (el.isDeleted) continue;
+    if (el.type === "image" && el.fileId) {
+      result.push({
+        id: el.id,
+        kind: "image",
+        asset: el.fileId,
+        name: imageName(el.fileId),
+        x: el.x,
+        y: el.y,
+      });
+      continue;
+    }
+    const html = presentationAssetFromLink(el.link);
+    const doc = documentAssetFromLink(el.link);
+    const name = String(
+      el.customData?.presentationName ?? doc?.split("/").pop() ?? html ?? "",
+    );
+    if (html) {
+      result.push({
+        id: el.id,
+        kind: "html",
+        asset: html,
+        name,
+        x: el.x,
+        y: el.y,
+      });
+    } else if (doc) {
+      const kind = previewKindForFile(name);
+      if (kind !== "attachment") {
+        result.push({
+          id: el.id,
+          kind,
+          asset: doc,
+          name,
+          x: el.x,
+          y: el.y,
+        });
+      }
+    } else if (el.link === noteLink) {
+      const inline = String(el.customData?.markdown ?? "");
+      result.push({
+        id: el.id,
+        kind: "markdown",
+        asset: "",
+        inline,
+        name: inline.split("\n")[0].replace(/^#+\s*/, "") || "Markdown",
+        x: el.x,
+        y: el.y,
+      });
+    }
+  }
+  return result;
+}
+
+function sortSpatially(items: readonly Slide[]) {
+  return [...items].sort((a, b) => {
+    const ay = a.y ?? 0;
+    const by = b.y ?? 0;
+    if (Math.abs(ay - by) > 120) return ay - by;
+    return (a.x ?? 0) - (b.x ?? 0);
+  });
+}
+
+function isEditableTarget(target: EventTarget | null) {
+  if (!(target instanceof HTMLElement)) return false;
+  if (target.isContentEditable) return true;
+  const tag = target.tagName;
+  return tag === "INPUT" || tag === "TEXTAREA" || tag === "SELECT";
+}
+
+function slideKindLabel(kind: SlideKind) {
+  switch (kind) {
+    case "image":
+      return "IMG";
+    case "html":
+      return "HTML";
+    case "markdown":
+      return "MD";
+    case "video":
+      return "VID";
+    case "audio":
+      return "AUD";
+    case "pdf":
+      return "PDF";
+    case "text":
+      return "TXT";
+  }
+}
+
+function useSlideSource(
+  slide: Slide,
+  project: string,
+  bridge: DesktopBridgeApi,
+  original: (id: string) => Promise<ProjectAssetPayload | undefined>,
+) {
+  const [content, setContent] = useState("");
+  const [error, setError] = useState("");
+  useEffect(() => {
+    let live = true;
+    setContent("");
+    setError("");
+    const load = async () => {
+      if (slide.kind === "image") {
+        const file = await original(slide.asset);
+        if (!file) throw new Error(copy.workbench.fileUnavailable);
+        return "data:" + file.mimeType + ";base64," + file.dataBase64;
+      }
+      if (slide.kind === "markdown") {
+        return renderMarkdown(
+          slide.inline ??
+            (await bridge.accessDocument!(project, slide.asset, "read")),
+        );
+      }
+      if (slide.kind === "text") {
+        return await bridge.accessDocument!(project, slide.asset, "read-text");
+      }
+      if (
+        slide.kind === "video" ||
+        slide.kind === "audio" ||
+        slide.kind === "pdf"
+      ) {
+        return await bridge.accessDocument!(project, slide.asset, "url");
+      }
+      return "";
+    };
+    void load().then(
+      (value) => {
+        if (live) setContent(value);
+      },
+      (e) => {
+        if (live) setError(String(e));
+      },
+    );
+    return () => {
+      live = false;
+    };
+  }, [slide, project, bridge, original]);
+  return { content, error };
+}
+
+function SlideContent({
+  slide,
+  project,
+  bridge,
+  original,
+  onExit,
+  onNavigate,
+}: {
+  onExit: () => void;
+  onNavigate: (delta: -1 | 1) => void;
+  slide: Slide;
+  project: string;
+  bridge: DesktopBridgeApi;
+  original: (id: string) => Promise<ProjectAssetPayload | undefined>;
+}) {
+  const { content, error } = useSlideSource(slide, project, bridge, original);
+  if (error) return <p role="alert">{error}</p>;
+  if (slide.kind === "html")
+    return (
+      <HtmlPresentationCard
+        autoRun
+        hideChrome
+        onExit={onExit}
+        onNavigate={onNavigate}
+        name={slide.name}
+        projectPath={project}
+        asset={slide.asset}
+        permissions={bridge}
+        open={bridge.openHtmlPresentation}
+      />
+    );
+  if (slide.kind === "image")
+    return content ? <img src={content} alt={slide.name} /> : null;
+  if (slide.kind === "video")
+    return content ? (
+      <video
+        className="presentation-deck__video"
+        src={content}
+        crossOrigin="anonymous"
+        controls
+        playsInline
+      />
+    ) : null;
+  if (slide.kind === "audio")
+    return (
+      <div className="presentation-deck__audio-stage">
+        <span className="presentation-deck__kind" data-kind="audio">
+          AUDIO
+        </span>
+        <strong>{slide.name}</strong>
+        {content && <audio src={content} controls autoPlay={false} />}
+      </div>
+    );
+  if (slide.kind === "pdf")
+    return content ? (
+      <iframe
+        title={slide.name}
+        className="presentation-deck__pdf"
+        src={`${content}#view=FitH`}
+      />
+    ) : null;
+  if (slide.kind === "text")
+    return (
+      <article className="presentation-deck__text">
+        <pre>{content}</pre>
+      </article>
+    );
+  return <article dangerouslySetInnerHTML={{ __html: content }} />;
+}
+
+function CurtainImageCompare({
+  left,
+  right,
+  project,
+  bridge,
+  original,
+}: {
+  left: Slide;
+  right: Slide;
+  project: string;
+  bridge: DesktopBridgeApi;
+  original: (id: string) => Promise<ProjectAssetPayload | undefined>;
+}) {
+  const [percent, setPercent] = useState(50);
+  const a = useSlideSource(left, project, bridge, original);
+  const b = useSlideSource(right, project, bridge, original);
+  if (a.error || b.error) return <p role="alert">{a.error || b.error}</p>;
+  return (
+    <div
+      className="presentation-deck__curtain"
+      style={{ "--curtain-pos": `${percent}%` } as React.CSSProperties}
+    >
+      <div className="presentation-deck__curtain-frame">
+        {b.content && (
+          <img
+            className="presentation-deck__curtain-img"
+            src={b.content}
+            alt={right.name}
+          />
+        )}
+        {a.content && (
+          <div className="presentation-deck__curtain-clip">
+            <img
+              className="presentation-deck__curtain-img"
+              src={a.content}
+              alt={left.name}
+            />
+          </div>
+        )}
+        <div className="presentation-deck__curtain-line" aria-hidden="true">
+          <span className="presentation-deck__curtain-handle">⇄</span>
+        </div>
+        <span className="presentation-deck__pane-label presentation-deck__pane-label--left">
+          {left.name}
+        </span>
+        <span className="presentation-deck__pane-label presentation-deck__pane-label--right">
+          {right.name}
+        </span>
+        <input
+          type="range"
+          min={0}
+          max={100}
+          value={percent}
+          aria-label={copy.htmlPresentation.deck.curtainSlider}
+          className="presentation-deck__curtain-range"
+          onChange={(e) => setPercent(Number(e.target.value))}
+        />
+      </div>
+    </div>
+  );
+}
+
+const presentIcon = (
+  <svg viewBox="0 0 16 16" fill="none" aria-hidden="true">
+    <rect
+      x="1.75"
+      y="2.75"
+      width="12.5"
+      height="9"
+      rx="1.75"
+      stroke="currentColor"
+      strokeWidth="1.3"
+    />
+    <path d="M6.75 5.4 10.25 7.25 6.75 9.1V5.4Z" fill="currentColor" />
+    <path
+      d="M5.5 13.5h5"
+      stroke="currentColor"
+      strokeWidth="1.3"
+      strokeLinecap="round"
+    />
+  </svg>
+);
+
+export function PresentationDeckTrigger({
+  onClick,
+  disabled = false,
+}: {
+  onClick: () => void;
+  disabled?: boolean;
+}) {
+  const labels = copy.htmlPresentation.deck;
+  return (
+    <button
+      type="button"
+      className="presentation-deck__trigger"
+      disabled={disabled}
+      aria-label={labels.open}
+      title={labels.open}
+      onClick={onClick}
+    >
+      {presentIcon}
+    </button>
+  );
+}
+
+export interface SelectedComparePair {
+  ids: [string, string];
+  bothImages: boolean;
+}
+
+export function PresentationDeck({
+  project,
+  bridge,
+  getSlides,
+  getSelectedIds,
+  selectedComparePair = null,
+  disabled = false,
+  hideTrigger = false,
+  registerOpen,
+  registerQuickLook,
+  original,
+}: {
+  project: string;
+  bridge: DesktopBridgeApi;
+  getSlides: () => Slide[];
+  getSelectedIds?: () => string[];
+  selectedComparePair?: SelectedComparePair | null;
+  disabled?: boolean;
+  hideTrigger?: boolean;
+  registerOpen?: (fn: (() => void) | null) => void;
+  registerQuickLook?: (fn: ((id: string) => void) | null) => void;
+  original: (id: string) => Promise<ProjectAssetPayload | undefined>;
+}) {
+  const dialog = useRef<HTMLDialogElement>(null);
+  const [slides, setSlides] = useState<Slide[]>([]);
+  const [ids, setIds] = useState<string[]>([]);
+  const [index, setIndex] = useState<number | null>(null);
+  const [quickLook, setQuickLook] = useState(false);
+  const [compareMode, setCompareMode] = useState<CompareViewMode>("single");
+  const [error, setError] = useState("");
+  const [busy, setBusy] = useState(false);
+  const labels = copy.htmlPresentation.deck;
+  const ordered = ids
+    .map((id) => slides.find((slide) => slide.id === id))
+    .filter((s): s is Slide => !!s);
+
+  const openArrange = useCallback(async () => {
+    setBusy(true);
+    setError("");
+    setQuickLook(false);
+    setCompareMode("single");
+    try {
+      const choices = sortSpatially(getSlides());
+      const saved = await bridge.presentationDeck?.(project);
+      setSlides(choices);
+      setIds(
+        (saved ?? choices.map((s) => s.id)).filter((id) =>
+          choices.some((s) => s.id === id),
+        ),
+      );
+      setIndex(null);
+      if (!dialog.current?.open) dialog.current?.showModal();
+    } catch (e) {
+      setError(String(e));
+    } finally {
+      setBusy(false);
+    }
+  }, [bridge, getSlides, project]);
+
+  const openQuickLook = useCallback(
+    (selectedIds: string[], initialMode?: CompareViewMode) => {
+      const choices = sortSpatially(getSlides());
+      if (!choices.length) return false;
+      const selectedSlides = choices.filter((s) => selectedIds.includes(s.id));
+      if (!selectedSlides.length) return false;
+      const list = selectedSlides.length > 1 ? selectedSlides : choices;
+      const startAt =
+        selectedSlides.length === 1
+          ? Math.max(
+              0,
+              list.findIndex((s) => s.id === selectedSlides[0].id),
+            )
+          : 0;
+      setError("");
+      setQuickLook(true);
+      setCompareMode(
+        initialMode ?? (selectedSlides.length === 2 ? "split" : "single"),
+      );
+      setSlides(choices);
+      setIds(list.map((s) => s.id));
+      setIndex(startAt);
+      if (!dialog.current?.open) dialog.current?.showModal();
+      return true;
+    },
+    [getSlides],
+  );
+
+  const close = useCallback(() => {
+    dialog.current?.close();
+    setIndex(null);
+    setQuickLook(false);
+    setCompareMode("single");
+  }, []);
+
+  const step = useCallback(
+    (delta: -1 | 1) => {
+      setIndex((current) => {
+        if (current === null || !ordered.length) return current;
+        return Math.max(0, Math.min(ordered.length - 1, current + delta));
+      });
+    },
+    [ordered.length],
+  );
+
+  // Tap Space on selected media (without panning drag) to launch instant Quick Look.
+  useEffect(() => {
+    if (disabled || !getSelectedIds) return;
+    const win = dialog.current?.ownerDocument.defaultView ?? window;
+    let tap: { time: number; moved: boolean } | null = null;
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (
+        event.code !== "Space" ||
+        event.repeat ||
+        event.metaKey ||
+        event.ctrlKey ||
+        event.altKey ||
+        event.shiftKey
+      )
+        return;
+      if (dialog.current?.open) return;
+      if (isEditableTarget(event.target)) return;
+      if (
+        document.querySelector(
+          ".html-presentation[data-interacting='true'], .project-file-card[data-interacting='true']",
+        )
+      )
+        return;
+      if (!getSelectedIds().length) return;
+      tap = { time: performance.now(), moved: false };
+    };
+    const markMoved = () => {
+      if (tap) tap.moved = true;
+    };
+    const onKeyUp = (event: KeyboardEvent) => {
+      if (event.code !== "Space" || !tap) return;
+      const current = tap;
+      tap = null;
+      if (current.moved || performance.now() - current.time > 320) return;
+      if (dialog.current?.open || isEditableTarget(event.target)) return;
+      const selected = getSelectedIds();
+      if (selected.length && openQuickLook(selected)) {
+        event.preventDefault();
+      }
+    };
+    const clearTap = () => {
+      tap = null;
+    };
+    win.addEventListener("keydown", onKeyDown, true);
+    win.addEventListener("keyup", onKeyUp, true);
+    win.addEventListener("pointerdown", markMoved, true);
+    win.addEventListener("wheel", markMoved, true);
+    win.addEventListener("blur", clearTap);
+    return () => {
+      win.removeEventListener("keydown", onKeyDown, true);
+      win.removeEventListener("keyup", onKeyUp, true);
+      win.removeEventListener("pointerdown", markMoved, true);
+      win.removeEventListener("wheel", markMoved, true);
+      win.removeEventListener("blur", clearTap);
+    };
+  }, [disabled, getSelectedIds, openQuickLook]);
+
+  useEffect(() => {
+    if (index === null) return;
+    const win = dialog.current?.ownerDocument.defaultView;
+    const message = (e: MessageEvent) => {
+      if (
+        e.source === dialog.current?.querySelector("iframe")?.contentWindow &&
+        e.data === "corestudio:exit-presentation-fullscreen"
+      )
+        close();
+    };
+    win?.addEventListener("message", message);
+    return () => win?.removeEventListener("message", message);
+  }, [index, close]);
+
+  const playing = index !== null && index < ordered.length;
+  useEffect(() => {
+    if (!playing) return;
+    let live = true;
+    void bridge.setPresentationFullscreen?.(true).catch((e) => {
+      if (live) setError(String(e));
+    });
+    return () => {
+      live = false;
+      void bridge.setPresentationFullscreen?.(false).catch(() => {});
+    };
+  }, [playing, bridge]);
+
+  useEffect(() => {
+    if (!registerOpen) return;
+    registerOpen(() => {
+      void openArrange();
+    });
+    return () => registerOpen(null);
+  }, [registerOpen, openArrange]);
+
+  useEffect(() => {
+    if (!registerQuickLook) return;
+    registerQuickLook((id: string) => {
+      openQuickLook([id], "single");
+    });
+    return () => registerQuickLook(null);
+  }, [registerQuickLook, openQuickLook]);
+
+  const move = (id: string, offset: number) => {
+    const next = [...ids],
+      at = next.indexOf(id),
+      to = at + offset;
+    if (at < 0 || to < 0 || to >= next.length) return;
+    [next[to], next[at]] = [next[at], next[to]];
+    setIds(next);
+  };
+
+  const activeSlide = playing && index !== null ? ordered[index] : null;
+  const canSplit = ordered.length >= 2;
+  const pairLeft =
+    canSplit && index !== null
+      ? ordered[Math.min(index, ordered.length - 2)]
+      : null;
+  const pairRight =
+    canSplit && index !== null
+      ? ordered[Math.min(index, ordered.length - 2) + 1]
+      : null;
+  const canCurtain =
+    pairLeft?.kind === "image" && pairRight?.kind === "image";
+  const effectiveCompare: CompareViewMode =
+    compareMode === "curtain" && canCurtain
+      ? "curtain"
+      : compareMode === "split" && canSplit
+      ? "split"
+      : "single";
+
+  return (
+    <>
+      {!hideTrigger && (
+        <PresentationDeckTrigger
+          disabled={busy}
+          onClick={() => void openArrange()}
+        />
+      )}
+      {!playing && !disabled && selectedComparePair && (
+        <div
+          className="presentation-deck__selection-bar"
+          role="toolbar"
+          aria-label={labels.splitCompare}
+        >
+          <button
+            type="button"
+            className="presentation-deck__selection-action"
+            onClick={() => openQuickLook(selectedComparePair.ids, "split")}
+          >
+            {labels.splitCompare}
+          </button>
+          {selectedComparePair.bothImages && (
+            <button
+              type="button"
+              className="presentation-deck__selection-action"
+              onClick={() => openQuickLook(selectedComparePair.ids, "curtain")}
+            >
+              {labels.curtainCompare}
+            </button>
+          )}
+          <kbd className="presentation-deck__kbd">Space</kbd>
+        </div>
+      )}
+      {error && !dialog.current?.open && <span role="alert">{error}</span>}
+      <dialog
+        className="presentation-deck"
+        ref={dialog}
+        data-playing={playing}
+        onClose={() => {
+          setIndex(null);
+          setQuickLook(false);
+          setCompareMode("single");
+        }}
+        onKeyDown={(e) => {
+          if (!playing || index === null) return;
+          if (e.key === "ArrowRight") {
+            e.preventDefault();
+            step(1);
+          } else if (e.key === "ArrowLeft") {
+            e.preventDefault();
+            step(-1);
+          } else if (
+            e.code === "Space" &&
+            activeSlide?.kind !== "html" &&
+            activeSlide?.kind !== "video" &&
+            activeSlide?.kind !== "audio" &&
+            !isEditableTarget(e.target)
+          ) {
+            e.preventDefault();
+            close();
+          }
+        }}
+      >
+        {error && <p role="alert">{error}</p>}
+        {!playing || !activeSlide || index === null ? (
+          <>
+            <header className="presentation-deck__header">
+              <h2>{labels.order}</h2>
+            </header>
+            <ol className="presentation-deck__list">
+              {[...ordered, ...slides.filter((s) => !ids.includes(s.id))].map(
+                (s) => (
+                  <li key={s.id} className="presentation-deck__item">
+                    <label>
+                      <input
+                        type="checkbox"
+                        checked={ids.includes(s.id)}
+                        onChange={(e) =>
+                          setIds(
+                            e.target.checked
+                              ? [...ids, s.id]
+                              : ids.filter((id) => id !== s.id),
+                          )
+                        }
+                      />
+                      <span
+                        className="presentation-deck__kind"
+                        data-kind={s.kind}
+                      >
+                        {slideKindLabel(s.kind)}
+                      </span>
+                      <span className="presentation-deck__item-name">
+                        {s.name}
+                      </span>
+                    </label>
+                    {ids.includes(s.id) && (
+                      <div className="presentation-deck__reorder">
+                        <button
+                          type="button"
+                          aria-label={labels.up + " " + s.name}
+                          disabled={ids[0] === s.id}
+                          onClick={() => move(s.id, -1)}
+                        >
+                          ↑
+                        </button>
+                        <button
+                          type="button"
+                          aria-label={labels.down + " " + s.name}
+                          disabled={ids.at(-1) === s.id}
+                          onClick={() => move(s.id, 1)}
+                        >
+                          ↓
+                        </button>
+                      </div>
+                    )}
+                  </li>
+                ),
+              )}
+            </ol>
+            <footer className="presentation-deck__footer">
+              <button type="button" onClick={close}>
+                {labels.close}
+              </button>
+              <button
+                type="button"
+                className="presentation-deck__primary"
+                disabled={!ordered.length || busy}
+                onClick={async () => {
+                  setBusy(true);
+                  try {
+                    await bridge.presentationDeck?.(project, ids);
+                    setQuickLook(false);
+                    setCompareMode("single");
+                    setIndex(0);
+                  } catch (e) {
+                    setError(String(e));
+                  } finally {
+                    setBusy(false);
+                  }
+                }}
+              >
+                {labels.play}
+              </button>
+            </footer>
+          </>
+        ) : (
+          <>
+            <main
+              className="presentation-deck__stage"
+              data-compare={effectiveCompare}
+            >
+              {effectiveCompare === "curtain" && pairLeft && pairRight ? (
+                <CurtainImageCompare
+                  left={pairLeft}
+                  right={pairRight}
+                  project={project}
+                  bridge={bridge}
+                  original={original}
+                />
+              ) : effectiveCompare === "split" && pairLeft && pairRight ? (
+                <div className="presentation-deck__split">
+                  <section className="presentation-deck__split-pane">
+                    <span
+                      className="presentation-deck__pane-label"
+                      title={pairLeft.name}
+                    >
+                      {pairLeft.name}
+                    </span>
+                    <SlideContent
+                      key={pairLeft.id}
+                      slide={pairLeft}
+                      project={project}
+                      bridge={bridge}
+                      original={original}
+                      onExit={close}
+                      onNavigate={step}
+                    />
+                  </section>
+                  <section className="presentation-deck__split-pane">
+                    <span
+                      className="presentation-deck__pane-label"
+                      title={pairRight.name}
+                    >
+                      {pairRight.name}
+                    </span>
+                    <SlideContent
+                      key={pairRight.id}
+                      slide={pairRight}
+                      project={project}
+                      bridge={bridge}
+                      original={original}
+                      onExit={close}
+                      onNavigate={step}
+                    />
+                  </section>
+                </div>
+              ) : (
+                <SlideContent
+                  key={activeSlide.id}
+                  slide={activeSlide}
+                  project={project}
+                  bridge={bridge}
+                  original={original}
+                  onExit={close}
+                  onNavigate={step}
+                />
+              )}
+            </main>
+            <footer className="presentation-deck__stage-footer">
+              <div className="presentation-deck__dock">
+                {effectiveCompare === "single" && (
+                  <>
+                    <button
+                      type="button"
+                      disabled={!index}
+                      onClick={() => step(-1)}
+                    >
+                      {labels.prev}
+                    </button>
+                    <span
+                      className="presentation-deck__dock-title"
+                      title={activeSlide.name}
+                    >
+                      {activeSlide.name}
+                    </span>
+                    <span className="presentation-deck__dock-counter">
+                      {index + 1} / {ordered.length}
+                    </span>
+                    <button
+                      type="button"
+                      disabled={index + 1 >= ordered.length}
+                      onClick={() => step(1)}
+                    >
+                      {labels.next}
+                    </button>
+                  </>
+                )}
+                {canSplit && (
+                  <>
+                    {effectiveCompare === "single" && (
+                      <span
+                        className="presentation-deck__dock-divider"
+                        aria-hidden="true"
+                      />
+                    )}
+                    <button
+                      type="button"
+                      aria-pressed={effectiveCompare === "single"}
+                      className={
+                        effectiveCompare === "single"
+                          ? "presentation-deck__dock-active"
+                          : undefined
+                      }
+                      onClick={() => setCompareMode("single")}
+                    >
+                      {labels.single}
+                    </button>
+                    <button
+                      type="button"
+                      aria-pressed={effectiveCompare === "split"}
+                      className={
+                        effectiveCompare === "split"
+                          ? "presentation-deck__dock-active"
+                          : undefined
+                      }
+                      onClick={() => setCompareMode("split")}
+                    >
+                      {labels.splitCompare}
+                    </button>
+                    {canCurtain && (
+                      <button
+                        type="button"
+                        aria-pressed={effectiveCompare === "curtain"}
+                        className={
+                          effectiveCompare === "curtain"
+                            ? "presentation-deck__dock-active"
+                            : undefined
+                        }
+                        onClick={() => setCompareMode("curtain")}
+                      >
+                        {labels.curtainCompare}
+                      </button>
+                    )}
+                  </>
+                )}
+                <span
+                  className="presentation-deck__dock-divider"
+                  aria-hidden="true"
+                />
+                {quickLook && (
+                  <button type="button" onClick={() => void openArrange()}>
+                    {labels.arrange}
+                  </button>
+                )}
+                <button type="button" onClick={close}>
+                  {labels.exit}
+                </button>
+              </div>
+            </footer>
+          </>
+        )}
+      </dialog>
+    </>
+  );
+}

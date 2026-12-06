@@ -33,10 +33,14 @@ const zhCnCopy = {
     generateTitle: "生成图片",
     agentsTitle: "接入 Agent",
     about: "CoreStudio 是基于开源画布 Excalidraw 开发的本地优先设计工具。",
-    assets: "将图片、SVG、Markdown、单文件 HTML 或附件拖入桌面画布，文件会复制到项目文件夹。用「素材」搜索、筛选并定位文件。",
-    present: "在 HTML 封面点「运行」即可播放演示，可并排比较或单独全屏。需要分享静态画面时，可从项目菜单导出 PNG 或 SVG。",
-    generate: "在设置中启用内置生成并配置图片服务。在「生成」中输入提示词、添加参考图，结果会保存到当前项目。",
-    agents: "在设置的「Agent 集成」中安装 Skill 和 CLI。外部 Agent 可通过 CLI 或本地 MCP 读取选区并把结果写回画布。",
+    assets:
+      "将图片、SVG、Markdown、单文件 HTML 或附件拖入桌面画布，文件会复制到项目文件夹。用「素材」搜索、筛选并定位文件。",
+    present:
+      "在 HTML 封面点「运行」即可播放演示，可并排比较或单独全屏。需要分享静态画面时，可从项目菜单导出 PNG 或 SVG。",
+    generate:
+      "在设置中启用内置生成并配置图片服务。在「生成」中输入提示词、添加参考图，结果会保存到当前项目。",
+    agents:
+      "在设置的「Agent 集成」中安装 Skill 和 CLI。外部 Agent 可通过 CLI 或本地 MCP 读取选区并把结果写回画布。",
   },
   workbench: {
     attachment: "附件",
@@ -110,15 +114,93 @@ const zhCnCopy = {
     close: (name: string) => `关闭项目 ${name}`,
   },
   htmlPresentation: {
+    suggested: "采用建议比例",
+    snapshot: "定格到画布",
+    snapshotting: "定格中…",
+    snapshotted: "已定格",
+    popout: "浮窗",
+    refreshCover: "更新封面",
+    advanced: "更多工具",
+    doubleClickHint: "双击直接交互 · 空格速览",
+    interactingBadge: "交互中",
+    interactingHint: "交互中 · 点空白处或按 Esc 返回画布",
+    enterInteract: "进入交互",
+    fullscreenInteract: "全屏交互",
+    doneInteracting: "退出交互",
+    playMedia: "播放",
+    pauseMedia: "停止播放",
+    browsePdf: "翻页浏览",
+    exitPdf: "退出浏览",
+    deck: {
+      open: "速览与演示",
+      quickLook: "快速预览",
+      order: "编排演示顺序",
+      up: "上移",
+      down: "下移",
+      close: "关闭",
+      play: "开始演示",
+      prev: "上一项",
+      next: "下一项",
+      exit: "退出",
+      arrange: "编排顺序",
+      single: "单页",
+      splitCompare: "并排对比",
+      curtainCompare: "拉帘对比",
+      curtainSlider: "拖动对比滑块",
+      shortcutHint: "← / → 切换 · Esc 退出",
+    },
+    images: "画布图片授权",
+    imagesDescription:
+      "勾选的图片可被此 HTML 读取；开启联网时页面也可能对外发送这些图片。",
+    source: "查看源码",
+    editSource: "在编辑器中打开",
+    copyLog: "复制错误日志",
+    scriptError: "脚本错误",
+    viewport: "画面比例",
+    viewports: {
+      auto: "自适应",
+      desktop: "桌面",
+      slides: "演示",
+      phone: "手机",
+    },
+    retryAccess: {
+      network: "允许 HTTPS 联网并重试",
+      wasm: "允许运行 WebAssembly 并重试",
+      local: "选择配套目录并重试",
+    },
     permissions: "权限",
     local: "加载本地配套文件",
-    localDescription: "请选择演示专用文件夹。目录及子目录中的脚本、样式、模型等资源将复制到项目中。",
+    localDescription:
+      "请选择演示专用文件夹。目录及子目录中的脚本、样式、模型等资源将复制到项目中。",
     network: "允许 HTTPS 联网",
     wasm: "运行 WebAssembly",
     wasmDescription: "允许此 HTML 编译并运行 WebAssembly 模块。",
-    networkDescription: "此 HTML 可下载并运行在线脚本，也可向外部网站发送数据。",
-    resourceIssue: (reason: "local" | "network" | "wasm" | "policy" | "missing" | "load", resource: string) =>
-      ({ wasm: "WebAssembly 运行权限未开启", local: "本地文件权限未开启", network: "联网权限未开启", policy: "运行策略已阻止", missing: "配套文件缺失或不可读取", load: "在线资源加载失败" }[reason]) + " · " + resource,
+    networkDescription:
+      "此 HTML 可下载并运行在线脚本，也可向外部网站发送数据。",
+    resourceIssue: (
+      reason:
+        | "local"
+        | "network"
+        | "wasm"
+        | "policy"
+        | "missing"
+        | "load"
+        | "image"
+        | "script",
+      resource: string,
+    ) =>
+      ({
+        image: "项目图片未授权、已移除或不可读取",
+        script: "脚本错误",
+        wasm: "WebAssembly 运行权限未开启",
+        local: "本地文件权限未开启",
+        network: "联网权限未开启",
+        policy: "运行策略已阻止",
+        missing: "配套文件缺失或不可读取",
+        load: "在线资源加载失败",
+      }[reason] +
+      " · " +
+      resource),
     restart: "重新运行",
     run: "运行",
     opening: "打开中…",

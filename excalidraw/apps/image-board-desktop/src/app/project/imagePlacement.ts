@@ -237,7 +237,9 @@ export const placeGeneratedImages = ({
   const preferredStartY = anchorY - totalHeight / 2;
   const openStart = findNearestOpenScenePlacement({
     startX: preferredStartX,
-    startY: preferredStartY,
+    // Match the stored pixel position. A half-pixel offset biases the
+    // second centered snapshot toward the space above the source card.
+    startY: anchorBounds ? Math.round(preferredStartY) : preferredStartY,
     totalWidth,
     totalHeight,
     occupiedBounds,

@@ -145,7 +145,7 @@ const requireAgentWriterContext = (
   return context as unknown as AgentWriterCommandContext;
 };
 
-const assignRoomIndices = (
+export const assignRoomIndices = (
   existingElements: AgentWriterCommandContext["scene"]["elements"],
   appendedElements: readonly ExcalidrawElement[],
 ) => {

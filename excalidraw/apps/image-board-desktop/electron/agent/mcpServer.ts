@@ -130,6 +130,49 @@ export function createAgentMcpServer(runtime: Runtime = {}) {
       call(["read", "image-paths", "--selection"], { sessionRef }),
   );
   server.registerTool(
+    "write_html",
+    {
+      description:
+        "Create a local HTML presentation or update its card using the version returned by the previous write.",
+      inputSchema: {
+        sessionRef: session,
+        source: z.string().min(1).max(262144),
+        name: z.string().optional(),
+        requestId: id,
+        elementId: id.optional(),
+        expectedVersion: z
+          .string()
+          .regex(/^[0-9a-f]{64}$/)
+          .optional(),
+        dryRun: z.boolean().optional(),
+      },
+    },
+    ({
+      sessionRef,
+      source,
+      name,
+      requestId,
+      elementId,
+      expectedVersion,
+      dryRun,
+    }) =>
+      call(
+        [
+          "write",
+          "html",
+          "--file",
+          "<mcp>",
+          "--request-id",
+          requestId,
+          ...(name ? ["--name", name] : []),
+          ...(elementId ? ["--element-id", elementId] : []),
+          ...(expectedVersion ? ["--expected-version", expectedVersion] : []),
+          ...(dryRun ? ["--dry-run"] : []),
+        ],
+        { sessionRef, markdownSource: source },
+      ),
+  );
+  server.registerTool(
     "write_markdown",
     {
       description:

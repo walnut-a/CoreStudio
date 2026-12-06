@@ -2,9 +2,11 @@ import {
   importDocument,
   listDocuments,
   readMarkdown,
+  readTextPreview,
   resolveDocument,
   saveMarkdown,
 } from "./project/documentAssets";
+import { openProjectMediaUrl } from "./projectMediaProtocol";
 import {
   PROJECT_NAVIGATION_WIDTH,
   projectNavigationBounds,
@@ -18,8 +20,21 @@ import { bindPresentationDiagnostics, bindPresentationKeyboard, openHtmlPresenta
 import { copyDroppedImage } from "./project/projectImageWriteback";
 import {
   importHtmlPresentation,
+  resolvePresentationAsset,
   listHtmlPresentations,
 } from "./project/htmlPresentations";
+import { execFile } from "node:child_process";
+import { promisify } from "node:util";
+import {
+  registerPresentationParent,
+  readPresentationCover,
+  controlSurface,
+} from "./presentationSurface";
+import {
+  markPresentationRefresh,
+  watchPresentationFiles,
+} from "./project/presentationWatch";
+import { inspectPresentationDirectory } from "./project/presentationDirectory";
 import { PRESENTATION_SCHEME } from "../src/shared/htmlPresentation";
 import { registerDesktopSettingsIpc } from "./desktopSettingsIpc";
 import { matchesBridgeToken } from "./agent/bridgeToken";
@@ -39,7 +54,10 @@ import { createExternalImageDecoder } from "./project/externalImageDecoder";
 import { createExternalImageIntakeRuntime } from "./project/externalImageIntakeRuntime";
 import { readRegisteredProjectAsset } from "./project/projectAssetAccess";
 import { createCachedRenditionPayload } from "./projectFs";
-import { writeBufferAtomic } from "./project/atomicProjectFile";
+import {
+  writeBufferAtomic,
+  writeJsonAtomic,
+} from "./project/atomicProjectFile";
 import fs from "fs/promises";
 import { randomUUID } from "node:crypto";
 import path from "path";
@@ -53,6 +71,7 @@ import {
 import {
   BrowserWindow,
   Menu,
+  View,
   WebContentsView,
   app,
   clipboard,
@@ -3209,6 +3228,9 @@ const registerIpcHandlers = () => {
     async (event, project, asset, action) => {
       const root = projectForDocument(event, project);
       if (action === "read") return readMarkdown(root, asset);
+      if (action === "read-text") return readTextPreview(root, asset);
+      if (action === "url")
+        return openProjectMediaUrl(event.sender, root, asset);
       const target = await resolveDocument(root, asset);
       if (action === "reveal") shell.showItemInFolder(target);
       else if (action === "open") {
@@ -3233,6 +3255,144 @@ const registerIpcHandlers = () => {
     ]);
     return [...presentations, ...documents];
   });
+  ipcMain.handle(
+    IPC_CHANNELS.presentationCover,
+    async (event, project, asset, discard) => {
+      const cover = await readPresentationCover(
+        projectForDocument(event, project),
+        asset,
+        desktopRuntime.settingsDirectory,
+        discard === true,
+      );
+      if (discard === true)
+        event.sender.send(IPC_CHANNELS.htmlPresentationEvent, {
+          type: "cover",
+          asset,
+        });
+      return cover;
+    },
+  );
+  ipcMain.handle(
+    IPC_CHANNELS.presentationSurface,
+    (event, project, url, action) =>
+      controlSurface(
+        event.sender,
+        projectForDocument(event, project),
+        desktopRuntime.settingsDirectory,
+        url,
+        action,
+      ),
+  );
+  ipcMain.handle(
+    IPC_CHANNELS.presentationDeck,
+    async (event, project, order) => {
+      const root = projectForDocument(event, project);
+      const file = path.join(root, "presentation-deck.json");
+      const validate = (ids: unknown): ids is string[] =>
+        Array.isArray(ids) &&
+        ids.length <= 10000 &&
+        ids.every((id) => typeof id === "string" && id.length <= 256) &&
+        new Set(ids).size === ids.length;
+      if (order !== undefined) {
+        if (!validate(order)) throw new Error("演示顺序无效");
+        await writeJsonAtomic(file, order);
+        return order;
+      }
+      try {
+        if (!(await fs.lstat(file)).isFile()) throw new Error("演示清单无效");
+        const ids = JSON.parse(await fs.readFile(file, "utf8"));
+        if (!validate(ids)) throw new Error("演示清单已损坏");
+        return ids;
+      } catch (e) {
+        if ((e as NodeJS.ErrnoException).code === "ENOENT") return null;
+        throw e;
+      }
+    },
+  );
+  ipcMain.handle(
+    IPC_CHANNELS.presentationSource,
+    async (event, project, asset, action) => {
+      const file = await resolvePresentationAsset(
+        projectForDocument(event, project),
+        asset,
+      );
+      if (action === "read") {
+        const info = await fs.stat(file);
+        if (info.size > 1024 * 1024)
+          throw new Error("HTML 文件超过 1 MB，请使用外部编辑器查看");
+        return fs.readFile(file, "utf8");
+      }
+      if (action !== "edit") throw new Error("未知源码操作");
+      const editors = [
+        "/Applications/Visual Studio Code.app",
+        "/Applications/Cursor.app",
+        "/System/Applications/TextEdit.app",
+      ];
+      for (const editor of editors) {
+        if (!(await fs.stat(editor).catch(() => null))?.isDirectory()) continue;
+        await promisify(execFile)("/usr/bin/open", ["-a", editor, file]);
+        return "";
+      }
+      throw new Error("找不到可用的文本编辑器");
+    },
+  );
+  ipcMain.handle(
+    IPC_CHANNELS.importPresentationDirectory,
+    async (event, project, folder) => {
+      const root = projectForDocument(event, project);
+      const listing = await inspectPresentationDirectory(folder);
+      const hostWindow = BrowserWindow.fromWebContents(event.sender) ?? undefined;
+      let entry = listing.preferred;
+      if (!entry) {
+        const openOptions: Electron.OpenDialogOptions = {
+          title: "选择演示入口",
+          defaultPath: listing.root,
+          properties: ["openFile"],
+          filters: [{ name: "HTML", extensions: ["html", "htm"] }],
+        };
+        const choice = hostWindow
+          ? await dialog.showOpenDialog(hostWindow, openOptions)
+          : await dialog.showOpenDialog(openOptions);
+        if (choice.canceled) return null;
+        entry = choice.filePaths[0];
+        if (!listing.entries.includes(entry))
+          throw new Error("请选择拖入文件夹中的 HTML");
+      }
+      const messageOptions: Electron.MessageBoxOptions = {
+        type: "question",
+        message: path.basename(entry),
+        detail: `文件夹中的 HTML 和配套资源共 ${(
+          listing.bytes / 1048576
+        ).toFixed(1)} MB。可为此演示复制并允许读取拖入目录内的配套文件。`,
+        buttons: ["取消", "仅导入 HTML", "导入并允许本地配套文件"],
+        defaultId: 2,
+        cancelId: 0,
+      };
+      const decision = hostWindow
+        ? await dialog.showMessageBox(hostWindow, messageOptions)
+        : await dialog.showMessageBox(messageOptions);
+      if (!decision.response) return null;
+      const size = (await fs.stat(entry)).size;
+      const asset = await importHtmlPresentation(
+        root,
+        entry,
+        decision.response === 2
+          ? async (asset) => {
+              await presentationAccess(
+                desktopRuntime.settingsDirectory,
+                root,
+                asset,
+                { permission: "local", enabled: true },
+                listing.root,
+                undefined,
+                path.relative(listing.root, path.dirname(entry!)),
+              );
+            }
+          : undefined,
+      );
+      return { asset, name: path.basename(entry), size };
+    },
+  );
   ipcMain.handle(IPC_CHANNELS.importHtmlPresentation, async (event, input) => {
     if (event.senderFrame !== event.sender.mainFrame) {
       throw new Error("仅项目窗口可导入 HTML");
@@ -3247,6 +3407,8 @@ const registerIpcHandlers = () => {
     if (event.senderFrame !== event.sender.mainFrame) throw new Error("仅项目窗口可设置 HTML 权限");
     const { projectPath } = requireProjectRendererSender(event.sender, input.projectPath);
     const access = await presentationAccess(desktopRuntime.settingsDirectory, projectPath, input.asset, input.change, input.folder);
+    if (input.change?.permission === "local" && input.folder)
+      await markPresentationRefresh(event.sender, projectPath, input.asset);
     if (input.change) event.sender.send(IPC_CHANNELS.htmlPresentationEvent, { type: "access", asset: input.asset, access });
     return access;
   });
@@ -3558,6 +3720,7 @@ const createProjectViewRegistryForWindow = (targetWindow: BrowserWindow) =>
       const view = new WebContentsView({
         webPreferences: {
           sandbox: true,
+          plugins: true,
           backgroundThrottling: false,
           contextIsolation: true,
           nodeIntegration: false,
@@ -3565,6 +3728,15 @@ const createProjectViewRegistryForWindow = (targetWindow: BrowserWindow) =>
           preload: path.join(__dirname, "preload.js"),
         },
       });
+      // On macOS a WebContentsView intercepts clicks meant for its own
+      // children. Keep the project and interactive pages as sibling views.
+      const projectLayer = new View();
+      projectLayer.addChildView(view);
+      const setProjectBounds = (bounds: Electron.Rectangle) => {
+        projectLayer.setBounds(bounds);
+        view.setBounds({ ...bounds, x: 0, y: 0 });
+      };
+      registerPresentationParent(view.webContents, projectLayer);
       const projectWebContents = view.webContents;
       const projectWebContentsId = projectWebContents.id;
       const projectRendererLifecycle = createProjectRendererLifecycle({
@@ -3576,6 +3748,10 @@ const createProjectViewRegistryForWindow = (targetWindow: BrowserWindow) =>
       });
       guardDesktopNavigation(projectWebContents);
       configureProjectRendererPermissions(projectWebContents);
+      void watchPresentationFiles(
+        projectWebContents,
+        descriptor.projectPath,
+      ).catch((error) => console.warn("HTML 目录监听失败", error));
       bindPresentationKeyboard(projectWebContents);
       bindPresentationDiagnostics(projectWebContents);
       const leavePresentation = () => {
@@ -3586,8 +3762,8 @@ const createProjectViewRegistryForWindow = (targetWindow: BrowserWindow) =>
       projectWebContents.on("render-process-gone", leavePresentation);
       projectWebContents.once("destroyed", leavePresentation);
       registerDesktopEditShortcuts(projectWebContents);
-      view.setVisible(false);
-      view.setBounds(getProjectViewBounds(targetWindow));
+      projectLayer.setVisible(false);
+      setProjectBounds(getProjectViewBounds(targetWindow));
       view.setBackgroundColor(getSurfaceBackgroundColor());
 
       let readyToReveal = false;
@@ -3614,7 +3790,7 @@ const createProjectViewRegistryForWindow = (targetWindow: BrowserWindow) =>
         ) {
           return;
         }
-        view.setVisible(true);
+        projectLayer.setVisible(true);
         if (wantsFocus) {
           wantsFocus = false;
           projectWebContents.focus();
@@ -3716,21 +3892,21 @@ const createProjectViewRegistryForWindow = (targetWindow: BrowserWindow) =>
         isHostDestroyed: () => targetWindow.isDestroyed(),
         isContentsDestroyed: () => projectWebContents.isDestroyed(),
         attachView: () => {
-          targetWindow.contentView.addChildView(view);
+          targetWindow.contentView.addChildView(projectLayer);
         },
         detachView: () => {
           leavePresentation();
-          targetWindow.contentView.removeChildView(view);
+          targetWindow.contentView.removeChildView(projectLayer);
         },
         setVisible: (visible) => {
           wantsVisible = visible;
           if (!visible) {
             wantsFocus = false;
-            view.setVisible(false);
+            projectLayer.setVisible(false);
             return;
           }
           if (readyToReveal) {
-            view.setVisible(true);
+            projectLayer.setVisible(true);
             return;
           }
           if (!revealFallbackTimer) {
@@ -3745,7 +3921,7 @@ const createProjectViewRegistryForWindow = (targetWindow: BrowserWindow) =>
           wantsFocus = true;
         },
         setBounds: (bounds) => {
-          view.setBounds(bounds);
+          setProjectBounds(bounds);
         },
         closeContents: () => {
           projectWebContents.close({ waitForBeforeUnload: false });

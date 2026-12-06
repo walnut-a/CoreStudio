@@ -259,6 +259,16 @@ const CLI_TASKS = {
       "zh-CN": "取得当前项目或项目选择页的稳定本地 Agent Board 地址。",
     },
   },
+  "write-html": {
+    command: "corestudio write html --file /absolute/path/review.html --request-id <requestId> --agent-session <sessionRef> --json",
+    requiresCoreStudioRunning: true,
+    requiresOpenProject: false,
+    requiresAgentSession: true,
+    purpose: {
+      en: "Create an HTML presentation. Update the same card with --element-id and --expected-version from the write receipt.",
+      "zh-CN": "创建本地 HTML 演示。用写入回执中的 elementId 和 version 作为 --element-id 与 --expected-version，可原位更新卡片。",
+    },
+  },
   "write-markdown": {
     command: "corestudio write markdown --file /absolute/path/notes.md --request-id <requestId> --agent-session <sessionRef> --json",
     requiresCoreStudioRunning: true,

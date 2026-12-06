@@ -95,6 +95,8 @@ CLI 不提供批量重排命令。用户授权整理已有图片后，Agent 先�
 - `write image <path...> --source-type generated --origin agent-board --prompt <prompt> --reference-file-ids <ids> --reference-element-ids <ids> --json`
 - `write image <path> --source-type imported --json`
 - `write prompt --text <text> --json`
+支持 HTML 写入的构建提供 `corestudio write html --file review.html --name review.html --request-id <id> --agent-session <sessionRef> --json` 和 MCP 工具 `write_html`。源码上限 256 KiB。记录回执的 asset、elementId 和 version。更新同一张卡时传入 elementId 和 expectedVersion（CLI 使用 `--element-id`、`--expected-version`），新编辑使用新的 requestId，同一写入重试复用原 requestId。版本冲突时先核对当前项目副本，避免覆盖用户修改。运行及图片、配套文件、联网、Wasm 授权由用户控制。已授权图片可通过相对路径 `/project-images/<fileId>` 引用。
+
 - `write markdown --file <UTF-8 .md> --request-id <id> --json` 将最多 256 KiB 的 Markdown 写成可双击编辑的项目笔记。带上已认领项目的 `--agent-session`；`--dry-run` 只检查本次写入。MCP 的 `write_markdown` 接受 `sessionRef`、`source`、`requestId` 和可选的 `dryRun`。
 - `write diagram --format mermaid --file <path> --anchor auto|selection|viewport --json`
 

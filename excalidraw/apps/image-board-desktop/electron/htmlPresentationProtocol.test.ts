@@ -5,9 +5,14 @@ import {
   presentationDiagnostic,
 } from "./htmlPresentationProtocol";
 
-vi.mock("electron", () => ({ webFrameMain: {} }));
+const { send } = vi.hoisted(() => ({ send: vi.fn() }));
+vi.mock("electron", () => ({
+  webFrameMain: {},
+  webContents: { fromId: () => ({ send, isDestroyed: () => false }) },
+}));
 vi.mock("./project/htmlPresentations", () => ({
   resolvePresentationAsset: vi.fn(),
+  presentationEntryPrefix: vi.fn(async () => ""),
   serveHtmlPresentation: vi.fn(async () => new Response("demo")),
 }));
 
@@ -63,4 +68,29 @@ it("reports the blocked path without duplicating punctuation or suggesting an al
       wasm: false, bundled: false,
     }),
   ).toMatchObject({ reason: "policy" });
+});
+
+it("reports unavailable project images without suggesting access to local files", async () => {
+  const handle = vi.fn();
+  const session = { protocol: { handle } } as unknown as Session;
+  const url = await openHtmlPresentation(
+    session,
+    "/project",
+    "example",
+    "/profile",
+    1,
+  );
+  const target = new URL("/project-images/unavailable", url);
+  expect((await handle.mock.calls[0][1](new Request(target))).status).toBe(404);
+  expect(send).toHaveBeenCalledWith(
+    expect.any(String),
+    expect.objectContaining({ reason: "image", resource: target.pathname }),
+  );
+  expect(
+    presentationDiagnostic(
+      url,
+      "Cannot load " + target.href + ". Content Security Policy",
+      "",
+    ),
+  ).toMatchObject({ reason: "image" });
 });

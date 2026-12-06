@@ -211,6 +211,7 @@ Examples:
   corestudio generate image --prompt "..." --count 1 --json
   corestudio write image ./generated-a.png ./generated-b.png --source-type generated --origin agent-board --prompt "..." --json
   corestudio write image ./searched.png --source-type imported --json
+  corestudio write html --file <path> --request-id <id> [--name <name>] [--element-id <id> --expected-version <sha256>]
   corestudio write markdown --file ./notes.md --json
   corestudio write prompt --text "..." --request-id <unique-write-id> --json
   corestudio write diagram --format mermaid --file ./process.mmd --anchor auto --json
@@ -688,25 +689,49 @@ const parseCommand = (
     return badRequestEnvelope("generate requires: image.");
   }
 
-  if (tool === "write" && target === "markdown") {
+  if (tool === "write" && (target === "markdown" || target === "html")) {
     const parsed = parseArgs(argv.slice(2), {
-      valueFlags: ["--file", "--request-id"],
+      valueFlags:
+        target === "html"
+          ? [
+              "--file",
+              "--request-id",
+              "--name",
+              "--element-id",
+              "--expected-version",
+            ]
+          : ["--file", "--request-id"],
       boolFlags: ["--dry-run"],
     });
     if (isEnvelope(parsed)) return parsed;
-    const error = expectNoPositionals("write markdown", parsed);
+    const error = expectNoPositionals("write " + target, parsed);
     if (error) return error;
     const file = requiredString(
       parsed.flags["--file"],
-      "write markdown requires --file.",
+      "write " + target + " requires --file.",
     );
     if (typeof file !== "string") return file;
+    if (
+      target === "html" &&
+      (!parsed.flags["--request-id"] ||
+        !!parsed.flags["--element-id"] !== !!parsed.flags["--expected-version"])
+    )
+      return badRequestEnvelope(
+        "HTML writes require --request-id. Updates require --element-id and --expected-version together.",
+      );
     return {
       route: AGENT_HTTP_ROUTES.sceneAddPrompt,
       method: "POST",
       markdownSourcePath: file,
       body: {
-        format: "markdown",
+        format: target,
+        ...(target === "html"
+          ? {
+              name: parsed.flags["--name"],
+              elementId: parsed.flags["--element-id"],
+              expectedVersion: parsed.flags["--expected-version"],
+            }
+          : {}),
         ...(parsed.flags["--request-id"]
           ? { requestId: parsed.flags["--request-id"] }
           : {}),
@@ -1314,7 +1339,12 @@ const prepareRequestBody = async (
 
   const sourcePath = command.markdownSourcePath ?? command.diagramSourcePath;
   if (sourcePath) {
-    const type = command.markdownSourcePath ? "Markdown" : "Diagram";
+    const type =
+      command.body?.format === "html"
+        ? "HTML"
+        : command.markdownSourcePath
+        ? "Markdown"
+        : "Diagram";
     let source: string;
     try {
       if (command.markdownSourcePath && options.markdownSource !== undefined)

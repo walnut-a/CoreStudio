@@ -109,26 +109,66 @@ interface Surface {
   interactive: boolean;
   foreground: boolean;
 }
+interface PopoutEntry {
+  owner: WebContents;
+  window: BaseWindow;
+  view: WebContentsView;
+  asset: string;
+}
 const surfaces = new Map<string, Surface>();
+const popouts = new Map<string, PopoutEntry>();
 const parents = new WeakMap<WebContents, View>();
 export function registerPresentationParent(owner: WebContents, parent: View) {
   parents.set(owner, parent);
   owner.once("destroyed", () => {
     for (const [url, s] of surfaces) if (s.owner === owner) stop(url, s);
+    for (const [key, entry] of popouts) {
+      if (entry.owner === owner) {
+        popouts.delete(key);
+        if (!entry.window.isDestroyed()) entry.window.destroy();
+        if (!entry.view.webContents.isDestroyed())
+          entry.view.webContents.close();
+      }
+    }
   });
 }
 function stop(url: string, s: Surface) {
   surfaces.delete(url);
+  const hadFocus =
+    !s.view.webContents.isDestroyed() && s.view.webContents.isFocused();
+  const shouldRefocusOwner = hadFocus || s.foreground;
   if (s.popup && !s.popup.isDestroyed()) s.popup.destroy();
   if (!s.owner.isDestroyed()) s.parent.removeChildView(s.clip);
-  if (!s.view.webContents.isDestroyed()) s.view.webContents.close();
+  if (shouldRefocusOwner && !s.owner.isDestroyed()) {
+    s.owner.focus();
+  }
+  if (!s.view.webContents.isDestroyed()) {
+    if (shouldRefocusOwner) {
+      s.view.webContents.once("destroyed", () => {
+        if (
+          !s.owner.isDestroyed() &&
+          ![...surfaces.values()].some(
+            (other) => other.owner === s.owner && other.foreground,
+          )
+        ) {
+          s.owner.focus();
+        }
+      });
+    }
+    s.view.webContents.close();
+  }
 }
 // A hidden or fully offscreen macOS view retains its previous frame size.
 // Behind the opaque project view the guest can paint without receiving input.
 function positionPage(s: Surface, foreground: boolean, size: Electron.Size) {
   if (s.foreground !== foreground) {
     if (foreground) s.parent.addChildView(s.clip);
-    else s.parent.addChildView(s.clip, 0);
+    else {
+      const hadFocus =
+        !s.view.webContents.isDestroyed() && s.view.webContents.isFocused();
+      s.parent.addChildView(s.clip, 0);
+      if (hadFocus && !s.owner.isDestroyed()) s.owner.focus();
+    }
     s.foreground = foreground;
   }
   const { width, height } = size;
@@ -207,18 +247,22 @@ export async function controlSurface(
       }
     };
     contents.on("focus", clearOwnerHover);
-    contents.on("cursor-changed", clearOwnerHover);
     contents.on("before-input-event", (event, input) => {
+      // Once promoted into an independent popout window, let the HTML page
+      // handle its own keys (e.g. Escape for internal modals/tools).
+      if (surfaces.get(url) !== s) return;
       if (input.type === "mouseDown") clearOwnerHover();
       if (input.type !== "keyDown") return;
       if (input.key === "Escape") {
         event.preventDefault();
         if (s.popup) s.popup.close();
-        else if (!owner.isDestroyed())
+        else if (!owner.isDestroyed()) {
+          owner.focus();
           owner.send(IPC_CHANNELS.htmlPresentationEvent, {
             type: "escape",
             url,
           });
+        }
         return;
       }
       if (
@@ -264,6 +308,133 @@ export async function controlSurface(
           });
       },
     );
+    return;
+  }
+  if (action.type === "popout") {
+    const s = surfaces.get(url);
+    const asset = s && s.owner === owner ? s.asset : action.asset;
+    if (!asset) throw new Error("演示会话已关闭");
+    const popKey = `${owner.id}\0${project}\0${asset}`;
+    const existingPopout = popouts.get(popKey);
+    if (existingPopout && !existingPopout.window.isDestroyed()) {
+      if (s && s.owner === owner) {
+        // Promoting a newer live surface from fullscreen: replace the older popout
+        popouts.delete(popKey);
+        existingPopout.window.destroy();
+        if (!existingPopout.view.webContents.isDestroyed())
+          existingPopout.view.webContents.close();
+      } else {
+        existingPopout.window.show();
+        existingPopout.window.focus();
+        if (!existingPopout.view.webContents.isDestroyed())
+          existingPopout.view.webContents.focus();
+        return;
+      }
+    }
+    let view: WebContentsView;
+    let initialWidth = 1040;
+    let initialHeight = 720;
+    if (s && s.owner === owner) {
+      // Detach live surface so closing fullscreen will not destroy the floating window.
+      surfaces.delete(url);
+      if (!s.owner.isDestroyed()) s.parent.removeChildView(s.clip);
+      s.clip.removeChildView(s.view);
+      view = s.view;
+      initialWidth = Math.max(720, Math.min(1360, s.bounds.width));
+      initialHeight = Math.max(520, Math.min(900, s.bounds.height));
+    } else {
+      if (!isPresentationTicket(owner, project, asset, url))
+        throw new Error("演示会话已失效");
+      view = new WebContentsView({
+        webPreferences: {
+          sandbox: true,
+          contextIsolation: true,
+          nodeIntegration: false,
+          backgroundThrottling: false,
+          session: owner.session,
+        },
+      });
+      view.setBackgroundColor("#ffffff");
+      guardDesktopNavigation(view.webContents);
+      bindPresentationDiagnostics(view.webContents, owner);
+      void view.webContents.loadURL(url).then(
+        async () => {
+          if (owner.isDestroyed() || view.webContents.isDestroyed()) return;
+          // Populate missing cover thumbnail in background once loaded.
+          const existingCover = await readPresentationCover(
+            project,
+            asset,
+            profile,
+          ).catch(() => "");
+          if (existingCover || owner.isDestroyed() || view.webContents.isDestroyed())
+            return;
+          setTimeout(async () => {
+            if (owner.isDestroyed() || view.webContents.isDestroyed()) return;
+            try {
+              const frame = await view.webContents.capturePage(undefined, {
+                stayHidden: true,
+                stayAwake: true,
+              });
+              if (frame.isEmpty() || !hasContent(frame)) return;
+              const { key, file } = await coverIdentity(
+                project,
+                asset,
+                profile,
+              );
+              const bitmap = frame.resize({
+                width: Math.min(640, frame.getSize().width),
+              });
+              await writeJsonAtomic(file, {
+                key,
+                dataUrl: bitmap.toDataURL(),
+              });
+              if (!owner.isDestroyed()) {
+                owner.send(IPC_CHANNELS.htmlPresentationEvent, {
+                  type: "cover",
+                  asset,
+                });
+              }
+            } catch {
+              // Cover refresh in popout is best-effort.
+            }
+          }, 450);
+        },
+        () => {
+          if (!owner.isDestroyed()) {
+            owner.send(IPC_CHANNELS.htmlPresentationEvent, {
+              type: "resource",
+              url,
+              reason: "load",
+              resource: asset,
+            });
+          }
+        },
+      );
+    }
+    const popup = new BaseWindow({
+      width: initialWidth,
+      height: initialHeight,
+      title: action.title ? `${action.title} · CoreStudio` : "CoreStudio · HTML",
+      show: false,
+    });
+    const entry: PopoutEntry = { owner, window: popup, view, asset };
+    popouts.set(popKey, entry);
+    popup.contentView.addChildView(view);
+    const resize = () => {
+      const [width, height] = popup.getContentSize();
+      view.setBounds({ x: 0, y: 0, width, height });
+    };
+    resize();
+    view.setVisible(true);
+    view.webContents.setZoomFactor(1);
+    popup.on("resize", resize);
+    popup.on("closed", () => {
+      if (popouts.get(popKey) === entry) popouts.delete(popKey);
+      if (!view.webContents.isDestroyed()) view.webContents.close();
+      if (!owner.isDestroyed()) owner.focus();
+    });
+    popup.show();
+    view.webContents.focus();
     return;
   }
   const s = surfaces.get(url);
@@ -312,40 +483,6 @@ export async function controlSurface(
     );
     s.interactive = action.interactive === true;
     place(s);
-    return;
-  }
-  if (action.type === "popout") {
-    if (s.popup) {
-      s.popup.focus();
-      return;
-    }
-    const popup = new BaseWindow({
-      width: Math.max(480, s.bounds.width),
-      height: Math.max(360, s.bounds.height),
-      title: "CoreStudio · HTML",
-      show: false,
-    });
-    s.popup = popup;
-    s.clip.removeChildView(s.view);
-    popup.contentView.addChildView(s.view);
-    const resize = () => {
-      const [width, height] = popup.getContentSize();
-      s.view.setBounds({ x: 0, y: 0, width, height });
-    };
-    resize();
-    s.view.setVisible(true);
-    contents.setZoomFactor(1);
-    popup.on("resize", resize);
-    popup.on("close", () => {
-      popup.contentView.removeChildView(s.view);
-      s.popup = null;
-      if (surfaces.get(url) === s && !owner.isDestroyed()) {
-        s.clip.addChildView(s.view);
-        place(s);
-      }
-    });
-    popup.show();
-    contents.focus();
     return;
   }
   if (!s.ready) return;

@@ -3364,6 +3364,50 @@ const App = ({
     );
   };
 
+  const insertCardSnapshot = async (
+    sourceName: unknown,
+    bitmap: import("../shared/htmlPresentation").PresentationBitmap,
+    anchorBounds?: { x: number; y: number; width: number; height: number },
+  ) => {
+    const active = currentProjectRef.current;
+    if (!active || active.projectPath !== currentProject.projectPath)
+      throw new Error(copy.workbench.fileUnavailable);
+    await runProjectImageAssetInsertAction({
+      project: active,
+      activeProject: active,
+      persistImageAssets: desktopBridge.persistImageAssets,
+      setActiveProject: (saved) => {
+        const latest = currentProjectRef.current;
+        if (latest?.projectPath === saved.projectPath)
+          updateCurrentProject({
+            ...latest,
+            imageRecords: {
+              ...latest.imageRecords,
+              ...saved.imageRecords,
+            },
+          });
+      },
+      insertAssetsIntoScene:
+        generatedImageSceneInsertRendererActions.insertAssets,
+      insertionOptions: {
+        expectedProjectPath: active.projectPath,
+        anchorBounds,
+      },
+      files: [
+        {
+          fileId: crypto.randomUUID(),
+          mimeType: "image/png",
+          dataBase64: bitmap.dataUrl.split(",")[1],
+          width: bitmap.width,
+          height: bitmap.height,
+          createdAt: new Date().toISOString(),
+          sourceType: "imported",
+          sourceFileName: String(sourceName ?? "Frame") + ".png",
+        },
+      ],
+    });
+  };
+
   const workbench = (
     <div
       ref={appRootRef}
@@ -3570,51 +3614,6 @@ const App = ({
                 }
                 renderEmbeddable={(element) => {
                   const doc = documentAssetFromLink(element.link);
-                  const insertCardSnapshot = async (
-                    sourceName: unknown,
-                    bitmap: import("../shared/htmlPresentation").PresentationBitmap,
-                  ) => {
-                    const active = currentProjectRef.current;
-                    if (
-                      !active ||
-                      active.projectPath !== currentProject.projectPath
-                    )
-                      throw new Error(copy.workbench.fileUnavailable);
-                    await runProjectImageAssetInsertAction({
-                      project: active,
-                      activeProject: active,
-                      persistImageAssets: desktopBridge.persistImageAssets,
-                      setActiveProject: (saved) => {
-                        const latest = currentProjectRef.current;
-                        if (latest?.projectPath === saved.projectPath)
-                          updateCurrentProject({
-                            ...latest,
-                            imageRecords: {
-                              ...latest.imageRecords,
-                              ...saved.imageRecords,
-                            },
-                          });
-                      },
-                      insertAssetsIntoScene:
-                        generatedImageSceneInsertRendererActions.insertAssets,
-                      insertionOptions: {
-                        expectedProjectPath: active.projectPath,
-                        anchorBounds: element,
-                      },
-                      files: [
-                        {
-                          fileId: crypto.randomUUID(),
-                          mimeType: "image/png",
-                          dataBase64: bitmap.dataUrl.split(",")[1],
-                          width: bitmap.width,
-                          height: bitmap.height,
-                          createdAt: new Date().toISOString(),
-                          sourceType: "imported",
-                          sourceFileName: String(sourceName ?? "Frame") + ".png",
-                        },
-                      ],
-                    });
-                  };
                   if (doc || element.link === noteLink) {
                     const inline = doc
                       ? undefined
@@ -3642,7 +3641,7 @@ const App = ({
                         externalHud={isDesktopProjectRenderer}
                         bridge={desktopBridge}
                         onSnapshot={(bitmap) =>
-                          insertCardSnapshot(cardName, bitmap)
+                          insertCardSnapshot(cardName, bitmap, element)
                         }
                         onVideoAspect={(videoWidth, videoHeight) => {
                           if (element.customData?.videoAspectFitted) return;
@@ -3728,8 +3727,8 @@ const App = ({
                         });
                         setInspectorDockOpen(true);
                       }}
-                      onSnapshot={(bitmap) =>
-                        insertCardSnapshot(name ?? "HTML", bitmap)
+                      onOpenFullscreen={() =>
+                        openQuickLookByIdRef.current?.(element.id)
                       }
                       viewport={element.customData?.presentationViewport}
                       onViewport={(mode) => {
@@ -3758,7 +3757,6 @@ const App = ({
                       asset={asset}
                       name={typeof name === "string" ? name : asset}
                       permissions={desktopBridge}
-                      fullscreenWindow={desktopBridge.setPresentationFullscreen}
                       open={desktopBridge.openHtmlPresentation}
                     />
                   );
@@ -3970,6 +3968,16 @@ const App = ({
                   }}
                   registerQuickLook={(fn) => {
                     openQuickLookByIdRef.current = fn;
+                  }}
+                  onSnapshot={(slide, bitmap) => {
+                    const anchor = excalidrawAPIRef.current
+                      ?.getSceneElements()
+                      .find((el) => el.id === slide.id && !el.isDeleted);
+                    return insertCardSnapshot(
+                      slide.name || "HTML",
+                      bitmap,
+                      anchor,
+                    );
                   }}
                   getSelectedIds={() => {
                     const selected =

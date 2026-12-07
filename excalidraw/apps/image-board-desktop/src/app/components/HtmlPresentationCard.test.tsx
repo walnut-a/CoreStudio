@@ -16,88 +16,81 @@ import { PresentationDeck } from "./PresentationDeck";
 import { ProjectFileCard } from "./ProjectFileCard";
 import { CanvasFileHudOverlay } from "./CanvasFileHudOverlay";
 
-it("starts and stops each card independently and keeps the running iframe across fullscreen changes", async () => {
-  const open = vi.fn(
-    async ({ asset }: { asset: string }) => "about:blank#" + asset,
-  );
-  const fullscreenWindow = vi.fn(async () => {});
-  const view = render(
-    <>
-      {["A", "B", "C"].map((name) => (
-        <HtmlPresentationCard
-          key={name}
-          name={name}
-          asset={name}
-          projectPath="/board"
-          fullscreenWindow={fullscreenWindow}
-          open={open}
-        />
-      ))}
-    </>,
-  );
-  const cards = Array.from(
-    view.container.querySelectorAll<HTMLDivElement>(".html-presentation"),
-  );
-  const [a, b] = cards.map((card) => within(card));
-  expect(open).not.toHaveBeenCalled();
-  fireEvent.click(a.getByText("运行"));
-  fireEvent.click(b.getByText("运行"));
-  await waitFor(() =>
-    expect(view.container.querySelectorAll("iframe")).toHaveLength(2),
-  );
-  const first = cards[0].querySelector("iframe")!;
-  const second = cards[1].querySelector("iframe")!;
-  expect(cards[2].querySelector("iframe")).toBeNull();
-  expect(first.getAttribute("sandbox")).toBe("allow-scripts allow-same-origin");
-  const request = vi.fn(async () => {});
-  cards[0].showPopover = request;
-  cards[0].hidePopover = vi.fn();
-  fireEvent.click(a.getByText("全屏"));
-  expect(request).toHaveBeenCalledOnce();
-  expect(fullscreenWindow).toHaveBeenCalledWith(true);
-  fireEvent.keyDown(window, { key: "Escape" });
-  expect(fullscreenWindow).toHaveBeenCalledWith(false);
-  expect(cards[0].querySelector("iframe")).toBe(first);
-  fireEvent.click(a.getByText("停止"));
-  expect(cards[0].querySelector("iframe")).toBeNull();
-  expect(cards[1].querySelector("iframe")).toBe(second);
-  expect(open).toHaveBeenCalledTimes(2);
-});
-
-it("requests a fresh playback ticket when restarting from the inspector", async () => {
+it("keeps canvas HTML cards static and routes double-click, HUD, and popout cleanly", async () => {
+  const open = vi.fn(async ({ asset }: { asset: string }) => "ticket#" + asset);
+  const surface = vi.fn(async () => undefined);
+  const onOpenFullscreen = vi.fn();
   const node = document.createElement("section");
-  const open = vi
-    .fn()
-    .mockResolvedValueOnce("about:blank#first")
-    .mockResolvedValueOnce("about:blank#second");
   const view = render(
-    <PresentationInspectorHost.Provider value={{ id: "A", node }}>
+    <PresentationInspectorHost.Provider value={{ id: "html-1", node }}>
       <HtmlPresentationCard
-        elementId="A"
-        asset="demo"
-        name="Demo"
+        elementId="html-1"
+        externalHud
+        name="g-demo.html"
+        asset="g-demo"
         projectPath="/board"
         open={open}
+        permissions={{ presentationSurface: surface }}
+        onOpenFullscreen={onOpenFullscreen}
+      />
+      <CanvasFileHudOverlay
+        items={[
+          {
+            id: "html-1",
+            kind: "html",
+            name: "g-demo.html",
+            x: 100,
+            y: 200,
+            width: 640,
+            height: 400,
+          },
+        ]}
+        viewport={{
+          scrollX: 0,
+          scrollY: 0,
+          zoom: 0.24,
+          offsetLeft: 0,
+          offsetTop: 0,
+          width: 1200,
+          height: 800,
+        }}
+        selectedIds={["html-1"]}
+        onQuickLook={onOpenFullscreen}
       />
     </PresentationInspectorHost.Provider>,
   );
-  fireEvent.click(within(node).getByRole("button", { name: "运行" }));
+  const card = view.container.querySelector<HTMLDivElement>(".html-presentation")!;
+  // Never mounts a live iframe or WebContentsView on the canvas
+  expect(card.querySelector("iframe")).toBeNull();
+  expect(card.getAttribute("data-interacting")).toBe("false");
+  expect(open).not.toHaveBeenCalled();
+
+  // Screen-space label & 2-action toolbar are rendered
+  expect(view.getByText("g-demo.html")).toBeTruthy();
+  fireEvent.click(view.getByRole("button", { name: "预览与交互" }));
+  expect(onOpenFullscreen).toHaveBeenCalledWith("html-1");
+
+  // Double-clicking the canvas card routes to the same unified fullscreen layer
+  fireEvent(card, new Event("corestudio-file-activate"));
+  expect(onOpenFullscreen).toHaveBeenCalledTimes(2);
+
+  // Clicking 浮窗 opens a standalone floating window directly without starting canvas playback
+  fireEvent.click(view.getByRole("button", { name: "浮窗" }));
   await waitFor(() =>
-    expect(view.container.querySelector("iframe")).toHaveAttribute(
-      "src",
-      "about:blank#first",
-    ),
+    expect(surface).toHaveBeenCalledWith("/board", "ticket#g-demo", {
+      type: "popout",
+      asset: "g-demo",
+      title: "g-demo.html",
+    }),
   );
-  fireEvent.click(within(node).getByRole("button", { name: "重新运行" }));
-  await waitFor(() =>
-    expect(view.container.querySelector("iframe")).toHaveAttribute(
-      "src",
-      "about:blank#second",
-    ),
-  );
+  expect(card.querySelector("iframe")).toBeNull();
+
+  // Inspector primary action also routes to the unified fullscreen layer
+  fireEvent.click(within(node).getByRole("button", { name: "预览与交互" }));
+  expect(onOpenFullscreen).toHaveBeenCalledTimes(3);
 });
 
-it("explains blocked resources on the matching playback and reloads when that asset's access changes", async () => {
+it("explains blocked resources on the fullscreen HTML stage and reloads when that asset's access changes", async () => {
   let deliver!: (event: PresentationEvent) => void;
   const bridge = {
     onHtmlPresentationEvent: (fn: typeof deliver) => {
@@ -111,6 +104,8 @@ it("explains blocked resources on the matching playback and reloads when that as
     .mockResolvedValueOnce("about:blank#second");
   const view = render(
     <HtmlPresentationCard
+      autoRun
+      hideChrome
       permissions={bridge}
       asset="A"
       projectPath="/project"
@@ -118,7 +113,6 @@ it("explains blocked resources on the matching playback and reloads when that as
       open={open}
     />,
   );
-  fireEvent.click(view.getByText("运行"));
   await waitFor(() =>
     expect(view.container.querySelector("iframe")?.src).toContain("#first"),
   );
@@ -148,34 +142,9 @@ it("explains blocked resources on the matching playback and reloads when that as
     expect(view.container.querySelector("iframe")?.src).toContain("#second"),
   );
   expect(view.queryByRole("status")).toBeNull();
-  fireEvent.click(view.getByText("停止"));
-  act(() => deliver({ type: "access", asset: "A", access }));
-  expect(open).toHaveBeenCalledTimes(2);
 });
 
-it("returns pointer input to the canvas without restarting the page", async () => {
-  const open = vi.fn(async () => "about:blank#play");
-  const view = render(
-    <HtmlPresentationCard
-      name="Draft"
-      asset="A"
-      elementId="A"
-      projectPath="/board"
-      open={open}
-    />,
-  );
-  const card = view.container.querySelector(".html-presentation")!;
-  fireEvent(card, new Event("corestudio-file-activate"));
-  await waitFor(() => expect(card.querySelector("iframe")).toBeTruthy());
-  expect(card.getAttribute("data-interacting")).toBe("true");
-  fireEvent.pointerDown(document.body);
-  expect(card.getAttribute("data-interacting")).toBe("false");
-  fireEvent(card, new Event("corestudio-file-activate"));
-  expect(open).toHaveBeenCalledTimes(1);
-  expect(card.getAttribute("data-interacting")).toBe("true");
-});
-
-it("starts the native page on demand, sends a snapshot to the canvas and closes only that playback", async () => {
+it("exposes snapshot and popout in PresentationDeck dock for live HTML slides and closes fullscreen on popout", async () => {
   const capture = {
     dataUrl: "data:image/png;base64,AA==",
     width: 640,
@@ -186,30 +155,67 @@ it("starts the native page on demand, sends a snapshot to the canvas and closes 
       action.type === "capture" ? capture : undefined,
   );
   const snapshot = vi.fn(async () => {});
+  const bridge = {
+    openHtmlPresentation: vi.fn(async () => "ticket"),
+    presentationSurface: surface,
+    setPresentationFullscreen: vi.fn(async () => {}),
+  } as unknown as import("../../shared/desktopBridgeTypes").DesktopBridgeApi;
   const view = render(
-    <HtmlPresentationCard
-      name="part.html"
-      projectPath="/board"
-      asset="asset"
-      open={async () => "ticket"}
-      permissions={{ presentationSurface: surface }}
+    <PresentationDeck
+      project="/board"
+      bridge={bridge}
       onSnapshot={snapshot}
+      getSlides={() => [
+        {
+          id: "html-1",
+          kind: "html" as const,
+          asset: "asset",
+          name: "part.html",
+          x: 0,
+          y: 0,
+        },
+      ]}
+      getSelectedIds={() => ["html-1"]}
+      original={async () => undefined}
     />,
   );
-  expect(surface).not.toHaveBeenCalled();
-  fireEvent.click(view.getByText("运行"));
+  const dialog = view.container.querySelector<HTMLDialogElement>("dialog")!;
+  dialog.showModal = vi.fn(() => dialog.setAttribute("open", ""));
+  dialog.close = vi.fn(() => dialog.removeAttribute("open"));
+
+  // Space opens unified fullscreen stage and starts native surface
+  fireEvent.keyDown(window, { code: "Space" });
+  fireEvent.keyUp(window, { code: "Space" });
   await waitFor(() =>
     expect(surface).toHaveBeenCalledWith("/board", "ticket", {
       type: "start",
       asset: "asset",
     }),
   );
-  fireEvent.click(view.getByText("定格到画布"));
-  await waitFor(() => expect(snapshot).toHaveBeenCalledWith(capture));
-  fireEvent.click(view.getByText("浮窗"));
-  expect(surface).toHaveBeenCalledWith("/board", "ticket", { type: "popout" });
-  fireEvent.click(view.getByText("停止"));
-  expect(surface).toHaveBeenCalledWith("/board", "ticket", { type: "stop" });
+
+  // Capture to canvas from bottom dock
+  const snapBtn = await view.findByRole("button", { name: "定格到画布" });
+  fireEvent.click(snapBtn);
+  await waitFor(() =>
+    expect(snapshot).toHaveBeenCalledWith(
+      expect.objectContaining({ id: "html-1", name: "part.html" }),
+      capture,
+    ),
+  );
+  await waitFor(() =>
+    expect(view.getByRole("button", { name: "✓ 已定格" })).toBeTruthy(),
+  );
+
+  // Pop out promotes live surface into standalone window and exits fullscreen
+  fireEvent.click(view.getByRole("button", { name: "浮窗" }));
+  await waitFor(() =>
+    expect(surface).toHaveBeenCalledWith("/board", "ticket", {
+      type: "popout",
+      asset: "asset",
+      title: "part.html",
+    }),
+  );
+  await waitFor(() => expect(dialog.close).toHaveBeenCalledTimes(1));
 });
 
 it("plays an HTML slide when the deck mounts it under StrictMode", async () => {
@@ -309,6 +315,98 @@ it("launches Quick Look on Space tap, respects Spacebar pan drag, and switches s
     deliver?.({ type: "navigate", url: "about:blank#html-slide", delta: -1 });
   });
   await waitFor(() => expect(view.getByText("1 / 2")).toBeTruthy());
+});
+
+it("keeps canvas selection and re-opens HTML Quick Look on Space after Esc exit", async () => {
+  let deliver: ((event: PresentationEvent) => void) | undefined;
+  const setPresentationFullscreen = vi.fn(async () => {});
+  const bridge = {
+    openHtmlPresentation: vi.fn(async () => "about:blank#html-reopen"),
+    setPresentationFullscreen,
+    onHtmlPresentationEvent: (fn: (event: PresentationEvent) => void) => {
+      deliver = fn;
+      return () => {
+        deliver = undefined;
+      };
+    },
+  } as unknown as import("../../shared/desktopBridgeTypes").DesktopBridgeApi;
+  let selectedIds = ["html-1"];
+  // Simulate Excalidraw's bubble-phase Escape handler clearing selection.
+  const excalidrawEscape = (event: KeyboardEvent) => {
+    if (event.key === "Escape") {
+      selectedIds = [];
+    }
+  };
+  window.addEventListener("keydown", excalidrawEscape);
+  try {
+    const view = render(
+      <>
+        <div className="excalidraw-container" tabIndex={0} />
+        <PresentationDeck
+          project="/board"
+          bridge={bridge}
+          getSlides={() => [
+            {
+              id: "html-1",
+              kind: "html" as const,
+              asset: "demo-1",
+              name: "Live Demo",
+              x: 0,
+              y: 0,
+            },
+          ]}
+          getSelectedIds={() => selectedIds}
+          original={async () => undefined}
+        />
+      </>,
+    );
+    const canvas = view.container.querySelector<HTMLElement>(
+      ".excalidraw-container",
+    )!;
+    const dialog = view.container.querySelector<HTMLDialogElement>("dialog")!;
+    dialog.showModal = vi.fn(() => {
+      dialog.setAttribute("open", "");
+    });
+    dialog.close = vi.fn(() => {
+      dialog.removeAttribute("open");
+    });
+
+    // 1. Space opens Quick Look on HTML slide
+    fireEvent.keyDown(window, { code: "Space" });
+    fireEvent.keyUp(window, { code: "Space" });
+    expect(dialog.showModal).toHaveBeenCalledTimes(1);
+    await waitFor(() =>
+      expect(dialog.querySelector("iframe")).toHaveAttribute(
+        "src",
+        "about:blank#html-reopen",
+      ),
+    );
+
+    // 2. Escape closes Quick Look without leaking to Excalidraw (selection kept)
+    fireEvent.keyDown(dialog, { key: "Escape" });
+    expect(dialog.close).toHaveBeenCalledTimes(1);
+    expect(selectedIds).toEqual(["html-1"]);
+    expect(document.activeElement).toBe(canvas);
+
+    // 3. Pressing Space again immediately re-opens Quick Look
+    fireEvent.keyDown(window, { code: "Space" });
+    fireEvent.keyUp(window, { code: "Space" });
+    expect(dialog.showModal).toHaveBeenCalledTimes(2);
+    expect(dialog.getAttribute("data-playing")).toBe("true");
+
+    // 4. Native WebContentsView Escape IPC also exits and allows Space reopen
+    await waitFor(() => expect(deliver).toBeDefined());
+    act(() => {
+      deliver?.({ type: "escape", url: "about:blank#html-reopen" });
+    });
+    expect(dialog.close).toHaveBeenCalledTimes(2);
+    expect(document.activeElement).toBe(canvas);
+    fireEvent.keyDown(window, { code: "Space" });
+    fireEvent.keyUp(window, { code: "Space" });
+    expect(dialog.showModal).toHaveBeenCalledTimes(3);
+  } finally {
+    window.removeEventListener("keydown", excalidrawEscape);
+  }
 });
 
 it("updates viewport ratio from segmented control in inspector", () => {
@@ -433,73 +531,6 @@ it("renders native video, audio, pdf, and text previews in ProjectFileCard", asy
       '{"hello":1}',
     ),
   );
-});
-
-it("opens small far-zoom HTML cards directly in fullscreen (Plan B) and renders screen-space HUD controls", async () => {
-  const open = vi.fn(async () => "about:blank#plan-b");
-  const fullscreenWindow = vi.fn(async () => {});
-  const view = render(
-    <>
-      <HtmlPresentationCard
-        elementId="html-far"
-        externalHud
-        name="g-demo.html"
-        asset="g-demo"
-        projectPath="/board"
-        open={open}
-        fullscreenWindow={fullscreenWindow}
-      />
-      <CanvasFileHudOverlay
-        items={[
-          {
-            id: "html-far",
-            kind: "html",
-            name: "g-demo.html",
-            x: 100,
-            y: 200,
-            width: 640,
-            height: 400,
-          },
-        ]}
-        viewport={{
-          scrollX: 0,
-          scrollY: 0,
-          zoom: 0.24,
-          offsetLeft: 0,
-          offsetTop: 0,
-          width: 1200,
-          height: 800,
-        }}
-        selectedIds={["html-far"]}
-      />
-    </>,
-  );
-  const card = view.container.querySelector<HTMLDivElement>(".html-presentation")!;
-  card.showPopover = vi.fn();
-  card.hidePopover = vi.fn();
-  card.getBoundingClientRect = () =>
-    ({
-      left: 24,
-      top: 48,
-      width: 154,
-      height: 96,
-      right: 178,
-      bottom: 144,
-      x: 24,
-      y: 48,
-      toJSON: () => ({}),
-    }) as DOMRect;
-
-  // Screen-space external label & far-zoom action bar are visible
-  expect(view.getByText("g-demo.html")).toBeTruthy();
-  const farBtn = view.getByRole("button", { name: "全屏交互" });
-  expect(farBtn).toBeTruthy();
-
-  // Double-clicking at 24% zoom triggers Plan B fullscreen + starts playback
-  fireEvent(card, new Event("corestudio-file-activate"));
-  await waitFor(() => expect(card.showPopover).toHaveBeenCalledOnce());
-  expect(fullscreenWindow).toHaveBeenCalledWith(true);
-  await waitFor(() => expect(open).toHaveBeenCalledOnce());
 });
 
 it("edits loaded Markdown from the HUD and reopens the latest text on double-click", async () => {

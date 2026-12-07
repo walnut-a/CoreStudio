@@ -112,7 +112,7 @@ export const enCopy: DesktopCopy = {
     popout: "Pop out",
     refreshCover: "Update cover",
     advanced: "More tools",
-    doubleClickHint: "Double-click to interact · Space to Quick Look",
+    doubleClickHint: "Double-click or press Space to interact",
     interactingBadge: "Live",
     interactingHint: "Interacting · Click canvas or press Esc to return",
     enterInteract: "Interact",

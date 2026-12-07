@@ -4,14 +4,20 @@ import type {
   DesktopBridgeApi,
   ProjectAssetPayload,
 } from "../../shared/desktopBridgeTypes";
-import { presentationAssetFromLink } from "../../shared/htmlPresentation";
+import {
+  presentationAssetFromLink,
+  type PresentationBitmap,
+} from "../../shared/htmlPresentation";
 import {
   documentAssetFromLink,
   noteLink,
   previewKindForFile,
 } from "../../shared/projectDocumentAsset";
 import { renderMarkdown } from "./ProjectFileCard";
-import { HtmlPresentationCard } from "./HtmlPresentationCard";
+import {
+  HtmlPresentationCard,
+  type HtmlStageControls,
+} from "./HtmlPresentationCard";
 import { copy } from "../copy";
 
 export type SlideKind =
@@ -29,6 +35,7 @@ export interface Slide {
   kind: SlideKind;
   asset: string;
   inline?: string;
+  viewport?: unknown;
   x?: number;
   y?: number;
 }
@@ -64,6 +71,7 @@ export function deckSlides(
         kind: "html",
         asset: html,
         name,
+        viewport: el.customData?.presentationViewport,
         x: el.x,
         y: el.y,
       });
@@ -188,9 +196,13 @@ function SlideContent({
   original,
   onExit,
   onNavigate,
+  onSnapshot,
+  onStageControls,
 }: {
   onExit: () => void;
   onNavigate: (delta: -1 | 1) => void;
+  onSnapshot?: (bitmap: PresentationBitmap) => Promise<void>;
+  onStageControls?: (controls: HtmlStageControls | null) => void;
   slide: Slide;
   project: string;
   bridge: DesktopBridgeApi;
@@ -203,6 +215,9 @@ function SlideContent({
       <HtmlPresentationCard
         autoRun
         hideChrome
+        viewport={slide.viewport}
+        onSnapshot={onSnapshot}
+        onStageControls={onStageControls}
         onExit={onExit}
         onNavigate={onNavigate}
         name={slide.name}
@@ -371,6 +386,7 @@ export function PresentationDeck({
   hideTrigger = false,
   registerOpen,
   registerQuickLook,
+  onSnapshot,
   original,
 }: {
   project: string;
@@ -382,6 +398,7 @@ export function PresentationDeck({
   hideTrigger?: boolean;
   registerOpen?: (fn: (() => void) | null) => void;
   registerQuickLook?: (fn: ((id: string) => void) | null) => void;
+  onSnapshot?: (slide: Slide, bitmap: PresentationBitmap) => Promise<void>;
   original: (id: string) => Promise<ProjectAssetPayload | undefined>;
 }) {
   const dialog = useRef<HTMLDialogElement>(null);
@@ -390,6 +407,7 @@ export function PresentationDeck({
   const [index, setIndex] = useState<number | null>(null);
   const [quickLook, setQuickLook] = useState(false);
   const [compareMode, setCompareMode] = useState<CompareViewMode>("single");
+  const [htmlStage, setHtmlStage] = useState<HtmlStageControls | null>(null);
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
   const labels = copy.htmlPresentation.deck;
@@ -448,12 +466,22 @@ export function PresentationDeck({
     [getSlides],
   );
 
+  const restoreCanvasFocus = useCallback(() => {
+    const doc = dialog.current?.ownerDocument;
+    if (!doc) return;
+    const container = doc.querySelector<HTMLElement>(".excalidraw-container");
+    if (container) container.focus({ preventScroll: true });
+    else doc.defaultView?.focus();
+  }, []);
+
   const close = useCallback(() => {
     dialog.current?.close();
     setIndex(null);
     setQuickLook(false);
     setCompareMode("single");
-  }, []);
+    setHtmlStage(null);
+    restoreCanvasFocus();
+  }, [restoreCanvasFocus]);
 
   const step = useCallback(
     (delta: -1 | 1) => {
@@ -464,6 +492,22 @@ export function PresentationDeck({
     },
     [ordered.length],
   );
+
+  // Intercept Escape in capture phase while Quick Look / Deck is open so
+  // Excalidraw does not also receive Escape and clear the canvas selection.
+  useEffect(() => {
+    const win = dialog.current?.ownerDocument.defaultView ?? window;
+    const onEscape = (event: KeyboardEvent) => {
+      if (event.key === "Escape" && dialog.current?.open) {
+        event.preventDefault();
+        event.stopPropagation();
+        event.stopImmediatePropagation();
+        close();
+      }
+    };
+    win.addEventListener("keydown", onEscape, true);
+    return () => win.removeEventListener("keydown", onEscape, true);
+  }, [close]);
 
   // Tap Space on selected media (without panning drag) to launch instant Quick Look.
   useEffect(() => {
@@ -631,10 +675,15 @@ export function PresentationDeck({
         className="presentation-deck"
         ref={dialog}
         data-playing={playing}
+        onCancel={(e) => {
+          e.preventDefault();
+          close();
+        }}
         onClose={() => {
           setIndex(null);
           setQuickLook(false);
           setCompareMode("single");
+          restoreCanvasFocus();
         }}
         onKeyDown={(e) => {
           if (!playing || index === null) return;
@@ -796,6 +845,14 @@ export function PresentationDeck({
                   project={project}
                   bridge={bridge}
                   original={original}
+                  onSnapshot={
+                    onSnapshot
+                      ? (bitmap) => onSnapshot(activeSlide, bitmap)
+                      : undefined
+                  }
+                  onStageControls={
+                    activeSlide.kind === "html" ? setHtmlStage : undefined
+                  }
                   onExit={close}
                   onNavigate={step}
                 />
@@ -878,6 +935,46 @@ export function PresentationDeck({
                     )}
                   </>
                 )}
+                {effectiveCompare === "single" &&
+                  activeSlide.kind === "html" &&
+                  htmlStage &&
+                  (htmlStage.capture || htmlStage.popout) && (
+                    <>
+                      <span
+                        className="presentation-deck__dock-divider"
+                        aria-hidden="true"
+                      />
+                      {htmlStage.capture && (
+                        <button
+                          type="button"
+                          className="presentation-deck__dock-snapshot"
+                          data-snapshot-state={htmlStage.snapshotState}
+                          disabled={htmlStage.snapshotState === "capturing"}
+                          onClick={(e) => {
+                            e.currentTarget.blur();
+                            htmlStage.capture?.();
+                          }}
+                        >
+                          {htmlStage.snapshotState === "capturing"
+                            ? copy.htmlPresentation.snapshotting
+                            : htmlStage.snapshotState === "saved"
+                            ? `✓ ${copy.htmlPresentation.snapshotted}`
+                            : copy.htmlPresentation.snapshot}
+                        </button>
+                      )}
+                      {htmlStage.popout && (
+                        <button
+                          type="button"
+                          onClick={(e) => {
+                            e.currentTarget.blur();
+                            htmlStage.popout?.();
+                          }}
+                        >
+                          {copy.htmlPresentation.popout}
+                        </button>
+                      )}
+                    </>
+                  )}
                 <span
                   className="presentation-deck__dock-divider"
                   aria-hidden="true"

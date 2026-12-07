@@ -63,6 +63,7 @@ export type PresentationEvent =
 
 export type PresentationSurfaceAction =
   | { type: "start"; asset: string }
+  | { type: "popout"; asset?: string; title?: string }
   | {
       type: "layout";
       x: number;
@@ -73,7 +74,7 @@ export type PresentationSurfaceAction =
       interactive: boolean;
       clip?: { x: number; y: number; width: number; height: number };
     }
-  | { type: "preview" | "cover" | "capture" | "popout" | "stop" };
+  | { type: "preview" | "cover" | "capture" | "stop" };
 export interface PresentationBitmap {
   dataUrl: string;
   width: number;

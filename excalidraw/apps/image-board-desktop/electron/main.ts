@@ -3173,6 +3173,25 @@ const registerIpcHandlers = () => {
       }
       setPresentationFullscreen(mainWindow, event.sender, enabled);
       projectViewRegistry?.setBounds(getProjectViewBounds(mainWindow));
+      if (!mainWindow.isDestroyed() && !event.sender.isDestroyed()) {
+        mainWindow.focus();
+        event.sender.focus();
+        setTimeout(() => {
+          if (
+            !mainWindow ||
+            mainWindow.isDestroyed() ||
+            event.sender.isDestroyed()
+          )
+            return;
+          if (
+            !event.sender.isFocused() &&
+            (!mainWindow.isFocused() || mainWindow.webContents.isFocused())
+          ) {
+            mainWindow.focus();
+            event.sender.focus();
+          }
+        }, 60);
+      }
     },
   );
   ipcMain.handle(IPC_CHANNELS.copyDroppedImage, async (event, input) => {

@@ -89,6 +89,12 @@ const desktopBridge: DesktopBridgeApi = {
     ipcRenderer.invoke(IPC_CHANNELS.commitImageWriteback, input),
   rollbackImageWriteback: (input) =>
     ipcRenderer.invoke(IPC_CHANNELS.rollbackImageWriteback, input),
+  onPresentationPointer: (listener) => {
+    const handler = (_event: unknown, point: Parameters<typeof listener>[0]) =>
+      listener(point);
+    ipcRenderer.on(IPC_CHANNELS.presentationPointer, handler);
+    return () => ipcRenderer.off(IPC_CHANNELS.presentationPointer, handler);
+  },
   setPresentationFullscreen: (enabled, exitTo) =>
     ipcRenderer.invoke(IPC_CHANNELS.setPresentationFullscreen, enabled, exitTo),
   copyDroppedImage: async (projectPath, file) => {

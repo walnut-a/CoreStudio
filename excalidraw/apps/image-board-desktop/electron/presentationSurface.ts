@@ -119,6 +119,14 @@ interface PopoutEntry {
 }
 const surfaces = new Map<string, Surface>();
 const popouts = new Map<string, PopoutEntry>();
+export function hasInteractivePresentation(owner: WebContents) {
+  for (const surface of surfaces.values()) {
+    if (surface.owner === owner && surface.interactive && !surface.popup)
+      return true;
+  }
+  return false;
+}
+
 // An independent window retains its original document CSP until it closes.
 export async function updatePresentationAccess(
   profile: string,

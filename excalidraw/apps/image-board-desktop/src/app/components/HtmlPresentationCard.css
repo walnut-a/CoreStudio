@@ -1070,7 +1070,7 @@
   font-size: 0.75rem;
 }
 
-.presentation-deck__dock button:hover:not(:disabled) {
+.presentation-deck__dock button:is(:hover, [data-pointer-hover]):not(:disabled) {
   background: color-mix(in srgb, var(--text-primary-color) 10%, transparent);
 }
 
@@ -1109,7 +1109,7 @@
   font-weight: 600;
 }
 
-.presentation-deck__dock button.presentation-deck__dock-active:hover:not(:disabled) {
+.presentation-deck__dock button.presentation-deck__dock-active:is(:hover, [data-pointer-hover]):not(:disabled) {
   background: color-mix(in srgb, var(--color-primary) 20%, transparent);
 }
 

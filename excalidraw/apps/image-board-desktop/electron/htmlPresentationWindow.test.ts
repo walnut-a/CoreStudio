@@ -61,3 +61,57 @@ it("cancels the delayed canvas focus retry on popout and preserves ordinary exit
     vi.useRealTimers();
   }
 });
+
+it("tracks the native cursor while the HTML guest owns focus and stops on exit", () => {
+  vi.useFakeTimers();
+  const window = {
+    isDestroyed: () => false,
+    isFullScreen: () => true,
+    getBounds: () => ({ x: -1200, y: 40, width: 1200, height: 800 }),
+    getContentBounds: () => ({ x: -1200, y: 40, width: 1200, height: 800 }),
+    isFocused: vi.fn(() => true),
+  } as unknown as BrowserWindow;
+  const owner = {
+    id: 1,
+    isDestroyed: () => false,
+    isFocused: () => false,
+    getZoomFactor: () => 1,
+    send: vi.fn(),
+    focus: vi.fn(),
+    sendInputEvent: vi.fn(),
+  } as unknown as WebContents;
+  const read = vi.fn(() => ({ x: -300, y: 810 }));
+  try {
+    setPresentationFullscreen(window, owner, true, read);
+    setPresentationFullscreen(window, owner, true, read);
+    vi.advanceTimersByTime(150);
+    expect(owner.send).toHaveBeenCalledOnce();
+    expect(owner.send).toHaveBeenLastCalledWith(
+      "image-board:presentation-pointer",
+      { x: 900, y: 770 },
+    );
+    read.mockReturnValue({ x: -300, y: 410 });
+    vi.advanceTimersByTime(80);
+    expect(owner.send).toHaveBeenLastCalledWith(
+      "image-board:presentation-pointer",
+      null,
+    );
+    read.mockReturnValue({ x: -300, y: 810 });
+    vi.advanceTimersByTime(80);
+    vi.mocked(window.isFocused).mockReturnValue(false);
+    vi.advanceTimersByTime(80);
+    expect(owner.send).toHaveBeenCalledTimes(4);
+    expect(owner.send).toHaveBeenLastCalledWith(
+      "image-board:presentation-pointer",
+      null,
+    );
+    expect(owner.focus).not.toHaveBeenCalled();
+    expect(owner.sendInputEvent).not.toHaveBeenCalled();
+    setPresentationFullscreen(window, owner, false);
+    read.mockClear();
+    vi.advanceTimersByTime(100);
+    expect(read).not.toHaveBeenCalled();
+  } finally {
+    vi.useRealTimers();
+  }
+});

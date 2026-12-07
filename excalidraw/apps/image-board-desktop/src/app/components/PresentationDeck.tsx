@@ -591,6 +591,26 @@ export function PresentationDeck({
   }, [index, close]);
 
   const playing = index !== null && index < ordered.length;
+  const dock = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    const bar = dock.current;
+    if (!playing || !bar || !bridge.onPresentationPointer) return;
+    let current: HTMLButtonElement | null = null;
+    const off = bridge.onPresentationPointer((point) => {
+      const hit = point && bar.ownerDocument.elementFromPoint(point.x, point.y);
+      const button = hit?.closest("button");
+      const next = button && bar.contains(button) && !button.disabled ? button : null;
+      if (current === next) return;
+      current?.removeAttribute("data-pointer-hover");
+      next?.setAttribute("data-pointer-hover", "");
+      current = next;
+    });
+    return () => {
+      off();
+      current?.removeAttribute("data-pointer-hover");
+    };
+  }, [playing, bridge]);
+
   useEffect(() => {
     if (!playing) return;
     exitTarget.current = undefined;
@@ -877,7 +897,7 @@ export function PresentationDeck({
               )}
             </main>
             <footer className="presentation-deck__stage-footer">
-              <div className="presentation-deck__dock">
+              <div ref={dock} className="presentation-deck__dock">
                 {effectiveCompare === "single" && (
                   <>
                     <button

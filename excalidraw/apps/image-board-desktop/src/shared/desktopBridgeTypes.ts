@@ -67,6 +67,7 @@ export const IPC_CHANNELS = {
   beginImageWriteback: "image-board:begin-image-writeback",
   commitImageWriteback: "image-board:commit-image-writeback",
   rollbackImageWriteback: "image-board:rollback-image-writeback",
+  presentationPointer: "image-board:presentation-pointer",
   setPresentationFullscreen: "image-board:set-presentation-fullscreen",
   copyDroppedImage: "image-board:copy-dropped-image",
   importDocument: "image-board:import-document",
@@ -572,6 +573,9 @@ export interface DesktopBridgeApi {
     projectPath: string;
     transactionId: string;
   }): Promise<ImageRecordMap>;
+  onPresentationPointer?(
+    listener: (point: { x: number; y: number } | null) => void,
+  ): () => void;
   setPresentationFullscreen?(enabled: boolean, exitTo?: "popout"): Promise<void>;
   copyDroppedImage?(
     projectPath: string,

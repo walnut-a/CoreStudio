@@ -660,3 +660,53 @@ it("grants a missing project image from the fullscreen deck", async () => {
     imageIds: ["photo"],
   });
 });
+
+it("highlights enabled dock buttons without DOM mouse events and clears on leave or exit", async () => {
+  let move!: (point: { x: number; y: number } | null) => void;
+  const off = vi.fn();
+  const bridge = {
+    onPresentationPointer: (fn: typeof move) => { move = fn; return off; },
+    openHtmlPresentation: async () => "ticket",
+    presentationSurface: async () => undefined,
+    setPresentationFullscreen: async () => {},
+  } as unknown as import("../../shared/desktopBridgeTypes").DesktopBridgeApi;
+  const view = render(
+    <PresentationDeck
+      project="/board"
+      bridge={bridge}
+      onSnapshot={async () => {}}
+      getSlides={() => [{ id: "a", kind: "html", asset: "asset", name: "g-demo.html" }]}
+      getSelectedIds={() => ["a"]}
+      original={async () => undefined}
+    />,
+  );
+  const dialog = view.container.querySelector("dialog")!;
+  dialog.showModal = () => dialog.setAttribute("open", "");
+  dialog.close = () => dialog.removeAttribute("open");
+  fireEvent.keyDown(window, { code: "Space" });
+  fireEvent.keyUp(window, { code: "Space" });
+  await view.findByRole("button", { name: "浮窗" });
+  const buttons = Array.from(dialog.querySelectorAll<HTMLButtonElement>(".presentation-deck__dock button"));
+  expect(buttons).toHaveLength(6);
+  const hit = vi.fn();
+  const original = document.elementFromPoint;
+  document.elementFromPoint = hit;
+  try {
+    for (const button of buttons) {
+      hit.mockReturnValue(button);
+      move({ x: 800, y: 922 });
+      expect(hit).toHaveBeenCalledWith(800, 922);
+      expect(Array.from(dialog.querySelectorAll("[data-pointer-hover]"))).toEqual(
+        button.disabled ? [] : [button],
+      );
+    }
+    move(null);
+    expect(dialog.querySelector("[data-pointer-hover]")).toBeNull();
+    move({ x: 800, y: 922 });
+    fireEvent.keyDown(window, { key: "Escape" });
+    expect(off).toHaveBeenCalledOnce();
+    expect(buttons.some(b => b.hasAttribute("data-pointer-hover"))).toBe(false);
+  } finally {
+    document.elementFromPoint = original;
+  }
+});

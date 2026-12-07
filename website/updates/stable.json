@@ -1,26 +1,22 @@
 {
   "schemaVersion": 1,
   "channel": "stable",
-  "version": "1.1.74",
-  "publishedAt": "2026-12-07T04:59:17Z",
+  "version": "1.1.75",
+  "publishedAt": "2026-12-07T06:44:49Z",
   "minimumSystemVersion": "13.0",
   "downloadPageURL": "https://getcorestudio.com/",
-  "releaseNotesURL": "https://github.com/walnut-a/CoreStudio/releases/tag/v1.1.74",
+  "releaseNotesURL": "https://github.com/walnut-a/CoreStudio/releases/tag/v1.1.75",
   "asset": {
-    "url": "https://github.com/walnut-a/CoreStudio/releases/download/v1.1.74/CoreStudio-1.1.74-arm64.dmg",
-    "size": 137125518,
-    "sha256": "a43c9599a0f13ff60f7074c5f6eb1630f73e7868acc0fda7495a16042908a9bf"
+    "url": "https://github.com/walnut-a/CoreStudio/releases/download/v1.1.75/CoreStudio-1.1.75-arm64.dmg",
+    "size": 137123302,
+    "sha256": "3792b6781d04a52cb33f97aa6cb513785e6a6cec2ffd8971e3ba0363ce8a3041"
   },
   "summary": {
     "zh-CN": [
-      "画布上的 HTML 卡片改用静态封面，双击或按空格即可全屏操作。页面内容更新后，旧截图不会覆盖新封面。",
-      "在全屏底栏可以把当前画面定格到画布，也能将页面移到独立浮窗，继续在原来的位置输入。",
-      "全屏查看或并排对比时，可直接选择允许页面读取的项目图片。更改授权后，相关浮窗会关闭，重新打开时按最新权限加载。"
+      "修复 Mac 上全屏查看 HTML 时底栏按钮没有悬停反馈的问题。鼠标移到“定格到画布”“浮窗”“编排顺序”或“退出”时，按钮会高亮，移开后恢复。"
     ],
     "en": [
-      "HTML cards now show a static cover on the canvas. Double-click or press Space for full screen. Older captures can no longer overwrite an updated cover.",
-      "Capture the current frame to the canvas from the full-screen toolbar, or move the page to a separate window and keep typing where you left off.",
-      "Choose which project images a page can read in full-screen and side-by-side views. Changing access closes affected windows so they reopen with the new permissions."
+      "Fixed missing hover feedback in full-screen HTML presentations on Mac. The capture, pop-out, arrange and exit buttons now highlight as you move the pointer over them and return to normal when it leaves."
     ]
   }
 }

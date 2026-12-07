@@ -113,13 +113,6 @@ function kindShortLabel(kind: CanvasCardRuntimeKind) {
   }
 }
 
-export const FAR_ZOOM_MIN_WIDTH = 420;
-export const FAR_ZOOM_MIN_HEIGHT = 280;
-
-export function shouldPreferFullscreenForRect(width: number, height: number) {
-  return width < FAR_ZOOM_MIN_WIDTH || height < FAR_ZOOM_MIN_HEIGHT;
-}
-
 export function CanvasFileHudOverlay({
   items,
   viewport,
@@ -133,7 +126,7 @@ export function CanvasFileHudOverlay({
   disabled?: boolean;
   onQuickLook?: (id: string) => void;
 }) {
-  // Re-render whenever any mounted card updates its live/interacting/snapshot state.
+  // Re-render whenever any mounted card updates its runtime/snapshot state.
   useSyncExternalStore(
     subscribeCanvasCardControllers,
     getCanvasCardControllersVersion,
@@ -141,11 +134,6 @@ export function CanvasFileHudOverlay({
   );
 
   if (disabled || !viewport || !items.length) return null;
-
-  // Hide canvas HUD whenever any card is currently in fullscreen popover.
-  for (const item of items) {
-    if (getCanvasCardController(item.id)?.fullscreen) return null;
-  }
 
   const { scrollX, scrollY, zoom, offsetLeft, offsetTop, width, height } =
     viewport;
@@ -211,14 +199,6 @@ export function CanvasFileHudOverlay({
                   maxWidth: `${Math.round(maxLabelWidth)}px`,
                 }}
               >
-                {item.kind === "html" && (
-                  <span
-                    className="canvas-file-hud__dot"
-                    data-live={isRunning}
-                    data-interacting={isInteracting}
-                    aria-hidden="true"
-                  />
-                )}
                 <span className="canvas-file-hud__kind">
                   {kindShortLabel(item.kind)}
                 </span>
@@ -246,12 +226,11 @@ export function CanvasFileHudOverlay({
       {selectedEntry && selectedEntry.controller && (() => {
         const { item, left, top, w, h, controller } = selectedEntry;
         const centerX = left + w / 2;
-        const barTop = Math.max(viewTop + 10, top - 56);
+        const barTop = Math.max(viewTop + 10, top - 64);
         const clampedCenterX = Math.max(
           viewLeft + 180,
           Math.min(viewRight - 180, centerX),
         );
-        const preferFullscreen = shouldPreferFullscreenForRect(w, h);
         const snapState = controller.snapshotState ?? "idle";
         return (
           <div
@@ -265,136 +244,31 @@ export function CanvasFileHudOverlay({
             onPointerDown={(e) => e.stopPropagation()}
           >
             {controller.kind === "html" ? (
-              controller.interacting ? (
-                <>
-                  <span className="canvas-file-hud__bar-status">
-                    <span className="canvas-file-hud__dot" data-live="true" data-interacting="true" />
-                    {labels.interactingBadge}
-                  </span>
-                  {controller.capture && (
-                    <button
-                      type="button"
-                      className="canvas-file-hud__btn"
-                      data-snapshot-state={snapState}
-                      disabled={snapState === "capturing"}
-                      onClick={(e) => {
-                        e.currentTarget.blur();
-                        controller.capture?.();
-                      }}
-                    >
-                      {snapState === "capturing"
-                        ? labels.snapshotting
-                        : snapState === "saved"
-                        ? `✓ ${labels.snapshotted}`
-                        : labels.snapshot}
-                    </button>
-                  )}
-                  {controller.toggleFullscreen && (
-                    <button
-                      type="button"
-                      className="canvas-file-hud__btn"
-                      onClick={(e) => {
-                        e.currentTarget.blur();
-                        controller.toggleFullscreen?.();
-                      }}
-                    >
-                      {labels.fullScreen}
-                    </button>
-                  )}
-                  {controller.popout && (
-                    <button
-                      type="button"
-                      className="canvas-file-hud__btn"
-                      onClick={(e) => {
-                        e.currentTarget.blur();
-                        controller.popout?.();
-                      }}
-                    >
-                      {labels.popout}
-                    </button>
-                  )}
-                  <span className="canvas-file-hud__sep" aria-hidden="true" />
+              <>
+                <button
+                  type="button"
+                  className="canvas-file-hud__btn canvas-file-hud__btn--primary"
+                  onClick={(e) => {
+                    e.currentTarget.blur();
+                    if (onQuickLook) onQuickLook(item.id);
+                    else controller.enterInteractive(true);
+                  }}
+                >
+                  {labels.enterInteract}
+                </button>
+                {controller.popout && (
                   <button
                     type="button"
-                    className="canvas-file-hud__btn canvas-file-hud__btn--exit"
+                    className="canvas-file-hud__btn"
                     onClick={(e) => {
                       e.currentTarget.blur();
-                      controller.exitInteractive();
+                      controller.popout?.();
                     }}
                   >
-                    {labels.doneInteracting}
+                    {labels.popout}
                   </button>
-                </>
-              ) : (
-                <>
-                  <button
-                    type="button"
-                    className="canvas-file-hud__btn canvas-file-hud__btn--primary"
-                    onClick={(e) => {
-                      e.currentTarget.blur();
-                      controller.enterInteractive(preferFullscreen);
-                    }}
-                  >
-                    {preferFullscreen
-                      ? labels.fullscreenInteract
-                      : labels.enterInteract}
-                  </button>
-                  {controller.toggleFullscreen && !preferFullscreen && (
-                    <button
-                      type="button"
-                      className="canvas-file-hud__btn"
-                      onClick={(e) => {
-                        e.currentTarget.blur();
-                        controller.toggleFullscreen?.();
-                      }}
-                    >
-                      {labels.fullScreen}
-                    </button>
-                  )}
-                  {controller.running && controller.capture && (
-                    <button
-                      type="button"
-                      className="canvas-file-hud__btn"
-                      data-snapshot-state={snapState}
-                      disabled={snapState === "capturing"}
-                      onClick={(e) => {
-                        e.currentTarget.blur();
-                        controller.capture?.();
-                      }}
-                    >
-                      {snapState === "capturing"
-                        ? labels.snapshotting
-                        : snapState === "saved"
-                        ? `✓ ${labels.snapshotted}`
-                        : labels.snapshot}
-                    </button>
-                  )}
-                  {controller.running && controller.popout && (
-                    <button
-                      type="button"
-                      className="canvas-file-hud__btn"
-                      onClick={(e) => {
-                        e.currentTarget.blur();
-                        controller.popout?.();
-                      }}
-                    >
-                      {labels.popout}
-                    </button>
-                  )}
-                  {controller.running && controller.stop && (
-                    <button
-                      type="button"
-                      className="canvas-file-hud__btn"
-                      onClick={(e) => {
-                        e.currentTarget.blur();
-                        controller.stop?.();
-                      }}
-                    >
-                      {labels.stop}
-                    </button>
-                  )}
-                </>
-              )
+                )}
+              </>
             ) : controller.kind === "video" ? (
               <>
                 <button
@@ -457,7 +331,7 @@ export function CanvasFileHudOverlay({
                   onClick={(e) => {
                     e.currentTarget.blur();
                     if (controller.interacting) controller.exitInteractive();
-                    else if (preferFullscreen && onQuickLook)
+                    else if ((w < 420 || h < 280) && onQuickLook)
                       onQuickLook(item.id);
                     else controller.enterInteractive(false);
                   }}

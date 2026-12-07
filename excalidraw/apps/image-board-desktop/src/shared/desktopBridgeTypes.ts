@@ -572,7 +572,7 @@ export interface DesktopBridgeApi {
     projectPath: string;
     transactionId: string;
   }): Promise<ImageRecordMap>;
-  setPresentationFullscreen?(enabled: boolean): Promise<void>;
+  setPresentationFullscreen?(enabled: boolean, exitTo?: "popout"): Promise<void>;
   copyDroppedImage?(
     projectPath: string,
     file: File,

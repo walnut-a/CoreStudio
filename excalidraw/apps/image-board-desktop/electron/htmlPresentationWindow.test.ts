@@ -1,6 +1,7 @@
 import type { BrowserWindow, WebContents } from "electron";
 import { expect, it, vi } from "vitest";
 import {
+  focusPresentationWindow,
   hasFullscreenPresentation,
   setPresentationFullscreen,
 } from "./htmlPresentationWindow";
@@ -35,3 +36,28 @@ it.runIf(process.platform === "darwin")(
     expect(window.setSimpleFullScreen).toHaveBeenCalledTimes(2);
   },
 );
+
+it("cancels the delayed canvas focus retry on popout and preserves ordinary exits", () => {
+  const window = {
+    focus: vi.fn(),
+    isDestroyed: () => false,
+    isFocused: () => false,
+  } as unknown as BrowserWindow;
+  const owner = {
+    focus: vi.fn(),
+    isDestroyed: () => false,
+    isFocused: () => false,
+  } as unknown as WebContents;
+  vi.useFakeTimers();
+  try {
+    focusPresentationWindow(window, owner);
+    focusPresentationWindow(window, owner, "popout");
+    vi.advanceTimersByTime(100);
+    expect(window.focus).toHaveBeenCalledOnce();
+    expect(owner.focus).toHaveBeenCalledOnce();
+    focusPresentationWindow(window, owner);
+    expect(owner.focus).toHaveBeenCalledTimes(2);
+  } finally {
+    vi.useRealTimers();
+  }
+});

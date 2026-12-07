@@ -1071,7 +1071,11 @@
 }
 
 .presentation-deck__dock button:hover:not(:disabled) {
-  background: color-mix(in srgb, var(--text-primary-color) 8%, transparent);
+  background: color-mix(in srgb, var(--text-primary-color) 10%, transparent);
+}
+
+.presentation-deck__dock button:active:not(:disabled) {
+  background: color-mix(in srgb, var(--text-primary-color) 15%, transparent);
 }
 
 .presentation-deck__dock-title {
@@ -1102,6 +1106,16 @@
 .presentation-deck__dock button.presentation-deck__dock-active {
   background: color-mix(in srgb, var(--color-primary) 14%, transparent);
   color: var(--color-primary);
+  font-weight: 600;
+}
+
+.presentation-deck__dock button.presentation-deck__dock-active:hover:not(:disabled) {
+  background: color-mix(in srgb, var(--color-primary) 20%, transparent);
+}
+
+.presentation-deck__dock button.presentation-deck__dock-snapshot[data-snapshot-state="saved"] {
+  background: color-mix(in srgb, #189578 14%, var(--island-bg-color, white));
+  color: color-mix(in srgb, #189578 86%, var(--text-primary-color));
   font-weight: 600;
 }
 

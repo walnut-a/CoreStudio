@@ -1431,3 +1431,17 @@ sha256: c9f4565fee75fb87de2c5672ff6efb7c5fa22585b4ffaf59ac2f145f3e4fc673
 - 在源码开发版验证了图片授权和撤销、浮窗键盘焦点、内容变化时丢弃旧截图，以及空格打开与 Esc 退出。
 - 正式模式和 QA 模式启动、临时 HOME 中的 Skill 迁移、CLI 和本地 MCP 冒烟通过。Apple 公证 `cbf4f1cd-fc49-4142-a117-ed648d3476db` 已获批准，App 与 DMG 的签名、票据及 Gatekeeper 检查通过。
 - [公开 DMG](https://github.com/walnut-a/CoreStudio/releases/download/v1.1.74/CoreStudio-1.1.74-arm64.dmg) 已重新下载并与公证包逐字节比对，共 137125518 字节，SHA-256 为 `a43c9599a0f13ff60f7074c5f6eb1630f73e7868acc0fda7495a16042908a9bf`。
+
+## 1.1.75 发布说明
+
+- 修复 Mac 上全屏查看 HTML 时底栏按钮没有悬停反馈的问题。鼠标移到“定格到画布”“浮窗”“编排顺序”或“退出”时，按钮会高亮，移开后恢复。
+
+适用于 Apple Silicon Mac，macOS 13 或更高版本。
+
+### 1.1.75 发布验收
+
+- [全屏 HTML 底栏悬停修复 PR #209](https://github.com/walnut-a/CoreStudio/pull/209) 已合入。签名构建及版本标签对应提交 `e6d0433d17bba6dd4d42b8c4d73d918a04b2c2f6`。
+- 手动移动鼠标验证了四个按钮逐个高亮，移开时恢复。新增 2 项回归测试，桌面端 220 项测试、类型检查、官网 41 项测试和主分支 CI 通过。
+- 17 个接入文件及中英文官网内容核验通过。正式模式和 QA 模式启动、Skill 迁移、CLI 和本地 MCP 冒烟通过。
+- Apple 公证 `ceb06306-7793-43c8-9b81-e725caefde27` 已获批准，App 与 DMG 的签名、票据及 Gatekeeper 检查通过。
+- [公开 DMG](https://github.com/walnut-a/CoreStudio/releases/download/v1.1.75/CoreStudio-1.1.75-arm64.dmg) 已重新下载并与公证包逐字节比对，共 137123302 字节，SHA-256 为 `3792b6781d04a52cb33f97aa6cb513785e6a6cec2ffd8971e3ba0363ce8a3041`。

@@ -12,6 +12,7 @@ import {
   projectNavigationBounds,
 } from "../src/shared/projectNavigationLayout";
 import {
+  focusPresentationWindow,
   hasFullscreenPresentation,
   setPresentationFullscreen,
 } from "./htmlPresentationWindow";
@@ -26,6 +27,7 @@ import {
 import { execFile } from "node:child_process";
 import { promisify } from "node:util";
 import {
+  updatePresentationAccess,
   registerPresentationParent,
   readPresentationCover,
   controlSurface,
@@ -3156,7 +3158,7 @@ const registerIpcHandlers = () => {
 
   ipcMain.handle(
     IPC_CHANNELS.setPresentationFullscreen,
-    (event, enabled: unknown) => {
+    (event, enabled: unknown, exitTo?: unknown) => {
       if (
         !mainWindow ||
         event.senderFrame !== event.sender.mainFrame ||
@@ -3173,25 +3175,11 @@ const registerIpcHandlers = () => {
       }
       setPresentationFullscreen(mainWindow, event.sender, enabled);
       projectViewRegistry?.setBounds(getProjectViewBounds(mainWindow));
-      if (!mainWindow.isDestroyed() && !event.sender.isDestroyed()) {
-        mainWindow.focus();
-        event.sender.focus();
-        setTimeout(() => {
-          if (
-            !mainWindow ||
-            mainWindow.isDestroyed() ||
-            event.sender.isDestroyed()
-          )
-            return;
-          if (
-            !event.sender.isFocused() &&
-            (!mainWindow.isFocused() || mainWindow.webContents.isFocused())
-          ) {
-            mainWindow.focus();
-            event.sender.focus();
-          }
-        }, 60);
-      }
+      focusPresentationWindow(
+        mainWindow,
+        event.sender,
+        !enabled && exitTo === "popout" ? "popout" : undefined,
+      );
     },
   );
   ipcMain.handle(IPC_CHANNELS.copyDroppedImage, async (event, input) => {
@@ -3427,7 +3415,13 @@ const registerIpcHandlers = () => {
   ipcMain.handle(IPC_CHANNELS.htmlPresentationAccess, async (event, input) => {
     if (event.senderFrame !== event.sender.mainFrame) throw new Error("仅项目窗口可设置 HTML 权限");
     const { projectPath } = requireProjectRendererSender(event.sender, input.projectPath);
-    const access = await presentationAccess(desktopRuntime.settingsDirectory, projectPath, input.asset, input.change, input.folder);
+    const access = await updatePresentationAccess(
+      desktopRuntime.settingsDirectory,
+      projectPath,
+      input.asset,
+      input.change,
+      input.folder,
+    );
     if (input.change?.permission === "local" && input.folder)
       await markPresentationRefresh(event.sender, projectPath, input.asset);
     if (input.change) event.sender.send(IPC_CHANNELS.htmlPresentationEvent, { type: "access", asset: input.asset, access });

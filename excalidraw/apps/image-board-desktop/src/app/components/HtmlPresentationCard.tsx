@@ -68,7 +68,7 @@ export function HtmlPresentationCard({
   onSnapshot?: (bitmap: PresentationBitmap) => Promise<void>;
   onOpenFullscreen?: () => void;
   onStageControls?: (controls: HtmlStageControls | null) => void;
-  onExit?: () => void;
+  onExit?: (exitTo?: "popout") => void;
   onNavigate?: (delta: -1 | 1) => void;
   onInspect?: () => void;
   autoRun?: boolean;
@@ -147,7 +147,7 @@ export function HtmlPresentationCard({
           asset,
           title: name,
         });
-        onExit?.();
+        onExit?.("popout");
         return;
       }
       if (!open) return;
@@ -577,6 +577,11 @@ export function HtmlPresentationCard({
       )}
       {showPermissions && permissions && (
         <div className="html-presentation__popover-sheet">
+          {autoRun && (
+            <button type="button" onClick={() => setShowPermissions(false)}>
+              {copy.htmlPresentation.deck.close}
+            </button>
+          )}
           <HtmlPresentationPermissions
             images={images}
             bridge={permissions}
@@ -599,7 +604,7 @@ export function HtmlPresentationCard({
               asset={asset}
               url={url}
               control={permissions.presentationSurface}
-              interacting
+              interacting={!showPermissions}
               allowCover={!issues.length}
               onError={setError}
             />

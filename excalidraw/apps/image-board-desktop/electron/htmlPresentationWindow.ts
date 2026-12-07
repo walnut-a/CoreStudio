@@ -37,3 +37,36 @@ export function setPresentationFullscreen(
   } else window.setFullScreen(enabled);
   return true;
 }
+
+const focusRetries = new WeakMap<
+  BrowserWindow,
+  ReturnType<typeof setTimeout>
+>();
+
+export function focusPresentationWindow(
+  window: BrowserWindow,
+  owner: WebContents,
+  exitTo?: "popout",
+) {
+  clearTimeout(focusRetries.get(window));
+  focusRetries.delete(window);
+  if (exitTo === "popout" || window.isDestroyed() || owner.isDestroyed())
+    return;
+  window.focus();
+  owner.focus();
+  // Simple fullscreen on macOS sometimes moves focus back to the shell.
+  focusRetries.set(
+    window,
+    setTimeout(() => {
+      focusRetries.delete(window);
+      if (window.isDestroyed() || owner.isDestroyed()) return;
+      if (
+        !owner.isFocused() &&
+        (!window.isFocused() || window.webContents.isFocused())
+      ) {
+        window.focus();
+        owner.focus();
+      }
+    }, 60),
+  );
+}

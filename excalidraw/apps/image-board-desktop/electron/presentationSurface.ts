@@ -24,6 +24,7 @@ import { writeJsonAtomic } from "./project/atomicProjectFile";
 import { IPC_CHANNELS } from "../src/shared/desktopBridgeTypes";
 import {
   suggestedPresentationViewport,
+  type PresentationChange,
   type PresentationSurfaceAction,
 } from "../src/shared/htmlPresentation";
 
@@ -110,6 +111,7 @@ interface Surface {
   foreground: boolean;
 }
 interface PopoutEntry {
+  project: string;
   owner: WebContents;
   window: BaseWindow;
   view: WebContentsView;
@@ -117,6 +119,34 @@ interface PopoutEntry {
 }
 const surfaces = new Map<string, Surface>();
 const popouts = new Map<string, PopoutEntry>();
+// An independent window retains its original document CSP until it closes.
+export async function updatePresentationAccess(
+  profile: string,
+  project: string,
+  asset: string,
+  change?: PresentationChange,
+  folder?: string,
+) {
+  const access = await presentationAccess(
+    profile,
+    project,
+    asset,
+    change,
+    folder,
+  );
+  if (change) {
+    for (const entry of popouts.values()) {
+      if (
+        entry.project === project &&
+        entry.asset === asset &&
+        !entry.window.isDestroyed()
+      )
+        entry.window.destroy();
+    }
+  }
+  return access;
+}
+
 const parents = new WeakMap<WebContents, View>();
 export function registerPresentationParent(owner: WebContents, parent: View) {
   parents.set(owner, parent);
@@ -357,19 +387,25 @@ export async function controlSurface(
       view.setBackgroundColor("#ffffff");
       guardDesktopNavigation(view.webContents);
       bindPresentationDiagnostics(view.webContents, owner);
-      void view.webContents.loadURL(url).then(
-        async () => {
-          if (owner.isDestroyed() || view.webContents.isDestroyed()) return;
+      const isCurrent = () =>
+        popouts.get(popKey)?.view === view &&
+        !owner.isDestroyed() &&
+        !view.webContents.isDestroyed();
+      // Take the identity before navigation, without delaying window registration.
+      void coverIdentity(project, asset, profile)
+        .then(async ({ key: loadedKey }) => {
+          if (!isCurrent()) return;
+          await view.webContents.loadURL(url);
+          if (!isCurrent()) return;
           // Populate missing cover thumbnail in background once loaded.
           const existingCover = await readPresentationCover(
             project,
             asset,
             profile,
           ).catch(() => "");
-          if (existingCover || owner.isDestroyed() || view.webContents.isDestroyed())
-            return;
+          if (existingCover || !isCurrent()) return;
           setTimeout(async () => {
-            if (owner.isDestroyed() || view.webContents.isDestroyed()) return;
+            if (!isCurrent()) return;
             try {
               const frame = await view.webContents.capturePage(undefined, {
                 stayHidden: true,
@@ -381,6 +417,7 @@ export async function controlSurface(
                 asset,
                 profile,
               );
+              if (key !== loadedKey || !isCurrent()) return;
               const bitmap = frame.resize({
                 width: Math.min(640, frame.getSize().width),
               });
@@ -388,7 +425,7 @@ export async function controlSurface(
                 key,
                 dataUrl: bitmap.toDataURL(),
               });
-              if (!owner.isDestroyed()) {
+              if (isCurrent()) {
                 owner.send(IPC_CHANNELS.htmlPresentationEvent, {
                   type: "cover",
                   asset,
@@ -398,9 +435,9 @@ export async function controlSurface(
               // Cover refresh in popout is best-effort.
             }
           }, 450);
-        },
-        () => {
-          if (!owner.isDestroyed()) {
+        })
+        .catch(() => {
+          if (isCurrent()) {
             owner.send(IPC_CHANNELS.htmlPresentationEvent, {
               type: "resource",
               url,
@@ -408,16 +445,17 @@ export async function controlSurface(
               resource: asset,
             });
           }
-        },
-      );
+        });
     }
     const popup = new BaseWindow({
       width: initialWidth,
       height: initialHeight,
-      title: action.title ? `${action.title} · CoreStudio` : "CoreStudio · HTML",
+      title: action.title
+        ? `${action.title} · CoreStudio`
+        : "CoreStudio · HTML",
       show: false,
     });
-    const entry: PopoutEntry = { owner, window: popup, view, asset };
+    const entry: PopoutEntry = { owner, window: popup, view, asset, project };
     popouts.set(popKey, entry);
     popup.contentView.addChildView(view);
     const resize = () => {

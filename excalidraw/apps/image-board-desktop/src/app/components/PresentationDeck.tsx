@@ -190,6 +190,7 @@ function useSlideSource(
 }
 
 function SlideContent({
+  images,
   slide,
   project,
   bridge,
@@ -199,10 +200,11 @@ function SlideContent({
   onSnapshot,
   onStageControls,
 }: {
-  onExit: () => void;
+  onExit: (exitTo?: "popout") => void;
   onNavigate: (delta: -1 | 1) => void;
   onSnapshot?: (bitmap: PresentationBitmap) => Promise<void>;
   onStageControls?: (controls: HtmlStageControls | null) => void;
+  images?: { id: string; name: string }[];
   slide: Slide;
   project: string;
   bridge: DesktopBridgeApi;
@@ -215,6 +217,7 @@ function SlideContent({
       <HtmlPresentationCard
         autoRun
         hideChrome
+        images={images}
         viewport={slide.viewport}
         onSnapshot={onSnapshot}
         onStageControls={onStageControls}
@@ -377,6 +380,7 @@ export interface SelectedComparePair {
 }
 
 export function PresentationDeck({
+  images,
   project,
   bridge,
   getSlides,
@@ -391,6 +395,7 @@ export function PresentationDeck({
 }: {
   project: string;
   bridge: DesktopBridgeApi;
+  images?: { id: string; name: string }[];
   getSlides: () => Slide[];
   getSelectedIds?: () => string[];
   selectedComparePair?: SelectedComparePair | null;
@@ -474,14 +479,19 @@ export function PresentationDeck({
     else doc.defaultView?.focus();
   }, []);
 
-  const close = useCallback(() => {
-    dialog.current?.close();
-    setIndex(null);
-    setQuickLook(false);
-    setCompareMode("single");
-    setHtmlStage(null);
-    restoreCanvasFocus();
-  }, [restoreCanvasFocus]);
+  const exitTarget = useRef<"popout" | undefined>(undefined);
+  const close = useCallback(
+    (exitTo?: "popout") => {
+      exitTarget.current = exitTo;
+      dialog.current?.close();
+      setIndex(null);
+      setQuickLook(false);
+      setCompareMode("single");
+      setHtmlStage(null);
+      if (!exitTo) restoreCanvasFocus();
+    },
+    [restoreCanvasFocus],
+  );
 
   const step = useCallback(
     (delta: -1 | 1) => {
@@ -583,13 +593,16 @@ export function PresentationDeck({
   const playing = index !== null && index < ordered.length;
   useEffect(() => {
     if (!playing) return;
+    exitTarget.current = undefined;
     let live = true;
     void bridge.setPresentationFullscreen?.(true).catch((e) => {
       if (live) setError(String(e));
     });
     return () => {
       live = false;
-      void bridge.setPresentationFullscreen?.(false).catch(() => {});
+      void bridge
+        .setPresentationFullscreen?.(false, exitTarget.current)
+        .catch(() => {});
     };
   }, [playing, bridge]);
 
@@ -679,11 +692,13 @@ export function PresentationDeck({
           e.preventDefault();
           close();
         }}
-        onClose={() => {
+        onClose={(event) => {
+          // A queued close from the previous session can arrive after showModal.
+          if (event.currentTarget.open) return;
           setIndex(null);
           setQuickLook(false);
           setCompareMode("single");
-          restoreCanvasFocus();
+          if (!exitTarget.current) restoreCanvasFocus();
         }}
         onKeyDown={(e) => {
           if (!playing || index === null) return;
@@ -762,7 +777,7 @@ export function PresentationDeck({
               )}
             </ol>
             <footer className="presentation-deck__footer">
-              <button type="button" onClick={close}>
+              <button type="button" onClick={() => close()}>
                 {labels.close}
               </button>
               <button
@@ -811,6 +826,7 @@ export function PresentationDeck({
                       {pairLeft.name}
                     </span>
                     <SlideContent
+                      images={images}
                       key={pairLeft.id}
                       slide={pairLeft}
                       project={project}
@@ -828,6 +844,7 @@ export function PresentationDeck({
                       {pairRight.name}
                     </span>
                     <SlideContent
+                      images={images}
                       key={pairRight.id}
                       slide={pairRight}
                       project={project}
@@ -840,6 +857,7 @@ export function PresentationDeck({
                 </div>
               ) : (
                 <SlideContent
+                  images={images}
                   key={activeSlide.id}
                   slide={activeSlide}
                   project={project}
@@ -984,7 +1002,7 @@ export function PresentationDeck({
                     {labels.arrange}
                   </button>
                 )}
-                <button type="button" onClick={close}>
+                <button type="button" onClick={() => close()}>
                   {labels.exit}
                 </button>
               </div>

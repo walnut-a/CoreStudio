@@ -206,6 +206,10 @@ it("exposes snapshot and popout in PresentationDeck dock for live HTML slides an
     expect(view.getByRole("button", { name: "✓ 已定格" })).toBeTruthy(),
   );
 
+  const canvas = document.createElement("div");
+  canvas.className = "excalidraw-container";
+  view.container.appendChild(canvas);
+  const focus = vi.spyOn(canvas, "focus");
   // Pop out promotes live surface into standalone window and exits fullscreen
   fireEvent.click(view.getByRole("button", { name: "浮窗" }));
   await waitFor(() =>
@@ -216,6 +220,9 @@ it("exposes snapshot and popout in PresentationDeck dock for live HTML slides an
     }),
   );
   await waitFor(() => expect(dialog.close).toHaveBeenCalledTimes(1));
+  fireEvent(dialog, new Event("close"));
+  expect(focus).not.toHaveBeenCalled();
+  expect(bridge.setPresentationFullscreen).toHaveBeenLastCalledWith(false, "popout");
 });
 
 it("plays an HTML slide when the deck mounts it under StrictMode", async () => {
@@ -392,6 +399,10 @@ it("keeps canvas selection and re-opens HTML Quick Look on Space after Esc exit"
     fireEvent.keyDown(window, { code: "Space" });
     fireEvent.keyUp(window, { code: "Space" });
     expect(dialog.showModal).toHaveBeenCalledTimes(2);
+    expect(dialog.getAttribute("data-playing")).toBe("true");
+
+    // Chromium queues the previous close event until after the next showModal.
+    fireEvent(dialog, new Event("close"));
     expect(dialog.getAttribute("data-playing")).toBe("true");
 
     // 4. Native WebContentsView Escape IPC also exits and allows Space reopen
@@ -593,4 +604,59 @@ it("edits loaded Markdown from the HUD and reopens the latest text on double-cli
   fireEvent.keyDown(editor, { key: "Enter", metaKey: true });
   fireEvent.doubleClick(await view.findByText("Saved"));
   expect(view.getByRole("textbox")).toHaveValue("# Saved");
+});
+
+it("grants a missing project image from the fullscreen deck", async () => {
+  const listeners = new Set<(event: PresentationEvent) => void>();
+  const access = vi.fn(async () => ({
+    local: false,
+    network: false,
+    wasm: false,
+    bundled: false,
+    imageIds: [],
+  }));
+  const bridge = {
+    openHtmlPresentation: async () => "about:blank#photo",
+    htmlPresentationAccess: access,
+    onHtmlPresentationEvent: (fn: (event: PresentationEvent) => void) => {
+      listeners.add(fn);
+      return () => listeners.delete(fn);
+    },
+  } as unknown as import("../../shared/desktopBridgeTypes").DesktopBridgeApi;
+  const view = render(
+    <PresentationDeck
+      project="/board"
+      bridge={bridge}
+      images={[{ id: "photo", name: "Reference.png" }]}
+      getSlides={() => [
+        { id: "slide", kind: "html", asset: "demo", name: "Demo" },
+      ]}
+      getSelectedIds={() => ["slide"]}
+      original={async () => undefined}
+    />,
+  );
+  const dialog = view.container.querySelector("dialog")!;
+  dialog.showModal = () => dialog.setAttribute("open", "");
+  fireEvent.keyDown(window, { code: "Space" });
+  fireEvent.keyUp(window, { code: "Space" });
+  await view.findByTitle("Demo");
+  act(() =>
+    listeners.forEach((fn) =>
+      fn({
+        type: "resource",
+        url: "about:blank#photo",
+        reason: "image",
+        resource: "/project-images/photo",
+      }),
+    ),
+  );
+  fireEvent.click(view.getByRole("button", { name: "权限" }));
+  fireEvent.click(view.getByText("画布图片授权"));
+  const photo = view.getByLabelText("Reference.png");
+  await waitFor(() => expect(photo).toBeEnabled());
+  fireEvent.click(photo);
+  expect(access).toHaveBeenCalledWith("/board", "demo", {
+    permission: "images",
+    imageIds: ["photo"],
+  });
 });

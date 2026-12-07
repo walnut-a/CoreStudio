@@ -3957,6 +3957,7 @@ const App = ({
                   onQuickLook={(id) => openQuickLookByIdRef.current?.(id)}
                 />
                 <PresentationDeck
+                  images={presentationImageOptions}
                   key={currentProject.projectPath}
                   project={currentProject.projectPath}
                   bridge={desktopBridge}

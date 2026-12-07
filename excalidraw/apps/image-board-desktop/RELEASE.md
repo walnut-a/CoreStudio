@@ -1415,3 +1415,19 @@ sha256: c9f4565fee75fb87de2c5672ff6efb7c5fa22585b4ffaf59ac2f145f3e4fc673
 - 桌面端 214 项测试、Agent 集成 12 项测试和官网 41 项测试通过。17 个接入文档及资源文件与 GitHub main 一致，中英文官网内容核验通过。
 - 正式模式及 QA 模式启动、临时 HOME 中的 Skill 迁移、CLI 和本地 MCP 冒烟通过。Apple 公证 `c4cc50cb-87a3-4889-adad-8d9270e05eac` 已获批准，App 与 DMG 的签名、票据及 Gatekeeper 检查通过。
 - [公开 DMG](https://github.com/walnut-a/CoreStudio/releases/download/v1.1.73/CoreStudio-1.1.73-arm64.dmg) 已重新下载并与公证包逐字节比对，共 137111131 字节，SHA-256 为 `41f37f9d8fc6c3be7abaf4700e55524f84d1169cd7c839a847e9b40ba4a32778`。
+
+## 1.1.74 发布说明
+
+- 画布上的 HTML 卡片改用静态封面，双击或按空格即可全屏操作。页面内容更新后，旧截图不会覆盖新封面。
+- 在全屏底栏可以把当前画面定格到画布，也能将页面移到独立浮窗，继续在原来的位置输入。
+- 全屏查看或并排对比时，可直接选择允许页面读取的项目图片。更改授权后，相关浮窗会关闭，重新打开时按最新权限加载。
+
+适用于 Apple Silicon Mac，macOS 13 或更高版本。
+
+### 1.1.74 发布验收
+
+- [HTML 全屏交互与浮窗 PR #207](https://github.com/walnut-a/CoreStudio/pull/207) 已合入。签名构建及版本标签对应提交 `9a73dbeef51f866ed86d94303b99b08fe03f3528`。
+- 新增 6 项回归测试，定向测试 218 项、类型检查、官网 41 项测试和主分支桌面端 CI 通过。17 个接入文件与 GitHub main 一致，中英文官网内容核验通过。
+- 在源码开发版验证了图片授权和撤销、浮窗键盘焦点、内容变化时丢弃旧截图，以及空格打开与 Esc 退出。
+- 正式模式和 QA 模式启动、临时 HOME 中的 Skill 迁移、CLI 和本地 MCP 冒烟通过。Apple 公证 `cbf4f1cd-fc49-4142-a117-ed648d3476db` 已获批准，App 与 DMG 的签名、票据及 Gatekeeper 检查通过。
+- [公开 DMG](https://github.com/walnut-a/CoreStudio/releases/download/v1.1.74/CoreStudio-1.1.74-arm64.dmg) 已重新下载并与公证包逐字节比对，共 137125518 字节，SHA-256 为 `a43c9599a0f13ff60f7074c5f6eb1630f73e7868acc0fda7495a16042908a9bf`。

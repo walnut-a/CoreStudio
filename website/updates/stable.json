@@ -1,26 +1,26 @@
 {
   "schemaVersion": 1,
   "channel": "stable",
-  "version": "1.1.73",
-  "publishedAt": "2026-12-06T16:45:10Z",
+  "version": "1.1.74",
+  "publishedAt": "2026-12-07T04:59:17Z",
   "minimumSystemVersion": "13.0",
   "downloadPageURL": "https://getcorestudio.com/",
-  "releaseNotesURL": "https://github.com/walnut-a/CoreStudio/releases/tag/v1.1.73",
+  "releaseNotesURL": "https://github.com/walnut-a/CoreStudio/releases/tag/v1.1.74",
   "asset": {
-    "url": "https://github.com/walnut-a/CoreStudio/releases/download/v1.1.73/CoreStudio-1.1.73-arm64.dmg",
-    "size": 137111131,
-    "sha256": "41f37f9d8fc6c3be7abaf4700e55524f84d1169cd7c839a847e9b40ba4a32778"
+    "url": "https://github.com/walnut-a/CoreStudio/releases/download/v1.1.74/CoreStudio-1.1.74-arm64.dmg",
+    "size": 137125518,
+    "sha256": "a43c9599a0f13ff60f7074c5f6eb1630f73e7868acc0fda7495a16042908a9bf"
   },
   "summary": {
     "zh-CN": [
-      "在画布上直接播放视频和音频、翻阅 PDF、阅读 Markdown 和文本文件，还能把视频当前帧保存到画布。",
-      "选中文件轻按空格即可速览。选中两个文件可并排对比，两张图片还支持拖动拉帘查看差异。",
-      "HTML 演示支持导入带配套资源的文件夹、全屏交互和画面定格。可通过 CLI 或 MCP 创建和更新 HTML 卡片。"
+      "画布上的 HTML 卡片改用静态封面，双击或按空格即可全屏操作。页面内容更新后，旧截图不会覆盖新封面。",
+      "在全屏底栏可以把当前画面定格到画布，也能将页面移到独立浮窗，继续在原来的位置输入。",
+      "全屏查看或并排对比时，可直接选择允许页面读取的项目图片。更改授权后，相关浮窗会关闭，重新打开时按最新权限加载。"
     ],
     "en": [
-      "Play video and audio, browse PDFs and read Markdown or text on the canvas. Save the current video frame to the canvas.",
-      "Press Space to preview selected files. Compare two files side by side or drag a divider across two images.",
-      "Import an HTML folder with its resources, interact in full screen and capture frames. Create and update HTML cards through the CLI or MCP."
+      "HTML cards now show a static cover on the canvas. Double-click or press Space for full screen. Older captures can no longer overwrite an updated cover.",
+      "Capture the current frame to the canvas from the full-screen toolbar, or move the page to a separate window and keep typing where you left off.",
+      "Choose which project images a page can read in full-screen and side-by-side views. Changing access closes affected windows so they reopen with the new permissions."
     ]
   }
 }

@@ -28,6 +28,7 @@ import { execFile } from "node:child_process";
 import { promisify } from "node:util";
 import {
   updatePresentationAccess,
+  hasInteractivePresentation,
   registerPresentationParent,
   readPresentationCover,
   controlSurface,
@@ -83,6 +84,7 @@ import {
   nativeImage,
   nativeTheme,
   protocol,
+  screen,
   shell,
   webContents,
 } from "electron";
@@ -3173,7 +3175,18 @@ const registerIpcHandlers = () => {
       ) {
         throw new Error("仅当前项目可全屏演示");
       }
-      setPresentationFullscreen(mainWindow, event.sender, enabled);
+      const owner = event.sender;
+      setPresentationFullscreen(
+        mainWindow,
+        owner,
+        enabled,
+        process.platform === "darwin"
+          ? () =>
+              hasInteractivePresentation(owner)
+                ? screen.getCursorScreenPoint()
+                : null
+          : undefined,
+      );
       projectViewRegistry?.setBounds(getProjectViewBounds(mainWindow));
       focusPresentationWindow(
         mainWindow,

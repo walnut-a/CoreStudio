@@ -214,7 +214,7 @@ export const sendIcon = (
 
 export const stopIcon = (
   <LineIcon>
-    <path d="M8.25 8.25h7.5v7.5h-7.5Z" />
+    <rect x="6" y="6" width="12" height="12" rx="1.5" />
   </LineIcon>
 );
 
@@ -258,6 +258,31 @@ export const openAlongsideIcon = (
   <LineIcon>
     <rect x="3" y="5" width="7.25" height="14" rx="1.75" />
     <rect x="13.75" y="5" width="7.25" height="14" rx="1.75" />
+  </LineIcon>
+);
+
+export const quickLookIcon = (
+  <LineIcon>
+    <path d="M2.5 12S6 5.5 12 5.5 21.5 12 21.5 12 18 18.5 12 18.5 2.5 12 2.5 12Z" />
+    <circle cx="12" cy="12" r="3" />
+  </LineIcon>
+);
+
+export const sourceLinkIcon = (
+  <LineIcon>
+    <path d="m9.5 8 3-3a4.6 4.6 0 0 1 6.5 6.5l-3 3M14.5 16l-3 3A4.6 4.6 0 0 1 5 12.5l3-3M8.5 15.5l7-7" />
+  </LineIcon>
+);
+
+export const playIcon = (
+  <LineIcon>
+    <path d="M7 5.75a1 1 0 0 1 1.5-.87l10.75 6.25a1 1 0 0 1 0 1.74L8.5 19.12a1 1 0 0 1-1.5-.87Z" />
+  </LineIcon>
+);
+
+export const browsePagesIcon = (
+  <LineIcon>
+    <path d="M12 6.5C9 4.75 6 4.75 3 5.5v13c3-.75 6-.75 9 1 3-1.75 6-1.75 9-1v-13c-3-.75-6-.75-9 1Zm0 0v13" />
   </LineIcon>
 );
 

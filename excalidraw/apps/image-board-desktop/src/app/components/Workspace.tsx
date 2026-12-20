@@ -93,13 +93,20 @@ function titleOf(pane: WorkspacePane, roots: readonly LinkedRoot[]) {
   return relative ? folder + "/" + relative : folder;
 }
 
-export function OpenAlongside({ onOpen }: { onOpen: () => void }) {
+export function OpenAlongside({
+  onOpen,
+  pair = false,
+}: {
+  onOpen: () => void;
+  pair?: boolean;
+}) {
+  const label = pair ? copy.workspace.pair : copy.workspace.add;
   return (
     <button
       type="button"
       className="workspace-open"
-      title={copy.workspace.add}
-      aria-label={copy.workspace.add}
+      title={label}
+      aria-label={label}
       onDoubleClick={(event) => event.stopPropagation()}
       onClick={(event) => {
         event.stopPropagation();

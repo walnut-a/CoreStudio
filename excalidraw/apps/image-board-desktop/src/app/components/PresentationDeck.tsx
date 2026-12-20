@@ -633,7 +633,7 @@ export function PresentationDeck({
   disabled?: boolean;
   hideTrigger?: boolean;
   registerOpen?: (fn: (() => void) | null) => void;
-  registerQuickLook?: (fn: ((id: string) => void) | null) => void;
+  registerQuickLook?: (fn: ((ids: string[]) => void) | null) => void;
   registerLinkedPreview?: (fn: OpenLinkedPreview | null) => void;
   onSourcePreview?: OnSourcePreview;
   directoryActions?: DirectoryActions;
@@ -819,9 +819,7 @@ export function PresentationDeck({
 
   useEffect(() => {
     if (!registerQuickLook) return;
-    registerQuickLook((id: string) => {
-      openQuickLook([id]);
-    });
+    registerQuickLook(openQuickLook);
     return () => registerQuickLook(null);
   }, [registerQuickLook, openQuickLook]);
 

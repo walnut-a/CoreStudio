@@ -32,7 +32,7 @@ function setup() {
     { id: "c", kind: "text", asset: "c.txt", name: "C" },
   ];
   let panel!: WorkspaceController;
-  let preview!: (id: string) => void;
+  let preview!: (ids: string[]) => void;
   const listeners = new Set<(event: PresentationEvent) => void>();
   const send = (event: PresentationEvent) =>
     act(() => {
@@ -104,7 +104,7 @@ function setup() {
       view.rerender(<Harness />);
     },
     dispatch: panel.dispatch,
-    preview: (id: string) => act(() => preview(id)),
+    preview: (...ids: string[]) => act(() => preview(ids)),
     open: (ids: string[]) =>
       act(() => panel.dispatch({ type: "open", files: getSlides(), ids })),
     pane: (id: string) =>
@@ -437,4 +437,17 @@ it("remembers a file after a temporary preview without adding a panel", async ()
   click("在旁边打开");
   click("A");
   expect(pane("file-1")).toBeTruthy();
+});
+
+it("limits toolbar Quick Look to the chosen pair and leaves the canvas in place", async () => {
+  const { preview, dialog, view, pane } = setup();
+  preview("a", "c");
+  await view.findByText("a.txt content");
+  const next = within(dialog).getByRole("button", { name: "下一项" });
+  fireEvent.click(next);
+  await view.findByText("c.txt content");
+  expect(next).toBeDisabled();
+  fireEvent.keyDown(dialog, { key: "Escape" });
+  expect(dialog.open).toBe(false);
+  expect(pane("canvas")).not.toHaveAttribute("inert");
 });

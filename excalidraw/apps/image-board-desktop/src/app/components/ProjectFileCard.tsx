@@ -362,8 +362,8 @@ export function ProjectFileCard({
       setError(String(e));
     }
   };
-  const activateMedia = () => {
-    if (onPreview && kind !== "attachment") {
+  const activateMedia = (preferPreview = true) => {
+    if (preferPreview && onPreview && kind !== "attachment") {
       onPreview();
       return;
     }
@@ -380,7 +380,7 @@ export function ProjectFileCard({
     if (markdown) edit();
     else void act("open");
   };
-  const activateMediaRef = useRef<() => void>(() => {});
+  const activateMediaRef = useRef(activateMedia);
   activateMediaRef.current = activateMedia;
   const captureVideoRef = useRef<() => void>(() => {});
   captureVideoRef.current = () => {
@@ -396,7 +396,8 @@ export function ProjectFileCard({
       interacting: interacting || editing,
       fullscreen: false,
       snapshotState,
-      enterInteractive: () => activateMediaRef.current(),
+      enterInteractive: (preferPreview = false) =>
+        activateMediaRef.current(preferPreview),
       exitInteractive: () => {
         setInteracting(false);
         if (videoRef.current && !videoRef.current.paused) {
@@ -521,7 +522,7 @@ export function ProjectFileCard({
       data-interacting={interacting}
       data-external-hud={externalHud}
       ref={root}
-      onDoubleClick={activateMedia}
+      onDoubleClick={() => activateMedia()}
     >
       {markdown ? (
         <>

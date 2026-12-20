@@ -9,7 +9,6 @@ import {
   WorkspacePanel,
   WorkspaceProvider,
   WorkspaceRail,
-  OpenAlongside,
 } from "./components/Workspace";
 import { WorkbenchTopbar } from "./components/WorkbenchTopbar";
 import {
@@ -199,6 +198,7 @@ import {
 import {
   CanvasFileHudOverlay,
   extractCanvasFileOverlayItems,
+  getCanvasSelectionBounds,
   type CanvasFileOverlayItem,
   type CanvasViewportSnapshot,
 } from "./components/CanvasFileHudOverlay";
@@ -561,13 +561,13 @@ const App = ({
     [desktopBridge.writeProjectClipboard, readProjectImageAssets],
   );
   const openPresentationDeckRef = useRef<(() => void) | null>(null);
-  const openQuickLookByIdRef = useRef<((id: string) => void) | null>(null);
+  const openQuickLookRef = useRef<((ids: string[]) => void) | null>(null);
   const canvasHudSigRef = useRef("");
   const [canvasHudState, setCanvasHudState] = useState<{
     items: CanvasFileOverlayItem[];
     viewport: CanvasViewportSnapshot | null;
     selectedIds: string[];
-    selectionAction?: "pair" | "image";
+    selectionBounds?: SceneBounds | null;
   }>({ items: [], viewport: null, selectedIds: [] });
   const [currentProject, setCurrentProject] =
     useState<DesktopProjectBundle | null>(null);
@@ -2471,6 +2471,7 @@ const App = ({
           width: appState.width,
           height: appState.height,
         };
+        const selectionBounds = getCanvasSelectionBounds(elements, selectedIds);
         const hudSig = [
           Math.round(viewport.scrollX * 10),
           Math.round(viewport.scrollY * 10),
@@ -2480,6 +2481,10 @@ const App = ({
           Math.round(viewport.width),
           Math.round(viewport.height),
           selectedIds.join(","),
+          selectionBounds?.x,
+          selectionBounds?.y,
+          selectionBounds?.width,
+          selectionBounds?.height,
           items
             .map(
               (i) =>
@@ -2493,22 +2498,7 @@ const App = ({
         ].join("#");
         if (hudSig !== canvasHudSigRef.current) {
           canvasHudSigRef.current = hudSig;
-          const picked =
-            selectedIds.length > 0 && selectedIds.length <= 2
-              ? deckSlides(
-                  elements.filter((el) => selectedIds.includes(el.id)),
-                  (id) => id,
-                )
-              : [];
-          const selectionAction =
-            picked.length === 2
-              ? "pair"
-              : selectedIds.length === 1 &&
-                picked[0]?.kind === "image" &&
-                !items.some((item) => item.id === selectedIds[0])
-              ? "image"
-              : undefined;
-          setCanvasHudState({ items, viewport, selectedIds, selectionAction });
+          setCanvasHudState({ items, viewport, selectedIds, selectionBounds });
         }
       }
       const getNavigationSnapshot = () => ({
@@ -3615,7 +3605,7 @@ const App = ({
             placements: linked.placements,
           }}
           registerQuickLook={(fn) => {
-            openQuickLookByIdRef.current = fn;
+            openQuickLookRef.current = fn;
           }}
           onSnapshot={(slide, bitmap) => {
             const anchor = excalidrawAPIRef.current
@@ -4113,7 +4103,7 @@ const App = ({
                       images={presentationImageOptions}
                       onInspect={() => inspectCard(element.id)}
                       onOpenFullscreen={() =>
-                        openQuickLookByIdRef.current?.(element.id)
+                        openQuickLookRef.current?.([element.id])
                       }
                       viewport={element.customData?.presentationViewport}
                       onViewport={(mode) => {
@@ -4155,7 +4145,7 @@ const App = ({
                         renderHtml={renderHtml}
                         onInspect={() => inspectCard(element.id)}
                         onPreview={() =>
-                          openQuickLookByIdRef.current?.(element.id)
+                          openQuickLookRef.current?.([element.id])
                         }
                       />
                     );
@@ -4197,7 +4187,9 @@ const App = ({
                     height: appState.height,
                   };
                   setCanvasHudState((prev) =>
-                    prev.items.length ? { ...prev, viewport } : prev,
+                    prev.items.length || prev.selectionBounds
+                      ? { ...prev, viewport }
+                      : prev,
                   );
                 }}
                 onCopy={projectClipboardRendererActions.copyElements}
@@ -4386,44 +4378,22 @@ const App = ({
               />
             ) : null}
             {isDesktopProjectRenderer ? (
-              <>
-                {canvasHudState.selectionAction && !browsing && (
-                  <div className="presentation-deck__selection-bar">
-                    {canvasHudState.selectionAction === "pair" ? (
-                      <button
-                        type="button"
-                        className="presentation-deck__selection-action"
-                        onClick={() =>
-                          openBoardFiles(canvasHudState.selectedIds)
-                        }
-                      >
-                        {copy.workspace.pair}
-                      </button>
-                    ) : (
-                      <OpenAlongside
-                        onOpen={() =>
-                          openBoardFiles(canvasHudState.selectedIds)
-                        }
-                      />
-                    )}
-                  </div>
-                )}
-                <CanvasFileHudOverlay
-                  onOpenAlongside={(id) => openBoardFiles([id])}
-                  onInspectSource={inspectCard}
-                  items={canvasHudState.items.map((item) => {
-                    const file =
-                      item.sourceId && linked.files.get(item.sourceId);
-                    return file
-                      ? { ...item, name: sourceName(file), kind: file.kind }
-                      : item;
-                  })}
-                  viewport={canvasHudState.viewport}
-                  selectedIds={canvasHudState.selectedIds}
-                  disabled={browsing}
-                  onQuickLook={(id) => openQuickLookByIdRef.current?.(id)}
-                />
-              </>
+              <CanvasFileHudOverlay
+                onOpenAlongside={openBoardFiles}
+                selectionBounds={canvasHudState.selectionBounds}
+                onInspectSource={inspectCard}
+                items={canvasHudState.items.map((item) => {
+                  const file =
+                    item.sourceId && linked.files.get(item.sourceId);
+                  return file
+                    ? { ...item, name: sourceName(file), kind: file.kind }
+                    : item;
+                })}
+                viewport={canvasHudState.viewport}
+                selectedIds={canvasHudState.selectedIds}
+                disabled={browsing}
+                onQuickLook={(ids) => openQuickLookRef.current?.(ids)}
+              />
             ) : null}
             {!isDesktopProjectRenderer && assetSidebar}
           </div>

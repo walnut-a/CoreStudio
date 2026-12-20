@@ -81,7 +81,7 @@ it("keeps canvas HTML cards static and routes double-click, HUD, and popout clea
   // Screen-space label & 2-action toolbar are rendered
   expect(view.getByText("g-demo.html")).toBeTruthy();
   fireEvent.click(view.getByRole("button", { name: "预览与交互" }));
-  expect(onOpenFullscreen).toHaveBeenCalledWith("html-1");
+  expect(onOpenFullscreen).toHaveBeenCalledWith(["html-1"]);
 
   // Double-clicking the canvas card routes to the same unified fullscreen layer
   fireEvent(card, new Event("corestudio-file-activate"));

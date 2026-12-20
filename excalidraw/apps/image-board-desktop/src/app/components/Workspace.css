@@ -111,6 +111,12 @@
   container-type: size;
 }
 
+/* Offscreen file cards can make overflow: hidden scroll on focus. Only
+   Excalidraw should pan the scene, never the canvas or its toolbar. */
+.workspace-panel[data-kind="canvas"] .image-board-canvas > .excalidraw-container {
+  overflow: clip;
+}
+
 .workspace-heading,
 .workspace-caption,
 .workspace-minimized,

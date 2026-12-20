@@ -14,7 +14,6 @@ import {
 } from "./generationJobState";
 import {
   buildPendingGenerationFailureSceneUpdate,
-  buildPendingGenerationPlaceholders,
   buildPendingGenerationPlaceholderSceneUpdate,
   buildPendingGenerationSlotReplacementSceneUpdate,
   type PendingGenerationSlot,
@@ -27,6 +26,7 @@ import {
   type GenerationTaskRecord,
 } from "./generationTaskState";
 import {
+  measureBatchBounds,
   type GeneratedImagePlacementViewport,
   type ImagePlacement,
   type SceneBounds,
@@ -72,6 +72,7 @@ export type PendingGenerationPlaceholderInsertRendererApi =
   PendingGenerationCanvasRendererApi;
 
 export interface PendingGenerationPlaceholderInsertRendererOptions {
+  retryTask?: GenerationTaskRecord;
   expectedProjectPath?: string;
   placementViewport?: GeneratedImagePlacementViewport | null;
   referenceScene?: PendingGenerationReferenceScene | null;
@@ -113,6 +114,7 @@ export type PendingGenerationFailureCanvasActionResult =
 export type PendingGenerationPlaceholderInsertCanvasActionResult =
   | {
       kind: "inserted";
+      batchBounds: SceneBounds | null;
       job: PendingGenerationJob;
     }
   | {
@@ -161,7 +163,7 @@ export const runPendingGenerationPlaceholderInsertRendererAction = <
   }
 
   const { api } = initialReadiness;
-  const placementResult = buildPendingGenerationPlacements({
+  const placements = buildPendingGenerationPlacements({
     api,
     request,
     explicitPlacementViewport: options.placementViewport ?? null,
@@ -185,7 +187,8 @@ export const runPendingGenerationPlaceholderInsertRendererAction = <
     api: activeReadiness.api,
     project: activeReadiness.project,
     request,
-    placements: placementResult.placements,
+    placements,
+    retryTask: options.retryTask,
     startedAt,
     generationTasks: getGenerationTasks(),
     setGenerationTasks,
@@ -196,7 +199,7 @@ export const runPendingGenerationPlaceholderInsertRendererAction = <
     return null;
   }
 
-  setPreviousBatchBounds(placementResult.batchBounds);
+  setPreviousBatchBounds(insertResult.batchBounds);
   return insertResult.job;
 };
 
@@ -248,6 +251,7 @@ export const runPendingGenerationPlaceholderInsertCanvasAction = <
   project,
   request,
   placements,
+  retryTask,
   startedAt,
   generationTasks,
   setGenerationTasks,
@@ -258,6 +262,7 @@ export const runPendingGenerationPlaceholderInsertCanvasAction = <
   project: TProject | null | undefined;
   request: GenerationRequest;
   placements: readonly ImagePlacement[];
+  retryTask?: GenerationTaskRecord;
   startedAt: string;
   generationTasks: ReadonlyMap<string, GenerationTaskRecord>;
   setGenerationTasks: (
@@ -270,8 +275,11 @@ export const runPendingGenerationPlaceholderInsertCanvasAction = <
     return { kind: "skipped" };
   }
 
-  const { slots, placeholderFrames, placeholderElements } =
-    buildPendingGenerationPlaceholders({
+  const { slots, elements, focusElements } =
+    buildPendingGenerationPlaceholderSceneUpdate({
+      existingElements: api.getSceneElementsIncludingDeleted(),
+      generationTasks,
+      retryTask,
       request,
       placements,
       createGroupId,
@@ -285,20 +293,14 @@ export const runPendingGenerationPlaceholderInsertCanvasAction = <
     setGenerationTasks,
   });
 
-  const placeholderSceneUpdate = buildPendingGenerationPlaceholderSceneUpdate({
-    existingElements: api.getSceneElementsIncludingDeleted(),
-    placeholderElements,
-    placeholderFrames,
-  });
-
   api.updateScene({
-    elements: placeholderSceneUpdate.elements,
+    elements,
     captureUpdate: CaptureUpdateAction.IMMEDIATELY,
   });
 
-  if (placeholderSceneUpdate.focusElements.length > 0) {
+  if (focusElements.length > 0) {
     api.setViewport({
-      target: placeholderSceneUpdate.focusElements,
+      target: focusElements,
       fit: "scale-down",
       animation: true,
     });
@@ -306,6 +308,7 @@ export const runPendingGenerationPlaceholderInsertCanvasAction = <
 
   return {
     kind: "inserted",
+    batchBounds: measureBatchBounds(focusElements),
     job: buildPendingGenerationJob({
       jobId: createJobId(),
       projectPath: project.projectPath,

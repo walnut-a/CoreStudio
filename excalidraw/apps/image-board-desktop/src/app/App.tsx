@@ -852,7 +852,9 @@ const App = ({
         }
       : undefined;
 
-  const [generationOpen, setGenerationOpen] = useState(false);
+  const [generationSession, setGenerationSession] = useState<{
+    retryTask?: GenerationTaskRecord;
+  } | null>(null);
   const [generationFocus, setGenerationFocus] = useState(0);
   const [startupError, setStartupError] = useState<string | null>(null);
   const [appSettingsOpen, setAppSettingsOpen] = useState(false);
@@ -882,7 +884,7 @@ const App = ({
         setProviderConfiguration(
           (current) => current && { ...current, composerVisible: enabled },
         );
-        if (!enabled) setGenerationOpen(false);
+        if (!enabled) setGenerationSession(null);
       }),
     [desktopBridge],
   );
@@ -891,7 +893,7 @@ const App = ({
     !isAgentBrowserRoute &&
     !!providerConfiguration &&
     providerConfiguration.composerVisible !== false;
-  const generationActive = generationEnabled && generationOpen && !browsing;
+  const generationActive = generationEnabled && !!generationSession && !browsing;
 
   useEffect(() => {
     const reference = generationActive
@@ -2047,7 +2049,7 @@ const App = ({
         appState: { selectedElementIds: { [id]: true } },
         captureUpdate: CaptureUpdateAction.NEVER,
       });
-    setGenerationOpen(false);
+    setGenerationSession(null);
     setInspectorDockOpen(true);
   };
   const projectRoomAssetRefreshRendererActions =
@@ -2848,13 +2850,21 @@ const App = ({
           activeAgentProjectPathRendererActions.assertActiveProject(
             options.expectedProjectPath,
           ),
-        setGenerateRequest,
+        setGenerateRequest: (next) => {
+          setGenerateRequest(next);
+          if (generationSession?.retryTask) {
+            setGenerationSession((active) =>
+              active === generationSession ? {} : active,
+            );
+          }
+        },
         insertPlaceholders: (preparedRequest, startedAt, placeholderOptions) =>
           pendingGenerationCanvasRendererActions.insertPlaceholders(
             preparedRequest,
             startedAt,
             {
               ...placeholderOptions,
+              retryTask: generationSession?.retryTask,
               referenceScene: placeholderOptions.referenceScene ?? undefined,
             },
           ),
@@ -2879,11 +2889,11 @@ const App = ({
     showGenerationError: generationErrorRendererActions.display,
   });
 
-  const openGeneration = () => {
+  const openGeneration = (retryTask?: GenerationTaskRecord) => {
     if (!generationEnabled) return;
     if (browsing) restoreCanvas();
     setInspectorDockOpen(false);
-    setGenerationOpen(true);
+    setGenerationSession({ retryTask });
     focusGenerationInput();
   };
   const previousGeneration =
@@ -2903,7 +2913,7 @@ const App = ({
               providerSettings,
             ),
           );
-          openGeneration();
+          openGeneration(selectedTask ?? undefined);
         }
       : undefined;
   const desktopMenuEventRendererActions = createDesktopMenuEventRendererActions(
@@ -3115,7 +3125,7 @@ const App = ({
               const configuration =
                 await desktopBridge.setGenerateComposerVisible(visible);
               setProviderConfiguration(configuration);
-              if (!visible) setGenerationOpen(false);
+              if (!visible) setGenerationSession(null);
             }}
           />
         ),
@@ -3430,7 +3440,7 @@ const App = ({
         setAppSettingsCategory("image-generation");
         setAppSettingsOpen(true);
       }}
-      onClose={() => setGenerationOpen(false)}
+      onClose={() => setGenerationSession(null)}
       onRequestChange={generationRequestRendererActions.changeRequest}
       onModelSelectionChange={
         generationModelSelectionRendererActions.rememberSelection

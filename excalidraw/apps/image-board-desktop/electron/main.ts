@@ -2798,33 +2798,28 @@ const registerIpcHandlers = () => {
     async (event, input: DesktopProjectRoomJoinInput) => {
       const sender = event.sender;
       const senderBindings = getProjectRoomSenderBindings();
-      senderBindings.bind({
+      const isCurrent = senderBindings.bind({
         sessionId: input.sessionId,
         senderId: sender.id,
         projectPath: input.projectPath,
       });
-      let snapshot;
       try {
-        snapshot = projectRoomIpcController.join(input, (roomEvent) => {
-          if (sender.isDestroyed()) {
-            projectRoomIpcController.leave(input.sessionId);
-            return;
-          }
-          const envelope: DesktopProjectRoomEventEnvelope = {
-            sessionId: input.sessionId,
-            event: roomEvent,
-          };
-          sender.send(IPC_CHANNELS.projectRoomEvent, envelope);
-        });
+        return await projectRoomIpcController.join(
+          input,
+          (roomEvent) => {
+            if (sender.isDestroyed() || !isCurrent()) return;
+            const envelope: DesktopProjectRoomEventEnvelope = {
+              sessionId: input.sessionId,
+              event: roomEvent,
+            };
+            sender.send(IPC_CHANNELS.projectRoomEvent, envelope);
+          },
+          isCurrent,
+        );
       } catch (error) {
-        senderBindings.removeSession(sender.id, input.sessionId);
+        if (isCurrent()) senderBindings.removeSession(sender.id, input.sessionId);
         throw error;
       }
-      sender.once("destroyed", () => {
-        projectRoomSenderBindings?.removeSender(sender.id);
-        projectRoomIpcController.leave(input.sessionId);
-      });
-      return snapshot;
     },
   );
   ipcMain.handle(
@@ -3793,13 +3788,18 @@ const createProjectViewRegistryForWindow = (targetWindow: BrowserWindow) =>
           }
         },
       );
-      projectWebContents.on("did-navigate", () => showSettings(false));
       const projectRendererLifecycle = createProjectRendererLifecycle({
         webContentsId: projectWebContentsId,
         releaseSessions: releaseProjectRendererRoomSessions,
         markCrashed: (webContentsId) => {
           projectViewRegistry?.markCrashed(webContentsId);
         },
+      });
+      // A full document navigation replaces the renderer without destroying
+      // its WebContents. Release the old document's sessions once per view.
+      projectWebContents.on("did-navigate", () => {
+        projectRendererLifecycle.release();
+        showSettings(false);
       });
       guardDesktopNavigation(projectWebContents);
       configureProjectRendererPermissions(projectWebContents);
@@ -3979,6 +3979,7 @@ const createProjectViewRegistryForWindow = (targetWindow: BrowserWindow) =>
           setProjectBounds(bounds);
         },
         closeContents: () => {
+          projectRendererLifecycle.release();
           projectWebContents.close({ waitForBeforeUnload: false });
         },
       });

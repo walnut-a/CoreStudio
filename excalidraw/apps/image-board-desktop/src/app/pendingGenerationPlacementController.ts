@@ -3,7 +3,6 @@ import type { AppState, BinaryFiles } from "@excalidraw/excalidraw/types";
 
 import {
   getGeneratedImagePreviousBatchBounds,
-  measureBatchBounds,
   placeGeneratedImages,
   resolveGeneratedImagePlacementViewport,
   type GeneratedImagePlacementViewport,
@@ -30,11 +29,6 @@ export interface PendingGenerationReferenceScene {
   files: BinaryFiles;
 }
 
-export interface PendingGenerationPlacementResult {
-  placements: ImagePlacement[];
-  batchBounds: SceneBounds | null;
-}
-
 export const buildPendingGenerationPlacements = ({
   api,
   request,
@@ -51,7 +45,7 @@ export const buildPendingGenerationPlacements = ({
   fallbackReferenceScene?: PendingGenerationReferenceScene | null;
   lastCanvasPointer?: { x: number; y: number } | null;
   previousBatchBounds?: SceneBounds | null;
-}): PendingGenerationPlacementResult => {
+}): ImagePlacement[] => {
   const appState = api.getAppState();
   const elements = api.getSceneElementsIncludingDeleted();
   const normalizedExplicitPlacementViewport = explicitPlacementViewport ?? null;
@@ -71,7 +65,7 @@ export const buildPendingGenerationPlacements = ({
     referenceScene ?? fallbackReferenceScene ?? null,
   );
   const anchorPoint = anchorBounds ? null : lastCanvasPointer ?? null;
-  const placements = placeGeneratedImages({
+  return placeGeneratedImages({
     images: Array.from({ length: request.imageCount }, () => ({
       width: request.width,
       height: request.height,
@@ -88,9 +82,4 @@ export const buildPendingGenerationPlacements = ({
       previousBatchBounds,
     }),
   });
-
-  return {
-    placements,
-    batchBounds: measureBatchBounds(placements),
-  };
 };

@@ -1,22 +1,26 @@
 {
   "schemaVersion": 1,
   "channel": "stable",
-  "version": "1.1.75",
-  "publishedAt": "2026-12-07T06:44:49Z",
+  "version": "1.1.76",
+  "publishedAt": "2026-12-20T19:54:08Z",
   "minimumSystemVersion": "13.0",
   "downloadPageURL": "https://getcorestudio.com/",
-  "releaseNotesURL": "https://github.com/walnut-a/CoreStudio/releases/tag/v1.1.75",
+  "releaseNotesURL": "https://github.com/walnut-a/CoreStudio/releases/tag/v1.1.76",
   "asset": {
-    "url": "https://github.com/walnut-a/CoreStudio/releases/download/v1.1.75/CoreStudio-1.1.75-arm64.dmg",
-    "size": 137123302,
-    "sha256": "3792b6781d04a52cb33f97aa6cb513785e6a6cec2ffd8971e3ba0363ce8a3041"
+    "url": "https://github.com/walnut-a/CoreStudio/releases/download/v1.1.76/CoreStudio-1.1.76-arm64.dmg",
+    "size": 137154941,
+    "sha256": "4433f33901167a3d88919d7414bd98dfae7a31f18721c1aa614b0dbaaf1a05c0"
   },
   "summary": {
     "zh-CN": [
-      "修复 Mac 上全屏查看 HTML 时底栏按钮没有悬停反馈的问题。鼠标移到“定格到画布”“浮窗”“编排顺序”或“退出”时，按钮会高亮，移开后恢复。"
+      "画布、素材和文件可以并排查看。列表和画廊原地切换，画布工具栏随栏宽自动折叠。",
+      "可关联多个外部目录。拖入文件默认引用原件，新增文件由你决定是否放上画布。",
+      "在对话中连接内嵌画布后，支持自动投递的 Agent 可以逐件送入成品。请在设置中更新 Agent 集成。"
     ],
     "en": [
-      "Fixed missing hover feedback in full-screen HTML presentations on Mac. The capture, pop-out, arrange and exit buttons now highlight as you move the pointer over them and return to normal when it leaves."
+      "View your canvas, assets and files side by side. Switch between list and gallery in place. The canvas toolbar adapts to the pane width.",
+      "Link multiple folders. Files you drag in use the originals by default. You decide which new files to add to the canvas.",
+      "Connect an embedded canvas in your chat to receive each finished item from compatible agents. Update the Agent integration in Settings to get started."
     ]
   }
 }

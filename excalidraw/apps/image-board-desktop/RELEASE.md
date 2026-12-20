@@ -1445,3 +1445,24 @@ sha256: c9f4565fee75fb87de2c5672ff6efb7c5fa22585b4ffaf59ac2f145f3e4fc673
 - 17 个接入文件及中英文官网内容核验通过。正式模式和 QA 模式启动、Skill 迁移、CLI 和本地 MCP 冒烟通过。
 - Apple 公证 `ceb06306-7793-43c8-9b81-e725caefde27` 已获批准，App 与 DMG 的签名、票据及 Gatekeeper 检查通过。
 - [公开 DMG](https://github.com/walnut-a/CoreStudio/releases/download/v1.1.75/CoreStudio-1.1.75-arm64.dmg) 已重新下载并与公证包逐字节比对，共 137123302 字节，SHA-256 为 `3792b6781d04a52cb33f97aa6cb513785e6a6cec2ffd8971e3ba0363ce8a3041`。
+
+## 1.1.76 发布说明
+
+- 画布、素材浏览器和文件预览可以并排打开。拖动分栏调整顺序，收起后可从右上角恢复。列表和画廊在原来的位置切换。在列表中单击已放到画布的素材，可以直接找到它。
+- 画布底部只保留一条工具栏，空间不足时自动折叠。应用内全屏预览不再为底栏单独留白。移除独立编排和拉帘对比，需要对照时可直接并排打开文件。
+- 一个项目可以关联多个外部目录。文件默认引用原件，也可复制到项目。拖入文件夹会按子文件夹分框排列，后续新增文件由你决定是否放上画布。
+- 在当前对话中打开并连接内嵌画布后，支持自动投递的 Agent 每完成一件作品就能送到画布上。关闭该页面后停止自动投递。
+- 修复图片生成失败后重试偏离原位置、窄栏工具遮挡和项目反复重载时旧连接未清理的问题。
+
+如需使用自动投递，请在「设置 → Agent 集成」更新本机集成，并让 Agent 重新加载 Skill 或重新连接 MCP。[查看接入说明](https://github.com/walnut-a/CoreStudio/blob/main/docs/codex-integration.md)
+
+适用于 Apple Silicon Mac，macOS 13 或更高版本。
+
+### 1.1.76 发布验收
+
+- [工作台与 Agent 投递 PR #211](https://github.com/walnut-a/CoreStudio/pull/211) 已合入。签名构建和 [v1.1.76](https://github.com/walnut-a/CoreStudio/releases/tag/v1.1.76) 均对应提交 `6c4f504d5b1af5850431f4551eac3c99166e7604`。
+- [主分支 CI](https://github.com/walnut-a/CoreStudio/actions/runs/50671868610) 通过，覆盖 385 项桌面测试、24 项 Agent 集成测试和 41 项官网测试。类型、构建、包体大小、开发机路径和密钥扫描通过。
+- 在源码开发版实测分栏收起与恢复、画廊切换、窄栏工具折叠、HTML 演示页码保留、外部引用和逐件投递。图片重试使用模拟服务，结果回填到原位置。
+- 17 个接入文件与 GitHub 主分支一致，中英文官网已核对。临时 HOME 中先安装 1.1.75 随包集成，再验证 1.1.76 提示更新。更新到 3.2.0 后 CLI、Skill 和兼容性检查均就绪。旧 Skill 迁移、重复安装和本地 MCP 握手通过。
+- Apple 公证 `083c81c8-bb57-42b8-90ac-d8f663b20a3b` 已获批准。App 与 DMG 签名、公证票据、Gatekeeper 和磁盘映像完整性检查通过。从 DMG 复制的应用通过正式和 QA 两种模式的隔离启动测试。两版在临时目录下均记录了沙盒扩展权限警告，渲染进程均正常加载。
+- [公开 DMG](https://github.com/walnut-a/CoreStudio/releases/download/v1.1.76/CoreStudio-1.1.76-arm64.dmg) 已重新下载，与本地公证包逐字节一致，共 137154941 字节，SHA-256 为 `4433f33901167a3d88919d7414bd98dfae7a31f18721c1aa614b0dbaaf1a05c0`。

@@ -217,8 +217,8 @@ it("exposes snapshot and popout in PresentationDeck dock for live HTML slides an
   );
   await waitFor(() =>
     expect(view.getByRole("button", { name: "已定格" })).toHaveAttribute(
-      "title",
-      "已定格",
+      "data-snapshot-state",
+      "saved",
     ),
   );
 
@@ -705,7 +705,8 @@ it("reveals the HTML dock at bottom center, tracks native hover and hides on lea
   fireEvent.keyUp(window, { code: "Space" });
   await view.findByRole("button", { name: "浮窗" });
   const buttons = Array.from(dialog.querySelectorAll<HTMLButtonElement>(".presentation-deck__dock button"));
-  expect(buttons).toHaveLength(6);
+  expect(buttons).toHaveLength(4);
+  expect(dialog.querySelector(".presentation-deck__dock-counter")).toBeNull();
   const hit = vi.fn();
   const original = document.elementFromPoint;
   document.elementFromPoint = hit;

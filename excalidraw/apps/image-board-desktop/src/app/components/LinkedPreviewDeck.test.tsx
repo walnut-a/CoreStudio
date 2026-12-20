@@ -85,7 +85,7 @@ it("marks only previewed results read, defers source changes during a live demon
   expect(footer.getAttribute("data-collapsed")).toBe("false");
   for (const button of footer.querySelectorAll("button")) {
     expect(button.querySelector('svg[aria-hidden="true"]')).toBeTruthy();
-    expect(button.getAttribute("aria-label")).toBe(button.title);
+    expect(button.getAttribute("aria-label")).toBeTruthy();
     expect(button.textContent).toBe("");
   }
   fireEvent.click(view.getByRole("button", { name: "稍后" }));
@@ -276,18 +276,64 @@ it("shows named icons, the active comparison mode and the pending canvas count",
   const names = ["单页", "并排对比", "拉帘对比", "添加到画布 × 2", "退出"];
   for (const name of names) {
     const action = button(name);
-    expect(action).toHaveAttribute("title", name);
+    expect(action).toHaveAttribute("aria-label", name);
     expect(action.querySelector('svg[aria-hidden="true"]')).toBeTruthy();
     expect(action.textContent).toBe(name === names[3] ? "×2" : "");
   }
   expect(button("并排对比")).toHaveAttribute("aria-pressed", "true");
+  expect(button("单页")).toHaveAttribute("aria-keyshortcuts", "1");
+  expect(button("退出")).toHaveAttribute("aria-keyshortcuts", "Escape");
+  // Wait before showing the first hint. Adjacent buttons reveal theirs immediately.
+  vi.useFakeTimers();
+  try {
+    fireEvent.pointerOver(button("单页"));
+    act(() => vi.advanceTimersByTime(180));
+    expect(view.queryByRole("tooltip")).toBeNull();
+    act(() => vi.advanceTimersByTime(350));
+    expect(view.getByRole("tooltip")).toHaveTextContent("单页");
+    expect(view.getByRole("tooltip").querySelector("kbd")).toHaveTextContent(
+      "1",
+    );
+    fireEvent.pointerOver(button("拉帘对比"));
+    expect(view.getByRole("tooltip")).toHaveTextContent("拉帘对比");
+    fireEvent.pointerDown(button("拉帘对比"));
+    expect(view.queryByRole("tooltip")).toBeNull();
+  } finally {
+    vi.useRealTimers();
+  }
+  fireEvent.keyDown(dialog, { key: "1", metaKey: true });
+  expect(button("并排对比")).toHaveAttribute("aria-pressed", "true");
+  // Replacing the arrange form or disabling the last navigation button can
+  // leave keyboard focus on the document body until the user clicks again.
+  fireEvent.keyDown(dialog.ownerDocument.body, { key: "1" });
+  expect(button("单页")).toHaveAttribute("aria-pressed", "true");
+  expect(button("下一项")).toHaveAttribute("aria-keyshortcuts", "ArrowRight");
+  fireEvent.keyDown(dialog, { key: "3" });
+  const slider = view.getByRole("slider");
+  expect(fireEvent.keyDown(slider, { key: "ArrowRight" })).toBe(true);
+  fireEvent.keyDown(slider, { key: "1" });
+  expect(button("拉帘对比")).toHaveAttribute("aria-pressed", "true");
+  fireEvent.keyDown(dialog, { key: "2" });
+  expect(button("并排对比")).toHaveAttribute("aria-pressed", "true");
+  // The canvas listens on the document and cancels Space to start panning.
+  const pan = vi.fn((e: KeyboardEvent) => e.preventDefault());
+  dialog.ownerDocument.addEventListener("keydown", pan);
+  try {
+    expect(fireEvent.keyDown(button("单页"), { code: "Space", key: " " })).toBe(
+      true,
+    );
+    expect(pan).not.toHaveBeenCalled();
+  } finally {
+    dialog.ownerDocument.removeEventListener("keydown", pan);
+  }
+  expect(dialog.open).toBe(true);
   fireEvent.click(button("拉帘对比"));
   expect(button("拉帘对比")).toHaveAttribute("aria-pressed", "true");
   expect(button("并排对比")).toHaveAttribute("aria-pressed", "false");
   fireEvent.click(button("添加到画布 × 2"));
   expect(add).toHaveBeenCalledWith(ids);
   const retry = await view.findByRole("button", { name: "未能添加，重试" });
-  expect(retry).toHaveAttribute("title", "未能添加，重试");
+  expect(retry).toHaveAttribute("aria-label", "未能添加，重试");
   expect(retry.querySelector("svg")).toBeTruthy();
   expect(retry.textContent).toBe("");
 });

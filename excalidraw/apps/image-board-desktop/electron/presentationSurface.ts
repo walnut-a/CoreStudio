@@ -114,6 +114,7 @@ interface Surface {
   bounds: Electron.Rectangle;
   crop: Electron.Rectangle;
   dock?: Electron.Rectangle;
+  dockHint?: Electron.Rectangle;
   logicalSize: { width: number; height: number };
   zoom: number;
   interactive: boolean;
@@ -187,17 +188,17 @@ function syncDock({ owner, parent, dock: next }: Surface) {
   const panes = [...surfaces.values()].filter(
     (s) => s.owner === owner && s.interactive,
   );
-  const rect = panes.find((s) => s.dock)?.dock;
+  const active = panes.find((s) => s.dock);
   if (!panes.length || owner.isDestroyed()) {
     dock?.destroy();
     docks.delete(owner);
     return;
   }
-  if (!dock && rect) {
+  if (!dock && active) {
     dock = new PresentationDock(owner, parent);
     docks.set(owner, dock);
   }
-  dock?.update(rect);
+  dock?.update(active?.dock, active?.dockHint);
 }
 
 function stop(url: string, s: Surface) {
@@ -561,19 +562,21 @@ export async function controlSurface(
         s.bounds.height / s.logicalSize.height,
       ),
     );
-    const dock = action.dock;
-    if (
-      dock &&
-      (![dock.x, dock.y, dock.width, dock.height].every(Number.isInteger) ||
-        dock.x < 0 ||
-        dock.y < 0 ||
-        dock.width <= 0 ||
-        dock.height <= 0 ||
-        dock.width > 8192 ||
-        dock.height > 1024)
-    )
-      throw new Error("无效的演示工具栏");
-    s.dock = dock;
+    for (const rect of [action.dock, action.dockHint]) {
+      if (!rect) continue;
+      if (
+        ![rect.x, rect.y, rect.width, rect.height].every(Number.isInteger) ||
+        rect.x < 0 ||
+        rect.y < 0 ||
+        rect.width <= 0 ||
+        rect.height <= 0 ||
+        rect.width > 8192 ||
+        rect.height > 1024
+      )
+        throw new Error("无效的演示工具栏");
+    }
+    s.dock = action.dock;
+    s.dockHint = action.dockHint;
     s.interactive = action.interactive === true;
     place(s);
     syncDock(s);

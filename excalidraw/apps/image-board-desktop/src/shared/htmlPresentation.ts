@@ -74,6 +74,7 @@ export type PresentationSurfaceAction =
       interactive: boolean;
       clip?: { x: number; y: number; width: number; height: number };
       dock?: { x: number; y: number; width: number; height: number };
+      dockHint?: { x: number; y: number; width: number; height: number };
     }
   | { type: "preview" | "cover" | "capture" | "stop" };
 export interface PresentationBitmap {

@@ -209,7 +209,23 @@ export function NativePresentationPage({
         dockChanged = false;
         previous = snapshot;
         if (sizeChanged) wakePreview(now + 120);
-        void control(project, url, layout).catch((e) => {
+        const hint =
+          dock &&
+          toolbar?.querySelector('[role="tooltip"]')?.getBoundingClientRect();
+        const dockHint =
+          hint &&
+          hint.top >= 0 &&
+          hint.left >= 0 &&
+          hint.width > 0 &&
+          hint.height > 0
+            ? {
+                x: Math.round(hint.left),
+                y: Math.round(hint.top),
+                width: Math.round(hint.width),
+                height: Math.round(hint.height),
+              }
+            : undefined;
+        void control(project, url, { ...layout, dockHint }).catch((e) => {
           if (live) onError(String(e));
         });
       } else if (!onScreen && previous !== "hidden") {

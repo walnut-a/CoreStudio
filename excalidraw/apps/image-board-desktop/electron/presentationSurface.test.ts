@@ -63,7 +63,7 @@ vi.mock("electron", async () => {
       focus() {},
     });
     setBackgroundColor() {}
-    setBorderRadius() {}
+    setBorderRadius = vi.fn();
     setBounds = vi.fn();
     setVisible() {}
   }
@@ -214,6 +214,7 @@ it("floats one project dock above a pair of native HTML panes and removes it on 
   await vi.waitFor(() => expect(parent.children).toHaveLength(3));
   const layer = parent.children.at(-1)! as Electron.WebContentsView;
   expect(layer.setBounds).toHaveBeenCalledWith(dock);
+  expect(layer.setBorderRadius).toHaveBeenCalledWith(12);
   expect(layer.webContents.insertCSS).toHaveBeenCalled();
   (layer.webContents as EventEmitter).emit(
     "before-mouse-event",
@@ -223,6 +224,27 @@ it("floats one project dock above a pair of native HTML panes and removes it on 
   expect(relay).toHaveBeenCalledWith(
     expect.objectContaining({ type: "mouseDown", x: 248, y: 540 }),
   );
+  // The hint must float outside the controls without expanding mouse capture.
+  const dockHint = { x: 259, y: 490, width: 112, height: 28 };
+  await controlSurface(owner, project, profile, "left", {
+    ...layout,
+    x: 0,
+    dock,
+    dockHint,
+  });
+  await vi.waitFor(() => expect(parent.children).toHaveLength(4));
+  expect(readDock).toHaveBeenCalledWith(dockHint);
+  const hint = parent.children.at(-1)! as Electron.WebContentsView;
+  expect(hint.setBounds).toHaveBeenCalledWith(dockHint);
+  expect(hint.webContents.insertCSS).toHaveBeenCalled();
+  expect(hint.setBorderRadius).toHaveBeenCalledWith(6);
+  expect(layer.setBounds).toHaveBeenLastCalledWith(dock);
+  await controlSurface(owner, project, profile, "left", {
+    ...layout,
+    x: 0,
+    dock,
+  });
+  expect(parent.children).not.toContain(hint);
   // A native snapshot temporarily sends the pane behind the project.
   capture.mockResolvedValueOnce({
     ...bitmap,
@@ -237,4 +259,5 @@ it("floats one project dock above a pair of native HTML panes and removes it on 
   expect(parent.removeChildView).toHaveBeenCalledWith(layer);
   await controlSurface(owner, project, profile, "right", { type: "stop" });
   expect(layer.webContents.isDestroyed()).toBe(true);
+  expect(hint.webContents.isDestroyed()).toBe(true);
 });

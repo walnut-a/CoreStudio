@@ -1042,7 +1042,7 @@
 .presentation-deck__stage-footer {
   position: absolute;
   inset-inline: 16px;
-  bottom: 28px;
+  bottom: 24px;
   z-index: 1;
   display: flex;
   justify-content: center;
@@ -1055,40 +1055,53 @@
 }
 
 .presentation-deck__dock {
+  position: relative;
   box-sizing: border-box;
   pointer-events: auto;
+  user-select: none;
   display: inline-flex;
   flex-wrap: wrap;
   justify-content: center;
   align-items: center;
-  gap: var(--ui-space-xs, 4px);
+  gap: 4px;
   max-width: 100%;
-  padding: 4px;
-  border-radius: var(--ui-radius-pill, 999px);
-  border: 1px solid
-    color-mix(in srgb, var(--text-primary-color) 14%, transparent);
-  background: color-mix(in srgb, var(--island-bg-color, white) 92%, transparent);
-  backdrop-filter: blur(16px);
-  -webkit-backdrop-filter: blur(16px);
-  box-shadow: 0 4px 16px color-mix(in srgb, #000 10%, transparent);
+  padding: 5px;
+  /* Keep the corner mask on the native HTML overlay in sync. */
+  border-radius: 12px;
+  border: 1px solid var(--toolbar-line, var(--corestudio-chrome-border));
+  background: var(--island-bg-color, white);
+  box-shadow:
+    0 1px 3px rgb(0 0 0 / 8%),
+    0 5px 16px rgb(0 0 0 / 10%),
+    0 12px 36px rgb(0 0 0 / 5%);
 }
 
-.presentation-deck__dock .presentation-deck__add-preview:not(:disabled) {
-  color: var(--color-primary);
-  background: color-mix(in srgb, var(--color-primary) 10%, transparent);
+.presentation-deck__dock-group {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+}
+
+.presentation-deck__dock-group + .presentation-deck__dock-group::before {
+  content: "";
+  width: 1px;
+  height: 18px;
+  margin: 0 5px 0 3px;
+  background: var(--toolbar-line, var(--corestudio-chrome-border));
 }
 
 .presentation-deck__dock button {
   box-sizing: border-box;
-  min-width: var(--ui-control-size-md, 32px);
-  height: var(--ui-control-size-md, 32px);
+  flex: none;
+  width: var(--toolbar-control, 32px);
+  height: var(--toolbar-control, 32px);
   gap: 2px;
-  padding: 0 5px;
-  white-space: nowrap;
-  border-radius: var(--ui-radius-pill, 999px);
-  border-color: transparent;
+  padding: 0;
+  border: 0;
+  border-radius: var(--toolbar-button-radius, 7px);
   background: transparent;
-  font-size: 0.75rem;
+  color: var(--text-primary-color);
+  transition: background-color 100ms ease, color 100ms ease;
 }
 
 .presentation-deck__dock button svg {
@@ -1097,36 +1110,44 @@
   pointer-events: none;
 }
 
-.presentation-deck__dock .presentation-deck__add-preview span {
-  padding-right: 3px;
-  font-size: 11px;
-  font-weight: 600;
-  font-variant-numeric: tabular-nums;
+.presentation-deck__dock button:is(:hover, [data-pointer-hover]):not(:disabled) {
+  background: var(--toolbar-hover, color-mix(in srgb, currentColor 7%, transparent));
+}
+
+.presentation-deck__dock button:active:not(:disabled) {
+  background: color-mix(in srgb, var(--text-primary-color) 13%, transparent);
+}
+
+/* Only the selected viewing mode carries the accent fill. */
+.presentation-deck__dock button[aria-pressed="true"],
+.presentation-deck__dock button[aria-pressed="true"]:is(:hover, [data-pointer-hover]):not(:disabled) {
+  background: var(--color-primary);
+  color: var(--color-icon-white, white);
 }
 
 .presentation-deck__dock button:focus-visible {
   outline: 2px solid var(--color-primary);
-  outline-offset: -2px;
+  outline-offset: 1px;
 }
 
-@media (prefers-reduced-motion: no-preference) {
-  .presentation-deck__dock button[aria-busy="true"] svg {
-    animation: presentation-deck-spin 1s linear infinite;
-  }
+.presentation-deck__dock button.presentation-deck__add-preview {
+  width: 44px;
 }
 
-@keyframes presentation-deck-spin {
-  to {
-    transform: rotate(360deg);
-  }
+.presentation-deck__dock .presentation-deck__add-preview span {
+  font-size: 11px;
+  font-weight: 500;
+  font-variant-numeric: tabular-nums;
 }
 
-.presentation-deck__dock button:is(:hover, [data-pointer-hover]):not(:disabled) {
-  background: color-mix(in srgb, var(--text-primary-color) 10%, transparent);
+.presentation-deck__dock button[data-error="true"] {
+  color: var(--color-danger);
 }
 
-.presentation-deck__dock button:active:not(:disabled) {
-  background: color-mix(in srgb, var(--text-primary-color) 15%, transparent);
+.presentation-deck__dock :is(button[data-snapshot-state="saved"], button[data-added="true"]) {
+  color: color-mix(in srgb, #189578 84%, var(--text-primary-color));
+  opacity: 1;
+  cursor: default;
 }
 
 .presentation-deck__dock-title {
@@ -1136,8 +1157,14 @@
   white-space: nowrap;
   padding: 0 6px;
   font-size: 0.75rem;
-  font-weight: 600;
+  font-weight: 500;
   color: var(--text-primary-color);
+}
+
+.presentation-deck__dock-group[data-navigation="true"] .presentation-deck__dock-title {
+  width: min(92px, 17vw);
+  padding: 0 2px;
+  text-align: center;
 }
 
 .presentation-deck__dock-status,
@@ -1149,18 +1176,28 @@
   white-space: nowrap;
 }
 
-.presentation-deck__dock-group {
-  display: inline-flex;
+.presentation-deck__hint {
+  position: absolute;
+  bottom: calc(100% + 10px);
+  transform: translateX(-50%);
+  pointer-events: none;
+  display: flex;
   align-items: center;
-  gap: var(--ui-space-xs, 4px);
+  gap: 12px;
+  padding: 6px 10px;
+  border-radius: 6px;
+  background: #25252a;
+  color: #fff;
+  box-shadow: 0 2px 8px rgb(0 0 0 / 14%);
+  white-space: nowrap;
+  font-size: 12px;
+  font-weight: 500;
+  line-height: 16px;
 }
 
-.presentation-deck__dock-group + .presentation-deck__dock-group::before {
-  content: "";
-  width: 1px;
-  height: 16px;
-  margin-inline: 2px;
-  background: color-mix(in srgb, var(--text-primary-color) 12%, transparent);
+.presentation-deck__hint kbd {
+  font: inherit;
+  color: #c1c1ca;
 }
 
 @media (max-width: 480px) {
@@ -1168,33 +1205,39 @@
     inset-inline: 8px;
   }
 
-  .presentation-deck__dock {
-    column-gap: 6px;
-  }
-
   .presentation-deck__dock-group + .presentation-deck__dock-group::before {
     display: none;
   }
 
-  .presentation-deck__dock-title {
+  .presentation-deck__dock-group[data-navigation="true"] .presentation-deck__dock-title {
     display: none;
   }
 }
 
-.presentation-deck__dock button[aria-pressed="true"] {
-  background: color-mix(in srgb, var(--color-primary) 14%, transparent);
-  color: var(--color-primary);
-  font-weight: 600;
+@media (prefers-reduced-motion: no-preference) {
+  .presentation-deck__dock button svg {
+    transition: transform 85ms ease-out;
+  }
+
+  .presentation-deck__dock button:active:not(:disabled) svg {
+    transform: scale(0.9);
+  }
+
+  .presentation-deck__dock button[aria-busy="true"] svg {
+    animation: presentation-deck-spin 1s linear infinite;
+  }
 }
 
-.presentation-deck__dock button[aria-pressed="true"]:is(:hover, [data-pointer-hover]):not(:disabled) {
-  background: color-mix(in srgb, var(--color-primary) 20%, transparent);
+@media (prefers-reduced-motion: reduce) {
+  .presentation-deck__dock button {
+    transition: none;
+  }
 }
 
-.presentation-deck__dock button[data-snapshot-state="saved"] {
-  background: color-mix(in srgb, #189578 14%, var(--island-bg-color, white));
-  color: color-mix(in srgb, #189578 86%, var(--text-primary-color));
-  font-weight: 600;
+@keyframes presentation-deck-spin {
+  to {
+    transform: rotate(360deg);
+  }
 }
 
 .presentation-deck__kind[data-kind="video"] {

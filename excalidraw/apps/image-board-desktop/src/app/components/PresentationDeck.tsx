@@ -27,6 +27,7 @@ import {
   type HtmlStageControls,
 } from "./HtmlPresentationCard";
 import { copy } from "../copy";
+import { PresentationToolbar } from "./PresentationToolbar";
 import {
   addToCanvasIcon,
   arrangeSlidesIcon,
@@ -489,13 +490,7 @@ function DockButton({
   busy?: boolean;
 }) {
   return (
-    <button
-      type="button"
-      aria-label={label}
-      title={label}
-      aria-busy={busy}
-      {...props}
-    >
+    <button type="button" aria-label={label} aria-busy={busy} {...props}>
       {busy ? refreshIcon : icon}
       {children}
     </button>
@@ -528,6 +523,8 @@ function AddPreviewToCanvas({
       icon={done ? checkIcon : failed ? refreshIcon : addToCanvasIcon}
       className="presentation-deck__add-preview"
       busy={adding}
+      data-added={done}
+      data-error={failed}
       disabled={adding || done}
       onClick={async () => {
         setFailed(false);
@@ -700,22 +697,6 @@ export function PresentationDeck({
     [ordered.length],
   );
 
-  // Intercept Escape in capture phase while Quick Look / Deck is open so
-  // Excalidraw does not also receive Escape and clear the canvas selection.
-  useEffect(() => {
-    const win = dialog.current?.ownerDocument.defaultView ?? window;
-    const onEscape = (event: KeyboardEvent) => {
-      if (event.key === "Escape" && dialog.current?.open) {
-        event.preventDefault();
-        event.stopPropagation();
-        event.stopImmediatePropagation();
-        close();
-      }
-    };
-    win.addEventListener("keydown", onEscape, true);
-    return () => win.removeEventListener("keydown", onEscape, true);
-  }, [close]);
-
   // Tap Space on selected media (without panning drag) to launch instant Quick Look.
   useEffect(() => {
     if (disabled || !getSelectedIds) return;
@@ -793,40 +774,6 @@ export function PresentationDeck({
   }, [index, close]);
 
   const playing = index !== null && index < ordered.length;
-  const dock = useRef<HTMLDivElement>(null);
-  const [dockRevealed, setDockRevealed] = useState(false);
-  useEffect(() => {
-    const bar = dock.current;
-    if (!playing || !bar || !bridge.onPresentationPointer) return;
-    const win = bar.ownerDocument.defaultView!;
-    let current: HTMLButtonElement | null = null;
-    const off = bridge.onPresentationPointer((point) => {
-      // Native HTML receives mouse events. Use the desktop pointer feed to
-      // reveal at bottom center and keep the dock open across its tracking band.
-      if (!point) {
-        setDockRevealed(false);
-      } else if (
-        point.y >= win.innerHeight - 10 &&
-        Math.abs(point.x - win.innerWidth / 2) <= win.innerWidth / 4
-      ) {
-        setDockRevealed(true);
-      }
-      const hit = point && bar.ownerDocument.elementFromPoint(point.x, point.y);
-      const button = hit?.closest("button");
-      const next =
-        button && bar.contains(button) && !button.disabled ? button : null;
-      if (current === next) return;
-      current?.removeAttribute("data-pointer-hover");
-      next?.setAttribute("data-pointer-hover", "");
-      current = next;
-    });
-    return () => {
-      off();
-      setDockRevealed(false);
-      current?.removeAttribute("data-pointer-hover");
-    };
-  }, [playing, bridge]);
-
   useEffect(() => {
     if (!playing) return;
     exitTarget.current = undefined;
@@ -910,6 +857,63 @@ export function PresentationDeck({
       ? "split"
       : "single";
 
+  const kind = activeSlide?.kind;
+  // Opening the viewer replaces the focused arrangement form. At either
+  // end of a sequence a newly disabled button can also return focus to body.
+  useEffect(() => {
+    const root = dialog.current;
+    if (!root) return;
+    const doc = root.ownerDocument;
+    const win = doc.defaultView!;
+    const keyDown = (event: KeyboardEvent) => {
+      if (!root.open || event.isComposing || event.defaultPrevented) return;
+      if (event.key === "Escape") {
+        event.preventDefault();
+        event.stopImmediatePropagation();
+        close();
+        return;
+      }
+      const target = event.target;
+      if (
+        !playing ||
+        event.altKey ||
+        event.ctrlKey ||
+        event.metaKey ||
+        event.shiftKey ||
+        !(target instanceof win.Element) ||
+        (target !== doc.body && !root.contains(target)) ||
+        target.closest(
+          "input, textarea, select, video, audio, [contenteditable=true]",
+        )
+      )
+        return;
+      const mode =
+        event.key === "1"
+          ? "single"
+          : event.key === "2"
+          ? "split"
+          : event.key === "3" && canCurtain
+          ? "curtain"
+          : null;
+      if (canSplit && mode) setCompareMode(mode);
+      else if (event.key === "ArrowRight") step(1);
+      else if (event.key === "ArrowLeft") step(-1);
+      else if (
+        event.code === "Space" &&
+        kind !== "html" &&
+        kind !== "video" &&
+        kind !== "audio" &&
+        !target.closest("button")
+      )
+        close();
+      else return;
+      event.preventDefault();
+      event.stopPropagation();
+    };
+    win.addEventListener("keydown", keyDown, true);
+    return () => win.removeEventListener("keydown", keyDown, true);
+  }, [playing, canSplit, canCurtain, kind, close, step]);
+
   const visibleSources = [
     ...new Set(
       (effectiveCompare === "single"
@@ -973,6 +977,11 @@ export function PresentationDeck({
         className="presentation-deck"
         ref={dialog}
         data-playing={playing}
+        onKeyDown={(event) => {
+          // Keep native control keys (e.g. Space on a focused button) out
+          // of the canvas shortcuts registered on the owner document.
+          if (playing) event.stopPropagation();
+        }}
         onCancel={(e) => {
           e.preventDefault();
           close();
@@ -984,25 +993,6 @@ export function PresentationDeck({
           setQuickLook(false);
           setCompareMode("single");
           if (!exitTarget.current) restoreCanvasFocus();
-        }}
-        onKeyDown={(e) => {
-          if (!playing || index === null) return;
-          if (e.key === "ArrowRight") {
-            e.preventDefault();
-            step(1);
-          } else if (e.key === "ArrowLeft") {
-            e.preventDefault();
-            step(-1);
-          } else if (
-            e.code === "Space" &&
-            activeSlide?.kind !== "html" &&
-            activeSlide?.kind !== "video" &&
-            activeSlide?.kind !== "audio" &&
-            !isEditableTarget(e.target)
-          ) {
-            e.preventDefault();
-            close();
-          }
         }}
       >
         {error && <p role="alert">{error}</p>}
@@ -1166,150 +1156,161 @@ export function PresentationDeck({
                 />
               )}
             </main>
-            <footer
-              className="presentation-deck__stage-footer"
-              data-collapsed={
+            <PresentationToolbar
+              bridge={bridge}
+              autoHide={
                 effectiveCompare === "single" &&
                 activeSlide.kind === "html" &&
-                !!bridge.onPresentationPointer &&
-                pendingUpdate !== "prompt" &&
-                !dockRevealed
+                pendingUpdate !== "prompt"
               }
             >
-              <div ref={dock} className="presentation-deck__dock">
-                {pendingUpdate && (
-                  <div className="presentation-deck__dock-group">
-                    {pendingUpdate === "prompt" && (
-                      <span className="presentation-deck__dock-status">
-                        {copy.linked.sourceUpdated}
-                      </span>
-                    )}
+              {pendingUpdate && (
+                <div className="presentation-deck__dock-group">
+                  {pendingUpdate === "prompt" && (
+                    <span className="presentation-deck__dock-status">
+                      {copy.linked.sourceUpdated}
+                    </span>
+                  )}
+                  <DockButton
+                    label={copy.linked.refresh}
+                    icon={refreshIcon}
+                    onClick={() => refresh((n) => n + 1)}
+                  />
+                  {pendingUpdate === "prompt" && (
                     <DockButton
-                      label={copy.linked.refresh}
-                      icon={refreshIcon}
-                      onClick={() => refresh((n) => n + 1)}
+                      label={copy.linked.later}
+                      icon={recentProjectIcon}
+                      onClick={() => setPendingUpdate("later")}
                     />
-                    {pendingUpdate === "prompt" && (
-                      <DockButton
-                        label={copy.linked.later}
-                        icon={recentProjectIcon}
-                        onClick={() => setPendingUpdate("later")}
-                      />
-                    )}
-                  </div>
-                )}
-                {effectiveCompare === "single" && (
-                  <div className="presentation-deck__dock-group">
+                  )}
+                </div>
+              )}
+              {effectiveCompare === "single" && (
+                <div
+                  className="presentation-deck__dock-group"
+                  data-navigation={canSplit}
+                >
+                  {canSplit && (
                     <DockButton
                       label={labels.prev}
                       icon={browsePreviousIcon}
+                      aria-keyshortcuts="ArrowLeft"
                       disabled={!index}
                       onClick={() => step(-1)}
                     />
-                    <span
-                      className="presentation-deck__dock-title"
-                      title={activeSlide.name}
-                    >
-                      {activeSlide.name}
-                    </span>
-                    <span className="presentation-deck__dock-counter">
-                      {index + 1} / {ordered.length}
-                    </span>
-                    <DockButton
-                      label={labels.next}
-                      icon={browseNextIcon}
-                      disabled={index + 1 >= ordered.length}
-                      onClick={() => step(1)}
-                    />
-                  </div>
-                )}
-                {canSplit && (
-                  <div className="presentation-deck__dock-group">
-                    <DockButton
-                      label={labels.single}
-                      icon={toolRectangleIcon}
-                      aria-pressed={effectiveCompare === "single"}
-                      onClick={() => setCompareMode("single")}
-                    />
-                    <DockButton
-                      label={labels.splitCompare}
-                      icon={compareSideBySideIcon}
-                      aria-pressed={effectiveCompare === "split"}
-                      onClick={() => setCompareMode("split")}
-                    />
-                    {canCurtain && (
+                  )}
+                  <span
+                    className="presentation-deck__dock-title"
+                    title={activeSlide.name}
+                  >
+                    {activeSlide.name}
+                  </span>
+                  {canSplit && (
+                    <>
+                      <span className="presentation-deck__dock-counter">
+                        {index + 1} / {ordered.length}
+                      </span>
                       <DockButton
-                        label={labels.curtainCompare}
-                        icon={compareCurtainIcon}
-                        aria-pressed={effectiveCompare === "curtain"}
-                        onClick={() => setCompareMode("curtain")}
+                        label={labels.next}
+                        icon={browseNextIcon}
+                        aria-keyshortcuts="ArrowRight"
+                        disabled={index + 1 >= ordered.length}
+                        onClick={() => step(1)}
+                      />
+                    </>
+                  )}
+                </div>
+              )}
+              {canSplit && (
+                <div className="presentation-deck__dock-group">
+                  <DockButton
+                    label={labels.single}
+                    aria-keyshortcuts="1"
+                    icon={toolRectangleIcon}
+                    aria-pressed={effectiveCompare === "single"}
+                    onClick={() => setCompareMode("single")}
+                  />
+                  <DockButton
+                    label={labels.splitCompare}
+                    aria-keyshortcuts="2"
+                    icon={compareSideBySideIcon}
+                    aria-pressed={effectiveCompare === "split"}
+                    onClick={() => setCompareMode("split")}
+                  />
+                  {canCurtain && (
+                    <DockButton
+                      label={labels.curtainCompare}
+                      aria-keyshortcuts="3"
+                      icon={compareCurtainIcon}
+                      aria-pressed={effectiveCompare === "curtain"}
+                      onClick={() => setCompareMode("curtain")}
+                    />
+                  )}
+                </div>
+              )}
+              {effectiveCompare === "single" &&
+                activeSlide.kind === "html" &&
+                htmlStage &&
+                (htmlStage.capture || htmlStage.popout) && (
+                  <div className="presentation-deck__dock-group">
+                    {htmlStage.capture && (
+                      <DockButton
+                        label={
+                          htmlStage.snapshotState === "capturing"
+                            ? copy.htmlPresentation.snapshotting
+                            : htmlStage.snapshotState === "saved"
+                            ? copy.htmlPresentation.snapshotted
+                            : copy.htmlPresentation.snapshot
+                        }
+                        icon={
+                          htmlStage.snapshotState === "saved"
+                            ? checkIcon
+                            : snapshotIcon
+                        }
+                        data-snapshot-state={htmlStage.snapshotState}
+                        disabled={htmlStage.snapshotState === "capturing"}
+                        busy={htmlStage.snapshotState === "capturing"}
+                        onClick={(e) => {
+                          e.currentTarget.blur();
+                          htmlStage.capture?.();
+                        }}
+                      />
+                    )}
+                    {htmlStage.popout && (
+                      <DockButton
+                        label={copy.htmlPresentation.popout}
+                        icon={popoutIcon}
+                        onClick={(e) => {
+                          e.currentTarget.blur();
+                          htmlStage.popout?.();
+                        }}
                       />
                     )}
                   </div>
                 )}
-                {effectiveCompare === "single" &&
-                  activeSlide.kind === "html" &&
-                  htmlStage &&
-                  (htmlStage.capture || htmlStage.popout) && (
-                    <div className="presentation-deck__dock-group">
-                      {htmlStage.capture && (
-                        <DockButton
-                          label={
-                            htmlStage.snapshotState === "capturing"
-                              ? copy.htmlPresentation.snapshotting
-                              : htmlStage.snapshotState === "saved"
-                              ? copy.htmlPresentation.snapshotted
-                              : copy.htmlPresentation.snapshot
-                          }
-                          icon={
-                            htmlStage.snapshotState === "saved"
-                              ? checkIcon
-                              : snapshotIcon
-                          }
-                          data-snapshot-state={htmlStage.snapshotState}
-                          disabled={htmlStage.snapshotState === "capturing"}
-                          busy={htmlStage.snapshotState === "capturing"}
-                          onClick={(e) => {
-                            e.currentTarget.blur();
-                            htmlStage.capture?.();
-                          }}
-                        />
-                      )}
-                      {htmlStage.popout && (
-                        <DockButton
-                          label={copy.htmlPresentation.popout}
-                          icon={popoutIcon}
-                          onClick={(e) => {
-                            e.currentTarget.blur();
-                            htmlStage.popout?.();
-                          }}
-                        />
-                      )}
-                    </div>
-                  )}
-                <div className="presentation-deck__dock-group">
-                  {fromDirectory && directoryActions && visibleSources && (
-                    <AddPreviewToCanvas
-                      key={visibleSources}
-                      ids={visibleSources.split(",")}
-                      actions={directoryActions}
-                    />
-                  )}
-                  {quickLook && (
-                    <DockButton
-                      label={labels.arrange}
-                      icon={arrangeSlidesIcon}
-                      onClick={() => void openArrange()}
-                    />
-                  )}
-                  <DockButton
-                    label={labels.exit}
-                    icon={closeIcon}
-                    onClick={() => close()}
+              <div className="presentation-deck__dock-group">
+                {fromDirectory && directoryActions && visibleSources && (
+                  <AddPreviewToCanvas
+                    key={visibleSources}
+                    ids={visibleSources.split(",")}
+                    actions={directoryActions}
                   />
-                </div>
+                )}
+                {quickLook && (
+                  <DockButton
+                    label={labels.arrange}
+                    icon={arrangeSlidesIcon}
+                    onClick={() => void openArrange()}
+                  />
+                )}
+                <DockButton
+                  label={labels.exit}
+                  aria-keyshortcuts="Escape"
+                  icon={closeIcon}
+                  onClick={() => close()}
+                />
               </div>
-            </footer>
+            </PresentationToolbar>
           </>
         )}
       </dialog>

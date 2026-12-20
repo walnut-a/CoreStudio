@@ -69,9 +69,25 @@ it("keeps an HTML pane live and full-size when a floating dock covers a corner",
     });
     await act(async () => nextFrame(40));
     expect(control).toHaveBeenCalledTimes(2);
+    const hint = doc.createElement("span");
+    hint.setAttribute("role", "tooltip");
+    hint.getBoundingClientRect = () => new DOMRect(360, 580, 88, 28);
+    await act(async () => {
+      bar.append(hint);
+    });
+    await act(async () => nextFrame(50));
+    expect(control).toHaveBeenLastCalledWith(
+      "/p",
+      "ticket",
+      expect.objectContaining({
+        interactive: true,
+        dock,
+        dockHint: { x: 360, y: 580, width: 88, height: 28 },
+      }),
+    );
     visible = false;
     await act(async () => nextFrame(60));
-    expect(control).toHaveBeenCalledTimes(3);
+    expect(control).toHaveBeenCalledTimes(4);
     expect(control).toHaveBeenLastCalledWith(
       "/p",
       "ticket",

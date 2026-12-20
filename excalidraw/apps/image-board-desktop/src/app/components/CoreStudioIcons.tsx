@@ -263,9 +263,9 @@ export const compareSideBySideIcon = (
 
 export const compareCurtainIcon = (
   <LineIcon>
-    <path d="M12 3v18" />
+    <path d="M12 3v6.75M12 14.25V21" />
     <path d="M9 5H5a2 2 0 0 0-2 2v10a2 2 0 0 0 2 2h4M15 5h4a2 2 0 0 1 2 2v10a2 2 0 0 1-2 2h-4" />
-    <path d="m8.5 10-2 2 2 2m7-4 2 2-2 2" />
+    <circle cx="12" cy="12" r="2.25" />
   </LineIcon>
 );
 

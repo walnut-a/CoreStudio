@@ -392,6 +392,7 @@ const LayerUI = ({
               )}
           </Stack.Col>
           {defaultUIEnabled &&
+            UIOptions.defaultToolbar !== false &&
             !appState.viewModeEnabled &&
             appState.openDialog?.name !== "elementLinkSelector" && (
               <Section heading="shapes" className="shapes-section">
@@ -523,7 +524,9 @@ const LayerUI = ({
           rendering into the outlets below even when defaults are disabled. */}
       {defaultUIEnabled && (
         <>
-          <DefaultMainMenu UIOptions={UIOptions} />
+          {UIOptions.defaultToolbar !== false && (
+            <DefaultMainMenu UIOptions={UIOptions} />
+          )}
           {UIOptions.defaultSidebar !== false && (
             <DefaultSidebar.Trigger
               __fallback
@@ -711,15 +714,18 @@ const LayerUI = ({
               shouldRenderSelectedShapeActions: canRenderSelectedShapeActions(),
             })}
             {renderFixedSideContainer()}
-            <Footer
-              appState={appState}
-              actionManager={actionManager}
-              showExitZenModeBtn={showExitZenModeBtn}
-              renderWelcomeScreen={renderWelcomeScreen}
-              defaultUIEnabled={defaultUIEnabled}
-              zoomUIEnabled={zoomUIEnabled}
-              minimapUIEnabled={minimapUIEnabled}
-            />
+            {(UIOptions.defaultToolbar !== false ||
+              appState.zenModeEnabled) && (
+              <Footer
+                appState={appState}
+                actionManager={actionManager}
+                showExitZenModeBtn={showExitZenModeBtn}
+                renderWelcomeScreen={renderWelcomeScreen}
+                defaultUIEnabled={defaultUIEnabled}
+                zoomUIEnabled={zoomUIEnabled}
+                minimapUIEnabled={minimapUIEnabled}
+              />
+            )}
             {(appState.toast ||
               (scrollBackToContentUIEnabled && appState.scrolledOutside) ||
               appProps.viewportStatusFrame?.label) && (

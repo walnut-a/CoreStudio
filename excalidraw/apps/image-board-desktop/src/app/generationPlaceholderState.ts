@@ -11,6 +11,7 @@ import type { GenerationRequest } from "../shared/providerTypes";
 import type { ImagePlacement } from "./project/imagePlacement";
 import { normalizeGeneratedImageDimensions } from "./project/imagePlacement";
 import { copy } from "./copy";
+import type { GenerationTaskRecord } from "./generationTaskState";
 import { appendElementsWithSyncedIndices } from "./sceneOrder";
 
 const PENDING_PLACEHOLDER_STROKE = "#6d5efc";
@@ -141,18 +142,86 @@ export const buildPendingGenerationFailureSceneUpdate = ({
   };
 };
 
+// A frame and its bound label share one live task. Never match by prompt:
+// several failed slots in a batch can have exactly the same request.
+const findRetryPair = (
+  elements: readonly ExcalidrawElement[],
+  tasks: ReadonlyMap<string, GenerationTaskRecord>,
+  task?: GenerationTaskRecord,
+) => {
+  if (task?.status !== "error") return;
+  const label = elements.find(
+    (e) => !e.isDeleted && e.type === "text" && tasks.get(e.id) === task,
+  );
+  if (label?.type !== "text" || !label.containerId) return;
+  const frame = elements.find((e) => e.id === label.containerId);
+  if (
+    frame?.type === "rectangle" &&
+    !frame.isDeleted &&
+    tasks.get(frame.id) === task &&
+    frame.boundElements?.some((bound) => bound.id === label.id)
+  ) {
+    return { frame, label };
+  }
+};
+
 export const buildPendingGenerationPlaceholderSceneUpdate = ({
   existingElements,
-  placeholderElements,
-  placeholderFrames,
+  request,
+  placements,
+  generationTasks,
+  retryTask,
+  createGroupId,
 }: {
   existingElements: readonly ExcalidrawElement[];
-  placeholderElements: readonly ExcalidrawElement[];
-  placeholderFrames: readonly ExcalidrawElement[];
-}): {
-  elements: readonly ExcalidrawElement[];
-  focusElements: readonly ExcalidrawElement[];
-} => {
+  request: GenerationRequest;
+  placements: readonly ImagePlacement[];
+  generationTasks: ReadonlyMap<string, GenerationTaskRecord>;
+  retryTask?: GenerationTaskRecord;
+  createGroupId?: (index: number) => string;
+}) => {
+  const target =
+    request.imageCount === 1 &&
+    placements.length === 1 &&
+    findRetryPair(existingElements, generationTasks, retryTask);
+  if (target) {
+    const { frame, label } = target;
+    const { width, height } = placements[0];
+    const pending = newElementWith(frame, {
+      x: frame.x + (frame.width - width) / 2,
+      y: frame.y + (frame.height - height) / 2,
+      width,
+      height,
+      strokeColor: PENDING_PLACEHOLDER_STROKE,
+      backgroundColor: PENDING_PLACEHOLDER_FILL,
+    });
+    const text = copy.generateDialog.pendingCanvasLabel;
+    const pendingLabel = newElementWith(label, {
+      text,
+      originalText: text,
+      strokeColor: PENDING_PLACEHOLDER_STROKE,
+    });
+    return {
+      slots: [
+        {
+          frameId: frame.id,
+          labelId: label.id,
+          fitReturnedImageSize: isAutoAspectRatioRequest(request),
+        },
+      ],
+      elements: existingElements.map((e) =>
+        e === frame ? pending : e === label ? pendingLabel : e,
+      ),
+      focusElements: [pending],
+    };
+  }
+
+  const { slots, placeholderFrames, placeholderElements } =
+    buildPendingGenerationPlaceholders({
+      request,
+      placements,
+      createGroupId,
+    });
   const elements = appendElementsWithSyncedIndices(
     existingElements,
     placeholderElements,
@@ -162,8 +231,11 @@ export const buildPendingGenerationPlaceholderSceneUpdate = ({
   );
 
   return {
+    slots,
     elements,
-    focusElements: elements.filter((element) => focusElementIds.has(element.id)),
+    focusElements: elements.filter((element) =>
+      focusElementIds.has(element.id),
+    ),
   };
 };
 

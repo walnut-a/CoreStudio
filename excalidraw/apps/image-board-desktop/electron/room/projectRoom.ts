@@ -193,6 +193,18 @@ export class ProjectRoom {
     this.participantSelections.set(sessionId, clone(selection));
   }
 
+  public hasLiveBoard(actorId: string) {
+    for (const participant of this.participants.values()) {
+      if (
+        participant.actorId === actorId &&
+        participant.role === "board-editor" &&
+        participant.transport === "websocket"
+      )
+        return true;
+    }
+    return false;
+  }
+
   public getParticipantSelectionByActor(actorId: string) {
     const sessions = [...this.participants.values()]
       .filter((participant) => participant.actorId === actorId)
@@ -334,6 +346,7 @@ export class ProjectRoom {
     sessionId: string,
     operation: ProjectRoomSceneOperation,
     diagramReplacement = false,
+    deliveredElementId?: string,
   ): ProjectRoomOperationResult {
     this.assertActive();
     const participant = this.participants.get(sessionId);
@@ -362,6 +375,7 @@ export class ProjectRoom {
       participant,
       operation,
       diagramReplacement,
+      deliveredElementId,
     );
   }
 
@@ -401,6 +415,7 @@ export class ProjectRoom {
     participant: ProjectRoomParticipant,
     operation: ProjectRoomSceneOperation,
     diagramReplacement = false,
+    deliveredElementId?: string,
   ): ProjectRoomOperationResult {
     this.assertOperationIdentity(operation);
 
@@ -539,6 +554,9 @@ export class ProjectRoom {
     const update: ProjectRoomSceneUpdate = {
       type: "scene.update",
       ...(diagramReplacement ? { diagramReplacement: true as const } : {}),
+      ...(deliveredElementId && acceptedElementIds.includes(deliveredElementId)
+        ? { deliveredElementId }
+        : {}),
       identity: clone(this.identity),
       sequence: this.sequence,
       originSessionId: participant.sessionId,

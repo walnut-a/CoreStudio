@@ -25,15 +25,15 @@ describe("项目菜单与应用通用设置拆分", () => {
       <Excalidraw>
         <ProjectMainMenu
           onExportImage={() => {}}
-          onCopyBoardAddress={() => {}}
           onCopyBoardLinkInstruction={() => {}}
         />
       </Excalidraw>,
     );
     toggleMenu(view.container);
     expect(view.getByRole("menuitem", { name: "导出图片…" })).toBeTruthy();
-    expect(view.getByRole("menuitem", { name: "复制画布地址" })).toBeTruthy();
-    expect(view.getByRole("menuitem", { name: "复制画布链接指令" })).toBeTruthy();
+    expect(view.getByRole("menuitem", { name: "复制给 Agent" })).toBeTruthy();
+    expect(view.queryByText("复制画布地址")).toBeNull();
+    expect(view.queryByText("复制画布链接指令")).toBeNull();
     expect(view.queryByRole("menuitem", { name: "切换项目..." })).toBeNull();
     expect(view.queryByText("Preferences")).toBeNull();
     expect(view.queryByText("关于与更新")).toBeNull();

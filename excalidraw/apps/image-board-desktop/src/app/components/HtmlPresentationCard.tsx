@@ -32,6 +32,7 @@ import {
   unregisterCanvasCardController,
 } from "./canvasFileCardRegistry";
 import { copy } from "../copy";
+import { sourceIdFromAsset } from "../../shared/linkedDirectories";
 import "./HtmlPresentationCard.css";
 
 export const PresentationInspectorHost = createContext<{
@@ -58,8 +59,9 @@ export function HtmlPresentationCard({
   onSnapshot,
   onOpenFullscreen,
   onStageControls,
+  onPlaybackReady,
+  onSourceChanged,
   onExit,
-  onNavigate,
   onInspect,
   autoRun = false,
   hideChrome = false,
@@ -68,8 +70,9 @@ export function HtmlPresentationCard({
   onSnapshot?: (bitmap: PresentationBitmap) => Promise<void>;
   onOpenFullscreen?: () => void;
   onStageControls?: (controls: HtmlStageControls | null) => void;
+  onPlaybackReady?: () => void;
+  onSourceChanged?: () => void;
   onExit?: (exitTo?: "popout") => void;
-  onNavigate?: (delta: -1 | 1) => void;
   onInspect?: () => void;
   autoRun?: boolean;
   hideChrome?: boolean;
@@ -95,6 +98,23 @@ export function HtmlPresentationCard({
     Extract<PresentationEvent, { type: "resource" }>[]
   >([]);
   const folderPicker = useRef<HTMLInputElement>(null);
+  const [bundled, setBundled] = useState(false);
+  const localBlocked = issues.some((issue) => issue.reason === "local");
+  useEffect(() => {
+    if (!localBlocked || sourceIdFromAsset(asset)) return;
+    let current = true;
+    void permissions?.htmlPresentationAccess?.(projectPath, asset).then(
+      (access) => {
+        if (current) setBundled(access.bundled);
+      },
+      () => {
+        if (current) setBundled(false);
+      },
+    );
+    return () => {
+      current = false;
+    };
+  }, [localBlocked, permissions, projectPath, asset]);
   const [suggested, setSuggested] = useState<PresentationViewportMode>();
   const [source, setSource] = useState<string | null>(null);
   const [snapshotState, setSnapshotState] = useState<
@@ -109,6 +129,7 @@ export function HtmlPresentationCard({
     if (!open) return;
     wantsPlayback.current = true;
     setIssues([]);
+    setBundled(false);
     const id = ++requestId.current;
     setError("");
     setPending(true);
@@ -135,32 +156,20 @@ export function HtmlPresentationCard({
     }
   }, [open, projectPath, asset, permissions]);
 
-  // Independent floating window: either promotes a running fullscreen surface
-  // (and closes fullscreen cleanly) or opens directly from a canvas card.
   const openPopout = useCallback(async () => {
-    if (!permissions?.presentationSurface) return;
+    if (!url || !permissions?.presentationSurface) return;
     setError("");
     try {
-      if (url) {
-        await permissions.presentationSurface(projectPath, url, {
-          type: "popout",
-          asset,
-          title: name,
-        });
-        onExit?.("popout");
-        return;
-      }
-      if (!open) return;
-      const nextUrl = await open({ projectPath, asset });
-      await permissions.presentationSurface(projectPath, nextUrl, {
+      await permissions.presentationSurface(projectPath, url, {
         type: "popout",
         asset,
         title: name,
       });
+      onExit?.("popout");
     } catch (err) {
       setError(err instanceof Error ? err.message : String(err));
     }
-  }, [permissions, projectPath, asset, name, url, open, onExit]);
+  }, [permissions, projectPath, asset, name, url, onExit]);
 
   useEffect(
     () => () => {
@@ -186,15 +195,15 @@ export function HtmlPresentationCard({
   useEffect(
     () =>
       permissions?.onHtmlPresentationEvent?.((event) => {
+        if (event.type === "ready") {
+          if (event.url === playback.current) onPlaybackReady?.();
+          return;
+        }
         if (event.type === "viewport") {
           if (event.url === playback.current) setSuggested(event.mode);
           return;
         }
         if (event.type === "cover") return;
-        if (event.type === "navigate") {
-          if (event.url === playback.current) onNavigate?.(event.delta);
-          return;
-        }
         if (event.type === "escape") {
           if (event.url === playback.current) {
             onExit?.();
@@ -202,8 +211,15 @@ export function HtmlPresentationCard({
           return;
         }
         if (event.type === "changed" || event.type === "access") {
-          if (event.asset === asset) setSource(null);
-          if (event.asset !== asset || !wantsPlayback.current || !open) return;
+          if (event.asset !== asset) return;
+          setSource(null);
+          // A live presentation keeps its revision until the viewer refreshes it.
+          // An explicit permission change must still take effect immediately.
+          if (event.type === "changed" && onSourceChanged) {
+            onSourceChanged();
+            return;
+          }
+          if (!wantsPlayback.current || !open) return;
           playback.current = "";
           setUrl("");
           void start();
@@ -227,7 +243,15 @@ export function HtmlPresentationCard({
             : [...previous, event],
         );
       }),
-    [permissions, asset, open, start, onExit, onNavigate],
+    [
+      permissions,
+      asset,
+      open,
+      start,
+      onExit,
+      onSourceChanged,
+      onPlaybackReady,
+    ],
   );
 
   // Fullscreen stage (inside PresentationDeck) runs automatically on mount.
@@ -359,14 +383,10 @@ export function HtmlPresentationCard({
       openQuickLook: onOpenFullscreen
         ? () => openFullscreenRef.current()
         : undefined,
-      popout:
-        open && permissions?.presentationSurface
-          ? () => popoutRef.current()
-          : undefined,
     };
     registerCanvasCardController(elementId, controller);
     return () => unregisterCanvasCardController(elementId, controller);
-  }, [elementId, hideChrome, autoRun, name, onOpenFullscreen, open, permissions]);
+  }, [elementId, hideChrome, autoRun, name, onOpenFullscreen]);
 
   const activeViewport = viewportMode(viewport);
   const hasAdvancedTools = Boolean(
@@ -399,11 +419,6 @@ export function HtmlPresentationCard({
                   onClick={() => onOpenFullscreen()}
                 >
                   {copy.htmlPresentation.enterInteract}
-                </button>
-              )}
-              {open && permissions?.presentationSurface && (
-                <button type="button" onClick={() => void openPopout()}>
-                  {copy.htmlPresentation.popout}
                 </button>
               )}
             </div>
@@ -474,18 +489,20 @@ export function HtmlPresentationCard({
                     )}
                     {permissions?.presentationSource && (
                       <>
-                        <button
-                          type="button"
-                          onClick={() =>
-                            void permissions.presentationSource!(
-                              projectPath,
-                              asset,
-                              "edit",
-                            ).catch((e) => setError(String(e)))
-                          }
-                        >
-                          {copy.htmlPresentation.editSource}
-                        </button>
+                        {!sourceIdFromAsset(asset) && (
+                          <button
+                            type="button"
+                            onClick={() =>
+                              void permissions.presentationSource!(
+                                projectPath,
+                                asset,
+                                "edit",
+                              ).catch((e) => setError(String(e)))
+                            }
+                          >
+                            {copy.htmlPresentation.editSource}
+                          </button>
+                        )}
                         <button
                           type="button"
                           onClick={() =>
@@ -612,6 +629,7 @@ export function HtmlPresentationCard({
             <iframe
               title={name}
               src={url}
+              onLoad={onPlaybackReady}
               sandbox={PRESENTATION_SANDBOX}
               tabIndex={0}
               referrerPolicy="no-referrer"
@@ -631,7 +649,9 @@ export function HtmlPresentationCard({
               <span className="html-presentation__poster-hint">
                 {pending
                   ? copy.htmlPresentation.opening
-                  : copy.htmlPresentation.doubleClickHint}
+                  : open
+                  ? copy.htmlPresentation.doubleClickHint
+                  : copy.htmlPresentation.desktopPlaybackHint}
               </span>
             </div>
           )}
@@ -659,14 +679,19 @@ export function HtmlPresentationCard({
                 </button>
               )}
               {permissions?.htmlPresentationAccess &&
-                (reason === "local" || reason === "missing") && (
+                (reason === "local" || reason === "missing") &&
+                (reason === "local" && bundled ? (
+                  <button type="button" onClick={() => void grant("local")}>
+                    {copy.htmlPresentation.retryAccess.bundled}
+                  </button>
+                ) : (
                   <button
                     type="button"
                     onClick={() => folderPicker.current?.click()}
                   >
                     {copy.htmlPresentation.retryAccess.local}
                   </button>
-                )}
+                ))}
             </div>
           ))}
           <input

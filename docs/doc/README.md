@@ -18,6 +18,7 @@
 
 ## 文档索引
 
+- [CoreStudio 产品定位](corestudio-product-positioning.md)定义项目工作空间、成果与画布的关系，说明发现、组织、展示三项核心任务和产品边界。
 - [corestudio-test-maintenance.md](corestudio-test-maintenance.md)：测试精简依据、保留的行为与安全覆盖，以及当前验证记录。
 - [2026-11-27-review.md](2026-11-27-review.md) 记录 1.1.60 审查中的 13 项问题在 1.1.61 上的修复与后台验收。
 - [corestudio-open-project-contract.md](corestudio-open-project-contract.md)：开放项目数据协议；统一原图事实来源、外部整理、同步冲突、局部降级与重建边界，区分目标合同与当前能力。

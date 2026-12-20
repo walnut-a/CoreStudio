@@ -16,6 +16,8 @@ export interface AgentIntegrationSettingsProps {
   inspect: () => Promise<AgentIntegrationStatus>;
   install: () => Promise<AgentIntegrationInstallResult>;
   removeAgentIntegration?: () => Promise<AgentIntegrationInstallResult>;
+  getBoardInstruction?: () => Promise<string>;
+  connected?: boolean;
   copyText: (text: string) => Promise<boolean | void>;
   loadAgentIntegrationSettings?: () => Promise<DesktopAgentIntegrationSettings>;
   setAgentImageGenerationEnabled?: (
@@ -80,6 +82,8 @@ export const AgentIntegrationSettings = ({
   install,
   removeAgentIntegration,
   copyText,
+  connected = false,
+  getBoardInstruction,
   loadAgentIntegrationSettings,
   setAgentImageGenerationEnabled,
   providerConfigured = false,
@@ -113,7 +117,25 @@ export const AgentIntegrationSettings = ({
   const connectionInfo = cliPath
     ? JSON.stringify({ command: cliPath, args: ["mcp"] }, null, 2)
     : "";
-  const firstPrompt = copy.applicationSettings.agentPage.openCurrentProject;
+  const labels = copy.applicationSettings.agentPage;
+  const [copyError, setCopyError] = useState("");
+  const copyValue = async (
+    key: "prompt" | "install" | "skill",
+    getValue: () => string | Promise<string>,
+  ) => {
+    setCopyError("");
+    setCopied(null);
+    try {
+      const text = await getValue();
+      if (!text || (await copyText(text)) === false)
+        throw new Error(copy.clipboard.writeFailed);
+      setCopied(key);
+    } catch (error) {
+      setCopyError(
+        error instanceof Error ? error.message : copy.clipboard.writeFailed,
+      );
+    }
+  };
 
   useEffect(() => {
     if (!open || !loadAgentIntegrationSettings) {
@@ -160,6 +182,45 @@ export const AgentIntegrationSettings = ({
     };
   }, [agentBridgeEnabled, loadAgentBridgeStatus, open]);
 
+  const installButton = status && (
+    <DesktopButton
+      type="button"
+      size="small"
+      variant={status.state === "ready" ? "default" : "primary"}
+      disabled={integrationAction !== null}
+      onClick={async () => {
+        setIntegrationAction("install");
+        setIntegrationError(null);
+        setNotice("");
+        try {
+          const result = await install();
+          if (!result.ok) {
+            setIntegrationError({
+              action: "install",
+              message: result.details || result.error,
+            });
+            return;
+          }
+          if (result.warning) setNotice(result.warning);
+          await refresh();
+        } catch (nextError) {
+          setIntegrationError({
+            action: "install",
+            message:
+              nextError instanceof Error
+                ? nextError.message
+                : copy.applicationSettings.agentPage.installFailed,
+          });
+        } finally {
+          setIntegrationAction(null);
+        }
+      }}
+    >
+      {integrationAction === "install"
+        ? copy.applicationSettings.agentPage.installing
+        : copy.applicationSettings.agentPage.installAction[status.state]}
+    </DesktopButton>
+  );
   return (
     <section className="settings-page settings-agent-page">
       <header className="settings-page__header">
@@ -197,9 +258,11 @@ export const AgentIntegrationSettings = ({
                 {copy.applicationSettings.agentPage.stateTitle[status.state]}
               </h4>
               <p>
-                {status.state === "ready"
-                  ? copy.applicationSettings.agentPage.readyDescription
-                  : copy.applicationSettings.agentPage.actionDescription}
+                {!getBoardInstruction
+                  ? labels.projectNeeded
+                  : connected
+                  ? labels.connected
+                  : labels.disconnected}
               </p>
             </div>
             {notice && <p role="status">{notice}</p>}
@@ -213,58 +276,29 @@ export const AgentIntegrationSettings = ({
                 <p>{integrationError.message}</p>
               </section>
             ) : null}
-            <div className="settings-install-actions">
-              <DesktopButton
-                type="button"
-                size="small"
-                variant={status.state === "ready" ? "default" : "primary"}
-                disabled={integrationAction !== null}
-                onClick={async () => {
-                  setIntegrationAction("install");
-                  setIntegrationError(null);
-                  setNotice("");
-                  try {
-                    const result = await install();
-                    if (!result.ok) {
-                      setIntegrationError({
-                        action: "install",
-                        message: result.details || result.error,
-                      });
-                      return;
+            {copyError && <p role="alert">{copyError}</p>}
+            {(status.state !== "ready" || getBoardInstruction) && (
+              <div className="settings-install-actions">
+                {status.state !== "ready" && installButton}
+                {getBoardInstruction && (
+                  <DesktopButton
+                    type="button"
+                    size="small"
+                    variant={status.state === "ready" ? "primary" : "default"}
+                    onClick={() =>
+                      void copyValue("prompt", getBoardInstruction)
                     }
-                    if (result.warning) setNotice(result.warning);
-                    await refresh();
-                  } catch (nextError) {
-                    setIntegrationError({
-                      action: "install",
-                      message:
-                        nextError instanceof Error
-                          ? nextError.message
-                          : copy.applicationSettings.agentPage.installFailed,
-                    });
-                  } finally {
-                    setIntegrationAction(null);
-                  }
-                }}
-              >
-                {integrationAction === "install"
-                  ? copy.applicationSettings.agentPage.installing
-                  : copy.applicationSettings.agentPage.installAction[
-                      status.state
-                    ]}
-              </DesktopButton>
-              <DesktopButton
-                type="button"
-                size="small"
-                onClick={async () => {
-                  await copyText(connectionInfo);
-                  setCopied("install");
-                }}
-              >
-                {copied === "install"
-                  ? copy.applicationSettings.agentPage.copied
-                  : copy.applicationSettings.agentPage.copyMcp}
-              </DesktopButton>
+                  >
+                    {copied === "prompt" ? labels.copied : labels.copyToAgent}
+                  </DesktopButton>
+                )}
+              </div>
+            )}
+          </section>
+          <details className="settings-advanced">
+            <summary>{copy.applicationSettings.advanced}</summary>
+            <div className="settings-install-actions">
+              {status.state === "ready" && installButton}
               {"canRemove" in status &&
               status.canRemove &&
               removeAgentIntegration ? (
@@ -314,23 +348,24 @@ export const AgentIntegrationSettings = ({
             <div className="settings-agent-prompt">
               <span className="settings-section-label">{"MCP · stdio"}</span>
               <pre>{connectionInfo}</pre>
+              <DesktopButton
+                type="button"
+                size="small"
+                disabled={!connectionInfo}
+                onClick={() => void copyValue("install", () => connectionInfo)}
+              >
+                {copied === "install" ? labels.copied : labels.copyMcp}
+              </DesktopButton>
               <p>{skillPath}</p>
               <DesktopButton
                 type="button"
                 size="small"
-                onClick={async () => {
-                  await copyText(skillPath);
-                  setCopied("skill");
-                }}
+                disabled={!skillPath}
+                onClick={() => void copyValue("skill", () => skillPath)}
               >
-                {copied === "skill"
-                  ? copy.applicationSettings.agentPage.copied
-                  : copy.applicationSettings.agentPage.copySkill}
+                {copied === "skill" ? labels.copied : labels.copySkill}
               </DesktopButton>
             </div>
-          </section>
-
-          <section>
             <div className="settings-list-header">
               <div>
                 <h4>{copy.applicationSettings.agentPage.environmentChecks}</h4>
@@ -374,7 +409,7 @@ export const AgentIntegrationSettings = ({
                 );
               })}
             </div>
-          </section>
+          </details>
         </>
       ) : null}
 
@@ -465,28 +500,6 @@ export const AgentIntegrationSettings = ({
             }}
           />
         </div>
-      </section>
-
-      <section className="settings-start-card">
-        <div>
-          <span className="settings-section-label">
-            {copy.applicationSettings.agentPage.startInAgent}
-          </span>
-          <h4>{copy.applicationSettings.agentPage.openCurrentProject}</h4>
-          <p>{copy.applicationSettings.agentPage.startDescription}</p>
-        </div>
-        <DesktopButton
-          type="button"
-          size="small"
-          onClick={async () => {
-            await copyText(firstPrompt);
-            setCopied("prompt");
-          }}
-        >
-          {copied === "prompt"
-            ? copy.applicationSettings.agentPage.copied
-            : copy.applicationSettings.agentPage.copyInstructions}
-        </DesktopButton>
       </section>
     </section>
   );

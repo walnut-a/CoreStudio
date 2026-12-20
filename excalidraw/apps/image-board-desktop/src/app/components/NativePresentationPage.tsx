@@ -12,6 +12,7 @@ type LayoutSnapshot = {
   clipY: number;
   clipWidth: number;
   clipHeight: number;
+  dock?: { x: number; y: number; width: number; height: number };
 };
 
 function sameLayout(a: LayoutSnapshot | null, b: LayoutSnapshot) {
@@ -26,7 +27,11 @@ function sameLayout(a: LayoutSnapshot | null, b: LayoutSnapshot) {
     a.clipX === b.clipX &&
     a.clipY === b.clipY &&
     a.clipWidth === b.clipWidth &&
-    a.clipHeight === b.clipHeight
+    a.clipHeight === b.clipHeight &&
+    a.dock?.x === b.dock?.x &&
+    a.dock?.y === b.dock?.y &&
+    a.dock?.width === b.dock?.width &&
+    a.dock?.height === b.dock?.height
   );
 }
 
@@ -68,6 +73,28 @@ export function NativePresentationPage({
       covered = false,
       // Let the guest paint its new viewport before caching the first frame.
       nextCover = win.performance.now() + 300;
+    // A running view moves between a pane and the modal without reloading.
+    // Observe the persistent host, since the floating toolbar only exists in the modal.
+    const deck = node.closest<HTMLElement>(".presentation-deck");
+    const rail = node.closest<HTMLElement>(".workspace-rail");
+    let toolbar = deck?.querySelector(".presentation-deck__dock");
+    let dockChanged = false;
+    const invalidateDock = () => {
+      toolbar = deck?.querySelector(".presentation-deck__dock");
+      dockChanged = true;
+    };
+    const observer = deck && new win.MutationObserver(invalidateDock);
+    if (deck && observer) {
+      observer.observe(deck, {
+        attributes: true,
+        childList: true,
+        characterData: true,
+        subtree: true,
+      });
+      deck.addEventListener("transitionend", invalidateDock);
+      deck.addEventListener("focusin", invalidateDock);
+      deck.addEventListener("focusout", invalidateDock);
+    }
     const wakePreview = (now: number) => {
       stableFrames = 0;
       nextPreview = now;
@@ -80,18 +107,23 @@ export function NativePresentationPage({
         y = Math.round(rect.top),
         width = Math.max(1, Math.round(rect.width)),
         height = Math.max(1, Math.round(rect.height));
+      const embedded = deck?.dataset.embedded === "true";
+      const area = embedded ? rail?.getBoundingClientRect() : undefined;
+      const left = Math.max(0, x, Math.ceil(area?.left ?? 0)),
+        top = Math.max(0, y, Math.ceil(area?.top ?? 0)),
+        right = Math.min(
+          win.innerWidth,
+          x + width,
+          Math.floor(area?.right ?? win.innerWidth),
+        ),
+        bottom = Math.min(
+          win.innerHeight,
+          y + height,
+          Math.floor(area?.bottom ?? win.innerHeight),
+        );
       const onScreen =
-        rect.width > 1 &&
-        rect.height > 1 &&
-        rect.left + rect.width > 0 &&
-        rect.top + rect.height > 0 &&
-        rect.left < win.innerWidth &&
-        rect.top < win.innerHeight;
+        right - left > 1 && bottom - top > 1 && !node.closest("[inert]");
       const visible = onScreen && !node.ownerDocument.hidden;
-      const left = Math.max(0, x),
-        top = Math.max(0, y),
-        right = Math.min(win.innerWidth, x + width),
-        bottom = Math.min(win.innerHeight, y + height);
       const clip = {
         x: left,
         y: top,
@@ -102,11 +134,27 @@ export function NativePresentationPage({
       // Inset corner probes past the card's border-radius arc so rounded full-bleed
       // cards still attach cleanly while detecting real occlusion by panels/dialogs.
       let canAttach = false;
-      if (visible && state.current.interacting) {
-        const insetX = Math.min(18, Math.max(2, Math.floor((right - left) / 6)));
-        const insetY = Math.min(18, Math.max(2, Math.floor((bottom - top) / 6)));
-        const hit = (px: number, py: number) =>
-          node.contains(node.ownerDocument.elementFromPoint(px, py));
+      if (
+        visible &&
+        state.current.interacting &&
+        !(
+          embedded &&
+          node.ownerDocument.querySelector('dialog[open], [aria-modal="true"]')
+        )
+      ) {
+        const insetX = Math.min(
+          18,
+          Math.max(2, Math.floor((right - left) / 6)),
+        );
+        const insetY = Math.min(
+          18,
+          Math.max(2, Math.floor((bottom - top) / 6)),
+        );
+        const hit = (px: number, py: number) => {
+          const target = node.ownerDocument.elementFromPoint(px, py);
+          // The native dock is composited separately, above both live panes.
+          return node.contains(target) || toolbar?.contains(target);
+        };
         canAttach = [
           [left + insetX, top + insetY],
           [right - insetX, top + insetY],
@@ -121,6 +169,22 @@ export function NativePresentationPage({
       }
       wasInteracting = state.current.interacting;
       const zoom = w && rect.width ? Number((rect.width / w).toFixed(4)) : 1;
+      const bar = canAttach && toolbar?.getBoundingClientRect();
+      const dock =
+        bar &&
+        bar.width &&
+        bar.height &&
+        bar.left < right &&
+        bar.right > left &&
+        bar.top < bottom &&
+        bar.bottom > top
+          ? {
+              x: Math.round(bar.left),
+              y: Math.round(bar.top),
+              width: Math.round(bar.width),
+              height: Math.round(bar.height),
+            }
+          : undefined;
       const snapshot: LayoutSnapshot = {
         x,
         y,
@@ -132,6 +196,7 @@ export function NativePresentationPage({
         clipY: clip.y,
         clipWidth: clip.width,
         clipHeight: clip.height,
+        dock,
       };
       const layout = {
         type: "layout" as const,
@@ -142,10 +207,13 @@ export function NativePresentationPage({
         zoom,
         interactive: canAttach,
         clip,
+        dock,
       };
       if (
         onScreen &&
-        (previous === "hidden" || !sameLayout(previous, snapshot))
+        (previous === "hidden" ||
+          !sameLayout(previous, snapshot) ||
+          (dock && dockChanged))
       ) {
         const sizeChanged =
           previous === null ||
@@ -153,9 +221,26 @@ export function NativePresentationPage({
           previous.width !== snapshot.width ||
           previous.height !== snapshot.height ||
           previous.zoom !== snapshot.zoom;
+        dockChanged = false;
         previous = snapshot;
         if (sizeChanged) wakePreview(now + 120);
-        void control(project, url, layout).catch((e) => {
+        const hint =
+          dock &&
+          toolbar?.querySelector('[role="tooltip"]')?.getBoundingClientRect();
+        const dockHint =
+          hint &&
+          hint.top >= 0 &&
+          hint.left >= 0 &&
+          hint.width > 0 &&
+          hint.height > 0
+            ? {
+                x: Math.round(hint.left),
+                y: Math.round(hint.top),
+                width: Math.round(hint.width),
+                height: Math.round(hint.height),
+              }
+            : undefined;
+        void control(project, url, { ...layout, dockHint }).catch((e) => {
           if (live) onError(String(e));
         });
       } else if (!onScreen && previous !== "hidden") {
@@ -167,10 +252,7 @@ export function NativePresentationPage({
       const wantCover =
         visible && state.current.allowCover && !covered && now >= nextCover;
       const wantPreview =
-        visible &&
-        !canAttach &&
-        stableFrames < 4 &&
-        now >= nextPreview;
+        visible && !canAttach && stableFrames < 4 && now >= nextPreview;
       if (visible && !busy && (wantCover || wantPreview)) {
         busy = true;
         if (wantCover) {
@@ -192,9 +274,7 @@ export function NativePresentationPage({
             } else {
               stableFrames++;
             }
-            const backoff = [500, 1100, 2400, 5000][
-              Math.min(stableFrames, 3)
-            ];
+            const backoff = [500, 1100, 2400, 5000][Math.min(stableFrames, 3)];
             nextPreview = win.performance.now() + backoff;
           })
           .catch(() => {
@@ -211,6 +291,10 @@ export function NativePresentationPage({
     raf = win.requestAnimationFrame(tick);
     return () => {
       live = false;
+      observer?.disconnect();
+      deck?.removeEventListener("transitionend", invalidateDock);
+      deck?.removeEventListener("focusin", invalidateDock);
+      deck?.removeEventListener("focusout", invalidateDock);
       win.cancelAnimationFrame(raf);
     };
   }, [asset, project, url, control, onError, mode]);
@@ -257,25 +341,4 @@ export function usePresentationCover(
     };
   }, [bridge, project, asset]);
   return cover;
-}
-export function PresentationThumbnail({
-  bridge,
-  project,
-  asset,
-}: {
-  bridge: DesktopBridgeApi;
-  project: string;
-  asset: string;
-}) {
-  const src = usePresentationCover(bridge, project, asset);
-  return src ? (
-    <img className="image-asset-sidebar__thumbnail" src={src} alt="" />
-  ) : (
-    <span
-      className="image-asset-sidebar__thumbnail image-asset-sidebar__file"
-      data-kind="html"
-    >
-      HTML
-    </span>
-  );
 }

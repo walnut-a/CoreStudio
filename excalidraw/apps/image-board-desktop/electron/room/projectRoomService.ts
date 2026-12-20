@@ -421,6 +421,23 @@ export class ProjectRoomService {
   }
 
   private async openCanonicalProject(canonicalProjectPath: string) {
+    // Finder can reopen a renamed folder before the next layout check. Only
+    // the same on-disk directory may reuse a room, never a copy of project.json.
+    const rooms = this.manager
+      .list()
+      .filter((room) => this.locations.has(room));
+    if (rooms.length) {
+      const stat = await fs.lstat(canonicalProjectPath, { bigint: true });
+      const current = rooms.find(
+        (room) =>
+          this.locations.get(room)?.directoryId === `${stat.dev}:${stat.ino}`,
+      );
+      if (current) {
+        await this.reconcileProjectPath(current);
+        if (current.identity.canonicalProjectPath === canonicalProjectPath)
+          return current;
+      }
+    }
     const processLease = await this.input.projectProcessLeaseRegistry?.acquire(
       canonicalProjectPath,
     );

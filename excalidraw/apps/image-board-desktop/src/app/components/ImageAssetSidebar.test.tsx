@@ -1,42 +1,41 @@
 import { fireEvent, render } from "@testing-library/react";
 import { expect, it, vi } from "vitest";
-import { buildProjectAssetList } from "../projectAssetList";
+import { filterProjectAssets } from "../projectAssetList";
 import { buildImageAssetItems } from "../imageAssetViewModel";
 import type { ImageRecord } from "../../shared/projectTypes";
 import { ImageAssetSidebar } from "./ImageAssetSidebar";
 
-it("combines the compact type picker with search and keeps file selection available", () => {
-  const records = buildProjectAssetList(
-    [],
-    [],
-    [
-      { asset: "demo.html", name: "评审演示.html", size: 25, createdAt: 1 },
-      {
-        asset: "files/12345678-1234-1234-1234-123456789012/评审.md",
-        name: "评审.md",
-        size: 12,
-        createdAt: 2,
-      },
-    ],
-  );
-  const select = vi.fn();
+it("keeps the image-only browser for embedded boards without a desktop tab strip", () => {
+  const records = buildImageAssetItems({
+    imageRecords: {
+      img: {
+        fileId: "img",
+        sourceType: "imported",
+        sourceFileName: "收音机.png",
+        mimeType: "image/png",
+      } as ImageRecord,
+    },
+    sceneImageFileIds: ["img"],
+  });
+  const select = vi.fn(),
+    visible = vi.fn();
   const view = render(
     <ImageAssetSidebar
       open
-      onOpenChange={() => {}}
       records={records}
-      onSelectPresentation={select}
-      contentDrawer={{ tab: "assets", onTabChange: () => {}, generation: null }}
+      onSelectRecord={select}
+      onVisibleFileIdsChange={visible}
+      onOpenChange={vi.fn()}
     />,
   );
-  fireEvent.change(view.getByRole("searchbox"), { target: { value: "评审" } });
-  fireEvent.click(view.getByRole("button", { name: /^素材类型/ }));
-  fireEvent.click(view.getByRole("menuitemradio", { name: "Markdown" }));
-  expect(view.queryByText("评审演示.html")).toBeNull();
-  fireEvent.click(view.getByText("评审.md"));
-  expect(select).toHaveBeenCalledWith(
-    expect.objectContaining({ kind: "markdown" }),
-  );
+  expect(view.queryByRole("tablist")).toBeNull();
+  expect(visible).toHaveBeenCalledWith(["img"]);
+  fireEvent.click(view.getByText("收音机.png"));
+  expect(select).toHaveBeenCalledWith("img");
+  fireEvent.change(view.getByRole("searchbox"), {
+    target: { value: "不存在" },
+  });
+  expect(view.queryByText("收音机.png")).toBeNull();
 });
 
 it("keeps SVGs out of the image type when narrowing by source", () => {
@@ -54,34 +53,9 @@ it("keeps SVGs out of the image type when narrowing by source", () => {
     ),
     sceneImageFileIds: [],
   });
-  const view = render(
-    <ImageAssetSidebar
-      open
-      records={records}
-      onOpenChange={() => {}}
-      contentDrawer={{ tab: "assets", onTabChange: () => {}, generation: null }}
-    />,
-  );
-  fireEvent.click(view.getByRole("button", { name: /^素材类型/ }));
-  fireEvent.click(view.getByRole("menuitemradio", { name: "图片" }));
-  fireEvent.click(view.getByRole("button", { name: "导入" }));
-  expect(view.queryByText("image/svg+xml")).toBeNull();
-  expect(view.getByText("image/png")).toBeTruthy();
-});
-
-it("dismisses the type picker when the drawer closes from the keyboard", () => {
-  const drawer = (open: boolean) => (
-    <ImageAssetSidebar
-      open={open}
-      records={[]}
-      onOpenChange={() => {}}
-      contentDrawer={{ tab: "assets", onTabChange: () => {}, generation: null }}
-    />
-  );
-  const view = render(drawer(true));
-  fireEvent.click(view.getByRole("button", { name: /^素材类型/ }));
-  expect(view.getByRole("menu")).toBeTruthy();
-  view.rerender(drawer(false));
-  view.rerender(drawer(true));
-  expect(view.queryByRole("menu")).toBeNull();
+  expect(
+    filterProjectAssets(records, "image", "", "imported").map(
+      (file) => file.title,
+    ),
+  ).toEqual(["image/png"]);
 });

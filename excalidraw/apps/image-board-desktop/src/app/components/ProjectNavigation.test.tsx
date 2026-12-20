@@ -28,6 +28,13 @@ it("keeps home, project selection, closing and vertical reordering accessible", 
     "aria-orientation",
     "vertical",
   );
+  expect(view.queryByRole("heading", { name: "打开的项目" })).toBeNull();
+  expect(
+    view.container.querySelector(".project-nav__cap"),
+  ).not.toHaveTextContent("CoreStudio");
+  expect(
+    view.container.querySelector(".project-nav__actions"),
+  ).toHaveTextContent("CoreStudio");
   const first = view.getByRole("tab", { name: "项目一" });
   expect(first).toHaveAttribute("aria-selected", "true");
   fireEvent.keyDown(first, { key: "ArrowDown", altKey: true });

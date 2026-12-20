@@ -780,48 +780,20 @@
   font: 11px/1.5 ui-monospace, SFMono-Regular, Menlo, monospace;
 }
 
-/* Unified Spatial Quick Look & Presentation Deck */
-.presentation-deck__trigger {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  flex: none;
-  width: var(--ui-control-size-md);
-  height: var(--ui-control-size-md);
-  padding: 0;
-  border: 1px solid transparent;
-  border-radius: var(--border-radius-md);
-  background: color-mix(in srgb, var(--text-primary-color) 5%, transparent);
-  color: var(--corestudio-secondary-text-color, var(--color-gray-70));
-  cursor: pointer;
-  transition: background-color 0.14s ease, color 0.14s ease;
-}
-
-.presentation-deck__trigger:hover:not(:disabled) {
-  background: color-mix(in srgb, var(--text-primary-color) 9%, transparent);
-  color: var(--text-primary-color);
-}
-
-.presentation-deck__trigger:disabled {
-  opacity: 0.45;
-  cursor: not-allowed;
-}
-
-.presentation-deck__trigger svg {
-  width: 16px;
-  height: 16px;
-}
-
+/* Quick Look and split workspace preview */
 .presentation-deck {
   box-sizing: border-box;
-  color: var(--text-primary-color, CanvasText);
-  background: var(--island-bg-color, Canvas);
+  inset: 0;
+  margin: 0;
   padding: 0;
-  border: 1px solid var(--corestudio-chrome-border);
-  border-radius: 14px;
-  max-height: 82vh;
-  width: min(440px, 88vw);
-  box-shadow: 0 20px 60px color-mix(in srgb, #000 22%, transparent);
+  width: 100%;
+  height: 100%;
+  max-width: none;
+  max-height: none;
+  border: 0;
+  border-radius: 0;
+  background: var(--color-surface-lowest, var(--island-bg-color));
+  color: var(--text-primary-color, CanvasText);
   font-family: var(--ui-font);
   overflow: hidden;
 }
@@ -832,100 +804,7 @@
   -webkit-backdrop-filter: blur(8px);
 }
 
-.presentation-deck[open]:not([data-playing="true"]) {
-  display: flex;
-  flex-direction: column;
-}
-
-.presentation-deck__header {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 12px;
-  padding: 16px 18px 12px;
-  border-bottom: 1px solid
-    color-mix(in srgb, var(--text-primary-color) 8%, transparent);
-}
-
-.presentation-deck__header h2 {
-  margin: 0;
-  font-size: 0.9375rem;
-  font-weight: 600;
-  color: var(--text-primary-color);
-}
-
-.presentation-deck__list {
-  list-style: none;
-  margin: 0;
-  padding: 10px 14px;
-  overflow: auto;
-  flex: 1;
-  display: grid;
-  gap: 4px;
-}
-
-.presentation-deck__item {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  padding: 7px 10px;
-  border-radius: 8px;
-  border: 1px solid transparent;
-  transition: background-color 0.12s ease;
-}
-
-.presentation-deck__item:hover {
-  background: color-mix(in srgb, var(--text-primary-color) 4%, transparent);
-}
-
-.presentation-deck__item label {
-  flex: 1;
-  min-width: 0;
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  cursor: pointer;
-  font-size: 0.8125rem;
-}
-
-.presentation-deck__item input[type="checkbox"] {
-  accent-color: var(--color-primary);
-  margin: 0;
-}
-
-.presentation-deck__kind {
-  flex: none;
-  padding: 1px 6px;
-  border-radius: 4px;
-  background: color-mix(in srgb, var(--text-primary-color) 6%, transparent);
-  color: var(--corestudio-secondary-text-color);
-  font-size: 10px;
-  font-weight: 600;
-  text-transform: uppercase;
-}
-
-.presentation-deck__kind[data-kind="html"] {
-  background: color-mix(in srgb, #189578 12%, transparent);
-  color: color-mix(in srgb, #189578 80%, var(--text-primary-color));
-}
-
-.presentation-deck__kind[data-kind="markdown"] {
-  background: color-mix(in srgb, var(--color-primary) 12%, transparent);
-  color: var(--color-primary);
-}
-
-.presentation-deck__item-name {
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
-.presentation-deck__reorder {
-  display: inline-flex;
-  gap: 3px;
-}
-
-.presentation-deck button {
+.presentation-deck button:not(:where(.image-browse-detail *)) {
   display: inline-flex;
   align-items: center;
   justify-content: center;
@@ -943,81 +822,90 @@
     color 0.14s ease;
 }
 
-.presentation-deck button:hover:not(:disabled) {
+.presentation-deck
+  button:not(:where(.image-browse-detail *)):hover:not(:disabled) {
   background: color-mix(in srgb, var(--text-primary-color) 6%, transparent);
 }
 
-.presentation-deck button:disabled {
+.presentation-deck button:not(:where(.image-browse-detail *)):disabled {
   opacity: 0.4;
   cursor: not-allowed;
 }
 
-.presentation-deck button.presentation-deck__primary {
-  background: var(--color-primary);
-  border-color: var(--color-primary);
-  color: var(--color-icon-white, white);
-  font-weight: 600;
-}
-
-.presentation-deck button.presentation-deck__primary:hover:not(:disabled) {
-  background: var(--color-primary-hover, var(--color-primary));
-}
-
-.presentation-deck__reorder button {
-  width: 26px;
-  height: 26px;
-  padding: 0;
-  font-size: 12px;
-}
-
-.presentation-deck__footer {
-  display: flex;
-  align-items: center;
-  justify-content: flex-end;
-  gap: 8px;
-  padding: 12px 18px;
-  border-top: 1px solid
-    color-mix(in srgb, var(--text-primary-color) 8%, transparent);
-}
-
-/* Fullscreen Quick Look & Presentation Stage */
-.presentation-deck[data-playing="true"][open] {
-  position: fixed;
-  inset: 0;
-  margin: 0;
+.presentation-deck[open],
+.presentation-deck[data-embedded="true"] {
   display: flex;
   flex-direction: column;
-  width: 100%;
-  height: 100%;
-  max-width: none;
-  max-height: none;
-  border: 0;
-  padding: 0;
+}
+
+.presentation-deck[open] {
+  position: fixed;
+}
+
+.presentation-deck[data-embedded="true"] {
+  position: absolute;
+}
+
+.presentation-deck__window-title {
+  box-sizing: border-box;
+  flex: 0 0 var(--corestudio-topbar-height, 46px);
+  display: flex;
+  align-items: center;
+  background: var(--island-bg-color);
+  color: var(--text-primary-color);
+  border-bottom: 1px solid var(--corestudio-chrome-border);
+  font-size: var(--ui-text-size-md, 13px);
+  font-weight: 500;
+  user-select: none;
+  -webkit-app-region: drag;
+}
+
+.presentation-deck__window-title span {
+  flex: 1;
+  min-width: 0;
+  padding-inline: var(--desktop-window-control-safe-left, 80px);
+  text-align: center;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.presentation-deck[data-embedded="true"] .presentation-deck__stage article {
+  margin: 0 auto;
+  padding: 22px;
+  border: none;
   border-radius: 0;
-  background: var(--color-surface-lowest, var(--island-bg-color));
+  box-shadow: none;
+  min-height: 100%;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.presentation-deck[data-embedded="true"] .presentation-deck__audio-stage {
+  min-width: 0;
+  width: min(420px, 95%);
+  padding: 18px;
+}
+.presentation-deck__stage article img {
+  max-width: 100%;
+}
+.presentation-deck__stage:focus-visible {
+  outline: none;
 }
 
 .presentation-deck__stage {
   position: relative;
+  isolation: isolate;
   flex: 1;
   min-height: 0;
   overflow: auto;
   display: flex;
-  align-items: center;
-  justify-content: center;
+  align-items: safe center;
+  justify-content: safe center;
 }
 
 .presentation-deck__stage > .html-presentation {
   width: 100%;
   height: 100%;
-}
-
-.presentation-deck__stage > img {
-  width: 100%;
-  height: 100%;
-  object-fit: contain;
-  padding: 20px 28px;
-  box-sizing: border-box;
 }
 
 .presentation-deck__stage article {
@@ -1034,62 +922,144 @@
   line-height: 1.7;
 }
 
-/* Dedicated non-overlapping footer bar so native WebContentsView never occludes controls */
+@media (hover: hover) {
+  .presentation-deck__dock[data-idle="true"]:not(:hover):not(:has(:focus-visible, .presentation-deck__dock-status)) {
+    opacity: 0;
+  }
+}
+@media (prefers-reduced-motion: no-preference) {
+  .presentation-deck__dock {
+    transition: opacity 140ms ease;
+  }
+}
+
+.presentation-deck__stage-footer[data-collapsed="true"] {
+  display: none;
+}
+
 .presentation-deck__stage-footer {
-  flex: none;
+  position: absolute;
+  inset-inline: 16px;
+  bottom: 24px;
+  z-index: 1;
   display: flex;
-  align-items: center;
   justify-content: center;
-  padding: 10px 16px 14px;
-  background: var(--color-surface-lowest, var(--island-bg-color));
-  border-top: 1px solid
-    color-mix(in srgb, var(--text-primary-color) 8%, transparent);
+  pointer-events: none;
+}
+
+.presentation-deck__stage:has(.presentation-deck__video)
+  + .presentation-deck__stage-footer {
+  bottom: 72px;
 }
 
 .presentation-deck__dock {
+  position: relative;
+  box-sizing: border-box;
+  pointer-events: auto;
+  user-select: none;
+  display: inline-flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  align-items: center;
+  gap: 4px;
+  max-width: 100%;
+  padding: 5px;
+  /* Keep the corner mask on the native HTML overlay in sync. */
+  border-radius: 12px;
+  border: 1px solid var(--toolbar-line, var(--corestudio-chrome-border));
+  background: var(--island-bg-color, white);
+  box-shadow:
+    0 1px 3px rgb(0 0 0 / 8%),
+    0 5px 16px rgb(0 0 0 / 10%),
+    0 12px 36px rgb(0 0 0 / 5%);
+}
+
+.presentation-deck__dock-group {
   display: inline-flex;
   align-items: center;
-  gap: 6px;
-  max-width: calc(100vw - 32px);
-  padding: 4px 8px;
-  border-radius: var(--ui-radius-pill, 999px);
-  border: 1px solid
-    color-mix(in srgb, var(--text-primary-color) 14%, transparent);
-  background: color-mix(in srgb, var(--island-bg-color, white) 92%, transparent);
-  backdrop-filter: blur(16px);
-  -webkit-backdrop-filter: blur(16px);
-  box-shadow: 0 4px 16px color-mix(in srgb, #000 10%, transparent);
+  gap: 2px;
+}
+
+.presentation-deck__dock-group + .presentation-deck__dock-group::before {
+  content: "";
+  width: 1px;
+  height: 18px;
+  margin: 0 5px 0 3px;
+  background: var(--toolbar-line, var(--corestudio-chrome-border));
 }
 
 .presentation-deck__dock button {
-  height: 28px;
-  padding: 0 10px;
-  border-radius: var(--ui-radius-pill, 999px);
-  border-color: transparent;
+  box-sizing: border-box;
+  flex: none;
+  width: var(--toolbar-control, 32px);
+  height: var(--toolbar-control, 32px);
+  gap: 2px;
+  padding: 0;
+  border: 0;
+  border-radius: var(--toolbar-button-radius, 7px);
   background: transparent;
-  font-size: 0.75rem;
+  color: var(--text-primary-color);
+  transition: background-color 100ms ease, color 100ms ease;
+}
+
+.presentation-deck__dock button svg {
+  width: 20px;
+  height: 20px;
+  pointer-events: none;
 }
 
 .presentation-deck__dock button:is(:hover, [data-pointer-hover]):not(:disabled) {
-  background: color-mix(in srgb, var(--text-primary-color) 10%, transparent);
+  background: var(--toolbar-hover, color-mix(in srgb, currentColor 7%, transparent));
 }
 
 .presentation-deck__dock button:active:not(:disabled) {
-  background: color-mix(in srgb, var(--text-primary-color) 15%, transparent);
+  background: color-mix(in srgb, var(--text-primary-color) 13%, transparent);
+}
+
+/* Only the selected viewing mode carries the accent fill. */
+.presentation-deck__dock button[aria-pressed="true"],
+.presentation-deck__dock button[aria-pressed="true"]:is(:hover, [data-pointer-hover]):not(:disabled) {
+  background: var(--color-primary);
+  color: var(--color-icon-white, white);
+}
+
+.presentation-deck__dock button:focus-visible {
+  outline: 2px solid var(--color-primary);
+  outline-offset: 1px;
+}
+
+.presentation-deck__dock button.presentation-deck__add-preview {
+  width: 44px;
+}
+
+.presentation-deck__dock .presentation-deck__add-preview span {
+  font-size: 11px;
+  font-weight: 500;
+  font-variant-numeric: tabular-nums;
+}
+
+.presentation-deck__dock button[data-error="true"] {
+  color: var(--color-danger);
+}
+
+.presentation-deck__dock :is(button[data-snapshot-state="saved"], button[data-added="true"]) {
+  color: color-mix(in srgb, #189578 84%, var(--text-primary-color));
+  opacity: 1;
+  cursor: default;
 }
 
 .presentation-deck__dock-title {
-  max-width: 240px;
+  max-width: min(200px, 32vw);
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
   padding: 0 6px;
   font-size: 0.75rem;
-  font-weight: 600;
+  font-weight: 500;
   color: var(--text-primary-color);
 }
 
-.presentation-deck__dock-counter {
+.presentation-deck__dock-status {
   padding: 0 4px;
   color: var(--corestudio-secondary-text-color);
   font-size: 0.75rem;
@@ -1097,41 +1067,66 @@
   white-space: nowrap;
 }
 
-.presentation-deck__dock-divider {
-  width: 1px;
-  height: 16px;
-  background: color-mix(in srgb, var(--text-primary-color) 12%, transparent);
+.presentation-deck__hint {
+  position: absolute;
+  bottom: calc(100% + 10px);
+  transform: translateX(-50%);
+  pointer-events: none;
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 6px 10px;
+  border-radius: 6px;
+  background: #25252a;
+  color: #fff;
+  box-shadow: 0 2px 8px rgb(0 0 0 / 14%);
+  white-space: nowrap;
+  font-size: 12px;
+  font-weight: 500;
+  line-height: 16px;
 }
 
-.presentation-deck__dock button.presentation-deck__dock-active {
-  background: color-mix(in srgb, var(--color-primary) 14%, transparent);
-  color: var(--color-primary);
-  font-weight: 600;
+.presentation-deck__hint kbd {
+  font: inherit;
+  color: #c1c1ca;
 }
 
-.presentation-deck__dock button.presentation-deck__dock-active:is(:hover, [data-pointer-hover]):not(:disabled) {
-  background: color-mix(in srgb, var(--color-primary) 20%, transparent);
+@media (max-width: 480px) {
+  .presentation-deck__stage-footer {
+    inset-inline: 8px;
+  }
+
+  .presentation-deck__dock-group + .presentation-deck__dock-group::before {
+    display: none;
+  }
+
+
 }
 
-.presentation-deck__dock button.presentation-deck__dock-snapshot[data-snapshot-state="saved"] {
-  background: color-mix(in srgb, #189578 14%, var(--island-bg-color, white));
-  color: color-mix(in srgb, #189578 86%, var(--text-primary-color));
-  font-weight: 600;
+@media (prefers-reduced-motion: no-preference) {
+  .presentation-deck__dock button svg {
+    transition: transform 85ms ease-out;
+  }
+
+  .presentation-deck__dock button:active:not(:disabled) svg {
+    transform: scale(0.9);
+  }
+
+  .presentation-deck__dock button[aria-busy="true"] svg {
+    animation: presentation-deck-spin 1s linear infinite;
+  }
 }
 
-.presentation-deck__kind[data-kind="video"] {
-  background: color-mix(in srgb, #e06c38 14%, transparent);
-  color: color-mix(in srgb, #e06c38 82%, var(--text-primary-color));
+@media (prefers-reduced-motion: reduce) {
+  .presentation-deck__dock button {
+    transition: none;
+  }
 }
 
-.presentation-deck__kind[data-kind="pdf"] {
-  background: color-mix(in srgb, #d44747 14%, transparent);
-  color: color-mix(in srgb, #d44747 82%, var(--text-primary-color));
-}
-
-.presentation-deck__kind[data-kind="audio"] {
-  background: color-mix(in srgb, #8c5ce6 14%, transparent);
-  color: color-mix(in srgb, #8c5ce6 82%, var(--text-primary-color));
+@keyframes presentation-deck-spin {
+  to {
+    transform: rotate(360deg);
+  }
 }
 
 /* Fullscreen Video / Audio / PDF / Text stages */
@@ -1164,6 +1159,16 @@
   box-shadow: 0 12px 36px color-mix(in srgb, #000 10%, transparent);
 }
 
+.presentation-deck__audio-label {
+  flex: none;
+  padding: 1px 6px;
+  border-radius: 4px;
+  background: color-mix(in srgb, #8c5ce6 14%, transparent);
+  color: color-mix(in srgb, #8c5ce6 82%, var(--text-primary-color));
+  font-size: 10px;
+  font-weight: 600;
+}
+
 .presentation-deck__audio-stage strong {
   font-size: 0.9375rem;
   font-weight: 600;
@@ -1179,225 +1184,4 @@
   white-space: pre-wrap;
   overflow-wrap: anywhere;
   font: 13px/1.6 ui-monospace, SFMono-Regular, Menlo, monospace;
-}
-
-/* Side-by-side Split Compare */
-.presentation-deck__split {
-  display: grid;
-  grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: 12px;
-  width: 100%;
-  height: 100%;
-  padding: 16px;
-  box-sizing: border-box;
-}
-
-.presentation-deck__split-pane {
-  position: relative;
-  min-width: 0;
-  min-height: 0;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  overflow: hidden;
-  border-radius: 12px;
-  border: 1px solid
-    color-mix(in srgb, var(--text-primary-color) 10%, transparent);
-  background: var(--island-bg-color);
-}
-
-.presentation-deck__split-pane > img {
-  width: 100%;
-  height: 100%;
-  object-fit: contain;
-  padding: 12px;
-  box-sizing: border-box;
-}
-
-.presentation-deck__split-pane > .html-presentation {
-  width: 100%;
-  height: 100%;
-}
-
-.presentation-deck__split-pane > article {
-  width: 100%;
-  height: 100%;
-  margin: 0;
-  border: 0;
-  border-radius: 0;
-  box-shadow: none;
-  overflow: auto;
-  box-sizing: border-box;
-}
-
-.presentation-deck__pane-label {
-  position: absolute;
-  top: 10px;
-  left: 10px;
-  z-index: 4;
-  max-width: calc(100% - 24px);
-  padding: 3px 10px;
-  border-radius: var(--ui-radius-pill, 999px);
-  border: 1px solid
-    color-mix(in srgb, var(--text-primary-color) 12%, transparent);
-  background: color-mix(in srgb, var(--island-bg-color, white) 86%, transparent);
-  backdrop-filter: blur(10px);
-  -webkit-backdrop-filter: blur(10px);
-  color: var(--text-primary-color);
-  font-size: 11px;
-  font-weight: 600;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-  pointer-events: none;
-}
-
-.presentation-deck__pane-label--left {
-  left: 12px;
-}
-
-.presentation-deck__pane-label--right {
-  left: auto;
-  right: 12px;
-}
-
-/* Interactive Curtain Slider Compare */
-.presentation-deck__curtain {
-  width: 100%;
-  height: 100%;
-  padding: 20px 28px;
-  box-sizing: border-box;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-}
-
-.presentation-deck__curtain-frame {
-  position: relative;
-  width: 100%;
-  height: 100%;
-  border-radius: 12px;
-  overflow: hidden;
-  border: 1px solid
-    color-mix(in srgb, var(--text-primary-color) 10%, transparent);
-  background: var(--island-bg-color);
-}
-
-.presentation-deck__curtain-img {
-  position: absolute;
-  inset: 0;
-  width: 100%;
-  height: 100%;
-  object-fit: contain;
-  user-select: none;
-  pointer-events: none;
-}
-
-.presentation-deck__curtain-clip {
-  position: absolute;
-  inset: 0;
-  clip-path: inset(0 calc(100% - var(--curtain-pos, 50%)) 0 0);
-  pointer-events: none;
-}
-
-.presentation-deck__curtain-line {
-  position: absolute;
-  top: 0;
-  bottom: 0;
-  left: var(--curtain-pos, 50%);
-  width: 2px;
-  margin-left: -1px;
-  background: var(--color-primary);
-  box-shadow: 0 0 10px color-mix(in srgb, #000 30%, transparent);
-  pointer-events: none;
-  z-index: 3;
-}
-
-.presentation-deck__curtain-handle {
-  position: absolute;
-  top: 50%;
-  left: 50%;
-  transform: translate(-50%, -50%);
-  width: 30px;
-  height: 30px;
-  border-radius: 50%;
-  background: var(--color-primary);
-  color: white;
-  display: grid;
-  place-items: center;
-  font-size: 13px;
-  font-weight: 700;
-  box-shadow: 0 4px 14px color-mix(in srgb, #000 26%, transparent);
-}
-
-.presentation-deck__curtain-range {
-  position: absolute;
-  inset: 0;
-  width: 100%;
-  height: 100%;
-  margin: 0;
-  opacity: 0;
-  cursor: ew-resize;
-  z-index: 5;
-}
-
-/* Discoverable floating selection compare pill on canvas */
-.presentation-deck__selection-bar {
-  position: fixed;
-  top: 58px;
-  left: 50%;
-  transform: translateX(-50%);
-  z-index: 25;
-  display: inline-flex;
-  align-items: center;
-  gap: 4px;
-  padding: 4px 6px;
-  border-radius: var(--ui-radius-pill, 999px);
-  border: 1px solid
-    color-mix(in srgb, var(--text-primary-color) 12%, transparent);
-  background: color-mix(in srgb, var(--island-bg-color, white) 90%, transparent);
-  backdrop-filter: blur(14px);
-  -webkit-backdrop-filter: blur(14px);
-  box-shadow: 0 6px 22px color-mix(in srgb, #000 12%, transparent);
-  font-family: var(--ui-font);
-}
-
-.presentation-deck__selection-action {
-  display: inline-flex;
-  align-items: center;
-  height: 26px;
-  padding: 0 11px;
-  border: 0;
-  border-radius: var(--ui-radius-pill, 999px);
-  background: transparent;
-  color: var(--text-primary-color);
-  font: 500 0.75rem / 1 var(--ui-font);
-  cursor: pointer;
-  transition: background-color 0.14s ease, color 0.14s ease;
-}
-
-.presentation-deck__selection-action:first-child {
-  background: color-mix(in srgb, var(--color-primary) 12%, transparent);
-  color: var(--color-primary);
-  font-weight: 600;
-}
-
-.presentation-deck__selection-action:hover {
-  background: color-mix(in srgb, var(--color-primary) 18%, transparent);
-  color: var(--color-primary);
-}
-
-.presentation-deck__kbd {
-  display: inline-flex;
-  align-items: center;
-  height: 20px;
-  padding: 0 6px;
-  margin-left: 2px;
-  border-radius: 5px;
-  border: 1px solid
-    color-mix(in srgb, var(--text-primary-color) 14%, transparent);
-  background: color-mix(in srgb, var(--text-primary-color) 4%, transparent);
-  color: var(--corestudio-secondary-text-color);
-  font: 600 10px / 1 var(--ui-font);
-  letter-spacing: 0.02em;
 }

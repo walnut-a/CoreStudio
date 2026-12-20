@@ -19,6 +19,7 @@ import { copyIcon } from "./CoreStudioIcons";
 import { DesktopButton } from "./DesktopButton";
 
 interface ImageInspectorProps {
+  showStorage?: boolean;
   colorProperties?: ReactNode;
   projectPath?: string | null;
   record: ImageRecord | null;
@@ -220,6 +221,7 @@ const getPromptReferenceList = (
     .sort((left, right) => left.index - right.index);
 
 export const ImageInspector = ({
+  showStorage,
   colorProperties,
   projectPath,
   record,
@@ -449,6 +451,11 @@ export const ImageInspector = ({
         >
           <h3 className="image-inspector__group-title">
             {copy.inspector.title}
+            {showStorage && (
+              <small className="file-inspector__kind-badge linked-storage">
+                {copy.linked.local}
+              </small>
+            )}
           </h3>
           <dl className="image-inspector__detail-grid image-inspector__metadata">
             <div className="image-inspector__detail-item">

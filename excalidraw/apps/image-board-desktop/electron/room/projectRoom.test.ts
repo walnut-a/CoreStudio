@@ -1,6 +1,8 @@
 import { describe, expect, it, vi } from "vitest";
 
 import { createProjectRoom, type ProjectRoomParticipant } from "./projectRoom";
+import { createProjectRoomIpcController } from "./projectRoomIpcController";
+import { createProjectRoomSenderBindings } from "./projectRoomSenderBindings";
 
 const initialElements = [
   {
@@ -54,6 +56,26 @@ const createRoom = () =>
   });
 
 describe("ProjectRoom", () => {
+  it("ignores a late desktop join after reloading the same project view", async () => {
+    const room = createRoom();
+    const controller = createProjectRoomIpcController({
+      openProject: async () => room,
+    });
+    const bindings = createProjectRoomSenderBindings({
+      requireProjectSender: vi.fn(),
+    });
+    const input = { projectPath: "/projects/project-1", sessionId: "desktop" };
+    const bind = () => bindings.bind({ ...input, senderId: 1 });
+    const previous = controller.join(input, vi.fn(), bind());
+    for (const id of bindings.removeSender(1)) controller.leave(id);
+    const current = controller.join(input, vi.fn(), bind());
+
+    await expect(previous).rejects.toMatchObject({ code: "SESSION_NOT_FOUND" });
+    expect((await current).participants).toHaveLength(1);
+    for (const id of bindings.removeSender(1)) controller.leave(id);
+    expect(room.getSnapshot().participants).toEqual([]);
+  });
+
   it("merges changes to different elements and broadcasts ordered operations", () => {
     const room = createRoom();
     room.join(desktopParticipant);

@@ -1,4 +1,5 @@
 export type CanvasCardRuntimeKind =
+  | "image"
   | "html"
   | "video"
   | "pdf"
@@ -18,7 +19,6 @@ export interface CanvasCardController {
   enterInteractive: (preferFullscreen?: boolean) => void;
   exitInteractive: () => void;
   toggleFullscreen?: () => void;
-  popout?: () => void;
   capture?: () => void;
   stop?: () => void;
   openQuickLook?: () => void;

@@ -1,6 +1,7 @@
 import { toDataUri } from "../shared/promptReferences";
 import {
   getConfiguredProviderIds,
+  getOptionalProviderDefinition,
   getDefaultModel,
   getProviderCapabilities,
   normalizeGenerationRequest,
@@ -18,9 +19,12 @@ import type {
   GenerationSource,
 } from "../shared/providerTypes";
 import {
+  getKnownModelForProvider,
   resolvePreferredGenerationModelSelection,
   type GenerationModelSelection,
 } from "./generationModelSelection";
+import type { ImageRecord } from "../shared/projectTypes";
+import type { GenerationTaskRecord } from "./generationTaskState";
 import { copy } from "./copy";
 
 export const partsToPlainPrompt = (parts: readonly GenerationPromptPart[]) =>
@@ -251,99 +255,37 @@ export const prepareGenerationSubmitRequest = ({
   return stripReferenceItemThumbnails(requestWithInlineReferencesOnly);
 };
 
-export const shouldBuildGenerateDialogSelectionReference = ({
-  selectionReferenceSignature,
-  removedSelectionReferenceSignature,
-}: {
-  selectionReferenceSignature: string | null;
-  removedSelectionReferenceSignature: string | null;
-}) =>
-  !selectionReferenceSignature ||
-  removedSelectionReferenceSignature !== selectionReferenceSignature;
-
-export const buildGenerateDialogOpenRequest = ({
-  currentRequest,
-  nextRequest,
-  reference,
-  customModels,
-}: {
-  currentRequest: GenerationRequest;
-  nextRequest?: Partial<GenerationRequest>;
-  reference: GenerationReferencePayload | null;
-  customModels: readonly CustomProviderModel[];
-}): GenerationRequest =>
-  normalizeGenerationRequest(
-    {
-      ...currentRequest,
-      ...nextRequest,
-      reference,
-    },
-    {
-      customModels,
-    },
+export function buildGenerationReuseRequest(
+  source: ImageRecord | GenerationTaskRecord,
+  current: GenerationModelSelection,
+  settings: PublicProviderSettings | null,
+): GenerationRequest {
+  const provider =
+    getOptionalProviderDefinition(source.provider)?.id ?? current.provider;
+  const model = getKnownModelForProvider(
+    provider,
+    provider === source.provider ? source.model : current.model,
+    settings,
   );
-
-export const runGenerateDialogOpenAction = async ({
-  selectionReferenceSignature,
-  removedSelectionReferenceSignature,
-  setRemovedSelectionReferenceSignature,
-  nextRequest,
-  providerSettings,
-  readSelectionReference,
-  clearGenerationError,
-  updateGenerateRequest,
-  focusGenerateInput,
-}: {
-  selectionReferenceSignature: string | null;
-  removedSelectionReferenceSignature: string | null;
-  setRemovedSelectionReferenceSignature: (signature: string | null) => void;
-  nextRequest?: Partial<GenerationRequest>;
-  providerSettings: PublicProviderSettings | null;
-  readSelectionReference: () => Promise<GenerationReferencePayload | null>;
-  clearGenerationError: () => void;
-  updateGenerateRequest: (
-    updater: (current: GenerationRequest) => GenerationRequest,
-  ) => void;
-  focusGenerateInput: () => void;
-}) => {
-  let effectiveRemovedSelectionReferenceSignature =
-    removedSelectionReferenceSignature;
-  if (
-    effectiveRemovedSelectionReferenceSignature &&
-    effectiveRemovedSelectionReferenceSignature !== selectionReferenceSignature
-  ) {
-    effectiveRemovedSelectionReferenceSignature = null;
-    setRemovedSelectionReferenceSignature(null);
-  }
-
-  const shouldBuildReference = shouldBuildGenerateDialogSelectionReference({
-    selectionReferenceSignature,
-    removedSelectionReferenceSignature:
-      effectiveRemovedSelectionReferenceSignature,
-  });
-  const reference = shouldBuildReference
-    ? await readSelectionReference()
-    : null;
-
-  clearGenerationError();
-  updateGenerateRequest((current) => {
-    const provider = nextRequest?.provider ?? current.provider;
-    return buildGenerateDialogOpenRequest({
-      currentRequest: current,
-      nextRequest,
-      reference,
-      customModels: providerSettings?.[provider]?.customModels ?? [],
-    });
-  });
-  focusGenerateInput();
-
-  return {
-    shouldBuildReference,
-    reference,
-    removedSelectionReferenceSignature:
-      effectiveRemovedSelectionReferenceSignature,
-  };
-};
+  const retry = "retryRequest" in source && source.retryRequest;
+  return normalizeGenerationRequest(
+    {
+      ...(retry || {
+        ...buildGenerationRequestFromSelection({ provider, model }, settings),
+        prompt: source.prompt ?? "",
+        negativePrompt: source.negativePrompt ?? undefined,
+        seed: source.seed,
+        width: source.width,
+        height: source.height,
+        // Legacy records only have dimensions. A null ratio would discard those.
+        aspectRatio: "aspectRatio" in source ? source.aspectRatio : undefined,
+      }),
+      provider,
+      model,
+    },
+    { customModels: settings?.[provider]?.customModels ?? [] },
+  );
+}
 
 export const buildGenerateReferenceRemovalRequest = ({
   currentRequest,

@@ -119,6 +119,20 @@ export const agentBridgeIcon = (
   </LineIcon>
 );
 
+export const fileIcon = (
+  <LineIcon>
+    <path d="M5 4a2 2 0 0 1 2-2h7l5 5v13a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2zM14 2v6h5M9 13h6M9 17h4" />
+  </LineIcon>
+);
+
+export const audioIcon = (
+  <LineIcon>
+    <path d="M9 17V5l11-2v12M9 9l11-2" />
+    <ellipse cx="6" cy="18" rx="3" ry="2.5" />
+    <ellipse cx="17" cy="16" rx="3" ry="2.5" />
+  </LineIcon>
+);
+
 export const projectFolderIcon = (
   <LineIcon>
     <path d="M3.75 7a1.75 1.75 0 0 1 1.75-1.75h4.1l1.65 2h7.25a1.75 1.75 0 0 1 1.75 1.75v8.25a1.75 1.75 0 0 1-1.75 1.75H5.5a1.75 1.75 0 0 1-1.75-1.75V7Z" />
@@ -214,7 +228,7 @@ export const sendIcon = (
 
 export const stopIcon = (
   <LineIcon>
-    <path d="M8.25 8.25h7.5v7.5h-7.5Z" />
+    <rect x="6" y="6" width="12" height="12" rx="1.5" />
   </LineIcon>
 );
 
@@ -254,6 +268,83 @@ export const browseDownIcon = (
   </LineIcon>
 );
 
+export const openAlongsideIcon = (
+  <LineIcon>
+    <rect x="3" y="5" width="7.25" height="14" rx="1.75" />
+    <rect x="13.75" y="5" width="7.25" height="14" rx="1.75" />
+  </LineIcon>
+);
+
+export const quickLookIcon = (
+  <LineIcon>
+    <path d="M2.5 12S6 5.5 12 5.5 21.5 12 21.5 12 18 18.5 12 18.5 2.5 12 2.5 12Z" />
+    <circle cx="12" cy="12" r="3" />
+  </LineIcon>
+);
+
+export const sourceLinkIcon = (
+  <LineIcon>
+    <path d="m9.5 8 3-3a4.6 4.6 0 0 1 6.5 6.5l-3 3M14.5 16l-3 3A4.6 4.6 0 0 1 5 12.5l3-3M8.5 15.5l7-7" />
+  </LineIcon>
+);
+
+export const playIcon = (
+  <LineIcon>
+    <path d="M7 5.75a1 1 0 0 1 1.5-.87l10.75 6.25a1 1 0 0 1 0 1.74L8.5 19.12a1 1 0 0 1-1.5-.87Z" />
+  </LineIcon>
+);
+
+export const paneGripIcon = (
+  <LineIcon>
+    <path
+      strokeWidth="3"
+      d="M8.5 6h.01M15.5 6h.01M8.5 12h.01M15.5 12h.01M8.5 18h.01M15.5 18h.01"
+    />
+  </LineIcon>
+);
+export const paneMinimizeIcon = (
+  <LineIcon>
+    <path d="M5 12h14" />
+  </LineIcon>
+);
+export const paneCollapseIcon = (
+  <LineIcon>
+    <path d="M4 9h5V4M15 4v5h5M20 15h-5v5M9 20v-5H4" />
+  </LineIcon>
+);
+export const paneExpandIcon = (
+  <LineIcon>
+    <path d="M4 10V5h5M15 5h5v5M20 14v5h-5M9 19H4v-5" />
+  </LineIcon>
+);
+
+export const addToCanvasIcon = (
+  <LineIcon>
+    <path d="M11 19H5.5A2.5 2.5 0 0 1 3 16.5v-9A2.5 2.5 0 0 1 5.5 5h13A2.5 2.5 0 0 1 21 7.5V11" />
+    <path d="M17.5 13.5v7M14 17h7" />
+  </LineIcon>
+);
+
+export const snapshotIcon = (
+  <LineIcon>
+    <path d="M5 7h2.75l1.5-2.5h5.5l1.5 2.5H19a2 2 0 0 1 2 2v8.5a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V9a2 2 0 0 1 2-2Z" />
+    <circle cx="12" cy="13" r="3.25" />
+  </LineIcon>
+);
+
+export const popoutIcon = (
+  <LineIcon>
+    <path d="M10 18.5H5.5a2.5 2.5 0 0 1-2.5-2.5V7a2.5 2.5 0 0 1 2.5-2.5h12A2.5 2.5 0 0 1 20 7v2" />
+    <rect x="12.5" y="12" width="9" height="7.5" rx="1.5" />
+  </LineIcon>
+);
+
+export const refreshIcon = (
+  <LineIcon>
+    <path d="M19.5 10a7.75 7.75 0 1 0-.75 6M19.5 5v5h-5" />
+  </LineIcon>
+);
+
 export const locateImageIcon = (
   <LineIcon size={20}>
     <circle cx="12" cy="12" r="3.25" />
@@ -261,6 +352,17 @@ export const locateImageIcon = (
   </LineIcon>
 );
 
+export const actualSizeIcon = (
+  <LineIcon>
+    <path d="M3 8V4h4m10 0h4v4M3 16v4h4m10 0h4v-4M6 10l2-2v8m7-6 2-2v8M12 10v.2m0 3.8v.2" />
+  </LineIcon>
+);
+export const fitImageIcon = (
+  <LineIcon>
+    <path d="M3 8V4h4m10 0h4v4M3 16v4h4m10 0h4v-4" />
+    <rect x="7" y="9" width="10" height="6" rx="1" />
+  </LineIcon>
+);
 export const zoomInIcon = (
   <LineIcon size={18}>
     <circle cx="11" cy="11" r="6.25" />

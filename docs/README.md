@@ -21,6 +21,11 @@
 
 ## 重要文档
 
+- [CoreStudio 产品定位](doc/corestudio-product-positioning.md)说明本地优先的可视化项目工作空间面向谁、解决哪些问题，以及怎样判断功能优先级。
+- [工作台需求 v2](spec/2026-12-20-corestudio-workbench-interaction.md)说明项目导航、画布、素材浏览器和文件分栏如何协作，附桌面端首轮验收结果。
+- [画廊与分屏体验优化](spec/2026-12-20-corestudio-gallery-and-splits.md)说明如何挑选项目素材和外部文件、并排查看或拖到画布，并记录桌面端源码验收结果。
+- [工作区分屏](spec/2026-12-20-corestudio-workspace-splits.md)说明画布、画廊和文件如何在同一项目中并排使用。
+- [外部文件引用与关联目录](spec/2026-12-18-corestudio-linked-directories.md)说明如何从多个目录选取文件、跟随原件更新或保存项目副本。
 - [doc/README.md](doc/README.md)：说明类文档入口。
 - [doc/corestudio-open-project-contract.md](doc/corestudio-open-project-contract.md)：开放项目数据的长期原则与读写、同步、恢复合同；目标能力与实现状态分别记录。
 - [doc/excalidraw-fork-maintenance.md](doc/excalidraw-fork-maintenance.md)：Excalidraw 源码 fork 维护说明。
@@ -32,7 +37,7 @@
 功能级文档：
 
 - [../excalidraw/apps/image-board-desktop/README.md](../excalidraw/apps/image-board-desktop/README.md)：CoreStudio CLI / Agent Bridge 说明。
-- [../excalidraw/apps/image-board-desktop/PRODUCT.md](../excalidraw/apps/image-board-desktop/PRODUCT.md)：产品定位和 Agent 集成原则。
+- [桌面端产品原则](../excalidraw/apps/image-board-desktop/PRODUCT.md)说明桌面交互、项目数据和 Agent 集成的约束。
 - [../excalidraw/apps/image-board-desktop/DESIGN.md](../excalidraw/apps/image-board-desktop/DESIGN.md)：设计系统和界面约束。
 - [../excalidraw/apps/image-board-desktop/docs/localization.md](../excalidraw/apps/image-board-desktop/docs/localization.md)：新增 CoreStudio 功能时的多语言底座与文案约定。
 - [../excalidraw/apps/image-board-desktop/docs/agent-cli-contract.md](../excalidraw/apps/image-board-desktop/docs/agent-cli-contract.md)：CoreStudio CLI contract。

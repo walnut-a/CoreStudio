@@ -1,0 +1,330 @@
+.workspace-spare,
+.workspace-spare > .workspace-body {
+  display: contents;
+}
+
+/* A pane stays mounted while it is tucked away. Only its flex slot disappears. */
+.image-board-shell.workspace-rail {
+  display: flex;
+  min-width: 0;
+  min-height: 0;
+  position: relative;
+  background: var(--color-surface-lowest);
+}
+
+.workspace-rail:is([data-split="true"], [data-canvas-hidden="true"]) {
+  overflow-x: auto;
+  overflow-y: hidden;
+  overscroll-behavior-x: contain;
+  scrollbar-width: thin;
+}
+
+.workspace-panel {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  flex-basis: 0;
+  flex-shrink: 0;
+  min-width: 0;
+}
+
+.workspace-rail[data-split="true"] > .workspace-panel {
+  min-width: 288px;
+}
+.workspace-rail[data-split="true"] > .workspace-panel[data-kind="canvas"] {
+  min-width: 320px;
+}
+
+.workspace-panel[inert] {
+  position: absolute;
+  inset: 0;
+  visibility: hidden;
+  pointer-events: none;
+  overflow: clip;
+  max-width: 100%;
+}
+.workspace-panel[inert] > .workspace-body {
+  flex: none;
+  width: var(--pane-width, 100%);
+  height: var(--pane-height, 100%);
+}
+
+.workspace-body {
+  position: relative;
+  flex: 1;
+  min-height: 0;
+  min-width: 0;
+}
+
+.workspace-panel[data-kind="grid"] > .workspace-body {
+  container-type: inline-size;
+}
+
+.workspace-divider {
+  position: absolute;
+  inset-block: 0;
+  right: -4px;
+  width: 9px;
+  cursor: col-resize;
+  z-index: 28;
+  touch-action: none;
+  outline: none;
+}
+
+.workspace-divider::after,
+.workspace-panel[data-drop-edge]::after {
+  content: "";
+  position: absolute;
+  inset: 0 4px;
+  background: var(--corestudio-chrome-border);
+  pointer-events: none;
+}
+
+.workspace-divider:is(:hover, :focus-visible, :active)::after {
+  inset-inline: 3px;
+  background: var(--color-primary);
+}
+
+.workspace-panel[data-drop-edge]::after {
+  inset-inline: 0 auto;
+  width: 3px;
+  background: var(--color-primary);
+  z-index: 29;
+}
+.workspace-panel[data-drop-edge="right"]::after {
+  inset-inline: auto 0;
+}
+.workspace-rail:is([data-resizing], [data-moving]) {
+  user-select: none;
+}
+.workspace-rail[data-resizing] {
+  cursor: col-resize;
+}
+.workspace-rail[data-moving] {
+  cursor: grabbing;
+}
+.workspace-rail:is([data-resizing], [data-moving]) .workspace-body {
+  pointer-events: none;
+}
+
+.workspace-panel[data-kind="canvas"] > .workspace-body {
+  container-type: size;
+}
+
+/* Offscreen file cards can make overflow: hidden scroll on focus. Only
+   Excalidraw should pan the scene, never the canvas or its toolbar. */
+.workspace-panel[data-kind="canvas"] .image-board-canvas > .excalidraw-container {
+  overflow: clip;
+}
+
+.workspace-heading,
+.workspace-caption,
+.workspace-minimized,
+.workspace-minimized button {
+  display: flex;
+  align-items: center;
+  min-width: 0;
+  gap: 8px;
+  font: 500 var(--ui-text-size-sm, 12px) / 1.4 var(--ui-font);
+  color: var(--text-primary-color);
+  user-select: none;
+}
+
+.workspace-heading {
+  flex: none;
+  height: 40px;
+  box-sizing: border-box;
+  padding: 0 8px;
+  background: var(--island-bg-color);
+  border-bottom: 1px solid var(--corestudio-chrome-border);
+  gap: 0;
+}
+
+.workspace-caption {
+  flex: 1;
+  height: 100%;
+  cursor: grab;
+  touch-action: none;
+  padding-inline: 0 4px;
+}
+
+.workspace-caption:active {
+  cursor: grabbing;
+}
+.workspace-caption span,
+.workspace-minimized span {
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+.workspace-caption svg {
+  color: var(--corestudio-secondary-text-color);
+  opacity: 0.65;
+}
+
+.workspace-heading button,
+button.workspace-open {
+  display: inline-grid;
+  place-items: center;
+  flex: none;
+  width: 28px;
+  height: 28px;
+  padding: 0;
+  border: none;
+  border-radius: var(--border-radius-md, 6px);
+  color: var(--corestudio-secondary-text-color);
+  background: transparent;
+  cursor: pointer;
+}
+
+.workspace-heading svg,
+.workspace-open svg,
+.workspace-minimized svg {
+  flex: none;
+  width: 16px;
+  height: 16px;
+}
+
+.workspace-heading button.workspace-problem {
+  width: auto;
+  max-width: 100px;
+  padding-inline: 6px;
+  white-space: nowrap;
+  font: 500 var(--ui-text-size-xs, 11px) / 1 var(--ui-font);
+  color: var(--color-danger, #ba5938);
+  background: color-mix(in srgb, currentColor 7%, transparent);
+}
+.workspace-heading button.workspace-problem span {
+  min-width: 0;
+  max-width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.workspace-file-error {
+  max-width: 36em;
+  margin: 1rem;
+  padding: 1rem;
+  font-size: var(--ui-text-size-md, 13px);
+  color: var(--corestudio-secondary-text-color);
+  overflow-wrap: anywhere;
+  text-align: center;
+}
+.workspace-file-error button {
+  border: 0;
+  background: var(--toolbar-selection);
+  color: var(--color-primary);
+  font: inherit;
+  padding: 6px 12px;
+  cursor: pointer;
+  border-radius: var(--border-radius-md);
+}
+.workspace-minimized button:focus-visible::after {
+  content: attr(title);
+  position: fixed;
+  top: var(--corestudio-topbar-height, 46px);
+  right: 46px;
+  max-width: min(440px, 70vw);
+  white-space: normal;
+  overflow-wrap: anywhere;
+  background: var(--island-bg-color);
+  color: var(--text-primary-color);
+  border: 1px solid var(--corestudio-chrome-border);
+  box-shadow: var(--shadow-island);
+  padding: 6px 8px;
+  border-radius: 6px;
+}
+.workspace-heading button:disabled {
+  opacity: 0.36;
+  cursor: default;
+}
+.workspace-heading button[data-added="true"] {
+  color: var(--color-primary);
+  opacity: 1;
+}
+.workspace-heading button:enabled:hover,
+button.workspace-open:hover,
+.workspace-minimized button:hover {
+  color: var(--text-primary-color);
+  background: var(--toolbar-hover);
+}
+
+:is(.workspace-heading, .workspace-minimized) button:focus-visible,
+button.workspace-open:focus-visible {
+  outline: 2px solid var(--color-primary);
+  outline-offset: -2px;
+}
+
+/* The native title covers hover. Show the same action to keyboard users. */
+:is(.workspace-heading, .canvas-file-hud__bar)
+  button[aria-label]:focus-visible {
+  position: relative;
+  z-index: 5;
+}
+.canvas-file-hud__bar:has(button:focus-visible) {
+  overflow: visible;
+}
+:is(.workspace-heading, .canvas-file-hud__bar)
+  button[aria-label]:focus-visible::after,
+.workspace-open:focus-visible::after {
+  content: attr(aria-label);
+  position: absolute;
+  top: calc(100% + 6px);
+  width: max-content;
+  max-width: min(240px, 70vw);
+  padding: 5px 8px;
+  border-radius: var(--border-radius-md, 6px);
+  color: white;
+  background: rgb(18 19 26 / 94%);
+  font: 500 var(--ui-text-size-xs, 11px) / 1.4 var(--ui-font);
+  overflow-wrap: anywhere;
+  pointer-events: none;
+}
+.workspace-heading button:focus-visible::after,
+.material-actions button:focus-visible::after {
+  right: 0;
+}
+.workbench-topbar .workbench-topbar__right {
+  flex: 0 1 auto;
+}
+.workbench-topbar .workbench-topbar__left {
+  flex: 1 10 auto;
+}
+.workspace-minimized {
+  -webkit-app-region: no-drag;
+  max-width: 34vw;
+  overflow-x: auto;
+  scrollbar-width: none;
+  gap: 4px;
+}
+.workspace-minimized button {
+  flex: none;
+  max-width: 116px;
+  height: 28px;
+  padding: 0 8px;
+  border-radius: 7px;
+  border: 1px solid var(--corestudio-chrome-border);
+  background: var(--island-bg-color);
+  cursor: pointer;
+}
+.workspace-minimized svg {
+  color: var(--corestudio-secondary-text-color);
+}
+.workspace-minimized img {
+  width: 28px;
+  height: 20px;
+  object-fit: cover;
+  border-radius: 4px;
+}
+.workspace-minimized small {
+  font-size: 9px;
+  font-weight: 600;
+  color: var(--corestudio-secondary-text-color);
+}
+.workspace-image-tile {
+  position: absolute;
+}
+.workspace-image-tile > .image-browse-tile {
+  inset: 0;
+  width: 100%;
+  height: 100%;
+}

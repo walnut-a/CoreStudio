@@ -56,14 +56,15 @@ export const buildSelectedGenerationTask = (
   appState: Pick<AppState, "selectedElementIds">,
   generationTasks: ReadonlyMap<string, GenerationTaskRecord>,
 ) => {
-  const selectedElementId = Object.keys(appState.selectedElementIds).find(
-    (elementId) => appState.selectedElementIds[elementId],
+  if (!generationTasks.size) return null;
+  const ids = Object.keys(appState.selectedElementIds).filter(
+    (id) => appState.selectedElementIds[id],
   );
-  if (!selectedElementId) {
-    return null;
-  }
-
-  return generationTasks.get(selectedElementId) || null;
+  // The placeholder and its label share a task. Mixed selections do not.
+  const task = generationTasks.get(ids[0]);
+  return task && ids.every((id) => generationTasks.get(id) === task)
+    ? task
+    : null;
 };
 
 export const buildSelectedInspectorState = ({

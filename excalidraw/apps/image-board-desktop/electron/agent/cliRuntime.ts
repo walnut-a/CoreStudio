@@ -1,6 +1,8 @@
 import { parsePreviewTarget } from "../../src/shared/agentDiagramPreview";
 import { readFile as fsReadFile } from "node:fs/promises";
-import { randomUUID } from "node:crypto";
+import { createHash, randomUUID } from "node:crypto";
+import path from "node:path";
+import { IMAGE_FILE_EXTENSIONS } from "../../src/shared/imageFormatProtocol";
 
 import {
   AGENT_BRIDGE_PROTOCOL_VERSION,
@@ -9,9 +11,7 @@ import {
   createAgentOk,
   isAgentErrorCode,
 } from "../../src/shared/agentBridgeTypes";
-import {
-  AGENT_INTEGRATION_VERSION,
-} from "../../src/shared/agentIntegrationContract";
+import { AGENT_INTEGRATION_VERSION } from "../../src/shared/agentIntegrationContract";
 import { getPersistedImageAssetIntegrityError } from "../../src/shared/projectRecordIntegrity";
 import { DESKTOP_APP_VERSION } from "../appVersion";
 import { readLocalImagePayload } from "./localImagePayload";
@@ -183,7 +183,7 @@ Tools:
   agent   Connect this local Agent conversation to CoreStudio
   read    Read project and bridge state
   board   Connect a stable Board page to the current Agent conversation
-  write   Write images, prompts, and native diagrams
+  write   Deliver an artifact or write images, notes, presentations and diagrams
   edit    Locate or select scene content
   generate Generate content with an explicitly authorized CoreStudio capability
   bash    Print shell integration helpers
@@ -211,6 +211,7 @@ Examples:
   corestudio generate image --prompt "..." --count 1 --json
   corestudio write image ./generated-a.png ./generated-b.png --source-type generated --origin agent-board --prompt "..." --json
   corestudio write image ./searched.png --source-type imported --json
+  corestudio write artifact --file ./report.md --task "方案评审" --agent-session <sessionRef> --json
   corestudio write html --file <path> --request-id <id> [--name <name>] [--element-id <id> --expected-version <sha256>]
   corestudio write markdown --file ./notes.md --json
   corestudio write prompt --text "..." --request-id <unique-write-id> --json
@@ -560,6 +561,83 @@ const parseCommand = (
     return route;
   }
 
+  if (tool === "write" && target === "artifact") {
+    const parsed = parseArgs(argv.slice(2), {
+      valueFlags: [
+        "--file",
+        "--task",
+        "--artifact-id",
+        "--request-id",
+        "--prompt",
+        "--reference-file-ids",
+        "--reference-element-ids",
+      ],
+    });
+    if (isEnvelope(parsed)) return parsed;
+    const error = expectNoPositionals("write artifact", parsed);
+    if (error) return error;
+    const file = requiredString(
+      parsed.flags["--file"],
+      "write artifact requires --file.",
+    );
+    if (typeof file !== "string") return file;
+    const task = requiredString(
+      parsed.flags["--task"],
+      "write artifact requires --task.",
+    );
+    if (typeof task !== "string") return task;
+    const ext = path.extname(file).toLowerCase().slice(1);
+    const format = ["md", "markdown"].includes(ext)
+      ? "markdown"
+      : ["html", "htm"].includes(ext)
+      ? "html"
+      : IMAGE_FILE_EXTENSIONS.some((value) => value === ext)
+      ? "image"
+      : null;
+    if (!format)
+      return badRequestEnvelope(
+        "Only images, Markdown and HTML are supported for delivery.",
+      );
+    const imageFlags = [
+      "--prompt",
+      "--reference-file-ids",
+      "--reference-element-ids",
+    ].flatMap((flag) => (parsed.flags[flag] ? [flag, parsed.flags[flag]] : []));
+    if (format !== "image" && imageFlags.length)
+      return badRequestEnvelope("Only image deliveries accept image metadata.");
+    const image =
+      format === "image"
+        ? parseCommand([
+            "write",
+            "image",
+            file,
+            "--origin",
+            "agent-board",
+            ...imageFlags,
+          ])
+        : undefined;
+    if (image && isEnvelope(image)) return image;
+    return {
+      route: AGENT_HTTP_ROUTES.sceneDeliverArtifact,
+      method: "POST",
+      ...(format === "image"
+        ? { imagePaths: [file] }
+        : { markdownSourcePath: file }),
+      body: {
+        format,
+        task,
+        artifactId:
+          parsed.flags["--artifact-id"] ??
+          createHash("sha256").update(path.resolve(file)).digest("hex"),
+        ...(parsed.flags["--request-id"]
+          ? { requestId: parsed.flags["--request-id"] }
+          : {}),
+        ...(format === "html" ? { name: path.basename(file) } : {}),
+        ...image?.body,
+      },
+    };
+  }
+
   if (tool === "write" && target === "image") {
     const parsed = parseArgs(argv.slice(2), {
       valueFlags: [
@@ -829,7 +907,7 @@ const parseCommand = (
 
   if (tool === "write") {
     return badRequestEnvelope(
-      "write requires one of: image, prompt, markdown, diagram.",
+      "write requires one of: artifact, image, prompt, markdown, html, diagram.",
     );
   }
 
@@ -1692,11 +1770,41 @@ export const runCli = async (
     );
   }
 
+  // Never read a candidate file for a closed page or an older Bridge. Pin
+  // the target across the file read, even if the agent changes projects.
+  if (command.route === AGENT_HTTP_ROUTES.sceneDeliverArtifact) {
+    const sessionRef = extractedAgentSession.sessionRef;
+    const inactive = createAgentError(
+      "AGENT_TARGET_REQUIRED",
+      "当前对话没有在线的内嵌画布，自动投递已停止。",
+    );
+    if (!sessionRef)
+      return finishWithEnvelope(inactive, mode, options.stdout, options.stderr);
+    const status = await requestBridge(
+      { method: "GET", route: AGENT_HTTP_ROUTES.status },
+      bridge,
+      fetchImpl,
+      undefined,
+      { sessionRef },
+    ).catch((error) => discoveredBridgeUnavailableEnvelope(bridge, error));
+    if (!status.ok)
+      return finishWithEnvelope(status, mode, options.stdout, options.stderr);
+    const data = status.data as {
+      autoDelivery?: { active?: boolean };
+      currentProject?: { agentRoomId?: string };
+    };
+    const roomId = data?.currentProject?.agentRoomId;
+    if (data?.autoDelivery?.active !== true || !roomId)
+      return finishWithEnvelope(inactive, mode, options.stdout, options.stderr);
+    command.body = { ...command.body, roomId };
+  }
+
   let body = await prepareRequestBody(command, options);
   if (isAgentEnvelope(body)) {
     return finishWithEnvelope(body, mode, options.stdout, options.stderr);
   }
   const isWriteCommand =
+    command.route === AGENT_HTTP_ROUTES.sceneDeliverArtifact ||
     command.route === AGENT_HTTP_ROUTES.sceneAddImage ||
     command.route === AGENT_HTTP_ROUTES.sceneAddPrompt ||
     command.route === AGENT_HTTP_ROUTES.sceneAddDiagram;

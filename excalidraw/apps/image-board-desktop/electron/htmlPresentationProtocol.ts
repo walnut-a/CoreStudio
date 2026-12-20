@@ -10,17 +10,19 @@ import {
   PRESENTATION_SCHEME,
 } from "../src/shared/htmlPresentation";
 import {
-  resolvePresentationAsset,
+  resolvePlaybackEntry,
   presentationEntryPrefix,
   serveHtmlPresentation,
   presentationPolicy,
 } from "./project/htmlPresentations";
 
 import {
+  linkedEntryPrefix,
   presentationAccess,
   presentationKey,
   readPresentationResource,
 } from "./project/presentationPermissions";
+import { sourceIdFromAsset } from "../src/shared/linkedDirectories";
 import { IPC_CHANNELS } from "../src/shared/desktopBridgeTypes";
 import type {
   PresentationAccess,
@@ -103,6 +105,7 @@ function playbackFor(session: Session) {
         projectPath,
         asset,
         url.pathname,
+        profile,
       ).catch((error) => {
         const owner = webContents.fromId(source.contentsId);
         if (owner && !owner.isDestroyed()) {
@@ -149,8 +152,10 @@ export const openHtmlPresentation = async (
   profile: string,
   contentsId: number,
 ) => {
-  const file = await resolvePresentationAsset(projectPath, asset);
-  const prefix = await presentationEntryPrefix(file, asset);
+  const file = await resolvePlaybackEntry(projectPath, asset);
+  const prefix = sourceIdFromAsset(asset)
+    ? await linkedEntryPrefix(profile, projectPath, asset)
+    : await presentationEntryPrefix(file, asset);
   const { tickets, sources } = playbackFor(session);
   const host = "asset-" + presentationKey(projectPath, asset);
   sources.set(host, { projectPath, asset, profile, contentsId });

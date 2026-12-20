@@ -16,6 +16,7 @@ import {
   type CanvasFilePreviewKind,
 } from "../../shared/projectDocumentAsset";
 import { copy, formatFileSize } from "../copy";
+import { sourceIdFromAsset } from "../../shared/linkedDirectories";
 import { PresentationInspectorHost } from "./HtmlPresentationCard";
 import {
   registerCanvasCardController,
@@ -131,6 +132,7 @@ export function ProjectFileCard({
   bridge,
   editable,
   onSaveInline,
+  onPreview,
   onSave,
   onSnapshot,
   onVideoAspect,
@@ -144,6 +146,7 @@ export function ProjectFileCard({
   inline?: string;
   bridge: DesktopBridgeApi;
   editable: boolean;
+  onPreview?: () => void;
   onSaveInline: (before: string, source: string) => void;
   onSave: () => void;
   onSnapshot?: (bitmap: PresentationBitmap) => Promise<void>;
@@ -231,8 +234,16 @@ export function ProjectFileCard({
     if (!isMedia || !asset || !bridge.accessDocument) return;
     let active = true;
     setMediaUrl("");
-    void bridge
-      .accessDocument(project, asset, "url")
+    const sourceId = sourceIdFromAsset(asset);
+    const request =
+      kind === "pdf" && sourceId && bridge.linkedPreview
+        ? bridge.linkedPreview(project, sourceId)
+        : bridge.accessDocument(
+            project,
+            asset,
+            kind === "pdf" ? "thumbnail" : "url",
+          );
+    void request
       .then((url) => {
         if (active) {
           setMediaUrl(url);
@@ -245,7 +256,7 @@ export function ProjectFileCard({
     return () => {
       active = false;
     };
-  }, [isMedia, asset, bridge, project]);
+  }, [isMedia, asset, bridge, project, kind]);
 
   useEffect(() => {
     if (!interacting) return;
@@ -359,21 +370,25 @@ export function ProjectFileCard({
       setError(String(e));
     }
   };
-  const activateMedia = () => {
+  const activateMedia = (preferPreview = true) => {
+    if (
+      (preferPreview || kind === "pdf") &&
+      onPreview &&
+      kind !== "attachment"
+    ) {
+      onPreview();
+      return;
+    }
     if (kind === "video") {
       setInteracting(true);
       const video = videoRef.current;
       if (video && video.paused) void video.play().catch(() => {});
       return;
     }
-    if (kind === "pdf") {
-      setInteracting(true);
-      return;
-    }
     if (markdown) edit();
     else void act("open");
   };
-  const activateMediaRef = useRef<() => void>(() => {});
+  const activateMediaRef = useRef(activateMedia);
   activateMediaRef.current = activateMedia;
   const captureVideoRef = useRef<() => void>(() => {});
   captureVideoRef.current = () => {
@@ -389,7 +404,8 @@ export function ProjectFileCard({
       interacting: interacting || editing,
       fullscreen: false,
       snapshotState,
-      enterInteractive: () => activateMediaRef.current(),
+      enterInteractive: (preferPreview = false) =>
+        activateMediaRef.current(preferPreview),
       exitInteractive: () => {
         setInteracting(false);
         if (videoRef.current && !videoRef.current.paused) {
@@ -446,17 +462,6 @@ export function ProjectFileCard({
           )}
         </>
       )}
-      {kind === "pdf" && (
-        <button
-          type="button"
-          className="file-inspector__action--primary"
-          onClick={() => setInteracting((v) => !v)}
-        >
-          {interacting
-            ? copy.htmlPresentation.stop
-            : copy.htmlPresentation.run}
-        </button>
-      )}
       {markdown && editable && (
         <button
           type="button"
@@ -481,7 +486,7 @@ export function ProjectFileCard({
           {copy.workbench.copySource}
         </button>
       )}
-      {asset && bridge.accessDocument && (
+      {asset && bridge.accessDocument && !sourceIdFromAsset(asset) && (
         <>
           <button
             type="button"
@@ -514,7 +519,7 @@ export function ProjectFileCard({
       data-interacting={interacting}
       data-external-hud={externalHud}
       ref={root}
-      onDoubleClick={activateMedia}
+      onDoubleClick={() => activateMedia()}
     >
       {markdown ? (
         <>
@@ -575,6 +580,7 @@ export function ProjectFileCard({
               preload="metadata"
               playsInline
               controls={interacting}
+              controlsList="nofullscreen"
               onLoadedMetadata={(e) => {
                 const { videoWidth, videoHeight } = e.currentTarget;
                 if (videoWidth > 0 && videoHeight > 0) {
@@ -628,29 +634,8 @@ export function ProjectFileCard({
         </div>
       ) : kind === "pdf" ? (
         <div className="project-file-card__pdf-wrap">
-          {!externalHud && (
-            <div className="project-file-card__pdf-bar">
-              <span className="project-file-card__media-badge">{badgeText}</span>
-              <strong title={name}>{name}</strong>
-              <button
-                type="button"
-                onClick={(e) => {
-                  e.stopPropagation();
-                  setInteracting((v) => !v);
-                }}
-              >
-                {interacting
-                  ? copy.htmlPresentation.stop
-                  : copy.htmlPresentation.run}
-              </button>
-            </div>
-          )}
-          {mediaUrl ? (
-            <iframe
-              title={name}
-              src={`${mediaUrl}#toolbar=0&view=FitH`}
-              className="project-file-card__pdf-frame"
-            />
+          {mediaUrl?.startsWith("data:image/") ? (
+            <img alt={name} draggable={false} src={mediaUrl} />
           ) : (
             <div className="project-file-card__media-loading">{name}</div>
           )}
@@ -742,7 +727,7 @@ export function ProjectFileCard({
               </small>
             )}
             {controls}
-            {asset && (
+            {asset && !sourceIdFromAsset(asset) && (
               <details className="image-inspector__disclosure file-inspector__path">
                 <summary>{copy.inspector.assetPath}</summary>
                 <code>{"assets/" + asset}</code>

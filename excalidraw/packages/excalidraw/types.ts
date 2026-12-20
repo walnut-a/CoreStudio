@@ -1228,6 +1228,8 @@ export type UIOptions = Partial<{
   helpDialogHeader: React.ReactNode;
   dockedSidebarBreakpoint: number;
   defaultSidebar: boolean;
+  /** Hide the default desktop drawing tools, main menu and footer for hosts providing their own. */
+  defaultToolbar: boolean;
   canvasActions: CanvasActions;
   tools: {
     image: boolean;

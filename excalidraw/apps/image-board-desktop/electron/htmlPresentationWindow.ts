@@ -37,20 +37,32 @@ function trackDockPointer(
   return () => clearInterval(timer);
 }
 
+// hiddenInset overlays the traffic lights on the project. Reserve their row
+// only while they are visible, including toggles during a running presentation.
+function trackTitlebar(window: BrowserWindow, owner: WebContents) {
+  if (process.platform !== "darwin") return;
+  const sync = () => {
+    if (!window.isDestroyed() && !owner.isDestroyed())
+      owner.send(IPC_CHANNELS.presentationTitlebar, !window.isFullScreen());
+  };
+  sync();
+  window.on("enter-full-screen", sync);
+  window.on("leave-full-screen", sync);
+  return () => {
+    window.off("enter-full-screen", sync);
+    window.off("leave-full-screen", sync);
+  };
+}
+
 const owners = new WeakMap<
   BrowserWindow,
-  {
-    id: number;
-    restore: boolean;
-    bounds: Electron.Rectangle;
-    stopPointer?: () => void;
-  }
+  { id: number; stopPointer?: () => void; stopTitlebar?: () => void }
 >();
 export const hasFullscreenPresentation = (window: BrowserWindow) =>
   owners.has(window);
 
-// The project is a WebContentsView inside the shell. The shell owns the native
-// window geometry, while the renderer promotes the existing card to its top layer.
+// Only the project view expands. Native fullscreen and window geometry belong
+// to the user, including changes made while a presentation is open.
 export function setPresentationFullscreen(
   window: BrowserWindow,
   sender: WebContents,
@@ -62,60 +74,27 @@ export function setPresentationFullscreen(
   if (enabled) {
     if (current?.id === sender.id) return;
     if (current) throw new Error("另一个项目正在全屏演示");
-    const restore =
-      !window.isFullScreen() &&
-      !(process.platform === "darwin" && window.isSimpleFullScreen());
     owners.set(window, {
       id: sender.id,
-      restore,
-      bounds: window.getBounds(),
+      stopTitlebar: trackTitlebar(window, sender),
       stopPointer: readCursor && trackDockPointer(window, sender, readCursor),
     });
-    if (!restore) return;
   } else {
     if (current?.id !== sender.id) return;
     current.stopPointer?.();
+    current.stopTitlebar?.();
     owners.delete(window);
-    if (!current.restore) return true;
   }
-  if (process.platform === "darwin") {
-    window.setSimpleFullScreen(enabled);
-    // Simple fullscreen can restore the initial requested window size even
-    // when macOS had already constrained it to a smaller display.
-    if (!enabled && current) window.setBounds(current.bounds);
-  } else window.setFullScreen(enabled);
   return true;
 }
-
-const focusRetries = new WeakMap<
-  BrowserWindow,
-  ReturnType<typeof setTimeout>
->();
 
 export function focusPresentationWindow(
   window: BrowserWindow,
   owner: WebContents,
   exitTo?: "popout",
 ) {
-  clearTimeout(focusRetries.get(window));
-  focusRetries.delete(window);
   if (exitTo === "popout" || window.isDestroyed() || owner.isDestroyed())
     return;
   window.focus();
   owner.focus();
-  // Simple fullscreen on macOS sometimes moves focus back to the shell.
-  focusRetries.set(
-    window,
-    setTimeout(() => {
-      focusRetries.delete(window);
-      if (window.isDestroyed() || owner.isDestroyed()) return;
-      if (
-        !owner.isFocused() &&
-        (!window.isFocused() || window.webContents.isFocused())
-      ) {
-        window.focus();
-        owner.focus();
-      }
-    }, 60),
-  );
 }

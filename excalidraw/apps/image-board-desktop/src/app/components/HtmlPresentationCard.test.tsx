@@ -16,7 +16,20 @@ import { PresentationDeck } from "./PresentationDeck";
 import { ProjectFileCard } from "./ProjectFileCard";
 import { CanvasFileHudOverlay } from "./CanvasFileHudOverlay";
 
-it("keeps canvas HTML cards static and routes double-click, HUD, and popout cleanly", async () => {
+it("tells viewers how to play HTML when the embedded Board has no desktop player", () => {
+  const view = render(
+    <HtmlPresentationCard
+      elementId="board-card"
+      name="Review.html"
+      asset="presentation-review.html"
+      projectPath="/temporary"
+    />,
+  );
+  expect(view.getByText("在 CoreStudio 桌面端打开演示")).toBeTruthy();
+  expect(view.queryByText("双击或按空格交互")).toBeNull();
+});
+
+it("keeps canvas HTML static, opens preview and reserves popout for fullscreen", async () => {
   const open = vi.fn(async ({ asset }: { asset: string }) => "ticket#" + asset);
   const surface = vi.fn(async () => undefined);
   const onOpenFullscreen = vi.fn();
@@ -65,25 +78,18 @@ it("keeps canvas HTML cards static and routes double-click, HUD, and popout clea
   expect(card.getAttribute("data-interacting")).toBe("false");
   expect(open).not.toHaveBeenCalled();
 
-  // Screen-space label & 2-action toolbar are rendered
+  // Screen-space label & preview toolbar are rendered
   expect(view.getByText("g-demo.html")).toBeTruthy();
   fireEvent.click(view.getByRole("button", { name: "预览与交互" }));
-  expect(onOpenFullscreen).toHaveBeenCalledWith("html-1");
+  expect(onOpenFullscreen).toHaveBeenCalledWith(["html-1"]);
 
   // Double-clicking the canvas card routes to the same unified fullscreen layer
   fireEvent(card, new Event("corestudio-file-activate"));
   expect(onOpenFullscreen).toHaveBeenCalledTimes(2);
 
-  // Clicking 浮窗 opens a standalone floating window directly without starting canvas playback
-  fireEvent.click(view.getByRole("button", { name: "浮窗" }));
-  await waitFor(() =>
-    expect(surface).toHaveBeenCalledWith("/board", "ticket#g-demo", {
-      type: "popout",
-      asset: "g-demo",
-      title: "g-demo.html",
-    }),
-  );
-  expect(card.querySelector("iframe")).toBeNull();
+  expect(view.queryByRole("button", { name: "浮窗" })).toBeNull();
+  expect(within(node).queryByRole("button", { name: "浮窗" })).toBeNull();
+  expect(surface).not.toHaveBeenCalled();
 
   // Inspector primary action also routes to the unified fullscreen layer
   fireEvent.click(within(node).getByRole("button", { name: "预览与交互" }));
@@ -203,7 +209,10 @@ it("exposes snapshot and popout in PresentationDeck dock for live HTML slides an
     ),
   );
   await waitFor(() =>
-    expect(view.getByRole("button", { name: "✓ 已定格" })).toBeTruthy(),
+    expect(view.getByRole("button", { name: "已定格" })).toHaveAttribute(
+      "data-snapshot-state",
+      "saved",
+    ),
   );
 
   const canvas = document.createElement("div");
@@ -245,18 +254,10 @@ it("plays an HTML slide when the deck mounts it under StrictMode", async () => {
   );
 });
 
-it("launches Quick Look on Space tap, respects Spacebar pan drag, and switches slides via keyboard or native navigate event", async () => {
-  let deliver: ((event: PresentationEvent) => void) | undefined;
-  const setPresentationFullscreen = vi.fn(async () => {});
+it("quick-looks one selected file without capturing panning or arrow keys", async () => {
   const bridge = {
     openHtmlPresentation: vi.fn(async () => "about:blank#html-slide"),
-    setPresentationFullscreen,
-    onHtmlPresentationEvent: (fn: (event: PresentationEvent) => void) => {
-      deliver = fn;
-      return () => {
-        deliver = undefined;
-      };
-    },
+    setPresentationFullscreen: vi.fn(async () => {}),
   } as unknown as import("../../shared/desktopBridgeTypes").DesktopBridgeApi;
   const slides = [
     {
@@ -294,6 +295,9 @@ it("launches Quick Look on Space tap, respects Spacebar pan drag, and switches s
     dialog.removeAttribute("open");
   });
 
+  expect(view.queryByRole("button", { name: "速览与演示" })).toBeNull();
+  expect(dialog).toBeEmptyDOMElement();
+
   // Holding Space + dragging canvas must NOT hijack Excalidraw Spacebar pan
   fireEvent.keyDown(window, { code: "Space" });
   fireEvent.pointerDown(window);
@@ -305,23 +309,14 @@ it("launches Quick Look on Space tap, respects Spacebar pan drag, and switches s
   fireEvent.keyUp(window, { code: "Space" });
   expect(dialog.showModal).toHaveBeenCalledTimes(1);
   expect(dialog.getAttribute("data-playing")).toBe("true");
-  expect(view.getByText("1 / 2")).toBeTruthy();
-
-  // ArrowRight switches to the live HTML slide
-  fireEvent.keyDown(dialog, { key: "ArrowRight" });
-  await waitFor(() => expect(view.getByText("2 / 2")).toBeTruthy());
-  await waitFor(() =>
-    expect(dialog.querySelector("iframe")).toHaveAttribute(
-      "src",
-      "about:blank#html-slide",
-    ),
-  );
-
-  // Native navigate event (Cmd/Ctrl+ArrowLeft inside WebContentsView) steps back
-  act(() => {
-    deliver?.({ type: "navigate", url: "about:blank#html-slide", delta: -1 });
-  });
-  await waitFor(() => expect(view.getByText("1 / 2")).toBeTruthy());
+  expect(view.queryByText("1 / 2")).toBeNull();
+  expect(within(dialog).queryByRole("button", { name: "编排顺序" })).toBeNull();
+  expect(fireEvent.keyDown(dialog, { key: "ArrowRight" })).toBe(true);
+  expect(await view.findByRole("heading", {name:"First Note"})).toBeTruthy();
+  expect(bridge.openHtmlPresentation).not.toHaveBeenCalled();
+  fireEvent.keyDown(dialog, { key: "Escape" });
+  expect(dialog).not.toHaveAttribute("open");
+  expect(dialog).toBeEmptyDOMElement();
 });
 
 it("keeps canvas selection and re-opens HTML Quick Look on Space after Esc exit", async () => {
@@ -439,7 +434,7 @@ it("updates viewport ratio from segmented control in inspector", () => {
   expect(onViewport).toHaveBeenCalledWith("desktop");
 });
 
-it("opens 2 selected images in side-by-side split compare and switches to curtain slider", async () => {
+it("quick-looks the first selected image without creating a sequence", async () => {
   const bridge = {
     setPresentationFullscreen: vi.fn(async () => {}),
   } as unknown as import("../../shared/desktopBridgeTypes").DesktopBridgeApi;
@@ -469,21 +464,25 @@ it("opens 2 selected images in side-by-side split compare and switches to curtai
 
   fireEvent.keyDown(window, { code: "Space" });
   fireEvent.keyUp(window, { code: "Space" });
-  expect(dialog.querySelector(".presentation-deck__split")).toBeTruthy();
-  expect(view.getByRole("button", { name: "拉帘对比" })).toBeTruthy();
-
-  fireEvent.click(view.getByRole("button", { name: "拉帘对比" }));
-  await waitFor(() =>
-    expect(dialog.querySelector(".presentation-deck__curtain")).toBeTruthy(),
-  );
-  const slider = view.getByRole("slider", { name: "拖动对比滑块" });
-  fireEvent.change(slider, { target: { value: "72" } });
-  expect((slider as HTMLInputElement).value).toBe("72");
+  expect(await view.findByAltText("Concept A.png")).toBeTruthy();
+  expect(view.queryByAltText("Concept B.png")).toBeNull();
+  expect(view.queryByRole("button", { name: "拉帘对比" })).toBeNull();
+  for (const key of ["1", "2", "3"]) {
+    expect(fireEvent.keyDown(dialog, { key })).toBe(true);
+  }
+  fireEvent.keyDown(dialog, { key: "ArrowRight" });
+  expect(view.queryByAltText("Concept B.png")).toBeNull();
+  expect(view.getByAltText("Concept A.png")).toBeTruthy();
 });
 
 it("renders native video, audio, pdf, and text previews in ProjectFileCard", async () => {
-  const accessDocument = vi.fn(async (_p: string, asset: string, action: string) =>
-    action === "url" ? `corestudio-file://media/tok/${asset}` : '{"hello":1}',
+  const accessDocument = vi.fn(
+    async (_p: string, asset: string, action: string) =>
+      action === "thumbnail"
+        ? "data:image/png;base64,AA=="
+        : action === "url"
+        ? `corestudio-file://media/tok/${asset}`
+        : '{"hello":1}',
   );
   const bridge = {
     accessDocument,
@@ -507,6 +506,11 @@ it("renders native video, audio, pdf, and text previews in ProjectFileCard", asy
     ),
   );
 
+  expect(videoView.container.querySelector("video")).toHaveAttribute(
+    "controlslist",
+    "nofullscreen",
+  );
+
   const pdfView = render(
     <ProjectFileCard
       id="p1"
@@ -519,10 +523,15 @@ it("renders native video, audio, pdf, and text previews in ProjectFileCard", asy
       onSave={() => {}}
     />,
   );
-  await waitFor(() =>
-    expect(pdfView.container.querySelector("iframe")?.getAttribute("src")).toContain(
-      "spec.pdf#toolbar=0&view=FitH",
-    ),
+  expect(await pdfView.findByAltText("spec.pdf")).toHaveAttribute(
+    "src",
+    "data:image/png;base64,AA==",
+  );
+  expect(pdfView.container.querySelector("iframe")).toBeNull();
+  expect(accessDocument).not.toHaveBeenCalledWith(
+    "/board",
+    expect.stringContaining("spec.pdf"),
+    "url",
   );
 
   const textView = render(
@@ -661,7 +670,7 @@ it("grants a missing project image from the fullscreen deck", async () => {
   });
 });
 
-it("highlights enabled dock buttons without DOM mouse events and clears on leave or exit", async () => {
+it("reveals the HTML dock at bottom center, tracks native hover and hides on leave", async () => {
   let move!: (point: { x: number; y: number } | null) => void;
   const off = vi.fn();
   const bridge = {
@@ -680,33 +689,107 @@ it("highlights enabled dock buttons without DOM mouse events and clears on leave
       original={async () => undefined}
     />,
   );
+  view.container.classList.add("excalidraw-container");
+  view.container.tabIndex = -1;
   const dialog = view.container.querySelector("dialog")!;
   dialog.showModal = () => dialog.setAttribute("open", "");
   dialog.close = () => dialog.removeAttribute("open");
   fireEvent.keyDown(window, { code: "Space" });
   fireEvent.keyUp(window, { code: "Space" });
   await view.findByRole("button", { name: "浮窗" });
-  const buttons = Array.from(dialog.querySelectorAll<HTMLButtonElement>(".presentation-deck__dock button"));
-  expect(buttons).toHaveLength(6);
+  const buttons = Array.from(
+    dialog.querySelectorAll<HTMLButtonElement>(
+      ".presentation-deck__dock button",
+    ),
+  );
+  expect(buttons.map((button) => button.getAttribute("aria-label"))).toEqual([
+    "定格到画布",
+    "浮窗",
+    "退出",
+  ]);
+  expect(dialog.querySelector(".presentation-deck__dock-counter")).toBeNull();
   const hit = vi.fn();
   const original = document.elementFromPoint;
   document.elementFromPoint = hit;
   try {
+    const footer = dialog.querySelector(".presentation-deck__stage-footer")!;
+    const edge = { x: window.innerWidth / 2, y: window.innerHeight - 2 };
+    expect(footer.getAttribute("data-collapsed")).toBe("true");
+    act(() => move({ ...edge, x: window.innerWidth - 20 }));
+    expect(footer.getAttribute("data-collapsed")).toBe("true");
+    act(() => move(edge));
+    expect(footer.getAttribute("data-collapsed")).toBe("false");
+    const inside = { ...edge, y: edge.y - 45 };
+    act(() => move(inside));
+    expect(footer.getAttribute("data-collapsed")).toBe("false");
     for (const button of buttons) {
       hit.mockReturnValue(button);
-      move({ x: 800, y: 922 });
-      expect(hit).toHaveBeenCalledWith(800, 922);
+      move(inside);
+      expect(hit).toHaveBeenCalledWith(inside.x, inside.y);
       expect(Array.from(dialog.querySelectorAll("[data-pointer-hover]"))).toEqual(
         button.disabled ? [] : [button],
       );
     }
-    move(null);
+    act(() => move(null));
+    expect(footer.getAttribute("data-collapsed")).toBe("true");
     expect(dialog.querySelector("[data-pointer-hover]")).toBeNull();
-    move({ x: 800, y: 922 });
+    act(() => move(edge));
     fireEvent.keyDown(window, { key: "Escape" });
+    expect(view.container).toHaveFocus();
     expect(off).toHaveBeenCalledOnce();
     expect(buttons.some(b => b.hasAttribute("data-pointer-hover"))).toBe(false);
   } finally {
     document.elementFromPoint = original;
   }
+});
+
+it("offers the collected bundle in fullscreen without choosing the original folder or silently granting access", async () => {
+  let deliver!: (event: PresentationEvent) => void;
+  const access = vi.fn(async () => ({
+    bundled: true,
+    local: false,
+    network: false,
+    wasm: false,
+    imageIds: [],
+  }));
+  const permissions = {
+    onHtmlPresentationEvent: (fn: typeof deliver) => {
+      deliver = fn;
+      return () => {};
+    },
+    htmlPresentationAccess: access,
+  };
+  const view = render(
+    <HtmlPresentationCard
+      autoRun
+      hideChrome
+      permissions={permissions}
+      asset="archived.html"
+      projectPath="/project"
+      name="archive"
+      open={async () => "about:blank#archive"}
+    />,
+  );
+  await waitFor(() =>
+    expect(view.container.querySelector("iframe")?.src).toContain("#archive"),
+  );
+  act(() =>
+    deliver({
+      type: "resource",
+      url: "about:blank#archive",
+      reason: "local",
+      resource: "/slides.css",
+    }),
+  );
+  const button = await view.findByRole("button", {
+    name: "允许加载项目内配套文件",
+  });
+  expect(access.mock.calls).toEqual([["/project", "archived.html"]]);
+  fireEvent.click(button);
+  expect(access).toHaveBeenLastCalledWith(
+    "/project",
+    "archived.html",
+    { permission: "local", enabled: true },
+    undefined,
+  );
 });

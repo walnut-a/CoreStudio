@@ -74,6 +74,8 @@ interface ToolMenuItem {
 }
 
 export interface DesktopCanvasToolbarProps {
+  leadingTools?: ReactNode;
+  moreTools?: (close: () => void) => ReactNode;
   activeToolType: string;
   toolLocked: boolean;
   onSelectTool: (type: DesktopCanvasToolType) => void;
@@ -111,6 +113,8 @@ const formatTitle = (label: string, shortcut?: string) =>
   shortcut ? `${label} (${shortcut})` : label;
 
 export const DesktopCanvasToolbar = ({
+  leadingTools,
+  moreTools,
   activeToolType,
   toolLocked,
   onSelectTool,
@@ -261,6 +265,7 @@ export const DesktopCanvasToolbar = ({
       aria-label={t.label}
       data-prevent-outside-click="true"
     >
+      {leadingTools}
       <button
         type="button"
         className="desktop-canvas-toolbar__btn"
@@ -446,6 +451,7 @@ export const DesktopCanvasToolbar = ({
             role="menu"
             aria-label={t.moreTools}
           >
+            {moreTools?.(() => setOpenMenu(null))}
             {extraItems.map((item) => {
               const selected = activeToolType === item.type;
               return (
@@ -485,7 +491,10 @@ export const DesktopCanvasToolbar = ({
               );
             })}
 
-            <div className="desktop-canvas-toolbar__menu-sep" role="separator" />
+            <div
+              className="desktop-canvas-toolbar__menu-sep"
+              role="separator"
+            />
 
             <button
               type="button"
@@ -505,7 +514,10 @@ export const DesktopCanvasToolbar = ({
               </span>
             </button>
 
-            <div className="desktop-canvas-toolbar__menu-sep" role="separator" />
+            <div
+              className="desktop-canvas-toolbar__menu-sep"
+              role="separator"
+            />
 
             <button
               type="button"
@@ -513,9 +525,7 @@ export const DesktopCanvasToolbar = ({
               aria-checked={toolLocked}
               className={[
                 "desktop-canvas-toolbar__menu-item",
-                toolLocked
-                  ? "desktop-canvas-toolbar__menu-item--selected"
-                  : "",
+                toolLocked ? "desktop-canvas-toolbar__menu-item--selected" : "",
               ]
                 .filter(Boolean)
                 .join(" ")}

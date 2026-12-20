@@ -1,3 +1,4 @@
+import { CanvasGenerationPanel } from "./CanvasGenerationPanel";
 import {
   act,
   cleanup,
@@ -289,4 +290,36 @@ describe("GenerateImageDialog user flow", () => {
       false,
     );
   });
+});
+
+it("embeds the real editor in the canvas and keeps Escape and typing out of the board", async () => {
+  const onClose = vi.fn(),
+    boardKey = vi.fn();
+  await act(async () => {
+    render(
+      <div onKeyDown={boardKey}>
+        <CanvasGenerationPanel
+          open
+          focusToken={1}
+          initialRequest={initialRequest}
+          providerSettings={providerSettings}
+          loading={false}
+          error={null}
+          onClose={onClose}
+          onSubmit={vi.fn()}
+        />
+      </div>,
+    );
+  });
+  const editor = screen.getByLabelText(copy.generateDialog.prompt);
+  await waitFor(() => expect(editor).toHaveFocus());
+  expect(editor.textContent).toContain(initialRequest.prompt);
+  fireEvent.keyDown(editor, { key: "r" });
+  fireEvent.keyDown(editor, { key: "Escape", isComposing: true });
+  expect(onClose).not.toHaveBeenCalled();
+  fireEvent.keyDown(editor, { key: "Escape" });
+  expect(onClose).toHaveBeenCalledOnce();
+  expect(boardKey).not.toHaveBeenCalled();
+  fireEvent.click(screen.getByRole("button", { name: "关闭生成图片" }));
+  expect(onClose).toHaveBeenCalledTimes(2);
 });

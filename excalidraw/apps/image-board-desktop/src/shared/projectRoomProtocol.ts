@@ -144,6 +144,8 @@ export interface ProjectRoomOperationResult {
 
 export interface ProjectRoomSceneUpdate {
   diagramReplacement?: true;
+  /** Transient navigation hint for the delivering conversation only. */
+  deliveredElementId?: string;
   type: "scene.update";
   identity: ProjectRoomIdentity;
   sequence: number;

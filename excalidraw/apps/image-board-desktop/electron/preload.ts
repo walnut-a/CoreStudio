@@ -95,6 +95,11 @@ const desktopBridge: DesktopBridgeApi = {
     ipcRenderer.on(IPC_CHANNELS.presentationPointer, handler);
     return () => ipcRenderer.off(IPC_CHANNELS.presentationPointer, handler);
   },
+  onPresentationTitlebar: (listener) => {
+    const handler = (_event: unknown, visible: boolean) => listener(visible);
+    ipcRenderer.on(IPC_CHANNELS.presentationTitlebar, handler);
+    return () => ipcRenderer.off(IPC_CHANNELS.presentationTitlebar, handler);
+  },
   setPresentationFullscreen: (enabled, exitTo) =>
     ipcRenderer.invoke(IPC_CHANNELS.setPresentationFullscreen, enabled, exitTo),
   copyDroppedImage: async (projectPath, file) => {
@@ -106,6 +111,36 @@ const desktopBridge: DesktopBridgeApi = {
         })
       : null;
   },
+  linkedDirectories: (project, action, folder) => {
+    let selected = folder ? webUtils.getPathForFile(folder) : undefined;
+    if (folder?.webkitRelativePath && selected) {
+      const relative = folder.webkitRelativePath.split("/").slice(1).join("/");
+      const absolute = selected.replace(/\\/g, "/");
+      if (!relative || !absolute.endsWith("/" + relative))
+        throw new Error("请选择文件夹");
+      selected = absolute.slice(0, -(relative.length + 1));
+    }
+    return ipcRenderer.invoke(
+      IPC_CHANNELS.linkedDirectories,
+      project,
+      action,
+      selected,
+    );
+  },
+  onLinkedChanges: (listener) => {
+    const handle = (
+      _event: Electron.IpcRendererEvent,
+      ...args: Parameters<typeof listener>
+    ) => listener(...args);
+    ipcRenderer.on(IPC_CHANNELS.linkedChanges, handle);
+    return () => {
+      ipcRenderer.removeListener(IPC_CHANNELS.linkedChanges, handle);
+    };
+  },
+  linkedPreview: (project, id, original) =>
+    ipcRenderer.invoke(IPC_CHANNELS.linkedPreview, project, id, original),
+  collectLinkedFile: (project, id) =>
+    ipcRenderer.invoke(IPC_CHANNELS.collectLinkedFile, project, id),
   importDocument: (projectPath, file) =>
     ipcRenderer.invoke(
       IPC_CHANNELS.importDocument,
@@ -128,8 +163,6 @@ const desktopBridge: DesktopBridgeApi = {
     ipcRenderer.invoke(IPC_CHANNELS.presentationCover, project, asset, discard),
   presentationSurface: (project, url, action) =>
     ipcRenderer.invoke(IPC_CHANNELS.presentationSurface, project, url, action),
-  presentationDeck: (project, order) =>
-    ipcRenderer.invoke(IPC_CHANNELS.presentationDeck, project, order),
   presentationSource: (project, asset, action) =>
     ipcRenderer.invoke(IPC_CHANNELS.presentationSource, project, asset, action),
   importPresentationDirectory: (projectPath, folder) =>
@@ -244,6 +277,8 @@ const desktopBridge: DesktopBridgeApi = {
   saveNavigationCollapsed: (collapsed) =>
     ipcRenderer.invoke(IPC_CHANNELS.saveNavigationCollapsed, collapsed),
   openAppSettings: () => ipcRenderer.invoke(IPC_CHANNELS.openAppSettings),
+  setProjectSettingsVisible: (open) =>
+    ipcRenderer.send(IPC_CHANNELS.projectSettingsVisibility, open),
   saveTrackpadZoomSpeed: (speed) =>
     ipcRenderer.invoke(IPC_CHANNELS.saveTrackpadZoomSpeed, speed),
   saveCanvasPreferences: (preferences) =>

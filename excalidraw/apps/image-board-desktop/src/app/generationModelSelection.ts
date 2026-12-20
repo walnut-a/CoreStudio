@@ -23,7 +23,7 @@ const getDefaultModelForProvider = (
   providerSettings: PublicProviderSettings | null,
 ) => providerSettings?.[provider]?.defaultModel || getDefaultModel(provider);
 
-const getKnownModelForProvider = (
+export const getKnownModelForProvider = (
   provider: ProviderId,
   model: string | undefined,
   providerSettings: PublicProviderSettings | null,

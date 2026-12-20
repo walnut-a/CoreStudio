@@ -6,10 +6,15 @@ import {
   resolveDocument,
   saveMarkdown,
 } from "./project/documentAssets";
+import { mediaCover, registerLinkedDirectoryIpc } from "./linkedDirectoryIpc";
+import { readLinkedText } from "./project/linkedAccess";
+import { getLinkedStore } from "./project/linkedDirectories";
+import { sourceIdFromAsset } from "../src/shared/linkedDirectories";
 import { openProjectMediaUrl } from "./projectMediaProtocol";
 import {
-  PROJECT_NAVIGATION_WIDTH,
+  navigationWidth,
   projectNavigationBounds,
+  projectLayerBounds,
 } from "../src/shared/projectNavigationLayout";
 import {
   focusPresentationWindow,
@@ -21,7 +26,7 @@ import { bindPresentationDiagnostics, bindPresentationKeyboard, openHtmlPresenta
 import { copyDroppedImage } from "./project/projectImageWriteback";
 import {
   importHtmlPresentation,
-  resolvePresentationAsset,
+  resolvePlaybackEntry,
   listHtmlPresentations,
 } from "./project/htmlPresentations";
 import { execFile } from "node:child_process";
@@ -57,10 +62,7 @@ import { createExternalImageDecoder } from "./project/externalImageDecoder";
 import { createExternalImageIntakeRuntime } from "./project/externalImageIntakeRuntime";
 import { readRegisteredProjectAsset } from "./project/projectAssetAccess";
 import { createCachedRenditionPayload } from "./projectFs";
-import {
-  writeBufferAtomic,
-  writeJsonAtomic,
-} from "./project/atomicProjectFile";
+import { writeBufferAtomic } from "./project/atomicProjectFile";
 import fs from "fs/promises";
 import { randomUUID } from "node:crypto";
 import path from "path";
@@ -1029,10 +1031,11 @@ const animateProjectViewNavigationBounds = (
     projectViewRegistry?.setBounds(getProjectViewBounds(targetWindow));
     return;
   }
+  const expandedWidth = navigationWidth(targetWindow.getContentBounds().width);
   const fromWidth =
     currentAnimatedNavigationWidth ??
-    (lastNavigationCollapsed ? 0 : PROJECT_NAVIGATION_WIDTH);
-  const toWidth = collapsed ? 0 : PROJECT_NAVIGATION_WIDTH;
+    (lastNavigationCollapsed ? 0 : expandedWidth);
+  const toWidth = collapsed ? 0 : expandedWidth;
   if (fromWidth === toWidth) {
     cancelNavigationBoundsAnimation();
     projectViewRegistry?.setBounds(getProjectViewBounds(targetWindow));
@@ -1573,6 +1576,7 @@ const startLocalBridge = async () => {
       issueAgentSession: (input) => localAgentSessionStore.issue(input),
       resolveAgentSession: (sessionRef) =>
         localAgentSessionStore.resolve(sessionRef),
+      isAgentBoardLive: agentProjectLifecycle.isBoardLive,
       resolveAgentProject: async (identity) => {
         return agentProjectLifecycle.resolveTarget(
           resolveAgentActorId({
@@ -2794,33 +2798,28 @@ const registerIpcHandlers = () => {
     async (event, input: DesktopProjectRoomJoinInput) => {
       const sender = event.sender;
       const senderBindings = getProjectRoomSenderBindings();
-      senderBindings.bind({
+      const isCurrent = senderBindings.bind({
         sessionId: input.sessionId,
         senderId: sender.id,
         projectPath: input.projectPath,
       });
-      let snapshot;
       try {
-        snapshot = projectRoomIpcController.join(input, (roomEvent) => {
-          if (sender.isDestroyed()) {
-            projectRoomIpcController.leave(input.sessionId);
-            return;
-          }
-          const envelope: DesktopProjectRoomEventEnvelope = {
-            sessionId: input.sessionId,
-            event: roomEvent,
-          };
-          sender.send(IPC_CHANNELS.projectRoomEvent, envelope);
-        });
+        return await projectRoomIpcController.join(
+          input,
+          (roomEvent) => {
+            if (sender.isDestroyed() || !isCurrent()) return;
+            const envelope: DesktopProjectRoomEventEnvelope = {
+              sessionId: input.sessionId,
+              event: roomEvent,
+            };
+            sender.send(IPC_CHANNELS.projectRoomEvent, envelope);
+          },
+          isCurrent,
+        );
       } catch (error) {
-        senderBindings.removeSession(sender.id, input.sessionId);
+        if (isCurrent()) senderBindings.removeSession(sender.id, input.sessionId);
         throw error;
       }
-      sender.once("destroyed", () => {
-        projectRoomSenderBindings?.removeSender(sender.id);
-        projectRoomIpcController.leave(input.sessionId);
-      });
-      return snapshot;
     },
   );
   ipcMain.handle(
@@ -3225,35 +3224,61 @@ const registerIpcHandlers = () => {
       throw new Error("仅项目窗口可访问文件");
     return requireProjectRendererSender(event.sender, projectPath).projectPath;
   };
+  const confirmLarge = async (name: string, size: number) => {
+    const options: Electron.MessageBoxOptions = {
+      type: "question",
+      message: "将大附件复制到项目？",
+      detail: name + " · " + Math.ceil(size / 1024 / 1024) + " MB",
+      buttons: ["取消", "复制到项目"],
+      defaultId: 0,
+      cancelId: 0,
+    };
+    const result = mainWindow
+      ? await dialog.showMessageBox(mainWindow, options)
+      : await dialog.showMessageBox(options);
+    return result.response === 1;
+  };
+  registerLinkedDirectoryIpc({
+    profile: desktopRuntime.settingsDirectory,
+    openRoom: (project) => projectRoomService.openProject(project),
+    projectForDocument,
+    confirmLarge,
+    decode: intakeDecoder.decode,
+    copyImage: async (project, target) => {
+      const ext = path.extname(target).slice(1).toLowerCase();
+      const mime =
+        IMAGE_MIME_TYPE_BY_EXTENSION[
+          ext as keyof typeof IMAGE_MIME_TYPE_BY_EXTENSION
+        ];
+      if (!mime) throw new Error("不支持此图片格式");
+      const { record, imageRecords } = await copyDroppedImage(
+        project,
+        target,
+        mime,
+        intakeDecoder.decode,
+      );
+      await publishProjectImageRecords(project, imageRecords);
+      return record.fileId;
+    },
+  });
   ipcMain.handle(IPC_CHANNELS.importDocument, async (event, project, source) =>
-    importDocument(
-      projectForDocument(event, project),
-      source,
-      async (name, size) => {
-        const options: Electron.MessageBoxOptions = {
-          type: "question",
-          message: "将大附件复制到项目？",
-          detail: name + " · " + Math.ceil(size / 1024 / 1024) + " MB",
-          buttons: ["取消", "复制到项目"],
-          defaultId: 0,
-          cancelId: 0,
-        };
-        const result = mainWindow
-          ? await dialog.showMessageBox(mainWindow, options)
-          : await dialog.showMessageBox(options);
-        return result.response === 1;
-      },
-    ),
+    importDocument(projectForDocument(event, project), source, confirmLarge),
   );
   ipcMain.handle(
     IPC_CHANNELS.accessDocument,
     async (event, project, asset, action) => {
       const root = projectForDocument(event, project);
+      const sourceId = sourceIdFromAsset(asset);
+      if (sourceId && (action === "read" || action === "read-text"))
+        return readLinkedText(getLinkedStore(root), sourceId);
       if (action === "read") return readMarkdown(root, asset);
       if (action === "read-text") return readTextPreview(root, asset);
       if (action === "url")
         return openProjectMediaUrl(event.sender, root, asset);
-      const target = await resolveDocument(root, asset);
+      const target = sourceId
+        ? await getLinkedStore(root).resolve(sourceId)
+        : await resolveDocument(root, asset);
+      if (action === "thumbnail") return mediaCover(target);
       if (action === "reveal") shell.showItemInFolder(target);
       else if (action === "open") {
         const error = await shell.openPath(target);
@@ -3306,35 +3331,11 @@ const registerIpcHandlers = () => {
       ),
   );
   ipcMain.handle(
-    IPC_CHANNELS.presentationDeck,
-    async (event, project, order) => {
-      const root = projectForDocument(event, project);
-      const file = path.join(root, "presentation-deck.json");
-      const validate = (ids: unknown): ids is string[] =>
-        Array.isArray(ids) &&
-        ids.length <= 10000 &&
-        ids.every((id) => typeof id === "string" && id.length <= 256) &&
-        new Set(ids).size === ids.length;
-      if (order !== undefined) {
-        if (!validate(order)) throw new Error("演示顺序无效");
-        await writeJsonAtomic(file, order);
-        return order;
-      }
-      try {
-        if (!(await fs.lstat(file)).isFile()) throw new Error("演示清单无效");
-        const ids = JSON.parse(await fs.readFile(file, "utf8"));
-        if (!validate(ids)) throw new Error("演示清单已损坏");
-        return ids;
-      } catch (e) {
-        if ((e as NodeJS.ErrnoException).code === "ENOENT") return null;
-        throw e;
-      }
-    },
-  );
-  ipcMain.handle(
     IPC_CHANNELS.presentationSource,
     async (event, project, asset, action) => {
-      const file = await resolvePresentationAsset(
+      if (sourceIdFromAsset(asset) && action !== "read")
+        throw new Error("外部演示只读");
+      const file = await resolvePlaybackEntry(
         projectForDocument(event, project),
         asset,
       );
@@ -3760,19 +3761,45 @@ const createProjectViewRegistryForWindow = (targetWindow: BrowserWindow) =>
       // children. Keep the project and interactive pages as sibling views.
       const projectLayer = new View();
       projectLayer.addChildView(view);
+      let settingsOpen = false;
       const setProjectBounds = (bounds: Electron.Rectangle) => {
-        projectLayer.setBounds(bounds);
-        view.setBounds({ ...bounds, x: 0, y: 0 });
+        const layer = projectLayerBounds(bounds, settingsOpen);
+        projectLayer.setBounds(layer);
+        view.setBounds({ ...layer, x: 0, y: 0 });
       };
       registerPresentationParent(view.webContents, projectLayer);
       const projectWebContents = view.webContents;
       const projectWebContentsId = projectWebContents.id;
+      // Only this project's main frame may expand its layer. A reload also
+      // discards the React modal, even if its cleanup never ran.
+      const showSettings = (open: boolean) => {
+        if (settingsOpen === open || targetWindow.isDestroyed()) return;
+        settingsOpen = open;
+        setProjectBounds(getProjectViewBounds(targetWindow));
+      };
+      projectWebContents.ipc.on(
+        IPC_CHANNELS.projectSettingsVisibility,
+        (event, open: unknown) => {
+          if (
+            event.senderFrame === projectWebContents.mainFrame &&
+            typeof open === "boolean"
+          ) {
+            showSettings(open);
+          }
+        },
+      );
       const projectRendererLifecycle = createProjectRendererLifecycle({
         webContentsId: projectWebContentsId,
         releaseSessions: releaseProjectRendererRoomSessions,
         markCrashed: (webContentsId) => {
           projectViewRegistry?.markCrashed(webContentsId);
         },
+      });
+      // A full document navigation replaces the renderer without destroying
+      // its WebContents. Release the old document's sessions once per view.
+      projectWebContents.on("did-navigate", () => {
+        projectRendererLifecycle.release();
+        showSettings(false);
       });
       guardDesktopNavigation(projectWebContents);
       configureProjectRendererPermissions(projectWebContents);
@@ -3952,6 +3979,7 @@ const createProjectViewRegistryForWindow = (targetWindow: BrowserWindow) =>
           setProjectBounds(bounds);
         },
         closeContents: () => {
+          projectRendererLifecycle.release();
           projectWebContents.close({ waitForBeforeUnload: false });
         },
       });

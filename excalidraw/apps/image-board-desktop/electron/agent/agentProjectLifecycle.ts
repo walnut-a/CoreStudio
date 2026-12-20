@@ -98,6 +98,18 @@ export const createAgentProjectLifecycle = (input: {
     },
     observeRoom,
     listBindings: () => bindings.list(),
+    isBoardLive(actorId: string, roomId: string) {
+      const binding = bindings.resolveByActorId(actorId);
+      if (!active || binding?.roomId !== roomId) return false;
+      const room = input.getRoom(binding.project.projectId);
+      return (
+        room?.identity.roomId === roomId &&
+        room.identity.sessionEpoch === binding.sessionEpoch &&
+        room.lifecycle !== "closed" &&
+        room.lifecycle !== "closing" &&
+        room.hasLiveBoard(actorId)
+      );
+    },
     async resolveTarget(actorId: string) {
       assertActorActive(actorId);
       if (!active) return null;

@@ -42,8 +42,8 @@ export type PresentationChange =
   | { permission: PresentationPermission; enabled: boolean }
   | { permission: "images"; imageIds: string[] };
 export type PresentationEvent =
+  | { type: "ready"; url: string }
   | { type: "escape"; url: string }
-  | { type: "navigate"; url: string; delta: -1 | 1 }
   | { type: "viewport"; url: string; mode: "desktop" | "slides" | "phone" }
   | { type: "cover"; asset: string }
   | { type: "changed"; asset: string }
@@ -73,6 +73,8 @@ export type PresentationSurfaceAction =
       zoom: number;
       interactive: boolean;
       clip?: { x: number; y: number; width: number; height: number };
+      dock?: { x: number; y: number; width: number; height: number };
+      dockHint?: { x: number; y: number; width: number; height: number };
     }
   | { type: "preview" | "cover" | "capture" | "stop" };
 export interface PresentationBitmap {

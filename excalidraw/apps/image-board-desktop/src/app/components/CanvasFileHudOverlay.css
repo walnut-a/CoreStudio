@@ -2,6 +2,7 @@
 .excalidraw-hyperlinkContainer:has(
     a[href^="https://html.corestudio.invalid/"],
     a[href^="https://file.corestudio.invalid/"],
+    a[href^="https://source.corestudio.invalid/"],
     a[href^="https://note.corestudio.invalid/"]
   ) {
   display: none !important;
@@ -11,6 +12,9 @@
   position: fixed;
   inset: 0;
   z-index: 12;
+  clip-path: inset(
+    0 var(--workbench-right-inset, 0px) 0 var(--workbench-left-inset, 0px)
+  );
   pointer-events: none;
   overflow: hidden;
   font-family: var(--ui-font);
@@ -132,107 +136,113 @@
   will-change: transform;
 }
 
-/* Screen-space contextual floating toolbar above selected / interacting card */
-.canvas-file-hud__bar {
+/* Only the portion of the selection visible between the docks and pane edges
+   anchors the toolbar. No layout reads are needed while dragging or zooming. */
+.canvas-file-hud__anchor {
+  --start: max(var(--hud-left), var(--selection-left));
+  --end: min(100vw - var(--hud-right), var(--selection-right));
+  --hud-center: calc((var(--start) + var(--end)) / 2);
   position: fixed;
-  top: 0;
-  left: 0;
+  left: var(--start);
+  width: max(0px, var(--end) - var(--start));
+  container: selection-anchor / inline-size;
   z-index: 15;
+}
+
+.canvas-file-hud__bar {
+  position: absolute;
+  top: 0;
+  left: 50%;
+  /* Keep the entire group in view as the number of actions changes. */
+  width: max-content;
+  max-width: calc(100vw - var(--hud-left) - var(--hud-right) - 16px);
+  transform: translateX(clamp(
+    calc(var(--hud-left) + 8px - var(--hud-center)),
+    -50%,
+    calc(100vw - var(--hud-right) - 8px - var(--hud-center) - 100%)
+  ));
+  overflow-x: auto;
+  scrollbar-width: none;
   display: inline-flex;
   align-items: center;
+  box-sizing: border-box;
   gap: 4px;
-  height: 36px;
-  padding: 0 5px;
-  border-radius: var(--ui-radius-pill, 999px);
-  border: 1px solid
-    color-mix(in srgb, var(--text-primary-color) 12%, transparent);
-  background: color-mix(in srgb, var(--island-bg-color, white) 92%, transparent);
-  backdrop-filter: blur(16px);
-  -webkit-backdrop-filter: blur(16px);
-  box-shadow: 0 6px 22px color-mix(in srgb, #000 13%, transparent);
+  height: 40px;
+  padding: 4px;
+  border-radius: 9px;
+  background: var(--island-bg-color, white);
+  box-shadow:
+    0 0 0 1px var(--toolbar-line, var(--corestudio-chrome-border)),
+    0 6px 20px color-mix(in srgb, #000 10%, transparent);
+  user-select: none;
   pointer-events: auto;
-  white-space: nowrap;
   will-change: transform;
 }
 
-.canvas-file-hud__bar[data-interacting="true"] {
-  border-color: color-mix(in srgb, var(--color-primary) 32%, transparent);
-  box-shadow:
-    0 0 0 1px color-mix(in srgb, var(--color-primary) 16%, transparent),
-    0 8px 26px color-mix(in srgb, #000 15%, transparent);
+.canvas-file-hud__bar:empty {
+  display: none;
 }
 
-.canvas-file-hud__bar-status {
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
-  padding: 0 8px 0 6px;
-  font-size: 11.5px;
-  font-weight: 600;
+@container selection-anchor (width = 0px) {
+  .canvas-file-hud__bar {
+    display: none;
+  }
+}
+
+.canvas-file-hud__bar button {
+  display: grid;
+  place-items: center;
+  flex: none;
+  width: var(--toolbar-control, 32px);
+  height: var(--toolbar-control, 32px);
+  padding: 0;
+  border: 0;
+  border-radius: var(--toolbar-button-radius, 7px);
+  color: var(--corestudio-secondary-text-color, var(--text-primary-color));
+  background: transparent;
+  cursor: pointer;
+}
+
+.canvas-file-hud__bar button svg {
+  width: var(--toolbar-icon, 18px);
+  height: var(--toolbar-icon, 18px);
+  pointer-events: none;
+}
+
+.canvas-file-hud__bar button:hover:not(:disabled) {
+  background: var(--toolbar-hover);
+  color: var(--text-primary-color);
+}
+
+.canvas-file-hud__bar button:focus-visible {
+  outline: 2px solid var(--color-primary);
+  outline-offset: -2px;
+}
+
+.canvas-file-hud__bar button[data-active="true"] {
+  background: var(--toolbar-selection);
   color: var(--color-primary);
 }
 
-.canvas-file-hud__sep {
-  width: 1px;
-  height: 16px;
-  margin: 0 2px;
-  background: color-mix(in srgb, var(--text-primary-color) 12%, transparent);
-}
-
-.canvas-file-hud__btn {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  gap: 4px;
-  height: 26px;
-  padding: 0 10px;
-  border: 1px solid transparent;
-  border-radius: var(--ui-radius-pill, 999px);
-  background: transparent;
-  color: var(--text-primary-color);
-  font: 500 12px / 1 var(--ui-font);
-  cursor: pointer;
-  transition: background-color 0.14s ease, color 0.14s ease,
-    border-color 0.14s ease, transform 0.1s ease;
-}
-
-.canvas-file-hud__btn:hover:not(:disabled) {
-  background: color-mix(in srgb, var(--text-primary-color) 7%, transparent);
-}
-
-.canvas-file-hud__btn:active:not(:disabled) {
-  transform: scale(0.97);
-}
-
-.canvas-file-hud__btn:disabled {
-  opacity: 0.6;
-  cursor: not-allowed;
-}
-
-.canvas-file-hud__btn--primary {
-  background: var(--color-primary);
-  color: var(--color-icon-white, white);
-  font-weight: 600;
-}
-
-.canvas-file-hud__btn--primary:hover:not(:disabled) {
-  background: var(--color-primary-hover, var(--color-primary));
-  color: var(--color-icon-white, white);
-}
-
-.canvas-file-hud__btn--exit {
-  background: color-mix(in srgb, var(--text-primary-color) 7%, transparent);
-  color: var(--text-primary-color);
-  font-weight: 500;
-}
-
-.canvas-file-hud__btn--exit:hover:not(:disabled) {
-  background: color-mix(in srgb, var(--text-primary-color) 13%, transparent);
-}
-
-.canvas-file-hud__btn[data-snapshot-state="saved"] {
-  background: color-mix(in srgb, #189578 14%, var(--island-bg-color, white));
-  border-color: color-mix(in srgb, #189578 34%, transparent);
+.canvas-file-hud__bar button[data-snapshot-state="saved"] {
   color: color-mix(in srgb, #189578 86%, var(--text-primary-color));
-  font-weight: 600;
+}
+
+.canvas-file-hud__bar button:disabled {
+  opacity: 0.6;
+  cursor: default;
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .canvas-file-hud__bar button {
+    transition: background-color 100ms ease, color 100ms ease;
+  }
+
+  .canvas-file-hud__bar button:active:not(:disabled) svg {
+    transform: scale(0.9);
+  }
+
+  .canvas-file-hud__bar button[aria-busy="true"] svg {
+    animation: presentation-deck-spin 1s linear infinite;
+  }
 }

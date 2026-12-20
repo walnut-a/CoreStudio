@@ -25,6 +25,7 @@ export class ProjectRoomIpcController {
   public async join(
     request: DesktopProjectRoomJoinInput,
     listener: ProjectRoomEventListener,
+    isCurrent: () => boolean,
   ): Promise<ProjectRoomSnapshot> {
     const existing = this.roomsBySessionId.get(request.sessionId);
     if (existing) {
@@ -32,6 +33,12 @@ export class ProjectRoomIpcController {
       this.roomsBySessionId.delete(request.sessionId);
     }
     const room = await this.input.openProject(request.projectPath);
+    if (!isCurrent()) {
+      throw new ProjectRoomError(
+        "SESSION_NOT_FOUND",
+        "The project view left before the room finished opening.",
+      );
+    }
     const snapshot = room.join(
       {
         actorId: "corestudio:desktop",

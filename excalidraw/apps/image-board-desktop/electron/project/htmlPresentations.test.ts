@@ -42,6 +42,7 @@ describe("local HTML presentation assets", () => {
     );
     const response = await serveHtmlPresentation(root, b);
     expect(await response.text()).toBe("<button>v2</button>");
+    expect(response.headers.get("Permissions-Policy")).toBe("fullscreen=()");
     expect(response.headers.get("Content-Security-Policy")).toContain(
       "sandbox allow-scripts allow-same-origin;",
     );

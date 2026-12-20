@@ -83,11 +83,14 @@ export const formatProjectSaveError = (error: unknown) =>
 export const formatProjectSaveBeforeOpenError = (error: unknown) =>
   `${copy.startup.saveBeforeOpenFailed} ${formatProjectSaveError(error)}`;
 
+export const projectErrorMessage = (error: unknown, fallback: string) =>
+  formatUnknownErrorMessage(error, fallback).replace(
+    /^(?:Error:\s*)?Error invoking remote method '[^']+':\s*(?:Error:\s*)?/,
+    "",
+  );
+
 export const formatProjectOpenError = (error: unknown) => {
-  const message = formatUnknownErrorMessage(
-    error,
-    copy.startup.openProjectFailed,
-  ).replace(/^Error invoking remote method '[^']+':\s*(?:Error:\s*)?/, "");
+  const message = projectErrorMessage(error, copy.startup.openProjectFailed);
   return (
     (unmarkMissingRecentProjectMessage(message) ?? message).trim() ||
     copy.startup.openProjectFailed

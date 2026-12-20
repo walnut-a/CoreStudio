@@ -1,3 +1,5 @@
+import fs from "node:fs/promises";
+import os from "node:os";
 import path from "node:path";
 
 import { describe, expect, it, vi } from "vitest";
@@ -164,4 +166,39 @@ describe("ProjectRoomService", () => {
     expect(room1.lifecycle).toBe("active");
     expect(room2.lifecycle).toBe("storage-error");
   });
+});
+
+it("reopens a renamed project immediately without reusing an active room for a copy", async () => {
+  const root = await fs.realpath(
+    await fs.mkdtemp(path.join(os.tmpdir(), "cs-room-rename-")),
+  );
+  const original = path.join(root, "original");
+  const renamed = path.join(root, "renamed");
+  const onProjectRelocated = vi.fn();
+  const service = createProjectRoomService({
+    readProjectBundle: async (dir) => bundle("stable", dir),
+    writeProjectScene: vi.fn(),
+    onProjectRelocated,
+  });
+  try {
+    await fs.mkdir(original);
+    await fs.writeFile(
+      path.join(original, "project.json"),
+      JSON.stringify({ projectId: "stable" }),
+    );
+    const room = await service.openProject(original);
+    await fs.rename(original, renamed);
+    const reopened = await service.openProject(renamed);
+    expect(reopened).toBe(room);
+    expect(room.identity.canonicalProjectPath).toBe(renamed);
+    expect(onProjectRelocated).toHaveBeenCalledWith(room, original);
+    await fs.cp(renamed, original, { recursive: true });
+    await expect(service.openProject(original)).rejects.toMatchObject({
+      code: "PROJECT_ROOM_ALREADY_OPEN",
+    });
+    expect(room.identity.canonicalProjectPath).toBe(renamed);
+  } finally {
+    await service.closeProject("stable", { force: true });
+    await fs.rm(root, { recursive: true, force: true });
+  }
 });

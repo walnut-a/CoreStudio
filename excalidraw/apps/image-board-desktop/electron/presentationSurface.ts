@@ -14,7 +14,9 @@ import {
   isPresentationTicket,
 } from "./htmlPresentationProtocol";
 import { guardDesktopNavigation } from "./desktopNavigation";
-import { resolvePresentationAsset } from "./project/htmlPresentations";
+import { PresentationDock } from "./presentationDock";
+import { sourceIdFromAsset } from "../src/shared/linkedDirectories";
+import { resolvePlaybackEntry } from "./project/htmlPresentations";
 import {
   presentationAccess,
   presentationContentSignature,
@@ -29,7 +31,7 @@ import {
 } from "../src/shared/htmlPresentation";
 
 async function coverIdentity(project: string, asset: string, profile: string) {
-  const entry = await resolvePresentationAsset(project, asset);
+  const entry = await resolvePlaybackEntry(project, asset);
   const [signature, access, grant] = await Promise.all([
     presentationContentSignature(project, asset),
     presentationAccess(profile, project, asset),
@@ -48,7 +50,13 @@ async function coverIdentity(project: string, asset: string, profile: string) {
     .update(signature + String(grant?.ctimeNs) + JSON.stringify(access))
     .digest("hex");
   return {
-    file: path.join(path.dirname(entry), "." + asset + ".cover.json"),
+    file: sourceIdFromAsset(asset)
+      ? path.join(
+          profile,
+          "linked-previews",
+          presentationKey(project, asset) + ".cover.json",
+        )
+      : path.join(path.dirname(entry), "." + asset + ".cover.json"),
     key,
   };
 }
@@ -105,6 +113,8 @@ interface Surface {
   capturing?: Promise<void>;
   bounds: Electron.Rectangle;
   crop: Electron.Rectangle;
+  dock?: Electron.Rectangle;
+  dockHint?: Electron.Rectangle;
   logicalSize: { width: number; height: number };
   zoom: number;
   interactive: boolean;
@@ -170,8 +180,30 @@ export function registerPresentationParent(owner: WebContents, parent: View) {
     }
   });
 }
+
+const docks = new WeakMap<WebContents, PresentationDock>();
+function syncDock({ owner, parent, dock: next }: Surface) {
+  let dock = docks.get(owner);
+  if (!next && !dock) return;
+  const panes = [...surfaces.values()].filter(
+    (s) => s.owner === owner && s.interactive,
+  );
+  const active = panes.find((s) => s.dock);
+  if (!panes.length || owner.isDestroyed()) {
+    dock?.destroy();
+    docks.delete(owner);
+    return;
+  }
+  if (!dock && active) {
+    dock = new PresentationDock(owner, parent);
+    docks.set(owner, dock);
+  }
+  dock?.update(active?.dock, active?.dockHint);
+}
+
 function stop(url: string, s: Surface) {
   surfaces.delete(url);
+  syncDock(s);
   const hadFocus =
     !s.view.webContents.isDestroyed() && s.view.webContents.isFocused();
   const shouldRefocusOwner = hadFocus || s.foreground;
@@ -200,8 +232,10 @@ function stop(url: string, s: Surface) {
 // Behind the opaque project view the guest can paint without receiving input.
 function positionPage(s: Surface, foreground: boolean, size: Electron.Size) {
   if (s.foreground !== foreground) {
-    if (foreground) s.parent.addChildView(s.clip);
-    else {
+    if (foreground) {
+      s.parent.addChildView(s.clip);
+      docks.get(s.owner)?.raise();
+    } else {
       const hadFocus =
         !s.view.webContents.isDestroyed() && s.view.webContents.isFocused();
       s.parent.addChildView(s.clip, 0);
@@ -301,26 +335,13 @@ export async function controlSurface(
             url,
           });
         }
-        return;
-      }
-      if (
-        (input.meta || input.control) &&
-        !input.alt &&
-        !input.shift &&
-        (input.key === "ArrowLeft" || input.key === "ArrowRight")
-      ) {
-        event.preventDefault();
-        if (!owner.isDestroyed())
-          owner.send(IPC_CHANNELS.htmlPresentationEvent, {
-            type: "navigate",
-            url,
-            delta: input.key === "ArrowLeft" ? -1 : 1,
-          });
       }
     });
     void contents.loadURL(url).then(
       async () => {
+        if (surfaces.get(url) !== s || owner.isDestroyed()) return;
         s.ready = true;
+        owner.send(IPC_CHANNELS.htmlPresentationEvent, { type: "ready", url });
         const meta = await contents
           .executeJavaScriptInIsolatedWorld(1001, [
             {
@@ -375,6 +396,7 @@ export async function controlSurface(
     if (s && s.owner === owner) {
       // Detach live surface so closing fullscreen will not destroy the floating window.
       surfaces.delete(url);
+      syncDock(s);
       if (!s.owner.isDestroyed()) s.parent.removeChildView(s.clip);
       s.clip.removeChildView(s.view);
       view = s.view;
@@ -527,8 +549,24 @@ export async function controlSurface(
         s.bounds.height / s.logicalSize.height,
       ),
     );
+    for (const rect of [action.dock, action.dockHint]) {
+      if (!rect) continue;
+      if (
+        ![rect.x, rect.y, rect.width, rect.height].every(Number.isInteger) ||
+        rect.x < 0 ||
+        rect.y < 0 ||
+        rect.width <= 0 ||
+        rect.height <= 0 ||
+        rect.width > 8192 ||
+        rect.height > 1024
+      )
+        throw new Error("无效的演示工具栏");
+    }
+    s.dock = action.dock;
+    s.dockHint = action.dockHint;
     s.interactive = action.interactive === true;
     place(s);
+    syncDock(s);
     return;
   }
   if (!s.ready) return;

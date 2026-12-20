@@ -1,3 +1,4 @@
+import type { SourceKind, SourceChange } from "../shared/linkedDirectories";
 import type { DesktopMenuAction } from "../shared/desktopBridgeTypes";
 import type { ImageRecordMap } from "../shared/projectTypes";
 import { copy } from "./copy";
@@ -8,6 +9,15 @@ export interface ImageBrowseItem {
   title: string;
   sizeLabel: string;
   aspectRatio: number;
+  kind?: SourceKind | "folder";
+  source?: string;
+  caption?: string;
+  depth?: number;
+  expanded?: boolean;
+  revision?: string;
+  onBoard?: boolean;
+  change?: SourceChange;
+  unavailable?: string;
 }
 
 export const buildImageBrowseItems = (
@@ -46,6 +56,7 @@ interface BrowseLayout {
 }
 
 const ROW_TARGET_HEIGHT = 208;
+const ROW_MAX_HEIGHT = 260;
 const ROW_GAP = 24;
 
 export const buildBrowseLayout = (
@@ -70,7 +81,12 @@ export const buildBrowseLayout = (
       if (end > start && nextHeight <= 0) break;
       // Pick the row break closest to the target height, preserving source order.
       if (end > start && nextHeight < ROW_TARGET_HEIGHT) {
-        const previousHeight = (width - ROW_GAP * (count - 2)) / sum;
+        // Compare against the height we actually render. A panorama should
+        // not shrink a neighboring portrait to the size of a toolbar button.
+        const previousHeight = Math.min(
+          ROW_MAX_HEIGHT,
+          (width - ROW_GAP * (count - 2)) / sum,
+        );
         if (
           Math.abs(previousHeight - ROW_TARGET_HEIGHT) <
           Math.abs(nextHeight - ROW_TARGET_HEIGHT)
@@ -85,7 +101,7 @@ export const buildBrowseLayout = (
     const fittedHeight = (width - ROW_GAP * (end - start - 1)) / sum;
     const height = Math.min(
       fittedHeight,
-      end === items.length ? ROW_TARGET_HEIGHT : 260,
+      end === items.length ? ROW_TARGET_HEIGHT : ROW_MAX_HEIGHT,
     );
     let left = 0;
     for (let index = start; index < end; index++) {
@@ -125,5 +141,65 @@ export const getBrowseWindow = (
 };
 
 export const isBrowseMenuActionAllowed = (action: DesktopMenuAction) =>
-  !action.startsWith("edit-") &&
-  action !== "import-images";
+  !action.startsWith("edit-") && action !== "import-images";
+
+export function selectFiles(
+  order: string[],
+  previous: string[],
+  id: string,
+  modifiers: Partial<Pick<MouseEvent, "shiftKey" | "metaKey" | "ctrlKey">>,
+) {
+  const start = order.indexOf(previous[0]),
+    end = order.indexOf(id);
+  if (modifiers.shiftKey && start >= 0 && end >= 0)
+    return order.slice(Math.min(start, end), Math.max(start, end) + 1);
+  if (modifiers.metaKey || modifiers.ctrlKey)
+    return previous.includes(id)
+      ? previous.filter((key) => key !== id)
+      : [...previous, id];
+  return [id];
+}
+
+export const buildListLayout = (
+  items: readonly ImageBrowseItem[],
+  width: number,
+): BrowseLayout => {
+  const height = 72;
+  const tiles = items.map((_, index) => ({
+    left: 0,
+    top: index * height,
+    width,
+    height,
+  }));
+  return {
+    tiles,
+    rows: tiles.map(({ top }, index) => ({
+      start: index,
+      end: index + 1,
+      top,
+      height,
+    })),
+    totalHeight: items.length * height,
+  };
+};
+
+export function adjacentTile(layout: BrowseLayout, index: number, key: string) {
+  const { tiles, rows } = layout;
+  if (!tiles.length) return -1;
+  if (index < 0 || key === "Home") return 0;
+  if (key === "End") return tiles.length - 1;
+  if (key === "ArrowLeft") return Math.max(0, index - 1);
+  if (key === "ArrowRight") return Math.min(tiles.length - 1, index + 1);
+  const position = rows.findIndex(
+    (row) => index >= row.start && index < row.end,
+  );
+  const next = rows[position + (key === "ArrowUp" ? -1 : 1)];
+  if (!next) return index;
+  const center = (i: number) => tiles[i].left + tiles[i].width / 2;
+  const x = center(index);
+  let target = next.start;
+  for (let i = target + 1; i < next.end; i++) {
+    if (Math.abs(center(i) - x) < Math.abs(center(target) - x)) target = i;
+  }
+  return target;
+}

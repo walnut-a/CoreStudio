@@ -16,8 +16,8 @@ CoreStudio 不保存外部 Agent 的任务包、运行日志或任务设置。Br
 ## 本地多宿主身份
 
 - 接入要求为本机 CLI 或 stdio MCP；Skill 通过通用路径发现或手动导入。
-- 各任务通过 `corestudio agent connect` 换取当前进程内的 `sessionRef`。
-- Project Room 为每个任务分配独立的 `agent:<uuid>` 参与者标识。公开的参与者标识和私有 sessionRef 独立生成，选区、视口和写入身份按任务隔离。
+- 每个对话通过 `corestudio agent connect` 换取当前进程内的 `sessionRef`。
+- 每个会话在 Project Room 中使用独立的 `agent:<uuid>` 参与者标识。公开的参与者标识和私有 sessionRef 独立生成，选区、视口和写入身份按会话隔离。
 - Codex 的 `CODEX_THREAD_ID` 保留一轮兼容，内部仍经过相同的可信参与者边界。
 - 图片生成权限按宿主独立保存；读取和写回仍受 Agent Bridge 总开关控制。
 
@@ -76,6 +76,12 @@ Agent 主动写入必须经过 CLI / Local Bridge，并携带可信的 Agent 参
 项目房间是该项目 scene 的权威状态。操作先在房间内协调和广播，再由主进程统一持久化；人类标签和 Agent Board 都只是可选视图，不承担文件写入职责。
 
 人的标签页和 Agent 生命周期彼此独立：关闭标签只关闭人的视图，不关闭房间、不撤销 session，也不显示“Agent 正在使用”确认。Home 的“Agent 正在使用”区域从 Agent binding 与房间参与者聚合状态；用户可选择“打开查看”，Agent 连接本身不会自动创建或切换人的标签。
+
+### 自动投递
+
+Agent 负责判断哪一件用户成品已经完成。每件调用一次 `write artifact` 或 MCP `deliver_artifact`，由原有写入流程生成图片、笔记或 HTML 卡片。目录关联和聊天记录都不参与判断。普通写入可在网页关闭后继续，自动投递必须在读取文件前、房间入队后与操作提交前确认原对话仍有在线的 Board 页面。桌面参与者与短期命令参与者不计入。
+
+`agentArtifactDelivery` 按房间串行安排新卡片，按 actor 隔离任务框和已投递卡片。只在房间接纳后记录对应关系。房间内存保存这些索引，场景只含原生元素。重复请求沿用写入回执。房间只为已接纳的新变化附带临时的 `deliveredElementId`，对应对话在卡片超出视野时提供定位，未点击前保持相机与选区。
 
 ## 跨进程项目所有权
 

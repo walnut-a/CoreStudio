@@ -381,8 +381,10 @@ export const DesktopShellApp = ({
         .filter(Boolean)
         .join(" ")}
       style={{
-        "--project-navigation-expanded-width": `${PROJECT_NAVIGATION_WIDTH}px`,
-        "--project-navigation-width": `${navigationCollapsed ? 0 : PROJECT_NAVIGATION_WIDTH}px`,
+        "--project-navigation-regular-width": `${PROJECT_NAVIGATION_WIDTH}px`,
+        "--project-navigation-width": navigationCollapsed
+          ? "0px"
+          : "var(--project-navigation-expanded-width)",
       } as CSSProperties}
     >
       <AppProjectEntryScreen

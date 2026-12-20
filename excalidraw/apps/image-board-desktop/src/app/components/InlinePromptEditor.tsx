@@ -528,7 +528,11 @@ export const InlinePromptEditor = forwardRef<
     };
 
     useImperativeHandle(ref, () => ({
-      focus: () => editorRef.current?.focus(),
+      focus: () => {
+        const editor = editorRef.current;
+        editor?.getRootElement()?.focus({ preventScroll: true });
+        editor?.focus();
+      },
       getParts: () =>
         editorRef.current?.getEditorState().read($getPromptParts) ?? [],
       insertReference: (referenceId: string) => {

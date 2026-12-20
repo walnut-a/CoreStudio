@@ -32,7 +32,8 @@ export const createProjectRoomSenderBindings = ({
       );
     }
     bySessionId.set(binding.sessionId, binding);
-    return binding;
+    // A reload can bind the same session again while the project is opening.
+    return () => bySessionId.get(binding.sessionId) === binding;
   };
 
   const requireSession = (senderId: number, sessionId: string) => {

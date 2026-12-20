@@ -1,9 +1,25 @@
-import { useLayoutEffect, useRef, useState, type RefObject } from "react";
+import {
+  useCallback,
+  useLayoutEffect,
+  useMemo,
+  useRef,
+  useState,
+  type RefObject,
+} from "react";
 import { CaptureUpdateAction } from "@excalidraw/element";
 import type {
   AppState,
   ExcalidrawImperativeAPI,
 } from "@excalidraw/excalidraw/types";
+
+import {
+  createWorkspace,
+  updateWorkspace,
+  workspaceLayout,
+  type WorkspaceAction,
+} from "./workspace";
+import { runCanvasElementsLocateAction } from "./imageRecordLocator";
+import { resizeView } from "./canvasViewport";
 
 type BrowseSelection = Pick<
   AppState,
@@ -13,23 +29,92 @@ type BrowseSelection = Pick<
 export const useImageBrowseMode = (
   projectPath: string | null,
   apiRef: RefObject<ExcalidrawImperativeAPI | null>,
+  canvasRef?: RefObject<HTMLDivElement | null>,
 ) => {
-  const [browseProjectPath, setBrowseProjectPath] = useState<string | null>(
-    null,
-  );
+  // A desktop project has its own renderer. Never write the layout into the board.
+  const [session, setSession] = useState(() => ({
+    projectPath,
+    state: createWorkspace(),
+  }));
+  if (session.projectPath !== projectPath) {
+    setSession({ projectPath, state: createWorkspace() });
+  }
+  const state = useMemo(() => workspaceLayout(session.state), [session.state]);
   const selectionRef = useRef<{
     projectPath: string;
     selection: BrowseSelection;
     locateFileId?: string;
+    locateId?: string;
   } | null>(null);
-  const browsing = Boolean(projectPath && browseProjectPath === projectPath);
+  const browsing = state.panes[0].hidden;
+  const split = state.panes.filter((p) => !p.hidden).length > 1;
+  const geometry = useRef<{
+    box: DOMRect;
+    project: string;
+  } | null>(null);
+
+  // The editor keeps its top left corner fixed by default. Preserve the center
+  // across splits so a selected card stays in view even in a narrow column.
+  useLayoutEffect(() => {
+    const node = canvasRef?.current;
+    if (!node || !projectPath || browsing) return;
+    const measure = () => {
+      const box = node.getBoundingClientRect();
+      if (!box.width || !box.height) return;
+      const previous = geometry.current;
+      geometry.current = { box, project: projectPath };
+      const api = apiRef.current;
+      if (!api || !previous || previous.project !== projectPath) return;
+      const dw = box.width - previous.box.width,
+        dh = box.height - previous.box.height;
+      if (dw || dh) {
+        api.updateScene({
+          appState: resizeView(api, previous.box, box),
+          captureUpdate: CaptureUpdateAction.NEVER,
+        });
+      }
+      if (previous.box.left !== box.left || previous.box.top !== box.top)
+        api.refresh();
+    };
+    measure();
+    const Observer = node.ownerDocument.defaultView?.ResizeObserver;
+    if (!Observer) return;
+    const observer = new Observer(measure);
+    observer.observe(node);
+    return () => observer.disconnect();
+  }, [canvasRef, apiRef, projectPath, split, state.order, browsing]);
+
+  const dispatch = useCallback(
+    (action: WorkspaceAction) => {
+      const api = apiRef.current;
+      const hidesCanvas =
+        (action.type === "solo" &&
+          action.id !== null &&
+          action.id !== "canvas") ||
+        (action.type === "hide" && action.id === "canvas") ||
+        (action.type === "open" && action.replace === "canvas");
+      if (hidesCanvas && api && projectPath && !selectionRef.current) {
+        const { selectedElementIds, selectedGroupIds, editingGroupId } =
+          api.getAppState();
+        selectionRef.current = {
+          projectPath,
+          selection: {
+            selectedElementIds: { ...selectedElementIds },
+            selectedGroupIds: { ...selectedGroupIds },
+            editingGroupId,
+          },
+        };
+      }
+      setSession((previous) =>
+        previous.projectPath === projectPath
+          ? { ...previous, state: updateWorkspace(previous.state, action) }
+          : previous,
+      );
+    },
+    [apiRef, projectPath],
+  );
 
   useLayoutEffect(() => {
-    if (browseProjectPath && browseProjectPath !== projectPath) {
-      selectionRef.current = null;
-      setBrowseProjectPath(null);
-      return;
-    }
     if (browsing) {
       return;
     }
@@ -49,7 +134,9 @@ export const useImageBrowseMode = (
       const elements = api
         .getSceneElements()
         .filter((element) => !element.isDeleted);
-      const target = saved.locateFileId
+      const target = saved.locateId
+        ? elements.find((element) => element.id === saved.locateId)
+        : saved.locateFileId
         ? elements.find(
             (element) =>
               element.type === "image" && element.fileId === saved.locateFileId,
@@ -95,33 +182,41 @@ export const useImageBrowseMode = (
     return () => {
       current = false;
     };
-  }, [browsing, browseProjectPath, projectPath, apiRef]);
+  }, [browsing, projectPath, apiRef]);
 
-  const changeMode = (next: boolean) => {
-    if (next === browsing) {
+  const restoreCanvas = () => dispatch({ type: "restore", id: "canvas" });
+  const locate = (target: { locateFileId: string } | { locateId: string }) => {
+    if (browsing) {
+      const saved = selectionRef.current;
+      if (!saved || saved.projectPath !== projectPath) return;
+      Object.assign(saved, target);
+      restoreCanvas();
       return;
     }
     const api = apiRef.current;
-    if (next && projectPath && api) {
-      const state = api.getAppState();
-      selectionRef.current = {
-        projectPath,
-        selection: {
-          selectedElementIds: { ...state.selectedElementIds },
-          selectedGroupIds: { ...state.selectedGroupIds },
-          editingGroupId: state.editingGroupId,
-        },
-      };
-      setBrowseProjectPath(projectPath);
-    } else {
-      setBrowseProjectPath(null);
-    }
+    const element = api
+      ?.getSceneElements()
+      .find((el) =>
+        "locateId" in target
+          ? el.id === target.locateId
+          : el.type === "image" && el.fileId === target.locateFileId,
+      );
+    if (!api || !element) return;
+    if (split) dispatch({ type: "restore", id: "canvas" });
+    runCanvasElementsLocateAction({
+      elements: [element],
+      updateScene: api.updateScene,
+      setViewport: api.setViewport,
+    });
   };
-  const locateImage = (fileId: string) => {
-    const saved = selectionRef.current;
-    if (!browsing || !saved || saved.projectPath !== projectPath) return;
-    saved.locateFileId = fileId;
-    setBrowseProjectPath(null);
+  const locateImage = (locateFileId: string) => locate({ locateFileId });
+  const locateElement = (locateId: string) => locate({ locateId });
+  return {
+    browsing,
+    split,
+    restoreCanvas,
+    locateImage,
+    locateElement,
+    workspace: { state, dispatch },
   };
-  return { browsing, changeMode, locateImage };
 };

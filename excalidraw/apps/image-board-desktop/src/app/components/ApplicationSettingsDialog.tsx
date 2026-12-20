@@ -1,3 +1,4 @@
+import { CoreStudioHelpSettings } from "./CoreStudioHelp";
 import { createContext, useContext, useState, type ReactNode } from "react";
 
 import { DesktopButton } from "./DesktopButton";
@@ -7,8 +8,10 @@ import "./ApplicationSettingsDialog.css";
 
 export type ApplicationSettingsCategory =
   | "general"
+  | "linked-directories"
   | "image-generation"
   | "agent-integration"
+  | "help"
   | "about";
 
 export interface ApplicationSettingsDialogProps {
@@ -20,6 +23,7 @@ export interface ApplicationSettingsDialogProps {
   onDiscardChanges: () => void;
   onClose: () => void;
   generalContent: ReactNode;
+  linkedDirectoriesContent?: ReactNode;
   imageGenerationContent: ReactNode;
   agentIntegrationContent: ReactNode;
   aboutContent: ReactNode;
@@ -41,6 +45,7 @@ export const ApplicationSettingsDialog = ({
   onDiscardChanges,
   onClose,
   generalContent,
+  linkedDirectoriesContent,
   imageGenerationContent,
   agentIntegrationContent,
   aboutContent,
@@ -78,6 +83,7 @@ export const ApplicationSettingsDialog = ({
     label: string;
   }[] = [
     { id: "general", label: copy.applicationSettings.general },
+    { id: "linked-directories", label: copy.linked.settings },
     {
       id: "image-generation",
       label: copy.applicationSettings.imageGeneration,
@@ -86,17 +92,33 @@ export const ApplicationSettingsDialog = ({
       id: "agent-integration",
       label: copy.applicationSettings.agentIntegration,
     },
+    { id: "help", label: copy.help.settings },
     { id: "about", label: copy.applicationSettings.about },
   ];
 
   const content =
-    activeCategory === "general"
-      ? generalContent
-      : activeCategory === "image-generation"
-      ? imageGenerationContent
-      : activeCategory === "agent-integration"
-      ? agentIntegrationContent
-      : aboutContent;
+    activeCategory === "general" ? (
+      generalContent
+    ) : activeCategory === "linked-directories" ? (
+      linkedDirectoriesContent ?? (
+        <section className="settings-page">
+          <header className="settings-page__header">
+            <div>
+              <h3>{copy.linked.settings}</h3>
+              <p>{copy.linked.openProject}</p>
+            </div>
+          </header>
+        </section>
+      )
+    ) : activeCategory === "image-generation" ? (
+      imageGenerationContent
+    ) : activeCategory === "agent-integration" ? (
+      agentIntegrationContent
+    ) : activeCategory === "help" ? (
+      <CoreStudioHelpSettings />
+    ) : (
+      aboutContent
+    );
   const activeTabId = `app-settings-tab-${activeCategory}`;
   const activePanelId = `app-settings-panel-${activeCategory}`;
 

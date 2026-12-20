@@ -5,6 +5,7 @@ import type {
   PresentationPermission,
 } from "../../shared/htmlPresentation";
 import { copy } from "../copy";
+import { sourceIdFromAsset } from "../../shared/linkedDirectories";
 
 export type PresentationControls = Pick<
   DesktopBridgeApi,
@@ -100,7 +101,11 @@ export function HtmlPresentationPermissions({
           />
           <span>{labels.local}</span>
         </label>
-        <p>{labels.localDescription}</p>
+        <p>
+          {sourceIdFromAsset(asset)
+            ? copy.linked.linkPermission
+            : labels.localDescription}
+        </p>
       </div>
       <input
         type="file"

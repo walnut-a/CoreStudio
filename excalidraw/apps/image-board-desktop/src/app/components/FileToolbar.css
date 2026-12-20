@@ -1,0 +1,155 @@
+/* 图片工具与画布工具一样常驻。保留整张图片进出画廊时的动画。 */
+.image-browse-detail__pill.file-tools {
+  position: absolute;
+  left: 50%;
+  transform: translateX(-50%);
+  z-index: 4;
+  display: inline-flex;
+  align-items: center;
+  box-sizing: border-box;
+  padding: var(--toolbar-padding);
+  border: 0;
+  border-radius: var(--toolbar-radius);
+  background: var(--island-bg-color);
+  color: var(--text-primary-color);
+  box-shadow: 0 0 0 1px var(--toolbar-line), 0 6px 20px rgb(0 0 0 / 10%);
+}
+
+.image-browse-detail__pill-btn {
+  position: relative;
+  display: grid;
+  place-items: center;
+  width: var(--toolbar-control);
+  height: var(--toolbar-control);
+  border-radius: var(--toolbar-button-radius);
+}
+.image-browse-detail__pill-btn:hover:not(:disabled) {
+  background: var(--toolbar-hover);
+  color: var(--text-primary-color);
+}
+.image-browse-detail__pill-btn[aria-pressed="true"]:enabled {
+  background: var(--toolbar-selection);
+  color: var(--color-primary);
+}
+.file-view-heading {
+  position: absolute;
+  inset: 0 0 auto;
+  z-index: 5;
+  height: 40px;
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  padding: 0 8px;
+  box-sizing: border-box;
+  color: var(--text-primary-color);
+  background: var(--island-bg-color);
+  border-bottom: 1px solid var(--toolbar-line);
+  font: 500 12px/1.4 var(--ui-font);
+}
+.file-view-heading span {
+  flex: 1;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.file-tools.image-browse-detail__pill,
+.presentation-deck > .file-tools {
+  bottom: 16px;
+  max-width: calc(100% - 12px);
+  justify-content: center;
+  flex-wrap: wrap;
+  gap: 0;
+  width: max-content;
+}
+.file-view-group {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+}
+.file-view-group + .file-view-group::before {
+  content: "";
+  height: 16px;
+  width: 1px;
+  background: var(--toolbar-line);
+  margin: 0 4px;
+}
+:is(.file-tools, .file-view-heading) button {
+  display: inline-grid;
+  place-items: center;
+  cursor: pointer;
+  padding: 0;
+  border: none;
+  width: 32px;
+  height: 32px;
+  border-radius: var(--toolbar-button-radius);
+  background: transparent;
+  color: var(--text-primary-color);
+}
+:is(.file-tools, .file-view-heading) button:hover:enabled {
+  background: var(--toolbar-hover);
+}
+:is(.file-tools, .file-view-heading) button:disabled {
+  opacity: 0.35;
+  cursor: default;
+}
+.file-tools button[aria-pressed="true"]:enabled {
+  color: var(--color-primary);
+  background: var(--toolbar-selection);
+}
+.image-browse-detail__stage:has(.file-tools) {
+  padding: 16px 16px 72px;
+}
+.image-browse-detail__stage:has(.file-view-heading) {
+  padding-top: 52px;
+}
+.presentation-deck:has(> .file-tools) .presentation-deck__stage article {
+  padding-bottom: 76px;
+}
+.presentation-deck:has(> .file-view-heading) .presentation-deck__stage article {
+  padding-top: 60px;
+}
+
+.file-view-heading button,
+.presentation-deck .file-view-heading button {
+  width: 28px;
+  height: 28px;
+  padding: 0;
+  border: 0;
+  background: transparent;
+}
+.file-view-heading svg {
+  width: 16px;
+  height: 16px;
+}
+
+.presentation-deck[data-window-controls="true"] .file-view-heading {
+  padding-inline-start: calc(
+    var(--desktop-window-control-safe-left, 80px) + 8px
+  );
+  height: var(--corestudio-topbar-height);
+  -webkit-app-region: drag;
+}
+.file-view-heading button,
+.file-view-heading button * {
+  -webkit-app-region: no-drag;
+}
+.file-view-notice {
+  position: absolute;
+  z-index: 1;
+  top: 56px;
+  left: 50%;
+  transform: translateX(-50%);
+  background: var(--island-bg-color);
+  font-size: var(--ui-text-size-sm);
+  padding: 8px;
+}
+.presentation-deck__stage:has(.presentation-deck__video) ~ .file-tools {
+  bottom: 72px;
+}
+.presentation-deck__stage:has(.presentation-deck__pdf) {
+  padding-top: 48px;
+}
+.presentation-deck[data-embedded="true"]
+  .presentation-deck__stage:has(.presentation-deck__pdf) {
+  padding-top: 0;
+}

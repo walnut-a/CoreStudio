@@ -68,15 +68,19 @@ export const IPC_CHANNELS = {
   commitImageWriteback: "image-board:commit-image-writeback",
   rollbackImageWriteback: "image-board:rollback-image-writeback",
   presentationPointer: "image-board:presentation-pointer",
+  presentationTitlebar: "image-board:presentation-titlebar",
   setPresentationFullscreen: "image-board:set-presentation-fullscreen",
   copyDroppedImage: "image-board:copy-dropped-image",
+  linkedDirectories: "image-board:linked-directories",
+  linkedChanges: "image-board:linked-changes",
+  linkedPreview: "image-board:linked-preview",
+  collectLinkedFile: "image-board:collect-linked-file",
   importDocument: "image-board:import-document",
   accessDocument: "image-board:access-document",
   saveMarkdown: "image-board:save-markdown",
   listHtmlPresentations: "image-board:list-html-presentations",
   presentationCover: "image-board:presentation-cover",
   presentationSurface: "image-board:presentation-surface",
-  presentationDeck: "image-board:presentation-deck",
   presentationSource: "image-board:presentation-source",
   importPresentationDirectory: "image-board:import-presentation-directory",
   importHtmlPresentation: "image-board:import-html-presentation",
@@ -114,6 +118,7 @@ export const IPC_CHANNELS = {
   loadCanvasInteractionSettings: "image-board:load-canvas-interaction-settings",
   saveNavigationCollapsed: "image-board:save-navigation-collapsed",
   openAppSettings: "image-board:open-app-settings",
+  projectSettingsVisibility: "image-board:project-settings-visibility",
   saveTrackpadZoomSpeed: "image-board:save-trackpad-zoom-speed",
   saveCanvasPreferences: "image-board:save-canvas-preferences",
   canvasInteractionSettingsChanged:
@@ -576,16 +581,37 @@ export interface DesktopBridgeApi {
   onPresentationPointer?(
     listener: (point: { x: number; y: number } | null) => void,
   ): () => void;
+  onPresentationTitlebar?(listener: (visible: boolean) => void): () => void;
   setPresentationFullscreen?(enabled: boolean, exitTo?: "popout"): Promise<void>;
   copyDroppedImage?(
     projectPath: string,
     file: File,
   ): Promise<ImageRecordMap[string] | null>;
+  linkedDirectories?(
+    projectPath: string,
+    action: import("./linkedDirectories").LinkedDirectoryAction,
+    folder?: File,
+  ): Promise<import("./linkedDirectories").LinkedDirectoryResult>;
+  onLinkedChanges?(
+    listener: (
+      snapshot: import("./linkedDirectories").LinkedDirectorySnapshot,
+      error?: string,
+    ) => void,
+  ): () => void;
+  linkedPreview?(
+    projectPath: string,
+    id: string,
+    original?: boolean,
+  ): Promise<string>;
+  collectLinkedFile?(
+    projectPath: string,
+    id: string,
+  ): Promise<import("./linkedDirectories").CollectedFile>;
   importDocument?(projectPath: string, file: File): Promise<string | null>;
   accessDocument?(
     projectPath: string,
     asset: string,
-    action: "read" | "read-text" | "url" | "reveal" | "open",
+    action: "thumbnail" | "read" | "read-text" | "url" | "reveal" | "open",
   ): Promise<string>;
   saveMarkdown?(
     projectPath: string,
@@ -606,10 +632,6 @@ export interface DesktopBridgeApi {
     url: string,
     action: import("./htmlPresentation").PresentationSurfaceAction,
   ): Promise<import("./htmlPresentation").PresentationBitmap | undefined>;
-  presentationDeck?(
-    project: string,
-    order?: string[],
-  ): Promise<string[] | null>;
   presentationSource?(
     project: string,
     asset: string,
@@ -691,6 +713,7 @@ export interface DesktopBridgeApi {
     collapsed: boolean,
   ): Promise<DesktopCanvasInteractionSettings>;
   openAppSettings?(): Promise<void>;
+  setProjectSettingsVisible?(open: boolean): void;
   saveTrackpadZoomSpeed?(
     speed: TrackpadZoomSpeed,
   ): Promise<DesktopCanvasInteractionSettings>;

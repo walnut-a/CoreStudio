@@ -23,7 +23,7 @@ CoreStudio 会在本地 `http://127.0.0.1:<port>/board/<stableBoardId>` Agent Bo
 
 ## Agent Session
 
-本地任务可以通过 CLI 或 MCP 建立会话。每个任务使用独立的 sessionRef。
+每个本地 Agent 对话通过 CLI 或 MCP 建立独立会话。在同一对话内继续已连接画布的任务时复用 sessionRef。
 
 ```sh
 corestudio agent connect --label "当前任务" --json
@@ -90,6 +90,19 @@ CLI 不提供批量重排命令。用户授权整理已有图片后，Agent 先�
 
 排序依据沿用用户约定。`layout.order` 是结果，`imageRecords.createdAt` 可能是同批记录时间，都不能替代逐图添加时间证据。使用文件创建时间时读取原图 birth time，同时间按文件名和相对路径排序，重复放置保留相对顺序；创建时间缺失或不能代表添加时间时说明局限，不静默改用 mtime、ctime、随机 ID 或旧顺序。实际重排需一起更新顺序和坐标，写前核对快照并原子发布，写后按同一时间依据核对公开结果、Room、原生场景及保存状态。
 
+## 逐件自动投递（Agent integration 3.2.0 / Skill 30）
+
+```sh
+corestudio read status --agent-session <sessionRef> --json
+corestudio write artifact --file ./review.md --task "支架评审" --request-id report-1 --agent-session <sessionRef> --json
+```
+
+- 兼容 Bridge 协议 7。`read capabilities` 的 `autoDelivery.formats` 列出支持的格式。只有当前会话的 `read status` 返回 `autoDelivery.active: true` 才能自动投递。旧版没有此字段时停用。保留普通写入原有的项目绑定规则。
+- CLI 先确认页面在线，锁定 `currentProject.agentRoomId`，再读取一个本地文件。专用入口 `POST /v1/scene/deliver-artifact` 校验同一 actor、同一房间与页面在线状态。每次传递 `roomId`、`task`、`artifactId`、`requestId`、`format` 及成品内容。只收单图或一份非空 UTF-8 Markdown / HTML（各不超过 256 KiB）。请求不接受指定元素替换、批量文件或试写。图片沿用生成来源 `agent-board`，支持 `--prompt`、`--reference-file-ids`、`--reference-element-ids`。
+- MCP 工具 `deliver_artifact` 接受 `sessionRef`、`file`（本地绝对路径）、`task` 及可选的 `artifactId`、`requestId`、`prompt`、`referenceFileIds`、`referenceElementIds`。不通过网页或文件系统监听发送。
+- `--task` 是 1 至 80 个字符的单行标题，同一对话中同标题共享 Frame。`--artifact-id` 最长 128 个字符，缺省用源路径的摘要。新版本沿用原标识，新方案另取标识。会话或房间重建后不靠文件名猜已有卡片。
+- 在原回执上补充 `elementId`、`frameId`（移出框后可为空）、`updated`。相同图片重复投递可返回 `unchanged: true`。新版本另用请求 ID，网络失败重试沿用原 ID。仅 `persisted: true` 表示已落盘。页面关闭或目标改变时返回 `AGENT_TARGET_REQUIRED` 并停止投递。手动编辑、锁定、移除或版本冲突时保留原内容。不要改用普通写入绕过限制。
+
 ## Write Commands
 
 - `write image <path...> --source-type generated --origin agent-board --prompt <prompt> --reference-file-ids <ids> --reference-element-ids <ids> --json`
@@ -104,7 +117,7 @@ Agent 生成的图片使用 `--source-type generated --origin agent-board`；搜
 
 Agent 自身生成图片且有实际生成提示词时必须通过 `--prompt` 一并提交，内容应是实际传给图片生成模型的最终提示词，而不是后来整理的标题或摘要。没有提示词或生成工具未返回最终提示词时可以省略；调用方不得猜测或补写。CoreStudio 内置的 `generate image` 会自动保存其实际提示词，不需要再次运行 `write image`。
 
-同一次生成调用使用同一提示词得到多张成功图片时，在同一条命令中依次提供全部路径并只提交一次该提示词。不同最终提示词产生的图片按提示词分组提交。CLI 会读取同组全部图片并以一个 `files[]` 请求提交，CoreStudio 使用同一组参考元素和现有批量布局算法创建一个房间操作；不要逐张调用同一提示词的结果。
+手动执行 `write image` 时，同一次生成调用使用同一提示词得到多张成功图片，在同一条命令中依次提供全部路径并只提交一次该提示词。自动投递则按上节规则逐件调用 `write artifact`。手动批量写回时，按最终提示词分组。CLI 会读取同组全部图片并以一个 `files[]` 请求提交，CoreStudio 使用同一组参考元素和现有批量布局算法创建一个房间操作。
 
 `write image` 只负责把已存在的本地图片写入项目，不调用 CoreStudio 内置生成模型。
 
@@ -129,7 +142,7 @@ Agent 自身生成图片且有实际生成提示词时必须通过 `--prompt` �
 
 `locate` 会选择并滚动到目标。找不到直接元素时，会尝试定位引用该文件的结果图；仍找不到时返回 `located: false`、`reason: "missing-board-element"` 和 `repairable: true`。
 
-`edit` 是视觉命令，只发送给同一 Agent actor 已连接的 Agent Board，不会发送给桌面当前标签。Board 页面未打开或未连接时返回 `CAPABILITY_UNAVAILABLE`；数据读取和写入不受此限制。
+`edit` 是视觉命令，只发送给同一 Agent actor 已连接的 Agent Board，不会发送给桌面当前标签。Board 页面未打开或未连接时返回 `CAPABILITY_UNAVAILABLE`。常规数据读写沿用会话绑定，自动投递另须页面在线。
 
 ## Generate Commands
 
@@ -164,7 +177,7 @@ corestudio generate image \
 
 Agent 应根据 `error.code` 分支，不解析本地化 `message`：
 
-- `AGENT_TARGET_REQUIRED`：可信 Agent session 尚未认领目标 Board，或 Bridge 重启后原绑定已清除；复用原稳定 Board 重新认领，不得回退到桌面当前项目。
+- `AGENT_TARGET_REQUIRED`：自动投递时表示页面未连接或目标变更，停止投递。用户主动连接时表示当前会话尚未认领目标 Board，或 Bridge 重启后原绑定已清除，复用原稳定 Board 重新认领。始终不得回退到桌面当前项目。
 - `PROJECT_REQUIRED`：没有当前项目。
 - `COMMAND_FAILED`：Bridge、renderer 或本地准备阶段失败。
 - `CAPABILITY_UNAVAILABLE`：当前运行时缺少对应能力。

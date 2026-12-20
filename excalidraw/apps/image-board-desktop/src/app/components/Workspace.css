@@ -268,6 +268,51 @@ button.workspace-open:focus-visible {
   outline-offset: -2px;
 }
 
+/* The native title covers hover. Show the same action to keyboard users. */
+:is(.workspace-heading, .canvas-file-hud__bar, .linked-toolbar, .linked-actions)
+  button[aria-label]:focus-visible {
+  position: relative;
+  z-index: 5;
+}
+.canvas-file-hud__bar:has(button:focus-visible) {
+  overflow: visible;
+}
+:is(.workspace-heading, .canvas-file-hud__bar, .linked-toolbar, .linked-actions)
+  button[aria-label]:focus-visible::after,
+.workspace-open:focus-visible::after,
+.image-browse-detail__floating-close:focus-visible::after,
+.image-browse-detail__nav-arrow:focus-visible::after {
+  content: attr(aria-label);
+  position: absolute;
+  top: calc(100% + 6px);
+  width: max-content;
+  max-width: min(240px, 70vw);
+  padding: 5px 8px;
+  border-radius: var(--border-radius-md, 6px);
+  color: white;
+  background: rgb(18 19 26 / 94%);
+  font: 500 var(--ui-text-size-xs, 11px) / 1.4 var(--ui-font);
+  overflow-wrap: anywhere;
+  pointer-events: none;
+}
+.workspace-heading button:focus-visible::after,
+.linked-actions button:last-child:focus-visible::after,
+.image-browse-detail__floating-close:focus-visible::after,
+.image-browse-detail__nav-arrow--next:focus-visible::after,
+.gallery-image > button.workspace-open:focus-visible::after {
+  right: 0;
+}
+.image-browse-detail__nav-arrow--prev:focus-visible::after,
+.linked-tile > button.workspace-open:focus-visible::after {
+  left: 0;
+}
+.linked-browser:not(.linked-browser--grid)
+  .linked-actions
+  button:focus-visible::after {
+  top: auto;
+  bottom: calc(100% + 6px);
+}
+
 .workbench-topbar .workbench-topbar__right {
   flex: 0 1 auto;
 }
@@ -436,17 +481,5 @@ button.workspace-open:focus-visible {
   }
   .workspace-panel .image-browse-grid {
     padding: 12px;
-  }
-  .workspace-panel .image-browse-detail__stage {
-    padding-inline: 14px;
-  }
-  .workspace-panel .image-browse-detail__properties {
-    position: absolute;
-    inset: 48px 0 65px auto;
-    width: min(var(--image-browse-properties-width), 100% - 32px);
-    overflow-y: auto;
-  }
-  .workspace-panel .image-browse-detail__pill-btn {
-    width: 30px;
   }
 }

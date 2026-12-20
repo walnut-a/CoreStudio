@@ -1,5 +1,6 @@
 import {
   useMemo,
+  useCallback,
   useRef,
   useState,
   type CSSProperties,
@@ -31,6 +32,8 @@ import {
   browsePreviousIcon,
   browseDownIcon,
   closeIcon,
+  addToCanvasIcon,
+  openAlongsideIcon,
   gridViewIcon,
   projectFolderIcon,
   settingsSlidersIcon,
@@ -56,11 +59,18 @@ export function LinkedDirectoryBrowser({
   ) => ReactNode;
 }) {
   const labels = copy.linked;
-  const { snapshot, counts, command, placements } = linked;
+  const { snapshot, command, placements } = linked;
   const workspace = useWorkspace();
   const view = pane?.view ?? linked.view;
   const localScroll = useRef({ key: "", top: 0 });
   const grid = !!renderGrid;
+  const { bridge, project } = linked;
+  const readImage = useCallback(
+    async (id: string) => {
+      if (project) return bridge.linkedPreview?.(project, id, true);
+    },
+    [project, bridge],
+  );
   const recent = view.scope === "recent";
   const [chosen, setChosen] = useState<string[]>([]);
   const [toggled, setToggled] = useState(
@@ -93,12 +103,24 @@ export function LinkedDirectoryBrowser({
       grid
         ? rows.map((row) => ({
             fileId: row.key,
-            aspectRatio: 1.24,
+            kind: row.file?.kind ?? ("folder" as const),
+            aspectRatio: row.file?.kind === "image" ? 1 : 1.24,
+            source: row.path,
+            caption: [
+              row.root.name,
+              parentDirectory(row.file?.relative ?? row.folder?.relative ?? ""),
+            ]
+              .filter(Boolean)
+              .join(" / "),
+            change: row.file?.change,
+            revision: row.file?.revision,
+            onBoard: !!placements.get(row.key)?.length,
+            unavailable: sourceStatus(row.file?.status ?? row.root.status),
             title: row.name,
             sizeLabel: row.file ? formatFileSize(row.file.size) : "",
           }))
         : [],
-    [grid, rows],
+    [grid, rows, placements],
   );
   const gridScroll = useMemo(() => {
     const position = pane
@@ -117,8 +139,8 @@ export function LinkedDirectoryBrowser({
     () => new Map(rows.map((row) => [row.key, row])),
     [rows],
   );
-  const selected = chosen.flatMap((id) => index.get(id) ?? []);
   const chosenSet = new Set(chosen);
+  const selected = rows.filter((row) => chosenSet.has(row.key));
   const kinds = useMemo(
     () =>
       Array.from(
@@ -161,6 +183,20 @@ export function LinkedDirectoryBrowser({
         : [key],
     );
   };
+  function getSlides() {
+    const slides = new Map<string, Slide>();
+    for (const { file, root } of rows) {
+      if (!file || file.kind === "attachment" || file.status !== "ready")
+        continue;
+      slides.set(file.id, {
+        id: file.id,
+        kind: file.kind,
+        ...linkedFileLabel(file, root),
+        asset: linkedAsset(file.id),
+      });
+    }
+    return slides;
+  }
   function open(
     row: DirectoryRow,
     mode: "preview" | "selection" | "side" | "pair" = "preview",
@@ -176,6 +212,17 @@ export function LinkedDirectoryBrowser({
       setToggled(next);
       return;
     }
+    if (
+      row.file?.kind === "attachment" &&
+      row.file.status === "ready" &&
+      project &&
+      bridge.accessDocument
+    ) {
+      void bridge
+        .accessDocument(project, linkedAsset(row.file.id), "open")
+        .catch(() => linked.notify(labels.noPreview));
+      return;
+    }
     if (row.file?.kind === "attachment" || row.file?.status !== "ready") {
       linked.notify(
         row.file
@@ -184,17 +231,7 @@ export function LinkedDirectoryBrowser({
       );
       return;
     }
-    const slides: Slide[] = [];
-    for (const { file, root } of rows) {
-      if (!file || file.kind === "attachment" || file.status !== "ready")
-        continue;
-      slides.push({
-        id: file.id,
-        kind: file.kind,
-        ...linkedFileLabel(file, root),
-        asset: linkedAsset(file.id),
-      });
-    }
+    const slides = Array.from(getSlides().values());
     const pair = slides.filter((slide) => chosenSet.has(slide.id));
     if (workspace && (mode === "side" || mode === "pair")) {
       const visible = workspace.state.panes.filter((p) => !p.hidden);
@@ -229,7 +266,6 @@ export function LinkedDirectoryBrowser({
     const { key, name, path, file, folder, root, expanded } = row;
     const isRoot = folder?.relative === "";
     const thumb = grid || view.thumbnails;
-    const unread = isRoot ? counts.byRoot.get(root.id) : 0;
     const locations = placements.get(key)?.length ?? 0;
     const status = sourceStatus(file?.status ?? root.status);
     return (
@@ -324,7 +360,6 @@ export function LinkedDirectoryBrowser({
           ) : isRoot && root.paused ? (
             <small>{labels.paused}</small>
           ) : null}
-          {!!unread && <span className="linked-count">{unread}</span>}
           {file?.change && (
             <span className="linked-change" data-change={file.change}>
               {labels[file.change]}
@@ -372,17 +407,11 @@ export function LinkedDirectoryBrowser({
           onChange={(e) => scope(e.currentTarget.value)}
         >
           <option value="all">{labels.all}</option>
-          <option value="recent">
-            {labels.recent}
-            {counts.total ? " · " + counts.total : ""}
-          </option>
+          <option value="recent">{labels.recent}</option>
           {roots.map((root) => (
             <option key={root.id} value={root.id}>
               {root.name}
               {root.paused ? " · " + labels.paused : ""}
-              {counts.byRoot.has(root.id)
-                ? " · " + counts.byRoot.get(root.id)
-                : ""}
             </option>
           ))}
         </select>
@@ -406,15 +435,6 @@ export function LinkedDirectoryBrowser({
           value={view.query}
           onChange={(e) => update({ query: e.target.value })}
         />
-        {recent && (
-          <button
-            type="button"
-            disabled={!counts.total}
-            onClick={() => void command({ type: "read" })}
-          >
-            {labels.markAll}
-          </button>
-        )}
       </div>
       <div className="linked-line linked-filters">
         <select
@@ -446,16 +466,23 @@ export function LinkedDirectoryBrowser({
         )}
         {grid ? (
           !recent && (
-            <button type="button" onClick={() => update({ flat: !view.flat })}>
-              {view.flat ? labels.nested : labels.flat}
+            <button
+              type="button"
+              aria-label={view.flat ? labels.nested : labels.flat}
+              title={view.flat ? labels.nested : labels.flat}
+              onClick={() => update({ flat: !view.flat })}
+            >
+              {view.flat ? projectFolderIcon : gridViewIcon}
             </button>
           )
         ) : (
           <button
             type="button"
             onClick={() => update({ thumbnails: !view.thumbnails })}
+            aria-label={view.thumbnails ? labels.tree : labels.thumbs}
+            title={view.thumbnails ? labels.tree : labels.thumbs}
           >
-            {view.thumbnails ? labels.tree : labels.thumbs}
+            {view.thumbnails ? projectFolderIcon : gridViewIcon}
           </button>
         )}
       </div>
@@ -468,6 +495,7 @@ export function LinkedDirectoryBrowser({
         <button
           type="button"
           className="linked-breadcrumb"
+          aria-label={labels.browseParent}
           title={labels.browseParent}
           onClick={() =>
             scope(
@@ -498,18 +526,25 @@ export function LinkedDirectoryBrowser({
             {labels.selection} {selected.length}
           </small>
           {canPair && workspace && (
-            <button type="button" onClick={() => open(selected[0], "pair")}>
-              {copy.workspace.pair}
+            <button
+              type="button"
+              aria-label={copy.workspace.pair}
+              title={copy.workspace.pair}
+              onClick={() => open(selected[0], "pair")}
+            >
+              {openAlongsideIcon}
             </button>
           )}
           <button
             type="button"
             data-primary
+            aria-label={labels.place}
+            title={labels.place}
             onClick={() =>
               void linked.add(filesOf(selected), foldersOf(selected))
             }
           >
-            {labels.place}
+            {addToCanvasIcon}
           </button>
         </>
       ) : (
@@ -519,13 +554,8 @@ export function LinkedDirectoryBrowser({
       )}
     </div>
   );
-  const empty = recent ? labels.noUpdates : labels.emptySource;
-  const header = (
-    <div className="linked-toolbar">
-      {tools}
-      {grid && actions}
-    </div>
-  );
+  const empty = labels.emptySource;
+  const header = <div className="linked-toolbar">{tools}</div>;
   const handleDrop = useLinkedFolderDrop(async (folders) => {
     for (const folder of folders) await command({ type: "link" }, folder);
     if (folders.length > 1) scope("all");
@@ -538,6 +568,7 @@ export function LinkedDirectoryBrowser({
       {...(!grid && handleDrop)}
       onKeyDown={(e) => e.stopPropagation()}
       onKeyDownCapture={(e) => {
+        if (grid) return;
         const node = e.target as HTMLElement;
         if (node.closest("input,button,select,textarea")) return;
         if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === "a") {
@@ -557,9 +588,51 @@ export function LinkedDirectoryBrowser({
       ) : renderGrid ? (
         renderGrid(gridItems, {
           scroll: gridScroll,
-          toolbar: header,
-          empty,
-          renderTile: (item, style) => tile(index.get(item.fileId)!, style),
+          paneId: pane?.id,
+          toolbar: tools,
+          empty: !roots.length ? (
+            <div className="linked-empty">
+              {projectFolderIcon}
+              <strong>{labels.empty}</strong>
+              <p>{labels.emptyBody}</p>
+            </div>
+          ) : (
+            <>
+              {active && active.status !== "ready"
+                ? sourceStatus(active.status)
+                : empty}
+              {(view.query || view.kind) && (
+                <button
+                  type="button"
+                  onClick={() => update({ query: "", kind: "" })}
+                >
+                  {copy.browse.clearFilters}
+                </button>
+              )}
+            </>
+          ),
+          slides: getSlides,
+          readImage,
+          preview: (items, id) => linked.preview.current?.(items, id),
+          open: (id) => open(index.get(id)!),
+          locate: linked.locate,
+          add: (ids) => {
+            const batch = ids.map((id) => index.get(id)!);
+            return linked.addFromPreview(filesOf(batch), foldersOf(batch));
+          },
+          startDrag: (data, ids) => {
+            const batch = ids.map((id) => index.get(id)!);
+            linked.startDrag(data, filesOf(batch), foldersOf(batch));
+          },
+          cancelDrag: linked.cancelDrag,
+          renderPreview: ({ fileId }) => {
+            const row = index.get(fileId)!;
+            return row.file ? (
+              <SourcePreview file={row.file} />
+            ) : (
+              <span className="linked-folder">{projectFolderIcon}</span>
+            );
+          },
         })
       ) : (
         <>

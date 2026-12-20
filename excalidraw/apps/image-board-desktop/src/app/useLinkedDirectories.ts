@@ -28,11 +28,7 @@ import {
   type LinkedBatch,
   type SourceReplacement,
 } from "./linkedScene";
-import {
-  linkedCounts,
-  initialDirectoryView,
-  type DirectoryView,
-} from "./linkedBrowserModel";
+import { initialDirectoryView, type DirectoryView } from "./linkedBrowserModel";
 import { copy } from "./copy";
 import { projectErrorMessage } from "./currentProjectState";
 
@@ -104,7 +100,6 @@ export function useLinkedDirectories({
   const drag = useRef<{ token: string; batch: LinkedBatch } | null>(null);
   const cursors = useRef(new Map<string, number>());
   const preview = useRef<OpenLinkedPreview | null>(null);
-  const counts = useMemo(() => linkedCounts(snapshot), [snapshot]);
   const files = useMemo(
     () => new Map(snapshot.files.map((f) => [f.id, f])),
     [snapshot],
@@ -170,17 +165,6 @@ export function useLinkedDirectories({
       current.current = null;
     };
   }, [bridge, project, command, notify]);
-  const markPreviewed = (ids: string[]) => {
-    const unread = ids.filter((id) => files.get(id)?.change);
-    if (unread.length)
-      void command({
-        type: "read",
-        ids: unread,
-        revisions: Object.fromEntries(
-          unread.map((id) => [id, files.get(id)!.revision]),
-        ),
-      });
-  };
   const locate = (id: string) => {
     const ids = placements.get(id);
     if (!ids?.length) return;
@@ -226,15 +210,15 @@ export function useLinkedDirectories({
           height: (state.height - offsets.top - offsets.bottom) / zoom,
         }
       : undefined;
-    const elements = placeLinkedBatch(before, batch, at, visible);
+    const elements = placeLinkedBatch(before, batch, at, visible, !!point);
     const inserted = elements.slice(before.length);
     if (!inserted.length) return false;
-    if (!fromPreview) returnCanvas();
+    if (!fromPreview && !point) returnCanvas();
     api.updateScene({
       elements,
       captureUpdate: CaptureUpdateAction.IMMEDIATELY,
     });
-    if (!fromPreview && (!point || inserted.length > 1))
+    if (!fromPreview && (!point || batch.some((group) => !!group.name)))
       api.setViewport({
         target: inserted,
         fit: "scale-down",
@@ -243,14 +227,20 @@ export function useLinkedDirectories({
       });
     return true;
   }
-  const addFromPreview = async (ids: string[]) => {
+  const addFromPreview = async (
+    ids: string[],
+    folders: LinkedFolder[] = [],
+  ) => {
     const api = apiRef.current;
     if (!api || !project) return false;
     const placed = linkedPlacements(api.getSceneElementsIncludingDeleted());
     const missing = ids.filter((id) => !placed.has(id));
-    if (!missing.length) return true;
-    const batch = buildLinkedBatch(snapshot, missing, []);
-    if ((batch[0]?.files.length ?? 0) !== missing.length) return false;
+    if (!missing.length && !folders.length) return true;
+    const batch = buildLinkedBatch(snapshot, missing, folders);
+    const available = new Set(
+      batch.flatMap((group) => group.files.map((f) => f.id)),
+    );
+    if (missing.some((id) => !available.has(id))) return false;
     return place(batch, undefined, true);
   };
   const startDrag = (
@@ -375,13 +365,11 @@ export function useLinkedDirectories({
     bridge,
     files,
     roots,
-    counts,
     placements,
     browserMemory,
     view,
     command,
     preview,
-    markPreviewed,
     locate,
     selection,
     selectedFile,

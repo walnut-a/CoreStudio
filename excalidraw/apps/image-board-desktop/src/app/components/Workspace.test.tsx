@@ -70,7 +70,6 @@ function setup() {
               project="/project"
               original={original}
               getSlides={getSlides}
-              hideTrigger
               registerQuickLook={(fn) => {
                 if (fn) preview = fn;
               }}
@@ -367,6 +366,71 @@ it("navigates only the requested panel and restores from the recent list, withou
   expect(bridge.setPresentationFullscreen).not.toHaveBeenCalled();
 });
 
+it("shares image tools between panes and quick look and retains the inspector across navigation", async () => {
+  const { view, dispatch, bridge, pane, click } = setup();
+  const slides: Slide[] = ["A.png", "B.png"].map((name) => {
+    const id = crypto.randomUUID();
+    return {
+      id,
+      asset: linkedAsset(id),
+      kind: "image",
+      source: "目录/" + name,
+      name,
+    };
+  });
+  bridge.linkedPreview = vi.fn(async () => "data:image/png;base64,AA==");
+  act(() =>
+    dispatch({
+      type: "open",
+      files: slides.map((s, i) => ({ ...s, imageZoom: i ? 1 : 1.25 })),
+      ids: [slides[0].id],
+    }),
+  );
+  const panel = within(pane("file-1"));
+  const pic = await panel.findByAltText("A.png");
+  expect(pic.closest("[data-zoom]")).toHaveAttribute("data-zoom", "1.25");
+  Object.defineProperties(pic, {
+    naturalWidth: { value: 1280 },
+    naturalHeight: { value: 800 },
+  });
+  await act(async () => fireEvent.load(pic));
+  expect(panel.getByLabelText("原始尺寸")).toBeTruthy();
+  fireEvent.click(panel.getByLabelText("属性"));
+  expect(panel.getByText("1280 × 800 px")).toBeTruthy();
+  expect(panel.getByText("目录/A.png")).toBeTruthy();
+  click("下一项");
+  expect(await panel.findByAltText("B.png")).toBeTruthy();
+  expect(panel.getByText("目录/B.png")).toBeTruthy();
+  expect(panel.queryByText("1280 × 800 px")).toBeNull();
+  fireEvent.click(panel.getByLabelText("放大"));
+  click("全屏");
+  expect(panel.getAllByRole("button", { name: "放大" })).toHaveLength(1);
+  fireEvent.keyDown(view.container.querySelector("dialog[open]")!, {
+    key: "Escape",
+  });
+  expect(panel.getByAltText("B.png").closest("[data-zoom]")).toHaveAttribute(
+    "data-zoom",
+    "1.25",
+  );
+  expect(bridge.linkedPreview).toHaveBeenCalledTimes(2);
+});
+
+it("leaves the zoom and decoded image intact when moving a quick look into a pane", async () => {
+  const { dialog, bridge, updateBoard, preview, pane } = setup();
+  const id = crypto.randomUUID();
+  bridge.linkedPreview = vi.fn(async () => "data:image/png;base64,AA==");
+  updateBoard([{ kind: "image", id, asset: linkedAsset(id), name: "A.png" }]);
+  preview(id);
+  const tools = within(dialog);
+  const image = await tools.findByAltText("A.png");
+  await act(async () => fireEvent.load(image));
+  fireEvent.click(tools.getByRole("button", { name: "放大" }));
+  fireEvent.click(tools.getByRole("button", { name: "在旁边打开" }));
+  expect(pane("file-1")).toContainElement(image);
+  expect(image.closest("[data-zoom]")).toHaveAttribute("data-zoom", "1.25");
+  expect(bridge.linkedPreview).toHaveBeenCalledOnce();
+});
+
 it("reuses the loaded image for its minimized thumbnail without requesting it again", async () => {
   const { view, click, dispatch, bridge, pane } = setup();
   const id = crypto.randomUUID();
@@ -389,7 +453,7 @@ it("reuses the loaded image for its minimized thumbnail without requesting it ag
   const picture = await view.findByAltText("A.png");
   fireEvent.load(picture);
   fireEvent.doubleClick(picture);
-  expect(picture).toHaveStyle({ width: "200%" });
+  expect(picture.closest("[data-zoom]")).toHaveAttribute("data-zoom", "2");
   click("收起 A.png");
   const thumb = view.getByRole("button", { name: "恢复 A.png" });
   expect(thumb).toHaveAttribute("title", "方案/A.png");
@@ -399,7 +463,7 @@ it("reuses the loaded image for its minimized thumbnail without requesting it ag
   );
   click("恢复 A.png");
   expect(pane("file-1")).toContainElement(picture);
-  expect(picture).toHaveStyle({ width: "200%" });
+  expect(picture.closest("[data-zoom]")).toHaveAttribute("data-zoom", "2");
   expect(bridge.linkedPreview).toHaveBeenCalledOnce();
 });
 
@@ -443,6 +507,7 @@ it("limits toolbar Quick Look to the chosen pair and leaves the canvas in place"
   const { preview, dialog, view, pane } = setup();
   preview("a", "c");
   await view.findByText("a.txt content");
+  expect(within(dialog).queryByRole("button", { name: "编排顺序" })).toBeNull();
   const next = within(dialog).getByRole("button", { name: "下一项" });
   fireEvent.click(next);
   await view.findByText("c.txt content");
@@ -450,4 +515,8 @@ it("limits toolbar Quick Look to the chosen pair and leaves the canvas in place"
   fireEvent.keyDown(dialog, { key: "Escape" });
   expect(dialog.open).toBe(false);
   expect(pane("canvas")).not.toHaveAttribute("inert");
+  preview("b");
+  await view.findByText("b.txt content");
+  fireEvent.click(within(dialog).getByRole("button", { name: "上一项" }));
+  await view.findByText("a.txt content");
 });

@@ -109,6 +109,12 @@ export function OpenAlongside({
       aria-label={label}
       onDoubleClick={(event) => event.stopPropagation()}
       onClick={(event) => {
+        // Preserve multi-selection when a hover action appears under the cursor.
+        if (
+          (event.metaKey || event.ctrlKey || event.shiftKey) &&
+          event.currentTarget.closest("[data-source-row]")
+        )
+          return;
         event.stopPropagation();
         onOpen();
       }}
@@ -528,9 +534,9 @@ export function WorkspacePanel({
   const single = visible.length === 1;
   const right = visible[visible.indexOf(pane) + 1];
   const minimize = () => {
-    // Reuse the displayed content. A thumbnail must never load an original or mark it read.
+    // Reuse the displayed content. A minimized pane must never load an original.
     const preview = root.current?.querySelector<HTMLImageElement>(
-      ".presentation-deck__stage > img, .html-presentation__native img, .image-browse-tile img, .linked-tile img",
+      ".image-browse-original__full, .html-presentation__native img, .workspace-image-tile img, .linked-tile img",
     );
     dispatch({ type: "hide", id: pane.id, thumbnail: preview?.src });
   };

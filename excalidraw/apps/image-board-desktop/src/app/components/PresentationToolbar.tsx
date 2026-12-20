@@ -6,6 +6,7 @@ import {
   type ReactNode,
 } from "react";
 import type { DesktopBridgeApi } from "../../shared/desktopBridgeTypes";
+import { usePreviewControlsIdle } from "./usePreviewControlsIdle";
 
 const keyLabels: Record<string, string> = {
   ArrowLeft: "←",
@@ -50,6 +51,7 @@ export function PresentationToolbar({
   children: ReactNode;
 }) {
   const dock = useRef<HTMLDivElement>(null);
+  const idle = usePreviewControlsIdle(dock, !autoHide);
   const [revealed, setRevealed] = useState(false);
   const [hint, setHint] = useState<HTMLButtonElement | null>(null);
 
@@ -135,7 +137,7 @@ export function PresentationToolbar({
       className="presentation-deck__stage-footer"
       data-collapsed={collapsed}
     >
-      <div ref={dock} className="presentation-deck__dock">
+      <div ref={dock} className="presentation-deck__dock" data-idle={idle}>
         {children}
         {!collapsed && hint && <ShortcutHint target={hint} />}
       </div>

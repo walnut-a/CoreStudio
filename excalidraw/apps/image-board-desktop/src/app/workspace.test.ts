@@ -29,6 +29,38 @@ function visible(state: WorkspaceState) {
   });
 }
 
+it("applies explicit drawer filters to existing galleries but restores them unchanged from +", () => {
+  const assets = {
+    filter: "image",
+    query: "支架",
+    imageSource: "generated",
+  } as const;
+  const view = {
+    ...initialDirectoryView,
+    scope: "root",
+    relative: "子目录",
+    query: "讲稿",
+  };
+  const state = run(
+    { type: "grid" },
+    { type: "grid", view: { ...initialDirectoryView, scope: "root" } },
+    { type: "grid", replaceCanvas: true, assets },
+    { type: "grid", replaceCanvas: true, view },
+    { type: "hide", id: "grid-1" },
+    { type: "grid" },
+    { type: "grid", view: { ...initialDirectoryView, scope: "root" } },
+  );
+  expect(visible(state)).toEqual(["grid-1", "grid-2"]);
+  expect(state.panes[1]).toMatchObject({ assets });
+  expect(state.panes[2]).toMatchObject({ view });
+  const updated = updateWorkspace(state, {
+    type: "assets",
+    id: "grid-1",
+    assets: { ...assets, query: "new" },
+  });
+  expect(updated.panes[1]).toMatchObject({ assets: { query: "new" } });
+});
+
 it("opens files by source, restores in place, and leaves one canvas after closing", () => {
   const state = run(
     open("a"),
@@ -82,6 +114,30 @@ it("browses a fixed sequence independently and preserves the source grid when op
   expect(state.panes[1]).toMatchObject({ view, hidden: false });
   expect(state.recent[0]).toBe(files[3]);
   expect(state.panes[0].hidden).toBe(true);
+});
+
+it("pairs in browse order when the second file is already open, keeping other panes mounted", () => {
+  const before = run({ type: "grid" }, open("b"), open("d"), {
+    type: "hide",
+    id: "file-1",
+  });
+  const pair = updateWorkspace(before, {
+    type: "open",
+    files,
+    ids: ["b", "a"],
+    replace: "grid-1",
+  });
+  expect(visible(pair)).toEqual(["canvas", "a", "b", "d"]);
+  expect(pair.panes.map((p) => p.id)).toEqual([
+    "canvas",
+    "grid-1",
+    "file-1",
+    "file-2",
+    "file-3",
+  ]);
+  expect(pair.panes[3]).toBe(before.panes[3]);
+  expect(pair.focus).toBe("file-1");
+  expect(updateWorkspace(pair, open("a", "b")).order).toEqual(pair.order);
 });
 
 it("resizes neighbors only and changes visual order without moving mounted views", () => {

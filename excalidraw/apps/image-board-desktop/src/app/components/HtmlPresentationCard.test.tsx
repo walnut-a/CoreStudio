@@ -29,7 +29,7 @@ it("tells viewers how to play HTML when the embedded Board has no desktop player
   expect(view.queryByText("双击或按空格交互")).toBeNull();
 });
 
-it("keeps canvas HTML cards static and routes double-click, HUD, and popout cleanly", async () => {
+it("keeps canvas HTML static, opens preview and reserves popout for fullscreen", async () => {
   const open = vi.fn(async ({ asset }: { asset: string }) => "ticket#" + asset);
   const surface = vi.fn(async () => undefined);
   const onOpenFullscreen = vi.fn();
@@ -78,7 +78,7 @@ it("keeps canvas HTML cards static and routes double-click, HUD, and popout clea
   expect(card.getAttribute("data-interacting")).toBe("false");
   expect(open).not.toHaveBeenCalled();
 
-  // Screen-space label & 2-action toolbar are rendered
+  // Screen-space label & preview toolbar are rendered
   expect(view.getByText("g-demo.html")).toBeTruthy();
   fireEvent.click(view.getByRole("button", { name: "预览与交互" }));
   expect(onOpenFullscreen).toHaveBeenCalledWith(["html-1"]);
@@ -87,16 +87,9 @@ it("keeps canvas HTML cards static and routes double-click, HUD, and popout clea
   fireEvent(card, new Event("corestudio-file-activate"));
   expect(onOpenFullscreen).toHaveBeenCalledTimes(2);
 
-  // Clicking 浮窗 opens a standalone floating window directly without starting canvas playback
-  fireEvent.click(view.getByRole("button", { name: "浮窗" }));
-  await waitFor(() =>
-    expect(surface).toHaveBeenCalledWith("/board", "ticket#g-demo", {
-      type: "popout",
-      asset: "g-demo",
-      title: "g-demo.html",
-    }),
-  );
-  expect(card.querySelector("iframe")).toBeNull();
+  expect(view.queryByRole("button", { name: "浮窗" })).toBeNull();
+  expect(within(node).queryByRole("button", { name: "浮窗" })).toBeNull();
+  expect(surface).not.toHaveBeenCalled();
 
   // Inspector primary action also routes to the unified fullscreen layer
   fireEvent.click(within(node).getByRole("button", { name: "预览与交互" }));
@@ -310,6 +303,9 @@ it("launches Quick Look on Space tap, respects Spacebar pan drag, and switches s
     dialog.removeAttribute("open");
   });
 
+  expect(view.queryByRole("button", { name: "速览与演示" })).toBeNull();
+  expect(dialog).toBeEmptyDOMElement();
+
   // Holding Space + dragging canvas must NOT hijack Excalidraw Spacebar pan
   fireEvent.keyDown(window, { code: "Space" });
   fireEvent.pointerDown(window);
@@ -322,6 +318,7 @@ it("launches Quick Look on Space tap, respects Spacebar pan drag, and switches s
   expect(dialog.showModal).toHaveBeenCalledTimes(1);
   expect(dialog.getAttribute("data-playing")).toBe("true");
   expect(view.getByText("1 / 2")).toBeTruthy();
+  expect(within(dialog).queryByRole("button", { name: "编排顺序" })).toBeNull();
 
   // ArrowRight switches to the live HTML slide
   fireEvent.keyDown(dialog, { key: "ArrowRight" });
@@ -338,6 +335,9 @@ it("launches Quick Look on Space tap, respects Spacebar pan drag, and switches s
     deliver?.({ type: "navigate", url: "about:blank#html-slide", delta: -1 });
   });
   await waitFor(() => expect(view.getByText("1 / 2")).toBeTruthy());
+  fireEvent.keyDown(dialog, { key: "Escape" });
+  expect(dialog).not.toHaveAttribute("open");
+  expect(dialog).toBeEmptyDOMElement();
 });
 
 it("keeps canvas selection and re-opens HTML Quick Look on Space after Esc exit", async () => {
@@ -497,8 +497,13 @@ it("quick-looks two selected images one at a time without entering comparison mo
 });
 
 it("renders native video, audio, pdf, and text previews in ProjectFileCard", async () => {
-  const accessDocument = vi.fn(async (_p: string, asset: string, action: string) =>
-    action === "url" ? `corestudio-file://media/tok/${asset}` : '{"hello":1}',
+  const accessDocument = vi.fn(
+    async (_p: string, asset: string, action: string) =>
+      action === "thumbnail"
+        ? "data:image/png;base64,AA=="
+        : action === "url"
+        ? `corestudio-file://media/tok/${asset}`
+        : '{"hello":1}',
   );
   const bridge = {
     accessDocument,
@@ -539,10 +544,15 @@ it("renders native video, audio, pdf, and text previews in ProjectFileCard", asy
       onSave={() => {}}
     />,
   );
-  await waitFor(() =>
-    expect(pdfView.container.querySelector("iframe")?.getAttribute("src")).toContain(
-      "spec.pdf#toolbar=0&view=FitH",
-    ),
+  expect(await pdfView.findByAltText("spec.pdf")).toHaveAttribute(
+    "src",
+    "data:image/png;base64,AA==",
+  );
+  expect(pdfView.container.querySelector("iframe")).toBeNull();
+  expect(accessDocument).not.toHaveBeenCalledWith(
+    "/board",
+    expect.stringContaining("spec.pdf"),
+    "url",
   );
 
   const textView = render(
@@ -708,8 +718,16 @@ it("reveals the HTML dock at bottom center, tracks native hover and hides on lea
   fireEvent.keyDown(window, { code: "Space" });
   fireEvent.keyUp(window, { code: "Space" });
   await view.findByRole("button", { name: "浮窗" });
-  const buttons = Array.from(dialog.querySelectorAll<HTMLButtonElement>(".presentation-deck__dock button"));
-  expect(buttons).toHaveLength(4);
+  const buttons = Array.from(
+    dialog.querySelectorAll<HTMLButtonElement>(
+      ".presentation-deck__dock button",
+    ),
+  );
+  expect(buttons.map((button) => button.getAttribute("aria-label"))).toEqual([
+    "定格到画布",
+    "浮窗",
+    "退出",
+  ]);
   expect(dialog.querySelector(".presentation-deck__dock-counter")).toBeNull();
   const hit = vi.fn();
   const original = document.elementFromPoint;

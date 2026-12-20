@@ -17,6 +17,7 @@ import {
   type WorkspaceAction,
 } from "./workspace";
 import { runCanvasElementsLocateAction } from "./imageRecordLocator";
+import type { AssetView } from "./projectAssetList";
 import type { DirectoryView } from "./linkedBrowserModel";
 
 type BrowseSelection = Pick<
@@ -191,9 +192,13 @@ export const useImageBrowseMode = (
     };
   }, [browsing, projectPath, apiRef]);
 
-  const changeMode = (next: boolean, view?: DirectoryView) => {
+  const changeMode = (
+    next: boolean,
+    view?: DirectoryView,
+    assets?: AssetView,
+  ) => {
     if (next) {
-      dispatch({ type: "grid", view, replaceCanvas: true });
+      dispatch({ type: "grid", view, assets, replaceCanvas: true });
     } else if (browsing) {
       const grids = state.panes.filter((p) => !p.hidden && p.kind === "grid");
       const grid = grids.find((p) => p.id === state.focus) ?? grids[0];

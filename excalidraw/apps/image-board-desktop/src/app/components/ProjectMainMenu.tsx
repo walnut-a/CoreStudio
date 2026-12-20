@@ -12,7 +12,6 @@ import "./ProjectMainMenu.css";
 interface ProjectMainMenuProps {
   onExportImage?: () => void;
   onSwitchProject?: () => void;
-  onCopyBoardAddress?: () => void;
   onCopyBoardLinkInstruction?: () => void;
   canvasUtilityActionsVisible?: boolean;
 }
@@ -20,7 +19,6 @@ interface ProjectMainMenuProps {
 export const ProjectMainMenu = ({
   onExportImage,
   onSwitchProject,
-  onCopyBoardAddress,
   onCopyBoardLinkInstruction,
   canvasUtilityActionsVisible = true,
 }: ProjectMainMenuProps) => (
@@ -40,22 +38,13 @@ export const ProjectMainMenu = ({
           {copy.menu.exportImage}
         </MainMenu.Item>
       ) : null}
-      {canvasUtilityActionsVisible && onCopyBoardAddress ? (
-        <MainMenu.Item
-          icon={copyIcon}
-          onSelect={onCopyBoardAddress}
-          aria-label={copy.menu.copyBoardAddress}
-        >
-          {copy.menu.copyBoardAddress}
-        </MainMenu.Item>
-      ) : null}
       {canvasUtilityActionsVisible && onCopyBoardLinkInstruction ? (
         <MainMenu.Item
           icon={copyIcon}
           onSelect={onCopyBoardLinkInstruction}
-          aria-label={copy.menu.copyBoardLinkInstruction}
+          aria-label={copy.applicationSettings.agentPage.copyToAgent}
         >
-          {copy.menu.copyBoardLinkInstruction}
+          {copy.applicationSettings.agentPage.copyToAgent}
         </MainMenu.Item>
       ) : null}
     </MainMenu.Group>

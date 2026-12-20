@@ -197,10 +197,9 @@ it.each<{
   snapshotState?: CanvasCardController["snapshotState"];
   actions: string[];
 }>([
-  { kind: "html", actions: ["预览与交互", "浮窗"] },
+  { kind: "html", actions: ["预览与交互"] },
   { kind: "markdown", actions: ["编辑 Markdown", "快速预览"] },
-  { kind: "pdf", actions: ["翻页浏览", "快速预览"] },
-  { kind: "pdf", interacting: true, actions: ["退出浏览", "快速预览"] },
+  { kind: "pdf", actions: ["快速预览"] },
   {
     kind: "video",
     snapshotState: "idle",
@@ -235,7 +234,6 @@ it.each<{
       fullscreen: false,
       snapshotState,
       capture: vi.fn(),
-      popout: vi.fn(),
       enterInteractive: vi.fn(),
       exitInteractive: vi.fn(),
     });

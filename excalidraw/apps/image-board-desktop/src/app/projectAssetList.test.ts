@@ -49,6 +49,8 @@ it("distinguishes same-name imports, shared card copies and files removed from t
   expect(filterProjectAssets(list, "image", "PNG").map((i) => i.id)).toEqual([
     "photo",
   ]);
+  expect(filterProjectAssets(list, "image", "", "generated")).toHaveLength(0);
+  expect(filterProjectAssets(list, "all", "", "generated")).toEqual(list);
   const html = filterProjectAssets(list, "html", "Demo").filter(
     (i) => "elementIds" in i,
   );

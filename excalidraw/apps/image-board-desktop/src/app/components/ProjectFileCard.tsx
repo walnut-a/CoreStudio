@@ -234,8 +234,16 @@ export function ProjectFileCard({
     if (!isMedia || !asset || !bridge.accessDocument) return;
     let active = true;
     setMediaUrl("");
-    void bridge
-      .accessDocument(project, asset, "url")
+    const sourceId = sourceIdFromAsset(asset);
+    const request =
+      kind === "pdf" && sourceId && bridge.linkedPreview
+        ? bridge.linkedPreview(project, sourceId)
+        : bridge.accessDocument(
+            project,
+            asset,
+            kind === "pdf" ? "thumbnail" : "url",
+          );
+    void request
       .then((url) => {
         if (active) {
           setMediaUrl(url);
@@ -248,7 +256,7 @@ export function ProjectFileCard({
     return () => {
       active = false;
     };
-  }, [isMedia, asset, bridge, project]);
+  }, [isMedia, asset, bridge, project, kind]);
 
   useEffect(() => {
     if (!interacting) return;
@@ -363,7 +371,11 @@ export function ProjectFileCard({
     }
   };
   const activateMedia = (preferPreview = true) => {
-    if (preferPreview && onPreview && kind !== "attachment") {
+    if (
+      (preferPreview || kind === "pdf") &&
+      onPreview &&
+      kind !== "attachment"
+    ) {
       onPreview();
       return;
     }
@@ -371,10 +383,6 @@ export function ProjectFileCard({
       setInteracting(true);
       const video = videoRef.current;
       if (video && video.paused) void video.play().catch(() => {});
-      return;
-    }
-    if (kind === "pdf") {
-      setInteracting(true);
       return;
     }
     if (markdown) edit();
@@ -453,17 +461,6 @@ export function ProjectFileCard({
             </button>
           )}
         </>
-      )}
-      {kind === "pdf" && (
-        <button
-          type="button"
-          className="file-inspector__action--primary"
-          onClick={() => setInteracting((v) => !v)}
-        >
-          {interacting
-            ? copy.htmlPresentation.stop
-            : copy.htmlPresentation.run}
-        </button>
       )}
       {markdown && editable && (
         <button
@@ -637,29 +634,8 @@ export function ProjectFileCard({
         </div>
       ) : kind === "pdf" ? (
         <div className="project-file-card__pdf-wrap">
-          {!externalHud && (
-            <div className="project-file-card__pdf-bar">
-              <span className="project-file-card__media-badge">{badgeText}</span>
-              <strong title={name}>{name}</strong>
-              <button
-                type="button"
-                onClick={(e) => {
-                  e.stopPropagation();
-                  setInteracting((v) => !v);
-                }}
-              >
-                {interacting
-                  ? copy.htmlPresentation.stop
-                  : copy.htmlPresentation.run}
-              </button>
-            </div>
-          )}
-          {mediaUrl ? (
-            <iframe
-              title={name}
-              src={`${mediaUrl}#toolbar=0&view=FitH`}
-              className="project-file-card__pdf-frame"
-            />
+          {mediaUrl?.startsWith("data:image/") ? (
+            <img alt={name} draggable={false} src={mediaUrl} />
           ) : (
             <div className="project-file-card__media-loading">{name}</div>
           )}

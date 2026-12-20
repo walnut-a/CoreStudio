@@ -175,11 +175,10 @@ it("notices changes to actually loaded CSS or scripts without treating unrelated
   await store.scan();
   expect(file().revision).not.toBe(initial);
   expect(file().change).toBe("modified");
-  await store.markRead();
   const after = file().revision;
   await store.scan();
   expect(file().revision).toBe(after);
-  expect(file().change).toBeUndefined();
+  expect(file().change).toBe("modified");
   expect((await presentationAccess(profile, project, asset)).local).toBe(false);
   await expect(
     readPresentationResource(project, asset, "/slides/slide.css", profile),

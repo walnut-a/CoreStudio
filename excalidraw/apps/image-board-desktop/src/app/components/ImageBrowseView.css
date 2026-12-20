@@ -193,6 +193,7 @@
   animation: image-browse-backdrop-close 210ms ease-in both;
 }
 .image-browse-detail {
+  container: image-detail / inline-size;
   --image-browse-origin-x: 0px;
   --image-browse-origin-y: 0px;
   --image-browse-origin-scale-x: 0.92;
@@ -282,8 +283,7 @@
   height: min(100cqh, calc(100cqw / var(--image-aspect-ratio, 1)));
   border-radius: 10px;
   overflow: hidden;
-  box-shadow: 0 24px 64px -12px rgb(0 0 0 / 52%),
-    0 4px 16px rgb(0 0 0 / 28%),
+  box-shadow: 0 24px 64px -12px rgb(0 0 0 / 52%), 0 4px 16px rgb(0 0 0 / 28%),
     0 0 0 1px rgb(255 255 255 / 10%);
 }
 .image-browse-original__frame img {
@@ -310,7 +310,9 @@
 }
 .image-browse-original__status {
   position: absolute;
-  bottom: 16px;
+  top: 16px;
+  width: max-content;
+  box-shadow: var(--shadow-island);
   left: 50%;
   transform: translateX(-50%);
   max-width: calc(100% - 32px);
@@ -321,7 +323,8 @@
   padding: 8px 12px;
   border-radius: var(--border-radius-lg);
   background: var(--island-bg-color);
-  color: var(--browse-secondary-color);
+  color: var(--corestudio-secondary-text-color);
+  overflow-wrap: anywhere;
   font-size: var(--ui-text-size-md);
 }
 .image-browse-icon-button.image-board-button {
@@ -468,12 +471,6 @@
   .image-browse-grid {
     padding: var(--corestudio-page-padding-block, 20px) 16px 24px;
   }
-  .image-browse-detail__stage {
-    padding: 20px 16px 76px;
-  }
-  .image-browse-detail__pill-btn::before {
-    display: none;
-  }
 }
 
 .image-browse-detail__body {
@@ -581,6 +578,16 @@
   box-shadow: 0 12px 32px rgb(0 0 0 / 34%);
   color: rgb(255 255 255 / 88%);
 }
+@media (hover: hover) {
+  .image-browse-detail__pill[data-idle="true"]:not(:hover):not(:has(:focus-visible)) {
+    opacity: 0;
+  }
+}
+@media (prefers-reduced-motion: no-preference) {
+  .image-browse-detail__pill {
+    transition: opacity 140ms ease;
+  }
+}
 .image-browse-detail__pill-btn {
   position: relative;
   display: grid;
@@ -673,7 +680,8 @@
 }
 .image-browse-detail__properties-empty {
   padding: 0 20px;
-  color: var(--browse-secondary-color);
+  color: var(--corestudio-secondary-text-color);
+  overflow-wrap: anywhere;
   font-size: var(--ui-text-size-md);
 }
 @keyframes image-browse-properties-open {
@@ -686,11 +694,69 @@
     transform: translate3d(0, 0, 0);
   }
 }
-@media (max-width: 700px) {
+/* A narrow split can sit inside a wide window. Leave the image and its
+   controls accessible while inspecting metadata in the same pane. */
+@container image-detail (max-width: 680px) {
+  .image-browse-detail__body {
+    flex-direction: column;
+  }
+  .image-browse-detail__stage {
+    padding: 20px 14px 76px;
+  }
   .image-browse-detail__properties {
-    position: absolute;
-    inset: 0 0 0 auto;
-    z-index: 5;
-    width: min(var(--image-browse-properties-width), calc(100% - 32px));
+    flex: 0 0 35%;
+    width: auto;
+    margin: 0 12px 12px;
+  }
+  .image-browse-detail__pill-btn {
+    width: 30px;
+  }
+  .image-browse-detail__nav-arrow--prev {
+    left: 8px;
+  }
+  .image-browse-detail__nav-arrow--next {
+    right: 8px;
+  }
+}
+
+/* File panes and app fullscreen share the gallery viewer. Their outer shell
+   owns navigation, and the fullscreen dock hosts the same zoom controls. */
+.image-browse-detail-backdrop[data-embedded="true"] {
+  position: absolute;
+  inset: 0;
+  z-index: auto;
+  background: transparent;
+  backdrop-filter: none;
+  -webkit-backdrop-filter: none;
+}
+.image-browse-detail-backdrop[data-embedded="true"]
+  .image-browse-detail__stage {
+  padding: 16px 18px;
+}
+.image-browse-detail-backdrop[data-embedded="true"]
+  .image-browse-original__frame {
+  box-shadow: none;
+  border-radius: 2px;
+}
+.image-browse-detail-backdrop[data-embedded="true"] .image-browse-detail__pill {
+  bottom: 14px;
+}
+@container image-detail (max-width: 740px) {
+  body:has(.runtime-identity-badge) .image-browse-detail__stage .image-browse-detail__pill {
+    bottom: 40px;
+  }
+}
+.image-browse-detail__inspector {
+  box-sizing: border-box;
+  height: 100%;
+  overflow: auto;
+}
+@media (prefers-reduced-motion: reduce) {
+  .image-browse-original__viewport[data-panning="false"],
+  .image-browse-detail__pill-btn::before {
+    transition: none;
+  }
+  .image-browse-detail__properties {
+    animation: none;
   }
 }

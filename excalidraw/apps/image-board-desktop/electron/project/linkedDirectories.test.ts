@@ -51,7 +51,7 @@ beforeEach(async () => {
 afterEach(async () => {
   await fs.rm(tmp, { recursive: true, force: true });
 });
-it("lists multiple independent local sources, with no project copy and no initial unread files", async () => {
+it("lists multiple independent local sources, with no project copy and no initial change markers", async () => {
   expect(await fs.readdir(project)).toEqual([]);
   const first = await store.link(a);
   await store.link(b);
@@ -99,7 +99,7 @@ it("persists per-directory filters and supports hierarchy, opt-in all files and 
   expect(file("图/图.svg").change).toBeUndefined();
   expect(store.snapshot().roots[0].name).toBe("设计文件");
 });
-it("tracks only new and modified files, retains unread across pause/reopen and never pins new arrivals", async () => {
+it("tracks only new and modified files, retains the latest change across pause/reopen and never pins new arrivals", async () => {
   const id = await store.link(a);
   const original = file("讲稿.md").id;
   await store.pin([original]);
@@ -118,13 +118,9 @@ it("tracks only new and modified files, retains unread across pause/reopen and n
   });
   await fs.writeFile(path.join(a, "图", "新增.md"), "new revision");
   store = await LinkedDirectoryStore.open(project, profile);
-  expect(file("图/新增.md").change).toBe("added");
+  expect(file("图/新增.md").change).toBe("modified");
   expect(file("讲稿.md").change).toBe("modified");
-  await store.markRead([original]);
-  expect(file("讲稿.md").change).toBeUndefined();
-  expect(file("图/新增.md").change).toBe("added");
-  await store.markRead();
-  expect(store.snapshot().files.some((f) => f.change)).toBe(false);
+  expect(visible().filter((path) => path === "图/新增.md")).toHaveLength(1);
   await fs.unlink(path.join(a, "图", "新增.md"));
   await store.scan();
   expect(visible()).not.toContain("图/新增.md");
@@ -231,7 +227,7 @@ it("does not discard a just-pinned source while the placement is on its way to t
   expect(file("讲稿.md").pinned).toBe(true);
 });
 
-it("does not mark a later save as read when an earlier preview finishes", async () => {
+it("preserves a new revision and the last change across rescans", async () => {
   await store.link(a);
   await fs.writeFile(path.join(a, "讲稿.md"), "v2");
   await store.scan();
@@ -239,10 +235,9 @@ it("does not mark a later save as read when an earlier preview finishes", async 
   expect(first.change).toBe("modified");
   await fs.writeFile(path.join(a, "讲稿.md"), "version 3");
   await store.scan();
-  await store.markRead([first.id], { [first.id]: first.revision });
+  expect(file("讲稿.md").revision).not.toBe(first.revision);
+  await store.scan();
   expect(file("讲稿.md").change).toBe("modified");
-  await store.markRead([first.id], { [first.id]: file("讲稿.md").revision });
-  expect(file("讲稿.md").change).toBeUndefined();
 });
 
 it("keeps excluded directories out of the tree and skips reading their contents without breaking placed files", async () => {

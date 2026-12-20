@@ -15,6 +15,7 @@ import {
   type LinkedFolder,
   type LinkedFile,
 } from "../shared/linkedDirectories";
+import { arrangeGalleryFiles, GAP } from "./galleryLayout";
 import { appendElementsWithSyncedIndices } from "./sceneOrder";
 import { getSceneOccupiedBounds, type SceneBounds } from "./sceneGeometry";
 import { findNearestOpenScenePlacement } from "./project/imagePlacement";
@@ -130,35 +131,10 @@ const cardSize = (file: LinkedFile) => {
       return [360, 238];
   }
 };
-const PAD = 30,
-  GAP = 42;
 function layoutGroup(group: BatchGroup) {
-  const pad = group.name ? PAD : 0;
-  const columns = Math.max(1, Math.ceil(Math.sqrt(group.files.length)));
-  let x = pad,
-    y = pad,
-    h = 0,
-    maxX = 0;
-  const items = group.files.map((file, i) => {
-    if (i && i % columns === 0) {
-      y += h + GAP;
-      x = pad;
-      h = 0;
-    }
-    const [width, height] = cardSize(file);
-    const item = { file, x, y, width, height };
-    maxX = Math.max(maxX, x + width);
-    x += width + GAP;
-    h = Math.max(h, height);
-    return item;
-  });
   return {
     ...group,
-    items,
-    width: items.length ? maxX + pad : 240,
-    height: items.length ? y + h + pad : 120,
-    x: 0,
-    y: 0,
+    ...arrangeGalleryFiles(group.files, cardSize, group.name ? 30 : 0),
   };
 }
 
@@ -167,6 +143,7 @@ export function placeLinkedBatch(
   batch: LinkedBatch,
   point: { x: number; y: number },
   preferredBounds?: SceneBounds,
+  atPointer = false,
 ) {
   const blocks = batch.map(layoutGroup);
   if (!blocks.length) return [...existing];
@@ -194,15 +171,17 @@ export function placeLinkedBatch(
     height = Math.max(height, g.y + g.height);
     nextY[g.depth] = g.y + g.height + 80;
   }
-  const origin = findNearestOpenScenePlacement({
-    startX: point.x,
-    startY: point.y,
-    totalWidth: width - 84,
-    totalHeight: height,
-    occupiedBounds: getSceneOccupiedBounds(existing),
-    gap: preferredBounds ? GAP : 72,
-    preferredBounds,
-  });
+  const origin = atPointer
+    ? point
+    : findNearestOpenScenePlacement({
+        startX: point.x,
+        startY: point.y,
+        totalWidth: width - 84,
+        totalHeight: height,
+        occupiedBounds: getSceneOccupiedBounds(existing),
+        gap: preferredBounds ? GAP : 72,
+        preferredBounds,
+      });
   const frameIds = new Map<string, string>();
   const appended: ExcalidrawElement[] = [];
   for (const group of blocks) {

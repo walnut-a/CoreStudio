@@ -47,6 +47,7 @@ export function usePresentationLibrary(
             x.id === next[i].id &&
             x.asset === next[i].asset &&
             x.name === next[i].name &&
+            x.summary === next[i].summary &&
             x.deleted === next[i].deleted,
         )
           ? prev

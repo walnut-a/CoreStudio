@@ -3,13 +3,18 @@ import {
   type ReactNode,
   useCallback,
   useEffect,
-  useMemo,
   useImperativeHandle,
   useLayoutEffect,
   type RefObject,
   useRef,
   useState,
 } from "react";
+import { ImageDetail } from "./ImageDetail";
+import {
+  CanvasPlacementButton,
+  type CanvasPlacement,
+} from "./CanvasPlacementButton";
+import type { ImageRecordMap } from "../../shared/projectTypes";
 import { WorkspacePanel, useWorkspace } from "./Workspace";
 import { projectErrorMessage } from "../currentProjectState";
 import { sourceStatus } from "../linkedBrowserModel";
@@ -36,8 +41,6 @@ import {
 import { copy } from "../copy";
 import { PresentationToolbar } from "./PresentationToolbar";
 import {
-  addToCanvasIcon,
-  arrangeSlidesIcon,
   browseNextIcon,
   browsePreviousIcon,
   checkIcon,
@@ -80,6 +83,7 @@ export interface Slide {
 }
 
 export type OpenLinkedPreview = (items: Slide[], firstId: string) => void;
+type Preview = Pick<FilePane, "files" | "index">;
 
 export function deckSlides(
   elements: readonly ExcalidrawElement[],
@@ -177,29 +181,10 @@ function isEditableTarget(target: EventTarget | null) {
   return tag === "INPUT" || tag === "TEXTAREA" || tag === "SELECT";
 }
 
-function slideKindLabel(kind: SlideKind) {
-  switch (kind) {
-    case "image":
-      return "IMG";
-    case "html":
-      return "HTML";
-    case "markdown":
-      return "MD";
-    case "video":
-      return "VID";
-    case "audio":
-      return "AUD";
-    case "pdf":
-      return "PDF";
-    case "text":
-      return "TXT";
-  }
-}
-
-type OnSourcePreview = (ids: string[]) => void;
 type DirectoryActions = {
   files?: ReadonlyMap<string, LinkedFile>;
   manage?: (id?: string) => void;
+  locate?: (id: string) => void;
   add: (ids: string[]) => Promise<boolean>;
   placements: ReadonlyMap<string, readonly string[]>;
 };
@@ -208,22 +193,14 @@ function useSlideSource(
   slide: Slide,
   project: string,
   bridge: DesktopBridgeApi,
-  original: (id: string) => Promise<ProjectAssetPayload | undefined>,
   hidden: boolean,
-  onSourcePreview?: OnSourcePreview,
 ) {
-  // The stage is keyed by slide and reload. Only acknowledge the revision
-  // that was visible at the start of this load, and only after it succeeded.
   const dispatch = useWorkspace()?.dispatch;
-  const onLoaded = useRef(onSourcePreview);
   const [loaded, setLoaded] = useState(false);
   const ready = useCallback(() => setLoaded(true), []);
   useEffect(() => {
     if (!loaded || hidden) return;
     dispatch?.({ type: "viewed", file: slide });
-    const id = sourceIdFromAsset(slide.asset);
-    if (id) onLoaded.current?.([id]);
-    onLoaded.current = undefined;
   }, [dispatch, slide, loaded, hidden]);
   const [content, setContent] = useState("");
   const [error, setError] = useState("");
@@ -232,14 +209,6 @@ function useSlideSource(
     setContent("");
     setError("");
     const load = async () => {
-      if (slide.kind === "image") {
-        const sourceId = sourceIdFromAsset(slide.asset);
-        if (sourceId && bridge.linkedPreview)
-          return bridge.linkedPreview(project, sourceId, true);
-        const file = await original(slide.asset);
-        if (!file) throw new Error(copy.workbench.fileUnavailable);
-        return "data:" + file.mimeType + ";base64," + file.dataBase64;
-      }
       if (slide.kind === "markdown") {
         return renderMarkdown(
           slide.inline ??
@@ -272,109 +241,13 @@ function useSlideSource(
     return () => {
       live = false;
     };
-  }, [slide, project, bridge, original, ready]);
+  }, [slide, project, bridge, ready]);
   return {
     content,
     error,
     ready,
     failed: () => setError(copy.workbench.fileUnavailable),
   };
-}
-
-function StageImage({
-  src,
-  name,
-  initialZoom = 1,
-  ready,
-  failed,
-}: {
-  src: string;
-  name: string;
-  initialZoom?: number;
-  ready: () => void;
-  failed: () => void;
-}) {
-  const [scale, zoom] = useState(initialZoom);
-  const image = useRef<HTMLImageElement>(null);
-  const anchor = useRef<{ x: number; y: number } | null>(null);
-  const drag = useRef<{ x: number; y: number } | null>(null);
-  useLayoutEffect(() => {
-    const stage = image.current?.parentElement;
-    if (stage && initialZoom > 1) {
-      stage.scrollLeft = (stage.scrollWidth - stage.clientWidth) / 2;
-      stage.scrollTop = (stage.scrollHeight - stage.clientHeight) / 2;
-    }
-  }, [initialZoom]);
-  const setScale = (next: number, x: number, y: number) => {
-    const img = image.current;
-    if (!img) return;
-    const stage = img.parentElement!;
-    const rect = stage.getBoundingClientRect();
-    const left = x - rect.left,
-      top = y - rect.top;
-    anchor.current = {
-      x: ((stage.scrollLeft + left) * next) / scale - left,
-      y: ((stage.scrollTop + top) * next) / scale - top,
-    };
-    zoom(next);
-  };
-  useLayoutEffect(() => {
-    const node = image.current;
-    if (!node) return;
-    const stage = node.parentElement!;
-    if (anchor.current) {
-      stage.scrollLeft = anchor.current.x;
-      stage.scrollTop = anchor.current.y;
-      anchor.current = null;
-    }
-    const wheel = (event: WheelEvent) => {
-      if (!event.ctrlKey && !event.metaKey) return;
-      event.preventDefault();
-      event.stopPropagation();
-      setScale(
-        Math.min(8, Math.max(1, scale * Math.exp(-event.deltaY / 150))),
-        event.clientX,
-        event.clientY,
-      );
-    };
-    node.addEventListener("wheel", wheel, { passive: false });
-    return () => node.removeEventListener("wheel", wheel);
-  }, [scale]);
-  return (
-    <img
-      src={src}
-      alt={name}
-      ref={image}
-      onLoad={ready}
-      onError={failed}
-      draggable={false}
-      style={{
-        flexShrink: 0,
-        width: scale * 100 + "%",
-        height: scale * 100 + "%",
-        cursor: scale === 1 ? "zoom-in" : "grab",
-      }}
-      onDoubleClick={(e) => setScale(scale === 1 ? 2 : 1, e.clientX, e.clientY)}
-      onPointerDown={(e) => {
-        if (scale === 1 || e.button !== 0) return;
-        e.currentTarget.setPointerCapture(e.pointerId);
-        const stage = e.currentTarget.parentElement!;
-        drag.current = {
-          x: stage.scrollLeft + e.clientX,
-          y: stage.scrollTop + e.clientY,
-        };
-      }}
-      onPointerMove={(e) => {
-        if (!drag.current) return;
-        const stage = e.currentTarget.parentElement!;
-        stage.scrollLeft = drag.current.x - e.clientX;
-        stage.scrollTop = drag.current.y - e.clientY;
-      }}
-      onLostPointerCapture={() => {
-        drag.current = null;
-      }}
-    />
-  );
 }
 
 function SlideContent({
@@ -385,17 +258,14 @@ function SlideContent({
   slide,
   project,
   bridge,
-  original,
   onExit,
   onNavigate,
   onSnapshot,
   onStageControls,
-  onSourcePreview,
 }: {
   hidden: boolean;
   retry: () => void;
   onSourceChanged: () => void;
-  onSourcePreview?: OnSourcePreview;
   onExit: (exitTo?: "popout") => void;
   onNavigate: (delta: -1 | 1) => void;
   onSnapshot?: (bitmap: PresentationBitmap) => Promise<void>;
@@ -404,15 +274,12 @@ function SlideContent({
   slide: Slide;
   project: string;
   bridge: DesktopBridgeApi;
-  original: (id: string) => Promise<ProjectAssetPayload | undefined>;
 }) {
   const { content, error, ready, failed } = useSlideSource(
     slide,
     project,
     bridge,
-    original,
     hidden,
-    onSourcePreview,
   );
   if (error)
     return (
@@ -443,16 +310,6 @@ function SlideContent({
         open={bridge.openHtmlPresentation}
       />
     );
-  if (slide.kind === "image")
-    return content ? (
-      <StageImage
-        src={content}
-        name={slide.name}
-        initialZoom={slide.imageZoom}
-        failed={failed}
-        ready={ready}
-      />
-    ) : null;
   if (slide.kind === "video")
     return content ? (
       <video
@@ -469,9 +326,7 @@ function SlideContent({
   if (slide.kind === "audio")
     return (
       <div className="presentation-deck__audio-stage">
-        <span className="presentation-deck__kind" data-kind="audio">
-          AUDIO
-        </span>
+        <span className="presentation-deck__audio-label">AUDIO</span>
         <strong>{slide.name}</strong>
         {content && (
           <audio
@@ -502,49 +357,6 @@ function SlideContent({
   return <article dangerouslySetInnerHTML={{ __html: content }} />;
 }
 
-const presentIcon = (
-  <svg viewBox="0 0 16 16" fill="none" aria-hidden="true">
-    <rect
-      x="1.75"
-      y="2.75"
-      width="12.5"
-      height="9"
-      rx="1.75"
-      stroke="currentColor"
-      strokeWidth="1.3"
-    />
-    <path d="M6.75 5.4 10.25 7.25 6.75 9.1V5.4Z" fill="currentColor" />
-    <path
-      d="M5.5 13.5h5"
-      stroke="currentColor"
-      strokeWidth="1.3"
-      strokeLinecap="round"
-    />
-  </svg>
-);
-
-export function PresentationDeckTrigger({
-  onClick,
-  disabled = false,
-}: {
-  onClick: () => void;
-  disabled?: boolean;
-}) {
-  const labels = copy.htmlPresentation.deck;
-  return (
-    <button
-      type="button"
-      className="presentation-deck__trigger"
-      disabled={disabled}
-      aria-label={labels.open}
-      title={labels.open}
-      onClick={onClick}
-    >
-      {presentIcon}
-    </button>
-  );
-}
-
 function DockButton({
   label,
   icon,
@@ -564,51 +376,6 @@ function DockButton({
   );
 }
 
-function AddPreviewToCanvas({
-  id,
-  actions,
-  embedded,
-}: {
-  id: string;
-  embedded: boolean;
-  actions: DirectoryActions;
-}) {
-  const [adding, setAdding] = useState(false);
-  const [failed, setFailed] = useState(false);
-  const done = !!actions.placements.get(id)?.length;
-  const labels = copy.linked;
-  const label = done
-    ? labels.onCanvas
-    : adding
-    ? labels.busy
-    : failed
-    ? labels.retryPlace
-    : labels.place;
-  return (
-    <DockButton
-      label={label}
-      icon={done ? checkIcon : failed ? refreshIcon : addToCanvasIcon}
-      title={embedded ? label : undefined}
-      className="presentation-deck__add-preview"
-      busy={adding}
-      data-added={done}
-      data-error={failed}
-      disabled={adding || done}
-      onClick={async () => {
-        setFailed(false);
-        setAdding(true);
-        try {
-          setFailed(!(await actions.add([id])));
-        } catch {
-          setFailed(true);
-        } finally {
-          setAdding(false);
-        }
-      }}
-    />
-  );
-}
-
 export function PresentationDeck({
   images,
   project,
@@ -616,13 +383,12 @@ export function PresentationDeck({
   getSlides,
   getSelectedIds,
   disabled = false,
-  hideTrigger = false,
-  registerOpen,
   registerQuickLook,
   registerLinkedPreview,
-  onSourcePreview,
   directoryActions,
   onSnapshot,
+  imageTools,
+  placement,
   original,
 }: {
   project: string;
@@ -631,76 +397,38 @@ export function PresentationDeck({
   getSlides: () => Slide[];
   getSelectedIds?: () => string[];
   disabled?: boolean;
-  hideTrigger?: boolean;
-  registerOpen?: (fn: (() => void) | null) => void;
   registerQuickLook?: (fn: ((ids: string[]) => void) | null) => void;
   registerLinkedPreview?: (fn: OpenLinkedPreview | null) => void;
-  onSourcePreview?: OnSourcePreview;
   directoryActions?: DirectoryActions;
+  imageTools?: {
+    records: ImageRecordMap;
+    onCopyColor: (color: string) => void;
+    onCopyText: (text: string) => void;
+  };
+  placement?: (file: Slide) => CanvasPlacement | undefined;
   onSnapshot?: (slide: Slide, bitmap: PresentationBitmap) => Promise<void>;
   original: (id: string) => Promise<ProjectAssetPayload | undefined>;
 }) {
   const dialog = useRef<HTMLDialogElement>(null);
-  const [slides, setSlides] = useState<Slide[]>([]);
-  const [ids, setIds] = useState<string[]>([]);
-  const [index, setIndex] = useState<number | null>(null);
-  const [quickLook, setQuickLook] = useState(false);
+  const [preview, setPreview] = useState<Preview | null>(null);
   const workspace = useWorkspace();
-  const [error, setError] = useState("");
-  const [busy, setBusy] = useState(false);
-  const labels = copy.htmlPresentation.deck;
   const browserFocus = useRef<{
     row: HTMLElement | null;
     browser: HTMLElement;
   } | null>(null);
-  const ordered = useMemo(() => {
-    const byId = new Map(slides.map((slide) => [slide.id, slide]));
-    return ids.map((id) => byId.get(id)).filter((s): s is Slide => !!s);
-  }, [ids, slides]);
-
-  const openArrange = useCallback(async () => {
-    browserFocus.current = null;
-    setBusy(true);
-    setError("");
-    setQuickLook(false);
-    try {
-      const choices = sortSpatially(getSlides());
-      const saved = await bridge.presentationDeck?.(project);
-      setSlides(choices);
-      setIds(
-        (saved ?? choices.map((s) => s.id)).filter((id) =>
-          choices.some((s) => s.id === id),
-        ),
-      );
-      setIndex(null);
-      if (!dialog.current?.open) dialog.current?.showModal();
-    } catch (e) {
-      setError(String(e));
-    } finally {
-      setBusy(false);
-    }
-  }, [bridge, getSlides, project]);
 
   const openQuickLook = useCallback(
     (selectedIds: string[]) => {
-      const choices = sortSpatially(getSlides());
-      if (!choices.length) return false;
-      const selectedSlides = choices.filter((s) => selectedIds.includes(s.id));
-      if (!selectedSlides.length) return false;
-      const list = selectedSlides.length > 1 ? selectedSlides : choices;
-      const startAt =
-        selectedSlides.length === 1
-          ? Math.max(
-              0,
-              list.findIndex((s) => s.id === selectedSlides[0].id),
-            )
-          : 0;
-      setError("");
+      const files = sortSpatially(getSlides());
+      const ids = new Set(selectedIds);
+      const selected = files.filter((file) => ids.has(file.id));
+      if (!selected.length) return false;
       browserFocus.current = null;
-      setQuickLook(true);
-      setSlides(choices);
-      setIds(list.map((s) => s.id));
-      setIndex(startAt);
+      setPreview(
+        selected.length === 1
+          ? { files, index: files.indexOf(selected[0]) }
+          : { files: selected, index: 0 },
+      );
       if (!dialog.current?.open) dialog.current?.showModal();
       return true;
     },
@@ -726,24 +454,21 @@ export function PresentationDeck({
   const close = useCallback(
     (exitTo?: "popout") => {
       dialog.current?.close();
-      setIndex(null);
-      setSlides([]);
-      setIds([]);
-      setQuickLook(false);
+      setPreview(null);
       if (!exitTo) restoreCanvasFocus();
     },
     [restoreCanvasFocus],
   );
 
-  const step = useCallback(
-    (delta: -1 | 1) => {
-      setIndex((current) => {
-        if (current === null || !ordered.length) return current;
-        return Math.max(0, Math.min(ordered.length - 1, current + delta));
-      });
-    },
-    [ordered.length],
-  );
+  const step = useCallback((delta: -1 | 1) => {
+    setPreview((current) => {
+      if (!current) return current;
+      const index = current.index + delta;
+      return index >= 0 && index < current.files.length
+        ? { ...current, index }
+        : current;
+    });
+  }, []);
 
   // Tap Space on selected media (without panning drag) to launch instant Quick Look.
   useEffect(() => {
@@ -810,14 +535,6 @@ export function PresentationDeck({
   }, [disabled, getSelectedIds, openQuickLook]);
 
   useEffect(() => {
-    if (!registerOpen) return;
-    registerOpen(() => {
-      void openArrange();
-    });
-    return () => registerOpen(null);
-  }, [registerOpen, openArrange]);
-
-  useEffect(() => {
     if (!registerQuickLook) return;
     registerQuickLook(openQuickLook);
     return () => registerQuickLook(null);
@@ -829,191 +546,86 @@ export function PresentationDeck({
       const start = items.findIndex((item) => item.id === firstId);
       if (start < 0) return;
       const active = dialog.current?.ownerDocument.activeElement;
-      const browser = active?.closest<HTMLElement>(".linked-browser");
+      const browser = active?.closest<HTMLElement>(
+        ".linked-browser, .image-asset-sidebar__list",
+      );
       browserFocus.current = browser
         ? {
             browser,
-            row: active?.closest<HTMLElement>("[data-source-row]") ?? null,
+            row:
+              active?.closest<HTMLElement>(
+                ".image-asset-sidebar__item, [data-source-row]",
+              ) ?? null,
           }
         : null;
-      setError("");
-      setQuickLook(false);
-      setSlides(items);
-      setIds(items.map((item) => item.id));
-      setIndex(start);
+      setPreview({ files: items, index: start });
       if (!dialog.current?.open) dialog.current?.showModal();
     });
     return () => registerLinkedPreview(null);
   }, [registerLinkedPreview]);
-
-  const move = (id: string, offset: number) => {
-    const next = [...ids],
-      at = next.indexOf(id),
-      to = at + offset;
-    if (at < 0 || to < 0 || to >= next.length) return;
-    [next[to], next[at]] = [next[at], next[to]];
-    setIds(next);
-  };
 
   const options = {
     project,
     bridge,
     images,
     onSnapshot,
-    onSourcePreview,
     directoryActions,
+    imageTools,
+    placement,
     original,
   };
-  // The last seat hosts quick look. Pinning it to the workspace retains its key,
-  // live HTML guest, video/PDF element and current reading position.
+  // Reuse the preview's key when opening it in a pane so HTML, video and PDF
+  // keep their current state.
   const sessions =
     workspace?.state.panes.filter((p): p is FilePane => p.kind === "file") ??
     [];
   const nextId = "file-" + (workspace?.state.nextFile ?? 1);
-  return (
-    <>
-      {!hideTrigger && (
-        <PresentationDeckTrigger
-          disabled={busy}
-          onClick={() => void openArrange()}
-        />
-      )}
-      {error && !dialog.current?.open && <span role="alert">{error}</span>}
-      {[...sessions, undefined].map((pane) => (
-        <FileStage
-          key={pane?.id ?? nextId}
-          {...options}
-          pane={pane}
-          launcher={pane ? undefined : dialog}
-          ordered={pane?.files ?? ordered}
-          index={pane?.index ?? index}
-          closePreview={close}
-          stepPreview={step}
-          arrange={!pane && quickLook ? openArrange : undefined}
-        >
-          {!pane && index === null && (
-            <>
-              {error && <p role="alert">{error}</p>}
-              <header className="presentation-deck__header">
-                <h2>{labels.order}</h2>
-              </header>
-              <ol className="presentation-deck__list">
-                {[...ordered, ...slides.filter((s) => !ids.includes(s.id))].map(
-                  (s) => (
-                    <li key={s.id} className="presentation-deck__item">
-                      <label>
-                        <input
-                          type="checkbox"
-                          checked={ids.includes(s.id)}
-                          onChange={(e) =>
-                            setIds(
-                              e.target.checked
-                                ? [...ids, s.id]
-                                : ids.filter((id) => id !== s.id),
-                            )
-                          }
-                        />
-                        <span
-                          className="presentation-deck__kind"
-                          data-kind={s.kind}
-                        >
-                          {slideKindLabel(s.kind)}
-                        </span>
-                        <span className="presentation-deck__item-name">
-                          {s.name}
-                        </span>
-                      </label>
-                      {ids.includes(s.id) && (
-                        <div className="presentation-deck__reorder">
-                          <button
-                            type="button"
-                            aria-label={labels.up + " " + s.name}
-                            disabled={ids[0] === s.id}
-                            onClick={() => move(s.id, -1)}
-                          >
-                            ↑
-                          </button>
-                          <button
-                            type="button"
-                            aria-label={labels.down + " " + s.name}
-                            disabled={ids.at(-1) === s.id}
-                            onClick={() => move(s.id, 1)}
-                          >
-                            ↓
-                          </button>
-                        </div>
-                      )}
-                    </li>
-                  ),
-                )}
-              </ol>
-              <footer className="presentation-deck__footer">
-                <button type="button" onClick={() => close()}>
-                  {labels.close}
-                </button>
-                <button
-                  type="button"
-                  className="presentation-deck__primary"
-                  disabled={!ordered.length || busy}
-                  onClick={async () => {
-                    setBusy(true);
-                    try {
-                      await bridge.presentationDeck?.(project, ids);
-                      setQuickLook(false);
-                      setIndex(0);
-                    } catch (e) {
-                      setError(String(e));
-                    } finally {
-                      setBusy(false);
-                    }
-                  }}
-                >
-                  {labels.play}
-                </button>
-              </footer>
-            </>
-          )}
-        </FileStage>
-      ))}
-    </>
-  );
+  return [...sessions, undefined].map((pane) => (
+    <FileStage
+      key={pane?.id ?? nextId}
+      {...options}
+      pane={pane}
+      launcher={pane ? undefined : dialog}
+      files={pane?.files ?? preview?.files ?? []}
+      index={pane?.index ?? preview?.index ?? 0}
+      closePreview={close}
+      stepPreview={step}
+    />
+  ));
 }
 
 function FileStage({
   pane,
   launcher,
-  ordered,
+  files,
   index,
   closePreview,
   stepPreview,
-  arrange,
   project,
   bridge,
   images,
   onSnapshot,
-  onSourcePreview,
   directoryActions,
+  imageTools,
+  placement,
   original,
-  children,
 }: Pick<
   Parameters<typeof PresentationDeck>[0],
   | "project"
   | "bridge"
   | "images"
   | "onSnapshot"
-  | "onSourcePreview"
   | "directoryActions"
+  | "imageTools"
+  | "placement"
   | "original"
-> & {
-  pane?: FilePane;
-  launcher?: RefObject<HTMLDialogElement | null>;
-  ordered: readonly Slide[];
-  index: number | null;
-  closePreview: (exitTo?: "popout") => void;
-  stepPreview: (delta: -1 | 1) => void;
-  arrange?: () => Promise<void>;
-  children: ReactNode;
-}) {
+> &
+  Preview & {
+    pane?: FilePane;
+    launcher?: RefObject<HTMLDialogElement | null>;
+    closePreview: (exitTo?: "popout") => void;
+    stepPreview: (delta: -1 | 1) => void;
+  }) {
   const workspace = useWorkspace();
   const dialog = useRef<HTMLDialogElement>(null);
   useImperativeHandle(launcher, () => dialog.current!, [launcher]);
@@ -1029,9 +641,9 @@ function FileStage({
   const [htmlStage, setHtmlStage] = useState<HtmlStageControls | null>(null);
   const exitTarget = useRef<"popout" | undefined>(undefined);
   const labels = copy.htmlPresentation.deck;
-  const activeSlide = index === null ? null : ordered[index];
+  const activeSlide = files[index];
   const playing = !!activeSlide && (!pane || fullscreen);
-  const hasSequence = ordered.length > 1;
+  const hasSequence = files.length > 1;
   useEffect(() => {
     if (pane?.hidden) {
       dialog.current
@@ -1092,8 +704,7 @@ function FileStage({
   }, [playing, bridge]);
 
   const kind = activeSlide?.kind;
-  // Opening the viewer replaces the focused arrangement form. At either
-  // end of a sequence a newly disabled button can also return focus to body.
+  // A disabled navigation button can return focus to the document body.
   useEffect(() => {
     const root = dialog.current;
     if (!root) return;
@@ -1158,17 +769,49 @@ function FileStage({
     visibleSources && directoryActions?.files
       ? sourceStatus(sourceFile?.status ?? "missing")
       : "";
-  const add =
-    directoryActions && visibleSources && !problem ? (
-      <AddPreviewToCanvas
-        key={visibleSources}
-        id={visibleSources}
-        embedded={!playing}
-        actions={directoryActions}
-      />
-    ) : null;
+  const [imageSlot, setImageSlot] = useState<HTMLDivElement | null>(null);
+  const readImage = useCallback(
+    async (asset: string) => {
+      const source = sourceIdFromAsset(asset);
+      if (source) return bridge.linkedPreview?.(project, source, true);
+      return original(asset);
+    },
+    [bridge, project, original],
+  );
+  const record =
+    activeSlide?.kind === "image" && !visibleSources
+      ? imageTools?.records[activeSlide.asset]
+      : undefined;
+  const action: CanvasPlacement | undefined =
+    !activeSlide || problem
+      ? undefined
+      : directoryActions && visibleSources
+      ? {
+          onBoard: !!directoryActions.placements.get(visibleSources)?.length,
+          locate: directoryActions.locate
+            ? () => directoryActions.locate!(visibleSources)
+            : undefined,
+          add: () => directoryActions.add([visibleSources]),
+        }
+      : placement?.(activeSlide);
+  const add = action && (
+    <CanvasPlacementButton
+      key={activeSlide.asset || activeSlide.id}
+      {...action}
+      locate={
+        action.locate
+          ? () => {
+              if (playing) close();
+              action.locate?.();
+            }
+          : undefined
+      }
+      tooltip={!playing}
+      className="presentation-deck__add-preview"
+    />
+  );
   const paneControls =
-    pane && index !== null && !playing ? (
+    pane && !playing ? (
       <>
         {problem && (
           <button
@@ -1215,7 +858,7 @@ function FileStage({
               type="button"
               title={labels.next}
               aria-label={labels.next}
-              disabled={index + 1 >= ordered.length}
+              disabled={index + 1 >= files.length}
               onClick={() => step(1)}
             >
               {browseNextIcon}
@@ -1274,9 +917,7 @@ function FileStage({
         }}
       >
         {error && <p role="alert">{error}</p>}
-        {!activeSlide || index === null ? (
-          children
-        ) : (
+        {activeSlide && (
           <>
             {playing && showTitlebar && (
               <header className="presentation-deck__window-title">
@@ -1287,28 +928,63 @@ function FileStage({
               className="presentation-deck__stage"
               tabIndex={pane ? 0 : undefined}
             >
-              <SlideContent
-                images={images}
-                key={activeSlide.id + ":" + refreshEpoch}
-                retry={() => refresh((n) => n + 1)}
-                onSourceChanged={onSourceChanged}
-                hidden={!!pane?.hidden}
-                slide={activeSlide}
-                onSourcePreview={onSourcePreview}
-                project={project}
-                bridge={bridge}
-                original={original}
-                onSnapshot={
-                  onSnapshot
-                    ? (bitmap) => onSnapshot(activeSlide, bitmap)
-                    : undefined
-                }
-                onStageControls={
-                  activeSlide.kind === "html" ? setHtmlStage : undefined
-                }
-                onExit={close}
-                onNavigate={step}
-              />
+              {activeSlide.kind === "image" ? (
+                <ImageDetail
+                  projectPath={project}
+                  item={{
+                    fileId: activeSlide.asset,
+                    revision: sourceFile?.revision,
+                    unavailable: problem,
+                    title: activeSlide.name,
+                    sizeLabel: record
+                      ? record.width + " × " + record.height + " px"
+                      : "",
+                    aspectRatio:
+                      record && record.height > 0
+                        ? record.width / record.height
+                        : 1,
+                    source:
+                      activeSlide.source ??
+                      record?.assetPath ??
+                      activeSlide.name,
+                  }}
+                  index={index}
+                  count={files.length}
+                  readOriginal={readImage}
+                  imageRecords={visibleSources ? {} : imageTools?.records ?? {}}
+                  onCopyColor={(color) => imageTools?.onCopyColor(color)}
+                  onCopyText={(text) => imageTools?.onCopyText(text)}
+                  onClose={close}
+                  onNavigate={step}
+                  initialZoom={activeSlide.imageZoom}
+                  toolbarSlot={playing ? imageSlot : null}
+                  onReady={() => {
+                    if (!pane?.hidden)
+                      dispatch?.({ type: "viewed", file: activeSlide });
+                  }}
+                />
+              ) : (
+                <SlideContent
+                  images={images}
+                  key={activeSlide.id + ":" + refreshEpoch}
+                  retry={() => refresh((n) => n + 1)}
+                  onSourceChanged={onSourceChanged}
+                  hidden={!!pane?.hidden}
+                  slide={activeSlide}
+                  project={project}
+                  bridge={bridge}
+                  onSnapshot={
+                    onSnapshot
+                      ? (bitmap) => onSnapshot(activeSlide, bitmap)
+                      : undefined
+                  }
+                  onStageControls={
+                    activeSlide.kind === "html" ? setHtmlStage : undefined
+                  }
+                  onExit={close}
+                  onNavigate={step}
+                />
+              )}
             </main>
             {playing && (
               <PresentationToolbar
@@ -1373,13 +1049,13 @@ function FileStage({
                     {hasSequence && (
                       <>
                         <span className="presentation-deck__dock-counter">
-                          {index + 1} / {ordered.length}
+                          {index + 1} / {files.length}
                         </span>
                         <DockButton
                           label={labels.next}
                           icon={browseNextIcon}
                           aria-keyshortcuts="ArrowRight"
-                          disabled={index + 1 >= ordered.length}
+                          disabled={index + 1 >= files.length}
                           onClick={() => step(1)}
                         />
                       </>
@@ -1387,6 +1063,12 @@ function FileStage({
                   </div>
                 )}
 
+                {activeSlide.kind === "image" && (
+                  <div
+                    ref={setImageSlot}
+                    className="presentation-deck__dock-group"
+                  />
+                )}
                 {activeSlide.kind === "html" &&
                   htmlStage &&
                   (htmlStage.capture || htmlStage.popout) && (
@@ -1429,7 +1111,7 @@ function FileStage({
 
                 <div className="presentation-deck__dock-group">
                   {add}
-                  {!pane && workspace && (
+                  {!pane && workspace && !problem && (
                     <DockButton
                       label={copy.workspace.add}
                       icon={openAlongsideIcon}
@@ -1437,17 +1119,10 @@ function FileStage({
                         closePreview();
                         workspace.dispatch({
                           type: "open",
-                          files: ordered,
+                          files,
                           ids: [activeSlide.id],
                         });
                       }}
-                    />
-                  )}
-                  {arrange && (
-                    <DockButton
-                      label={labels.arrange}
-                      icon={arrangeSlidesIcon}
-                      onClick={() => void arrange()}
                     />
                   )}
                   <DockButton

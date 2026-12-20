@@ -209,7 +209,7 @@ it("browses before placement, previews on Space and cycles the placements from t
   expect(locate).toHaveBeenCalledWith(file.id);
   fireEvent.click(view.getByRole("button", { name: /添加到画布/ }));
   expect(add).toHaveBeenCalledWith([file.id], []);
-  fireEvent.click(view.getByRole("button", { name: /网格浏览/ }));
+  fireEvent.click(view.getByRole("button", { name: /画廊/ }));
   expect(openGrid).toHaveBeenCalled();
   expect(elements).toHaveLength(2);
 });
@@ -538,6 +538,9 @@ it("lists only linked folders, guards unsaved rules and saves to the selected pr
   fireEvent.click(view.getByText("打样"));
   const name = view.getByLabelText("显示名称");
   fireEvent.change(name, { target: { value: "样品" } });
+  const advanced = view.getByText("高级设置");
+  expect(advanced.closest("details")).not.toHaveAttribute("open");
+  fireEvent.click(advanced);
   fireEvent.change(view.getByLabelText("包含类型"), {
     target: { value: "png, jpg" },
   });
@@ -662,7 +665,7 @@ it("keeps the editor read-only during unlink confirmation and does not reapply f
   );
 });
 
-it("only clears updates from the directory selected in settings", async () => {
+it("does not present read management for either one folder or all folders", async () => {
   const { hook, change, bridge } = setup();
   await waitFor(() =>
     expect(hook.result.current.snapshot.files).toHaveLength(1),
@@ -681,13 +684,13 @@ it("only clears updates from the directory selected in settings", async () => {
   const view = render(
     <SettingsHarness linked={hook.result.current} initialRootId={dir} />,
   );
-  fireEvent.click(view.getByRole("button", { name: "全部标为已读" }));
-  await waitFor(() =>
-    expect(bridge.linkedDirectories).toHaveBeenCalledWith(
-      "/p",
-      expect.objectContaining({ type: "read", ids: [file.id] }),
-      undefined,
-    ),
+  expect(view.queryByText("全部标为已读")).toBeNull();
+  fireEvent.click(view.getByText("返回目录列表"));
+  expect(view.queryByText("全部标为已读")).toBeNull();
+  expect(bridge.linkedDirectories).not.toHaveBeenCalledWith(
+    "/p",
+    expect.objectContaining({ type: "read" }),
+    undefined,
   );
 });
 
@@ -786,6 +789,58 @@ it("keeps the two-column thumbnail list bounded when selecting all files", async
   expect(add).toHaveBeenCalledWith(
     files.map((f) => f.id),
     [],
+  );
+});
+
+it("opens a linked image inside its gallery and reads external originals only on demand", async () => {
+  const { hook, bridge } = setup();
+  bridge.linkedPreview = vi.fn(async () => "data:image/png;base64,AA==");
+  await waitFor(() =>
+    expect(hook.result.current.snapshot.files).toHaveLength(1),
+  );
+  const linked = hook.result.current;
+  const read = vi.fn(),
+    dispatch = vi.fn();
+  const view = render(
+    <WorkspaceProvider
+      workspace={{ state: createWorkspace(), dispatch }}
+      roots={snapshot.roots}
+    >
+      <LinkedSources.Provider
+        value={{ bridge, project: "/p", files: linked.files }}
+      >
+        <LinkedDirectoryBrowser
+          linked={linked}
+          onManage={vi.fn()}
+          renderGrid={(items, collection) => (
+            <ImageBrowseView
+              items={items}
+              collection={collection}
+              embeddedInTopbar
+              imageRecords={{}}
+              projectPath="/p"
+              onCopyColor={vi.fn()}
+              onCopyText={vi.fn()}
+              thumbnailStore={createImageAssetThumbnailStore()}
+              onVisibleFileIdsChange={vi.fn()}
+              readOriginal={read}
+              onBackToCanvas={vi.fn()}
+              onLocateImage={vi.fn()}
+            />
+          )}
+        />
+      </LinkedSources.Provider>
+    </WorkspaceProvider>,
+  );
+  const row = view.getByRole("option", { name: "封面.jpg" });
+  expect(row.classList.contains("gallery-image")).toBe(true);
+  expect(bridge.linkedPreview).not.toHaveBeenCalledWith("/p", file.id, true);
+  fireEvent.click(row);
+  expect(view.getByRole("dialog")).toBeTruthy();
+  expect(bridge.linkedPreview).toHaveBeenCalledWith("/p", file.id, true);
+  expect(read).not.toHaveBeenCalled();
+  expect(dispatch).not.toHaveBeenCalledWith(
+    expect.objectContaining({ type: "open" }),
   );
 });
 

@@ -780,48 +780,20 @@
   font: 11px/1.5 ui-monospace, SFMono-Regular, Menlo, monospace;
 }
 
-/* Unified Spatial Quick Look & Presentation Deck */
-.presentation-deck__trigger {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  flex: none;
-  width: var(--ui-control-size-md);
-  height: var(--ui-control-size-md);
-  padding: 0;
-  border: 1px solid transparent;
-  border-radius: var(--border-radius-md);
-  background: color-mix(in srgb, var(--text-primary-color) 5%, transparent);
-  color: var(--corestudio-secondary-text-color, var(--color-gray-70));
-  cursor: pointer;
-  transition: background-color 0.14s ease, color 0.14s ease;
-}
-
-.presentation-deck__trigger:hover:not(:disabled) {
-  background: color-mix(in srgb, var(--text-primary-color) 9%, transparent);
-  color: var(--text-primary-color);
-}
-
-.presentation-deck__trigger:disabled {
-  opacity: 0.45;
-  cursor: not-allowed;
-}
-
-.presentation-deck__trigger svg {
-  width: 16px;
-  height: 16px;
-}
-
+/* Quick Look and split workspace preview */
 .presentation-deck {
   box-sizing: border-box;
-  color: var(--text-primary-color, CanvasText);
-  background: var(--island-bg-color, Canvas);
+  inset: 0;
+  margin: 0;
   padding: 0;
-  border: 1px solid var(--corestudio-chrome-border);
-  border-radius: 14px;
-  max-height: 82vh;
-  width: min(440px, 88vw);
-  box-shadow: 0 20px 60px color-mix(in srgb, #000 22%, transparent);
+  width: 100%;
+  height: 100%;
+  max-width: none;
+  max-height: none;
+  border: 0;
+  border-radius: 0;
+  background: var(--color-surface-lowest, var(--island-bg-color));
+  color: var(--text-primary-color, CanvasText);
   font-family: var(--ui-font);
   overflow: hidden;
 }
@@ -832,100 +804,7 @@
   -webkit-backdrop-filter: blur(8px);
 }
 
-.presentation-deck[open]:not([data-playing="true"]) {
-  display: flex;
-  flex-direction: column;
-}
-
-.presentation-deck__header {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 12px;
-  padding: 16px 18px 12px;
-  border-bottom: 1px solid
-    color-mix(in srgb, var(--text-primary-color) 8%, transparent);
-}
-
-.presentation-deck__header h2 {
-  margin: 0;
-  font-size: 0.9375rem;
-  font-weight: 600;
-  color: var(--text-primary-color);
-}
-
-.presentation-deck__list {
-  list-style: none;
-  margin: 0;
-  padding: 10px 14px;
-  overflow: auto;
-  flex: 1;
-  display: grid;
-  gap: 4px;
-}
-
-.presentation-deck__item {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  padding: 7px 10px;
-  border-radius: 8px;
-  border: 1px solid transparent;
-  transition: background-color 0.12s ease;
-}
-
-.presentation-deck__item:hover {
-  background: color-mix(in srgb, var(--text-primary-color) 4%, transparent);
-}
-
-.presentation-deck__item label {
-  flex: 1;
-  min-width: 0;
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  cursor: pointer;
-  font-size: 0.8125rem;
-}
-
-.presentation-deck__item input[type="checkbox"] {
-  accent-color: var(--color-primary);
-  margin: 0;
-}
-
-.presentation-deck__kind {
-  flex: none;
-  padding: 1px 6px;
-  border-radius: 4px;
-  background: color-mix(in srgb, var(--text-primary-color) 6%, transparent);
-  color: var(--corestudio-secondary-text-color);
-  font-size: 10px;
-  font-weight: 600;
-  text-transform: uppercase;
-}
-
-.presentation-deck__kind[data-kind="html"] {
-  background: color-mix(in srgb, #189578 12%, transparent);
-  color: color-mix(in srgb, #189578 80%, var(--text-primary-color));
-}
-
-.presentation-deck__kind[data-kind="markdown"] {
-  background: color-mix(in srgb, var(--color-primary) 12%, transparent);
-  color: var(--color-primary);
-}
-
-.presentation-deck__item-name {
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
-.presentation-deck__reorder {
-  display: inline-flex;
-  gap: 3px;
-}
-
-.presentation-deck button {
+.presentation-deck button:not(:where(.image-browse-detail *)) {
   display: inline-flex;
   align-items: center;
   justify-content: center;
@@ -943,58 +822,28 @@
     color 0.14s ease;
 }
 
-.presentation-deck button:hover:not(:disabled) {
+.presentation-deck
+  button:not(:where(.image-browse-detail *)):hover:not(:disabled) {
   background: color-mix(in srgb, var(--text-primary-color) 6%, transparent);
 }
 
-.presentation-deck button:disabled {
+.presentation-deck button:not(:where(.image-browse-detail *)):disabled {
   opacity: 0.4;
   cursor: not-allowed;
 }
 
-.presentation-deck button.presentation-deck__primary {
-  background: var(--color-primary);
-  border-color: var(--color-primary);
-  color: var(--color-icon-white, white);
-  font-weight: 600;
-}
-
-.presentation-deck button.presentation-deck__primary:hover:not(:disabled) {
-  background: var(--color-primary-hover, var(--color-primary));
-}
-
-.presentation-deck__reorder button {
-  width: 26px;
-  height: 26px;
-  padding: 0;
-  font-size: 12px;
-}
-
-.presentation-deck__footer {
-  display: flex;
-  align-items: center;
-  justify-content: flex-end;
-  gap: 8px;
-  padding: 12px 18px;
-  border-top: 1px solid
-    color-mix(in srgb, var(--text-primary-color) 8%, transparent);
-}
-
-/* Fullscreen Quick Look & Presentation Stage */
-.presentation-deck[data-playing="true"][open] {
-  position: fixed;
-  inset: 0;
-  margin: 0;
+.presentation-deck[open],
+.presentation-deck[data-embedded="true"] {
   display: flex;
   flex-direction: column;
-  width: 100%;
-  height: 100%;
-  max-width: none;
-  max-height: none;
-  border: 0;
-  padding: 0;
-  border-radius: 0;
-  background: var(--color-surface-lowest, var(--island-bg-color));
+}
+
+.presentation-deck[open] {
+  position: fixed;
+}
+
+.presentation-deck[data-embedded="true"] {
+  position: absolute;
 }
 
 .presentation-deck__window-title {
@@ -1019,22 +868,6 @@
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
-}
-
-.presentation-deck[data-embedded="true"] {
-  display: flex;
-  flex-direction: column;
-  position: absolute;
-  inset: 0;
-  margin: 0;
-  width: 100%;
-  height: 100%;
-  max-width: none;
-  max-height: none;
-  border: none;
-  box-shadow: none;
-  border-radius: 0;
-  background: var(--color-surface-lowest);
 }
 
 .presentation-deck[data-embedded="true"] .presentation-deck__stage article {
@@ -1075,14 +908,6 @@
   height: 100%;
 }
 
-.presentation-deck__stage > img {
-  width: 100%;
-  height: 100%;
-  object-fit: contain;
-  padding: 20px 28px;
-  box-sizing: border-box;
-}
-
 .presentation-deck__stage article {
   width: 100%;
   max-width: 72ch;
@@ -1095,6 +920,17 @@
   box-shadow: 0 8px 30px color-mix(in srgb, #000 8%, transparent);
   font-size: 0.9375rem;
   line-height: 1.7;
+}
+
+@media (hover: hover) {
+  .presentation-deck__dock[data-idle="true"]:not(:hover):not(:has(:focus-visible, .presentation-deck__dock-status)) {
+    opacity: 0;
+  }
+}
+@media (prefers-reduced-motion: no-preference) {
+  .presentation-deck__dock {
+    transition: opacity 140ms ease;
+  }
 }
 
 .presentation-deck__stage-footer[data-collapsed="true"] {
@@ -1302,21 +1138,6 @@
   }
 }
 
-.presentation-deck__kind[data-kind="video"] {
-  background: color-mix(in srgb, #e06c38 14%, transparent);
-  color: color-mix(in srgb, #e06c38 82%, var(--text-primary-color));
-}
-
-.presentation-deck__kind[data-kind="pdf"] {
-  background: color-mix(in srgb, #d44747 14%, transparent);
-  color: color-mix(in srgb, #d44747 82%, var(--text-primary-color));
-}
-
-.presentation-deck__kind[data-kind="audio"] {
-  background: color-mix(in srgb, #8c5ce6 14%, transparent);
-  color: color-mix(in srgb, #8c5ce6 82%, var(--text-primary-color));
-}
-
 /* Fullscreen Video / Audio / PDF / Text stages */
 .presentation-deck__video {
   width: 100%;
@@ -1345,6 +1166,16 @@
     color-mix(in srgb, var(--text-primary-color) 10%, transparent);
   background: var(--island-bg-color);
   box-shadow: 0 12px 36px color-mix(in srgb, #000 10%, transparent);
+}
+
+.presentation-deck__audio-label {
+  flex: none;
+  padding: 1px 6px;
+  border-radius: 4px;
+  background: color-mix(in srgb, #8c5ce6 14%, transparent);
+  color: color-mix(in srgb, #8c5ce6 82%, var(--text-primary-color));
+  font-size: 10px;
+  font-weight: 600;
 }
 
 .presentation-deck__audio-stage strong {

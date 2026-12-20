@@ -19,6 +19,18 @@ import type { ProjectRoom } from "./room/projectRoom";
 import { linkedPreview, collectLinkedFile } from "./project/linkedAccess";
 import { EXTERNAL_IMAGE_MIME_TYPES } from "./project/externalImageFiles";
 import { readPresentationCover } from "./presentationSurface";
+import { previewKindForFile } from "../src/shared/projectDocumentAsset";
+
+export async function mediaCover(target: string) {
+  const kind = previewKindForFile(target);
+  if (process.platform !== "darwin" || (kind !== "pdf" && kind !== "video"))
+    return "";
+  const img = await nativeImage.createThumbnailFromPath(target, {
+    width: 480,
+    height: 480,
+  });
+  return img.isEmpty() ? "" : img.toDataURL();
+}
 
 async function pick(sender: WebContents, file: boolean) {
   const win = BrowserWindow.fromWebContents(sender);
@@ -152,9 +164,6 @@ export function registerLinkedDirectoryIpc(deps: {
           case "rescan":
             await store.scan({ force: true, rootId: action.rootId });
             break;
-          case "read":
-            await store.markRead(action.ids, action.revisions);
-            break;
           case "pin":
             await store.pin(action.ids);
             break;
@@ -205,17 +214,7 @@ export function registerLinkedDirectoryIpc(deps: {
               ? "data:image/png;base64," + decoded.dataBase64
               : "";
           }
-          if (
-            (kind === "video" || kind === "pdf") &&
-            process.platform === "darwin"
-          ) {
-            const img = await nativeImage.createThumbnailFromPath(target, {
-              width: 480,
-              height: 480,
-            });
-            return img.toDataURL();
-          }
-          return "";
+          return mediaCover(target);
         });
       };
       const result = load();

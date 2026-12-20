@@ -6,7 +6,7 @@ import {
   resolveDocument,
   saveMarkdown,
 } from "./project/documentAssets";
-import { registerLinkedDirectoryIpc } from "./linkedDirectoryIpc";
+import { mediaCover, registerLinkedDirectoryIpc } from "./linkedDirectoryIpc";
 import { readLinkedText } from "./project/linkedAccess";
 import { getLinkedStore } from "./project/linkedDirectories";
 import { sourceIdFromAsset } from "../src/shared/linkedDirectories";
@@ -61,10 +61,7 @@ import { createExternalImageDecoder } from "./project/externalImageDecoder";
 import { createExternalImageIntakeRuntime } from "./project/externalImageIntakeRuntime";
 import { readRegisteredProjectAsset } from "./project/projectAssetAccess";
 import { createCachedRenditionPayload } from "./projectFs";
-import {
-  writeBufferAtomic,
-  writeJsonAtomic,
-} from "./project/atomicProjectFile";
+import { writeBufferAtomic } from "./project/atomicProjectFile";
 import fs from "fs/promises";
 import { randomUUID } from "node:crypto";
 import path from "path";
@@ -3284,6 +3281,7 @@ const registerIpcHandlers = () => {
       const target = sourceId
         ? await getLinkedStore(root).resolve(sourceId)
         : await resolveDocument(root, asset);
+      if (action === "thumbnail") return mediaCover(target);
       if (action === "reveal") shell.showItemInFolder(target);
       else if (action === "open") {
         const error = await shell.openPath(target);
@@ -3334,32 +3332,6 @@ const registerIpcHandlers = () => {
         url,
         action,
       ),
-  );
-  ipcMain.handle(
-    IPC_CHANNELS.presentationDeck,
-    async (event, project, order) => {
-      const root = projectForDocument(event, project);
-      const file = path.join(root, "presentation-deck.json");
-      const validate = (ids: unknown): ids is string[] =>
-        Array.isArray(ids) &&
-        ids.length <= 10000 &&
-        ids.every((id) => typeof id === "string" && id.length <= 256) &&
-        new Set(ids).size === ids.length;
-      if (order !== undefined) {
-        if (!validate(order)) throw new Error("演示顺序无效");
-        await writeJsonAtomic(file, order);
-        return order;
-      }
-      try {
-        if (!(await fs.lstat(file)).isFile()) throw new Error("演示清单无效");
-        const ids = JSON.parse(await fs.readFile(file, "utf8"));
-        if (!validate(ids)) throw new Error("演示清单已损坏");
-        return ids;
-      } catch (e) {
-        if ((e as NodeJS.ErrnoException).code === "ENOENT") return null;
-        throw e;
-      }
-    },
   );
   ipcMain.handle(
     IPC_CHANNELS.presentationSource,

@@ -4,11 +4,7 @@ import {
   type LinkedDirectorySnapshot,
   type LinkedFile,
 } from "../shared/linkedDirectories";
-import {
-  linkedListing,
-  initialDirectoryView,
-  linkedCounts,
-} from "./linkedBrowserModel";
+import { linkedListing, initialDirectoryView } from "./linkedBrowserModel";
 const file: LinkedFile = {
   id: "1",
   rootId: "a",
@@ -51,25 +47,19 @@ export const snapshot: LinkedDirectorySnapshot = {
       relative: "封面.jpg",
       kind: "image",
       change: undefined,
+      modifiedAt: 8,
     },
     { ...file, id: "4", listed: false, pinned: true },
   ],
 };
-it("counts each listed source once and shows unread changes newest first across roots", () => {
-  expect(linkedCounts(snapshot)).toEqual({
-    total: 2,
-    byRoot: new Map([
-      ["a", 1],
-      ["b", 1],
-    ]),
-  });
+it("shows all listed files by modification time regardless of change or viewing history", () => {
   expect(
     linkedListing(
       snapshot,
       { ...initialDirectoryView, scope: "recent" },
       "tree",
     ).map((r) => r.key),
-  ).toEqual(["1", "2"]);
+  ).toEqual(["2", "3", "1"]);
 });
 it("keeps side tree, flat search, type filter and hierarchical grid scoped and independent of the saved rules", () => {
   const rows = (

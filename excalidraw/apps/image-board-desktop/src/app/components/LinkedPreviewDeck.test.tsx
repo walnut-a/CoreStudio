@@ -90,10 +90,9 @@ it("keeps video controls inline while the deck fills the app", async () => {
   expect(unsubscribe).toHaveBeenCalledOnce();
 });
 
-it("marks only previewed results read, defers source changes during a live demonstration and navigates to the next file", async () => {
+it("defers source changes during a live demonstration and navigates to the next file", async () => {
   const listeners = new Set<(e: PresentationEvent) => void>();
   const open = vi.fn(async () => "ticket");
-  const read = vi.fn();
   const a = crypto.randomUUID(),
     b = crypto.randomUUID();
   let move!: (point: { x: number; y: number } | null) => void;
@@ -120,7 +119,6 @@ it("marks only previewed results read, defers source changes during a live demon
       registerLinkedPreview={(fn) => {
         preview = fn;
       }}
-      onSourcePreview={read}
       getSlides={() => []}
       original={async () => undefined}
     />,
@@ -138,11 +136,8 @@ it("marks only previewed results read, defers source changes during a live demon
     ),
   );
   await waitFor(() => expect(open).toHaveBeenCalledTimes(1));
-  expect(read).not.toHaveBeenCalled();
   act(() => listeners.forEach((fn) => fn({ type: "ready", url: "other" })));
-  expect(read).not.toHaveBeenCalled();
   act(() => listeners.forEach((fn) => fn({ type: "ready", url: "ticket" })));
-  expect(read).toHaveBeenCalledWith([a]);
   act(() =>
     listeners.forEach((fn) => fn({ type: "changed", asset: linkedAsset(a) })),
   );
@@ -180,7 +175,6 @@ it("marks only previewed results read, defers source changes during a live demon
   expect(footer.getAttribute("data-collapsed")).toBe("true");
   fireEvent.keyDown(dialog, { key: "ArrowRight" });
   await view.findByText("试装说明");
-  expect(read).toHaveBeenLastCalledWith([b]);
 });
 
 it("lets reviewers add the visible results without leaving the preview, then skip duplicates when paging", async () => {
@@ -230,7 +224,7 @@ it("lets reviewers add the visible results without leaving the preview, then ski
   browser.getByText("甲").focus();
   act(() => preview(slides, a));
   await view.findByText("方案甲");
-  // Viewing the first result removes it from the unread-only list.
+  // A background update can remove the source while its preview is open.
   browser.rerender(
     <section className="linked-browser">
       <input type="search" />
@@ -257,7 +251,7 @@ it("lets reviewers add the visible results without leaving the preview, then ski
   expect(browser.getByText("乙")).toHaveFocus();
 });
 
-it("does not clear unread files when a preview fails or when the user skips a loading file", async () => {
+it("ignores a slow preview after a failed file and a skip", async () => {
   const a = crypto.randomUUID(),
     b = crypto.randomUUID(),
     c = crypto.randomUUID();
@@ -271,7 +265,6 @@ it("does not clear unread files when a preview fails or when the user skips a lo
   const loading = new Promise<string>((resolve) => {
     finish = resolve;
   });
-  const read = vi.fn();
   const bridge = {
     accessDocument: async (_project: string, asset: string) => {
       if (asset === linkedAsset(a)) throw new Error("读取失败");
@@ -288,7 +281,6 @@ it("does not clear unread files when a preview fails or when the user skips a lo
       registerLinkedPreview={(fn) => {
         if (fn) preview = fn;
       }}
-      onSourcePreview={read}
       getSlides={() => []}
       original={async () => undefined}
     />,
@@ -297,7 +289,6 @@ it("does not clear unread files when a preview fails or when the user skips a lo
   dialog.showModal = () => dialog.setAttribute("open", "");
   act(() => preview(slides, a));
   await view.findByText(/读取失败/);
-  expect(read).not.toHaveBeenCalled();
   fireEvent.keyDown(dialog, { key: "ArrowRight" });
   fireEvent.keyDown(dialog, { key: "ArrowRight" });
   await view.findByText("内容");
@@ -305,7 +296,8 @@ it("does not clear unread files when a preview fails or when the user skips a lo
     finish("较早的内容");
     await loading;
   });
-  expect(read).toHaveBeenCalledExactlyOnceWith([c]);
+  expect(view.getByText("内容")).toBeTruthy();
+  expect(view.queryByText("较早的内容")).toBeNull();
 });
 
 it("keeps named dock icons, hints, and retry when the file cannot be added", async () => {

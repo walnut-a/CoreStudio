@@ -138,7 +138,7 @@ function mergeFile(current: IndexedFile, old?: IndexedFile, baseline = false) {
     !baseline &&
     (!old || (old.catalogueRevision ?? old.revision) !== current.revision)
   ) {
-    current.change = !old || old.change === "added" ? "added" : "modified";
+    current.change = old ? "modified" : "added";
     current.changedAt = Date.now();
   } else if (old?.change) {
     current.change = old.change;

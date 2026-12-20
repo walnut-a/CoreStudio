@@ -15,7 +15,12 @@ import {
   HtmlPresentationCard,
   PresentationInspectorHost,
 } from "./components/HtmlPresentationCard";
-import { assetSlides, buildProjectAssetList } from "./projectAssetList";
+import { ProjectGallery } from "./components/ProjectGallery";
+import {
+  projectAssetDragType,
+  useProjectAssetPlacement,
+} from "./useProjectAssetPlacement";
+import { assetSlideMap, buildProjectAssetList } from "./projectAssetList";
 import { usePresentationLibrary } from "./usePresentationLibrary";
 import { routeProjectFileDrop } from "./projectFileDrop";
 import { dropHtmlPresentations } from "./htmlPresentationDrop";
@@ -191,7 +196,6 @@ import { AppBridgeUnavailable } from "./components/AppBridgeUnavailable";
 import { runProjectImageAssetInsertAction } from "./projectImageImportController";
 import {
   PresentationDeck,
-  PresentationDeckTrigger,
   deckSlides,
   sortSpatially,
 } from "./components/PresentationDeck";
@@ -560,7 +564,6 @@ const App = ({
       }),
     [desktopBridge.writeProjectClipboard, readProjectImageAssets],
   );
-  const openPresentationDeckRef = useRef<(() => void) | null>(null);
   const openQuickLookRef = useRef<((ids: string[]) => void) | null>(null);
   const canvasHudSigRef = useRef("");
   const [canvasHudState, setCanvasHudState] = useState<{
@@ -848,6 +851,25 @@ const App = ({
     [setProjectError],
   );
 
+  const getBoardInstruction =
+    currentProject && !isAgentBrowserRoute
+      ? async () => {
+          const boardUrl = await desktopBridge.getStableAgentBoardUrl?.(
+            currentProject.projectPath,
+          );
+          if (
+            !boardUrl ||
+            currentProjectRef.current?.projectPath !==
+              currentProject.projectPath
+          )
+            throw new Error(copy.menu.boardAddressUnavailable);
+          return buildAgentBoardLinkInstruction({
+            boardUrl,
+            instruction: copy.menu.boardLinkInstruction,
+          });
+        }
+      : undefined;
+
   const [contentTab, setContentTab] = useState<ContentTab>("assets");
   const [startupError, setStartupError] = useState<string | null>(null);
   const [appSettingsOpen, setAppSettingsOpen] = useState(false);
@@ -1024,7 +1046,11 @@ const App = ({
   const presentations = usePresentationLibrary(
     isDesktopProjectRenderer ? currentProject?.projectPath ?? null : null,
     desktopBridge.listHtmlPresentations,
-    contentDrawerOpen || inspectorDockOpen,
+    contentDrawerOpen ||
+      inspectorDockOpen ||
+      workspace.state.panes.some(
+        (pane) => pane.kind === "grid" && !pane.view && !pane.hidden,
+      ),
     setProjectError,
   );
   const projectAssetItems = useMemo(
@@ -1985,6 +2011,25 @@ const App = ({
     ];
   };
 
+  const onCanvasImages = useMemo(
+    () => new Set(sceneImageFileIds),
+    [sceneImageFileIds],
+  );
+  const assetPlacement = useProjectAssetPlacement({
+    project: isDesktopProjectRenderer
+      ? currentProject?.projectPath ?? null
+      : null,
+    items: projectAssetItems,
+    records: currentProject?.imageRecords ?? {},
+    apiRef: excalidrawAPIRef,
+    hydrate: async (ids) => {
+      const project = currentProjectRef.current;
+      return project ? hydrateImageRecords(project, ids) : [];
+    },
+    notify: projectNoticeRendererActions.show,
+    locateImage,
+    locateElement,
+  });
   const linked = useLinkedDirectories({
     bridge: desktopBridge,
     project: isDesktopProjectRenderer
@@ -3109,6 +3154,10 @@ const App = ({
             open={
               appSettingsOpen && appSettingsCategory === "agent-integration"
             }
+            getBoardInstruction={getBoardInstruction}
+            connected={projectRoomParticipants.some(
+              (p) => p.role === "agent-writer" || p.role === "board-editor",
+            )}
             inspect={() => desktopBridge.inspectAgentIntegration!()}
             install={() => desktopBridge.installAgentIntegration!()}
             removeAgentIntegration={() => desktopBridge.removeAgentIntegration!()}
@@ -3448,31 +3497,6 @@ const App = ({
     .filter(Boolean)
     .join(" ");
 
-  const copyCurrentBoardReference = async (
-    format: "address" | "instruction",
-  ) => {
-    const boardUrl = await desktopBridge.getStableAgentBoardUrl?.(
-      currentProject.projectPath,
-    );
-    if (!boardUrl) {
-      projectNoticeRendererActions.show(copy.menu.boardAddressUnavailable);
-      return;
-    }
-    const clipboardText =
-      format === "instruction"
-        ? buildAgentBoardLinkInstruction({
-            boardUrl,
-            instruction: copy.menu.boardLinkInstruction,
-          })
-        : boardUrl;
-    await clipboardTextRendererActions.copy(clipboardText);
-    projectNoticeRendererActions.show(
-      format === "instruction"
-        ? copy.menu.boardLinkInstructionCopied
-        : copy.menu.boardAddressCopied,
-    );
-  };
-
   const insertCardSnapshot = async (
     sourceName: unknown,
     bitmap: import("../shared/htmlPresentation").PresentationBitmap,
@@ -3590,17 +3614,13 @@ const App = ({
           project={currentProject.projectPath}
           bridge={desktopBridge}
           disabled={browsing}
-          hideTrigger
-          registerOpen={(fn) => {
-            openPresentationDeckRef.current = fn;
-          }}
           registerLinkedPreview={(fn) => {
             linked.preview.current = fn;
           }}
-          onSourcePreview={linked.markPreviewed}
           directoryActions={{
             files: linked.files,
             manage: openDirectorySettings,
+            locate: linked.locate,
             add: linked.addFromPreview,
             placements: linked.placements,
           }}
@@ -3619,6 +3639,33 @@ const App = ({
             return Object.keys(selected).filter((id) => selected[id]);
           }}
           getSlides={getBoardSlides}
+          imageTools={{
+            records: currentProject.imageRecords,
+            onCopyText: (text) => {
+              void clipboardTextRendererActions.copy(text);
+            },
+            onCopyColor: (hex) => {
+              void copyImagePaletteColor(hex);
+            },
+          }}
+          placement={(file) => {
+            const item = projectAssetItems.find((asset) =>
+              "fileId" in asset
+                ? file.kind === "image" && file.asset === asset.fileId
+                : file.asset
+                ? asset.asset === file.asset
+                : asset.elementIds.includes(file.id),
+            );
+            if (!item) return;
+            return {
+              onBoard:
+                "fileId" in item
+                  ? onCanvasImages.has(item.fileId)
+                  : !!item.elementIds.length,
+              add: () => assetPlacement.add([item.id]),
+              locate: () => assetPlacement.locate(item.id),
+            };
+          }}
           original={readImageOriginal}
         />
       )}
@@ -3635,7 +3682,21 @@ const App = ({
                       renderGrid={renderBrowse}
                     />
                   ) : (
-                    renderBrowse(browseItems)
+                    <ProjectGallery
+                      pane={pane}
+                      items={projectAssetItems}
+                      records={currentProject.imageRecords}
+                      onCanvas={onCanvasImages}
+                      project={currentProject.projectPath}
+                      bridge={desktopBridge}
+                      getSlides={getBoardSlides}
+                      preview={(files, id) =>
+                        linked.preview.current?.(files, id)
+                      }
+                      actions={assetPlacement}
+                      notify={projectNoticeRendererActions.show}
+                      renderGrid={renderBrowse}
+                    />
                   )}
                 </WorkspacePanel>
               ),
@@ -3646,13 +3707,6 @@ const App = ({
   const assetSidebar = (
     <ImageAssetSidebar
       presentationBridge={desktopBridge}
-      deck={
-        isDesktopProjectRenderer && (
-          <PresentationDeckTrigger
-            onClick={() => openPresentationDeckRef.current?.()}
-          />
-        )
-      }
       hideToggle={isDesktopProjectRenderer}
       contentDrawer={
         isDesktopProjectRenderer
@@ -3661,7 +3715,6 @@ const App = ({
                 contentTab === "generate" && !generationEnabled
                   ? "assets"
                   : contentTab,
-              unread: linked.counts.total,
               directories: desktopBridge.linkedDirectories ? (
                 <LinkedDirectoryBrowser
                   linked={linked}
@@ -3686,23 +3739,37 @@ const App = ({
       onOpenChange={setContentDrawerOpen}
       onBrowse={
         canBrowseGrid
-          ? () => {
+          ? (assets) => {
               setContentDrawerOpen(false);
-              changeMode(true);
+              changeMode(true, undefined, assets);
             }
           : undefined
       }
       records={projectAssetItems}
+      onStartDrag={
+        isDesktopProjectRenderer ? assetPlacement.startDrag : undefined
+      }
+      onEndDrag={assetPlacement.cancelDrag}
+      onPreview={
+        isDesktopProjectRenderer
+          ? (item, items) => {
+              const sequence = assetSlideMap(items, getBoardSlides());
+              const file = sequence.get(item.id);
+              if (file)
+                linked.preview.current?.(
+                  Array.from(sequence.values()),
+                  file.id,
+                );
+              else projectNoticeRendererActions.show(copy.linked.noPreview);
+            }
+          : undefined
+      }
       onOpenAlongside={
         isDesktopProjectRenderer
           ? (record, items) => {
-              const files = assetSlides(items, getBoardSlides());
-              const target = files.find(
-                (file) =>
-                  file.id === record.id ||
-                  ("elementIds" in record &&
-                    record.elementIds.includes(file.id)),
-              );
+              const slides = assetSlideMap(items, getBoardSlides());
+              const files = Array.from(slides.values());
+              const target = slides.get(record.id);
               if (target)
                 workspace.dispatch({ type: "open", files, ids: [target.id] });
             }
@@ -3888,7 +3955,8 @@ const App = ({
             onDragOverCapture={(event) => {
               if (
                 !browsing &&
-                event.dataTransfer.types.includes(linkedDragType)
+                (event.dataTransfer.types.includes(linkedDragType) ||
+                  event.dataTransfer.types.includes(projectAssetDragType))
               ) {
                 event.preventDefault();
                 event.stopPropagation();
@@ -3898,12 +3966,14 @@ const App = ({
             onDropCapture={(event) => {
               if ((event.target as Element).closest?.(".linked-browser"))
                 return;
-              if (event.dataTransfer.types.includes(linkedDragType)) {
+              const local =
+                event.dataTransfer.types.includes(projectAssetDragType);
+              if (local || event.dataTransfer.types.includes(linkedDragType)) {
                 event.preventDefault();
                 event.stopPropagation();
                 const api = excalidrawAPIRef.current;
                 if (!browsing && api && projectRoomReady)
-                  linked.acceptDrop(
+                  (local ? assetPlacement : linked).acceptDrop(
                     event.dataTransfer,
                     viewportCoordsToSceneCoords(event, api.getAppState()),
                   );
@@ -4321,16 +4391,16 @@ const App = ({
                       : undefined
                   }
                   canvasUtilityActionsVisible={!isAgentBrowserRoute}
-                  onCopyBoardAddress={() => {
-                    void copyCurrentBoardReference("address").catch((error) => {
-                      projectNoticeRendererActions.show(
-                        formatProjectSaveError(error),
-                      );
-                    });
-                  }}
                   onCopyBoardLinkInstruction={() => {
-                    void copyCurrentBoardReference("instruction").catch(
-                      (error) => {
+                    void getBoardInstruction?.()
+                      .then(clipboardTextRendererActions.copy)
+                      .then((copied) => {
+                        if (copied)
+                          projectNoticeRendererActions.show(
+                            copy.menu.boardLinkInstructionCopied,
+                          );
+                      })
+                      .catch((error) => {
                         projectNoticeRendererActions.show(
                           formatProjectSaveError(error),
                         );

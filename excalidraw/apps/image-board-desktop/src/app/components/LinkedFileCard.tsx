@@ -16,6 +16,7 @@ import type { LinkedController } from "../useLinkedDirectories";
 import { kindLabel, sourceStatus } from "../linkedBrowserModel";
 import { copy } from "../copy";
 import { projectErrorMessage } from "../currentProjectState";
+import { audioIcon, fileIcon } from "./CoreStudioIcons";
 import { ProjectFileCard } from "./ProjectFileCard";
 import {
   registerCanvasCardController,
@@ -101,6 +102,10 @@ export function SourcePreview({
         <span className="linked-preview__text">{value}</span>
       ) : value && value.startsWith("data:image/") ? (
         <img alt={sourceName(file)} draggable={false} src={value} />
+      ) : kind === "audio" ? (
+        audioIcon
+      ) : kind === "attachment" ? (
+        fileIcon
       ) : (
         <span className="linked-preview__format">{kindLabel(kind)}</span>
       )}

@@ -12,6 +12,9 @@ import {
 
 import {
   filterProjectAssets,
+  projectAssetFilters,
+  imageSourceFilters,
+  type AssetView,
   type ProjectAssetItem,
   type FileAssetListItem,
   type AssetFilter,
@@ -36,7 +39,6 @@ interface ImageAssetSidebarProps {
     tab: ContentTab;
     onTabChange: (tab: ContentTab) => void;
     directories?: ReactNode;
-    unread?: number;
     generation: ReactNode;
   };
   onOpenChange: (open: boolean) => void;
@@ -45,8 +47,13 @@ interface ImageAssetSidebarProps {
   selectedFileId?: string | null;
   revealRequest?: { fileId: string; requestId: number } | null;
   presentationBridge?: DesktopBridgeApi;
-  deck?: ReactNode;
-  onBrowse?: () => void;
+  onBrowse?: (view: AssetView) => void;
+  onStartDrag?: (data: DataTransfer, ids: string[]) => void;
+  onEndDrag?: () => void;
+  onPreview?: (
+    record: ProjectAssetItem,
+    items: readonly ProjectAssetItem[],
+  ) => void;
   onSelectRecord?: (fileId: string) => void;
   onOpenAlongside?: (
     record: ProjectAssetItem,
@@ -76,8 +83,10 @@ export const ImageAssetSidebar = ({
   selectedFileId,
   revealRequest,
   presentationBridge,
-  deck,
   onBrowse,
+  onStartDrag,
+  onEndDrag,
+  onPreview,
   onSelectRecord,
   onOpenAlongside,
   onSelectPresentation,
@@ -114,22 +123,12 @@ export const ImageAssetSidebar = ({
     scrollTop: 0,
     height: IMAGE_ASSET_ROW_HEIGHT * IMAGE_ASSET_DEFAULT_VISIBLE_ROWS,
   });
-  const filteredRecords = useMemo(() => {
-    const items = filterProjectAssets(records, filter, searchQuery);
-    if (filter !== "image" || imageSource === "all") return items;
-    return items.filter(
-      (item) => item.kind === "image" && item.sourceType === imageSource,
-    );
-  }, [records, filter, searchQuery, imageSource]);
+  const filteredRecords = useMemo(
+    () => filterProjectAssets(records, filter, searchQuery, imageSource),
+    [records, filter, searchQuery, imageSource],
+  );
   const filters: readonly (readonly [AssetFilter, string])[] = contentDrawer
-    ? [
-        ["all", copy.agentUi.imageAssetFilterAll],
-        ["image", copy.workbench.image],
-        ["html", "HTML"],
-        ["svg", "SVG"],
-        ["markdown", "Markdown"],
-        ["attachment", copy.workbench.attachment],
-      ]
+    ? projectAssetFilters
     : [
         ["all", copy.agentUi.imageAssetFilterAll],
         ["generated", copy.agentUi.imageAssetFilterGenerated],
@@ -317,18 +316,9 @@ export const ImageAssetSidebar = ({
                   }
                 }}
               >
-                {tab === "directories" ? (
-                  <>
-                    {copy.linked.directories}
-                    {!!contentDrawer.unread && (
-                      <span className="linked-count">
-                        {contentDrawer.unread}
-                      </span>
-                    )}
-                  </>
-                ) : (
-                  copy.workbench[tab]
-                )}
+                {tab === "directories"
+                  ? copy.linked.directories
+                  : copy.workbench[tab]}
               </button>
             ))}
           </div>
@@ -425,14 +415,15 @@ export const ImageAssetSidebar = ({
                   ) : null}
                 </div>
               ) : null}
-              {deck}
               {onBrowse ? (
                 <button
                   type="button"
                   className="image-asset-sidebar__browse"
                   aria-label={copy.browse.openGrid}
                   title={copy.browse.openGrid}
-                  onClick={onBrowse}
+                  onClick={() =>
+                    onBrowse({ filter, query: searchQuery, imageSource })
+                  }
                 >
                   {gridViewIcon}
                 </button>
@@ -445,13 +436,7 @@ export const ImageAssetSidebar = ({
                   role="group"
                   aria-label={copy.workbench.imageSource}
                 >
-                  {(
-                    [
-                      ["all", copy.workbench.allSources],
-                      ["imported", copy.agentUi.imageAssetFilterImported],
-                      ["generated", copy.agentUi.imageAssetFilterGenerated],
-                    ] as const
-                  ).map(([value, label]) => (
+                  {imageSourceFilters.map(([value, label]) => (
                     <button
                       key={value}
                       type="button"
@@ -507,10 +492,17 @@ export const ImageAssetSidebar = ({
                   }}
                 >
                   {visibleRecords.map((record) => (
-                    <div key={record.id} className="workspace-asset-row">
+                    <div
+                      key={record.id}
+                      className="workspace-asset-row"
+                      data-source-row={record.id}
+                    >
                       <button
                         title={[
                           record.title,
+                          "asset" in record
+                            ? record.asset
+                            : record.sourceLabel + " / " + record.fileId,
                           record.timeLabel,
                           ...record.statusLabels,
                         ]
@@ -536,6 +528,22 @@ export const ImageAssetSidebar = ({
                             ? !onSelectPresentation
                             : !onSelectRecord
                         }
+                        draggable={!!onStartDrag}
+                        onDragStart={(event) =>
+                          onStartDrag?.(event.dataTransfer, [record.id])
+                        }
+                        onDragEnd={onEndDrag}
+                        onKeyDown={(event) => {
+                          if (
+                            !onPreview ||
+                            event.code !== "Space" ||
+                            event.repeat
+                          )
+                            return;
+                          event.preventDefault();
+                          event.stopPropagation();
+                          onPreview(record, filteredRecords);
+                        }}
                         onClick={() =>
                           !("fileId" in record)
                             ? onSelectPresentation?.(record)
@@ -581,6 +589,7 @@ export const ImageAssetSidebar = ({
                             }
                             alt=""
                             aria-hidden="true"
+                            draggable={false}
                             loading="lazy"
                             decoding="async"
                             width={38}

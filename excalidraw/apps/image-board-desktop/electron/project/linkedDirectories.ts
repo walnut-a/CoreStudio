@@ -303,7 +303,7 @@ export class LinkedDirectoryStore {
       if (!changed) continue;
       file.dependencyVersion = (file.dependencyVersion ?? 0) + 1;
       if (file.listed && !root.paused) {
-        file.change = file.change ?? "modified";
+        file.change = "modified";
         file.changedAt = Date.now();
       }
     }
@@ -432,27 +432,6 @@ export class LinkedDirectoryStore {
           changedAt: undefined,
         }));
     });
-  }
-  async markRead(ids?: string[], revisions?: Record<string, string>) {
-    const chosen = ids ? new Set(ids) : null;
-    const match = (file: IndexedFile) =>
-      file.change &&
-      (!chosen || chosen.has(file.id)) &&
-      (!revisions || revisions[file.id] === displayRevision(file));
-    if (!this.roots.some((root) => root.files.some(match))) return;
-    const next = this.roots.map((root) =>
-      !root.files.some(match)
-        ? root
-        : {
-            ...root,
-            files: root.files.map((file) => {
-              if (!match(file)) return file;
-              const { change, changedAt, ...read } = file;
-              return read;
-            }),
-          },
-    );
-    await this.save(next);
   }
   get needsPlacementSync() {
     return (

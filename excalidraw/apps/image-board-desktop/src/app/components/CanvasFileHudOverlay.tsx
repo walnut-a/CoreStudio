@@ -24,11 +24,8 @@ import { getElementsSceneBounds, type SceneBounds } from "../sceneGeometry";
 import { deckSlides } from "./PresentationDeck";
 import { OpenAlongside } from "./Workspace";
 import {
-  browsePagesIcon,
   checkIcon,
-  closeIcon,
   playIcon,
-  popoutIcon,
   quickLookIcon,
   refreshIcon,
   snapshotIcon,
@@ -393,7 +390,6 @@ function CanvasFileToolbar({
   const labels = copy.htmlPresentation;
   const snapState = controller?.snapshotState ?? "idle";
   const video = controller?.kind === "video";
-  const pdf = controller?.kind === "pdf";
   const editNote = controller?.kind === "markdown" && !item?.sourceId;
   const canPreview = controller?.kind !== "attachment";
 
@@ -437,13 +433,6 @@ function CanvasFileToolbar({
                 else controller.enterInteractive(true);
               }}
             />
-            {controller.popout && (
-              <FileTool
-                label={labels.popout}
-                icon={popoutIcon}
-                onClick={controller.popout}
-              />
-            )}
           </>
         )}
         {video && (
@@ -455,18 +444,6 @@ function CanvasFileToolbar({
             active={controller.interacting}
             onClick={() => {
               if (controller.interacting) controller.exitInteractive();
-              else controller.enterInteractive(false);
-            }}
-          />
-        )}
-        {pdf && (
-          <FileTool
-            label={controller.interacting ? labels.exitPdf : labels.browsePdf}
-            icon={controller.interacting ? closeIcon : browsePagesIcon}
-            active={controller.interacting}
-            onClick={() => {
-              if (controller.interacting) controller.exitInteractive();
-              else if ((w < 420 || h < 280) && onQuickLook) onQuickLook(ids);
               else controller.enterInteractive(false);
             }}
           />

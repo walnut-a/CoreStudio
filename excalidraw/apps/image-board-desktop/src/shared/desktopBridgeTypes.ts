@@ -81,7 +81,6 @@ export const IPC_CHANNELS = {
   listHtmlPresentations: "image-board:list-html-presentations",
   presentationCover: "image-board:presentation-cover",
   presentationSurface: "image-board:presentation-surface",
-  presentationDeck: "image-board:presentation-deck",
   presentationSource: "image-board:presentation-source",
   importPresentationDirectory: "image-board:import-presentation-directory",
   importHtmlPresentation: "image-board:import-html-presentation",
@@ -611,7 +610,7 @@ export interface DesktopBridgeApi {
   accessDocument?(
     projectPath: string,
     asset: string,
-    action: "read" | "read-text" | "url" | "reveal" | "open",
+    action: "thumbnail" | "read" | "read-text" | "url" | "reveal" | "open",
   ): Promise<string>;
   saveMarkdown?(
     projectPath: string,
@@ -632,10 +631,6 @@ export interface DesktopBridgeApi {
     url: string,
     action: import("./htmlPresentation").PresentationSurfaceAction,
   ): Promise<import("./htmlPresentation").PresentationBitmap | undefined>;
-  presentationDeck?(
-    project: string,
-    order?: string[],
-  ): Promise<string[] | null>;
   presentationSource?(
     project: string,
     asset: string,

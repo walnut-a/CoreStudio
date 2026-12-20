@@ -1,4 +1,5 @@
 import type { Slide } from "./components/PresentationDeck";
+import type { AssetView } from "./projectAssetList";
 import type { DirectoryView } from "./linkedBrowserModel";
 
 interface Pane {
@@ -13,7 +14,11 @@ export type FilePane = Pane & {
   files: readonly Slide[];
   index: number;
 };
-export type GridPane = Pane & { kind: "grid"; view?: DirectoryView };
+export type GridPane = Pane & {
+  kind: "grid";
+  view?: DirectoryView;
+  assets?: AssetView;
+};
 export type WorkspacePane = (Pane & { kind: "canvas" }) | GridPane | FilePane;
 
 export interface WorkspaceState {
@@ -30,7 +35,13 @@ export type WorkspaceAction =
   | { type: "viewed"; file: Slide }
   | { type: "open"; files: readonly Slide[]; ids: string[]; replace?: string }
   | { type: "step"; id: string; delta: -1 | 1 }
-  | { type: "grid"; view?: DirectoryView; replaceCanvas?: boolean }
+  | {
+      type: "grid";
+      view?: DirectoryView;
+      assets?: AssetView;
+      replaceCanvas?: boolean;
+    }
+  | { type: "assets"; id: string; assets: AssetView }
   | { type: "directory"; id: string; patch: Partial<DirectoryView> }
   | { type: "restore"; id: string; replace?: string }
   | { type: "hide"; id: string; thumbnail?: string }
@@ -74,9 +85,9 @@ function reveal(
     order: exists ? [...state.order] : [...state.order, target.id],
     panes: panes.map((pane) => {
       if (pane.id === target.id)
-        return pane.hidden
-          ? { ...pane, hidden: false, thumbnail: undefined }
-          : pane;
+        return target.hidden
+          ? { ...target, hidden: false, thumbnail: undefined }
+          : target;
       if (pane.id === replace) return { ...pane, hidden: true };
       return pane;
     }),
@@ -98,6 +109,7 @@ export function updateWorkspace(
       const { files, ids } = action;
       let next = state;
       let replace = action.replace;
+      const opened = new Set<string>();
       for (const [index, file] of files.entries()) {
         if (!ids.includes(file.id)) continue;
         const existing = next.panes.find(
@@ -116,30 +128,52 @@ export function updateWorkspace(
           },
           replace,
         );
+        opened.add(next.focus);
         next.nextFile += existing ? 0 : 1;
         next.recent = remember(next.recent, file);
         replace = undefined;
+      }
+      if (opened.size === 2) {
+        // Keep an existing pane's position for the pair, without remounting its contents.
+        const start = next.order.findIndex((id) => opened.has(id));
+        next.order = next.order.filter((id) => !opened.has(id));
+        next.order.splice(start, 0, ...opened);
       }
       return next;
     }
     case "grid": {
       const existing = panes.find(
-        (p) => p.kind === "grid" && p.view?.scope === action.view?.scope,
+        (p): p is GridPane =>
+          p.kind === "grid" && p.view?.scope === action.view?.scope,
       );
       const next = reveal(
         state,
-        existing ?? {
-          id: "grid-" + state.nextGrid,
-          kind: "grid",
-          view: action.view,
-          hidden: false,
-          weight: 1,
-        },
+        existing
+          ? action.replaceCanvas
+            ? { ...existing, view: action.view, assets: action.assets }
+            : existing
+          : {
+              assets: action.assets,
+              id: "grid-" + state.nextGrid,
+              kind: "grid",
+              view: action.view,
+              hidden: false,
+              weight: 1,
+            },
         action.replaceCanvas ? "canvas" : undefined,
       );
       if (!existing) next.nextGrid++;
       return next;
     }
+    case "assets":
+      return {
+        ...state,
+        panes: panes.map((p) =>
+          p.kind === "grid" && p.id === action.id && !p.view
+            ? { ...p, assets: action.assets }
+            : p,
+        ),
+      };
     case "directory":
       return {
         ...state,

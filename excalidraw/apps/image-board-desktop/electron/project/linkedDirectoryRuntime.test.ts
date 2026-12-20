@@ -44,9 +44,9 @@ it("debounces live writes, drains commands in order and closes per-project file 
     });
     await Promise.all([
       runtime.run((s) => s.configure(rootId, { name: "更新" })),
-      runtime.run((s) => s.markRead()),
+      runtime.run((s) => s.scan()),
     ]);
-    expect(runtime.store.snapshot().files.every((f) => !f.change)).toBe(true);
+    expect(runtime.store.snapshot().files).toEqual(current.files);
     expect(runtime.store.snapshot().roots[0].name).toBe("更新");
     expect(await getLinkedStore(project).resolve(id)).toBe(doc);
   } finally {

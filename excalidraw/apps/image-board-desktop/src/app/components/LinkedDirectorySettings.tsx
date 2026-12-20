@@ -74,28 +74,6 @@ export function LinkedDirectorySettings({
       >
         {root ? labels.rescan : labels.rescanAll}
       </DesktopButton>
-      <DesktopButton
-        size="small"
-        disabled={
-          busy ||
-          !(root ? linked.counts.byRoot.get(root.id) : linked.counts.total)
-        }
-        onClick={() =>
-          void run({
-            type: "read",
-            ids: root
-              ? linked.snapshot.files
-                  .filter(
-                    (file) =>
-                      file.rootId === root.id && file.listed && file.change,
-                  )
-                  .map((file) => file.id)
-              : undefined,
-          })
-        }
-      >
-        {labels.markAll}
-      </DesktopButton>
     </div>
   );
   return (
@@ -279,36 +257,41 @@ function DirectoryEditor({
             onChange={(e) => setName(e.target.value)}
           />
         </label>
-        <div className="directory-settings__actions">
-          {toggles.map((key) => (
-            <label key={key} className="settings-capability-option">
-              <input
-                type="checkbox"
-                checked={rules[key]}
-                disabled={editingDisabled}
-                onChange={(e) =>
-                  setRules({ ...rules, [key]: e.target.checked })
-                }
-              />
-              {key === "all" ? labels.showAll : labels.recursive}
-            </label>
-          ))}
-        </div>
-        <div className="directory-settings__patterns">
-          {patterns.map((key) => (
-            <label key={key}>
-              {labels[key]}
-              <input
-                value={rules[key]}
-                disabled={editingDisabled}
-                placeholder={patternExamples[key]}
-                onChange={(e) => setRules({ ...rules, [key]: e.target.value })}
-              />
-            </label>
-          ))}
-        </div>
-        <div className="settings-form-card__actions settings-form-card__actions--spread">
-          <span>{labels.rulesHint}</span>
+        <details className="settings-advanced">
+          <summary>{copy.applicationSettings.advanced}</summary>
+          <div className="directory-settings__actions">
+            {toggles.map((key) => (
+              <label key={key} className="settings-capability-option">
+                <input
+                  type="checkbox"
+                  checked={rules[key]}
+                  disabled={editingDisabled}
+                  onChange={(e) =>
+                    setRules({ ...rules, [key]: e.target.checked })
+                  }
+                />
+                {key === "all" ? labels.showAll : labels.recursive}
+              </label>
+            ))}
+          </div>
+          <div className="directory-settings__patterns">
+            {patterns.map((key) => (
+              <label key={key}>
+                {labels[key]}
+                <input
+                  value={rules[key]}
+                  disabled={editingDisabled}
+                  placeholder={patternExamples[key]}
+                  onChange={(e) =>
+                    setRules({ ...rules, [key]: e.target.value })
+                  }
+                />
+              </label>
+            ))}
+          </div>
+          <p>{labels.rulesHint}</p>
+        </details>
+        <div className="settings-form-card__actions">
           <DesktopButton
             type="submit"
             variant="primary"

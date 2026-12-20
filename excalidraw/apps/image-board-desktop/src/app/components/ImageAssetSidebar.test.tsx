@@ -20,7 +20,11 @@ it("combines the compact type picker with search and keeps file selection availa
     ],
   );
   const select = vi.fn(),
-    alongside = vi.fn();
+    alongside = vi.fn(),
+    browse = vi.fn(),
+    drag = vi.fn(),
+    end = vi.fn(),
+    preview = vi.fn();
   const view = render(
     <ImageAssetSidebar
       open
@@ -28,6 +32,10 @@ it("combines the compact type picker with search and keeps file selection availa
       records={records}
       onSelectPresentation={select}
       onOpenAlongside={alongside}
+      onBrowse={browse}
+      onPreview={preview}
+      onStartDrag={drag}
+      onEndDrag={end}
       contentDrawer={{ tab: "assets", onTabChange: () => {}, generation: null }}
     />,
   );
@@ -35,6 +43,19 @@ it("combines the compact type picker with search and keeps file selection availa
   fireEvent.click(view.getByRole("button", { name: /^素材类型/ }));
   fireEvent.click(view.getByRole("menuitemradio", { name: "Markdown" }));
   expect(view.queryByText("评审演示.html")).toBeNull();
+  fireEvent.click(view.getByRole("button", { name: "打开画廊" }));
+  expect(browse).toHaveBeenCalledWith({
+    filter: "markdown",
+    query: "评审",
+    imageSource: "all",
+  });
+  const button = view.getByText("评审.md").closest("button")!;
+  fireEvent.keyDown(button, { key: " ", code: "Space" });
+  expect(preview).toHaveBeenCalledWith(records[0], [records[0]]);
+  fireEvent.dragStart(button, { dataTransfer: new DataTransfer() });
+  expect(drag).toHaveBeenCalledWith(expect.anything(), [records[0].id]);
+  fireEvent.dragEnd(button);
+  expect(end).toHaveBeenCalledOnce();
   fireEvent.click(view.getByRole("button", { name: "在旁边打开" }));
   expect(alongside).toHaveBeenCalledWith(records[0], [records[0]]);
   expect(select).not.toHaveBeenCalled();

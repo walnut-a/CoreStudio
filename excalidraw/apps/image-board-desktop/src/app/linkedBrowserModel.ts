@@ -33,16 +33,6 @@ export function linkedFileLabel(file: LinkedFile, root?: LinkedRoot) {
   return { name: sourceName(file), source: folder + "/" + file.relative };
 }
 
-export function linkedCounts(snapshot: LinkedDirectorySnapshot) {
-  const byRoot = new Map<string, number>();
-  let total = 0;
-  for (const file of snapshot.files) {
-    if (!file.listed || !file.change) continue;
-    total++;
-    byRoot.set(file.rootId, (byRoot.get(file.rootId) ?? 0) + 1);
-  }
-  return { byRoot, total };
-}
 export function sourceStatus(status: SourceStatus) {
   switch (status) {
     case "offline":
@@ -106,7 +96,6 @@ export function linkedListing(
     if (
       !file.listed ||
       !root ||
-      (recent && !file.change) ||
       (kind && file.kind !== kind) ||
       !file.relative.startsWith(prefix)
     )
@@ -130,13 +119,12 @@ export function linkedListing(
   files.sort((a, b) => {
     const x = a.file!,
       y = b.file!;
-    const by = recent
-      ? (y.changedAt ?? 0) - (x.changedAt ?? 0)
-      : sort === "time"
-      ? y.modifiedAt - x.modifiedAt
-      : sort === "type"
-      ? compare(x.kind, y.kind)
-      : 0;
+    const by =
+      recent || sort === "time"
+        ? y.modifiedAt - x.modifiedAt
+        : sort === "type"
+        ? compare(x.kind, y.kind)
+        : 0;
     return by || compare(a.name, b.name) || compare(a.path, b.path);
   });
   if (flat) return files;

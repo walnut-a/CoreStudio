@@ -163,8 +163,6 @@ const desktopBridge: DesktopBridgeApi = {
     ipcRenderer.invoke(IPC_CHANNELS.presentationCover, project, asset, discard),
   presentationSurface: (project, url, action) =>
     ipcRenderer.invoke(IPC_CHANNELS.presentationSurface, project, url, action),
-  presentationDeck: (project, order) =>
-    ipcRenderer.invoke(IPC_CHANNELS.presentationDeck, project, order),
   presentationSource: (project, asset, action) =>
     ipcRenderer.invoke(IPC_CHANNELS.presentationSource, project, asset, action),
   importPresentationDirectory: (projectPath, folder) =>

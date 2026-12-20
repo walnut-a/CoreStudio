@@ -908,6 +908,19 @@
   justify-self: start;
 }
 
+.settings-advanced > summary {
+  font-size: var(--ui-text-size-md, 13px);
+  font-weight: 500;
+  color: var(--text-primary-color);
+  cursor: pointer;
+}
+.settings-advanced[open] > summary {
+  margin-bottom: 12px;
+}
+.settings-advanced > * + * {
+  margin-top: 12px;
+}
+
 .settings-advanced-section {
   display: grid;
   border-top: 1px solid var(--corestudio-chrome-border);

@@ -73,7 +73,6 @@ export type LinkedDirectoryAction =
   | { type: "rescan"; rootId?: string }
   | { type: "configure"; rootId: string; options: DirectoryOptions }
   | { type: "unlink" | "relocate"; rootId: string }
-  | { type: "read"; ids?: string[]; revisions?: Record<string, string> }
   | { type: "pin"; ids: string[] }
   | { type: "replace"; id: string };
 export type LinkedDirectoryResult = LinkedDirectorySnapshot & {

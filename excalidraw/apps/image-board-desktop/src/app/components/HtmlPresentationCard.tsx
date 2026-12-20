@@ -158,32 +158,20 @@ export function HtmlPresentationCard({
     }
   }, [open, projectPath, asset, permissions]);
 
-  // Independent floating window: either promotes a running fullscreen surface
-  // (and closes fullscreen cleanly) or opens directly from a canvas card.
   const openPopout = useCallback(async () => {
-    if (!permissions?.presentationSurface) return;
+    if (!url || !permissions?.presentationSurface) return;
     setError("");
     try {
-      if (url) {
-        await permissions.presentationSurface(projectPath, url, {
-          type: "popout",
-          asset,
-          title: name,
-        });
-        onExit?.("popout");
-        return;
-      }
-      if (!open) return;
-      const nextUrl = await open({ projectPath, asset });
-      await permissions.presentationSurface(projectPath, nextUrl, {
+      await permissions.presentationSurface(projectPath, url, {
         type: "popout",
         asset,
         title: name,
       });
+      onExit?.("popout");
     } catch (err) {
       setError(err instanceof Error ? err.message : String(err));
     }
-  }, [permissions, projectPath, asset, name, url, open, onExit]);
+  }, [permissions, projectPath, asset, name, url, onExit]);
 
   useEffect(
     () => () => {
@@ -402,14 +390,10 @@ export function HtmlPresentationCard({
       openQuickLook: onOpenFullscreen
         ? () => openFullscreenRef.current()
         : undefined,
-      popout:
-        open && permissions?.presentationSurface
-          ? () => popoutRef.current()
-          : undefined,
     };
     registerCanvasCardController(elementId, controller);
     return () => unregisterCanvasCardController(elementId, controller);
-  }, [elementId, hideChrome, autoRun, name, onOpenFullscreen, open, permissions]);
+  }, [elementId, hideChrome, autoRun, name, onOpenFullscreen]);
 
   const activeViewport = viewportMode(viewport);
   const hasAdvancedTools = Boolean(
@@ -442,11 +426,6 @@ export function HtmlPresentationCard({
                   onClick={() => onOpenFullscreen()}
                 >
                   {copy.htmlPresentation.enterInteract}
-                </button>
-              )}
-              {open && permissions?.presentationSurface && (
-                <button type="button" onClick={() => void openPopout()}>
-                  {copy.htmlPresentation.popout}
                 </button>
               )}
             </div>

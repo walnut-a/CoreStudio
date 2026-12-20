@@ -2,7 +2,8 @@ import { fireEvent, render, waitFor } from "@testing-library/react";
 import { it, expect, vi } from "vitest";
 import type { DesktopBridgeApi } from "../../shared/desktopBridgeTypes";
 import type { ImageRecordMap } from "../../shared/projectTypes";
-import { createWorkspace, type GridPane } from "../workspace";
+import { createWorkspace } from "../workspace";
+import type { AssetView } from "../projectAssetList";
 import { buildImageAssetItems } from "../imageAssetViewModel";
 import { buildProjectAssetList, initialAssetView } from "../projectAssetList";
 import { createImageAssetThumbnailStore } from "../imageAssetThumbnailStore";
@@ -54,13 +55,13 @@ it("presents the same mixed and unused assets as the drawer and only requests sa
     preview = vi.fn(),
     add = vi.fn();
   const store = createImageAssetThumbnailStore();
-  const renderGallery = (pane: GridPane) => (
-    <WorkspaceProvider
-      workspace={{ state: createWorkspace(), dispatch }}
-      roots={[]}
-    >
+  const clear = vi.fn();
+  const renderGallery = (filter: AssetView = initialAssetView, list = true) => (
+    <WorkspaceProvider workspace={{ state: createWorkspace(), dispatch }}>
       <ProjectGallery
-        pane={pane}
+        view={filter}
+        list={list}
+        clearFilters={clear}
         project="/p"
         bridge={bridge}
         records={records}
@@ -93,13 +94,7 @@ it("presents the same mixed and unused assets as the drawer and only requests sa
       />
     </WorkspaceProvider>
   );
-  const pane: GridPane = {
-    id: "grid-4",
-    kind: "grid",
-    weight: 1,
-    hidden: false,
-  };
-  const view = render(renderGallery(pane));
+  const view = render(renderGallery());
   expect(
     view
       .getAllByRole("option")
@@ -132,40 +127,21 @@ it("presents the same mixed and unused assets as the drawer and only requests sa
   expect(bridge.openHtmlPresentation).not.toHaveBeenCalled();
   fireEvent.doubleClick(view.getByRole("option", { name: "memo.md" }));
   expect(preview.mock.calls[0][0].map((s: { name: string }) => s.name)).toEqual(
-    ["photo.png", "demo.html", "memo.md", "paper.pdf", "film.mp4", "sound.mp3"],
+    ["memo.md"],
   );
   expect(add).not.toHaveBeenCalled();
   view.rerender(
-    renderGallery({
-      ...pane,
-      assets: { ...initialAssetView, filter: "image", query: "photo" },
-    }),
+    renderGallery(
+      { ...initialAssetView, filter: "image", query: "photo" },
+      false,
+    ),
   );
   expect(view.queryByRole("option", { name: "paper.pdf" })).toBeNull();
   const tile = view.getByRole("option", { name: "photo.png" });
   expect(
     parseFloat(tile.style.width) / parseFloat(tile.style.height),
   ).toBeCloseTo(0.5);
-  fireEvent.change(view.getByRole("searchbox"), {
-    target: { value: "missing" },
-  });
-  expect(dispatch).toHaveBeenCalledWith({
-    type: "assets",
-    id: pane.id,
-    assets: { filter: "image", imageSource: "all", query: "missing" },
-  });
-  view.rerender(
-    renderGallery({
-      ...pane,
-      assets: { ...initialAssetView, query: "missing" },
-    }),
-  );
+  view.rerender(renderGallery({ ...initialAssetView, query: "missing" }));
   fireEvent.click(view.getByRole("button", { name: copy.browse.clearFilters }));
-  await waitFor(() =>
-    expect(dispatch).toHaveBeenLastCalledWith({
-      type: "assets",
-      id: pane.id,
-      assets: initialAssetView,
-    }),
-  );
+  await waitFor(() => expect(clear).toHaveBeenCalledOnce());
 });

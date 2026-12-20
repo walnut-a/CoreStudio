@@ -17,7 +17,6 @@ export interface DirectoryView {
   sort: "time" | "type" | "name";
   kind: SourceKind | "";
   flat: boolean;
-  thumbnails: boolean;
 }
 export const initialDirectoryView: DirectoryView = {
   scope: "all",
@@ -26,7 +25,6 @@ export const initialDirectoryView: DirectoryView = {
   sort: "time",
   kind: "",
   flat: true,
-  thumbnails: false,
 };
 export function linkedFileLabel(file: LinkedFile, root?: LinkedRoot) {
   const folder = !root || root.singleFile ? copy.linked.external : root.name;

@@ -118,6 +118,7 @@ export const IPC_CHANNELS = {
   loadCanvasInteractionSettings: "image-board:load-canvas-interaction-settings",
   saveNavigationCollapsed: "image-board:save-navigation-collapsed",
   openAppSettings: "image-board:open-app-settings",
+  projectSettingsVisibility: "image-board:project-settings-visibility",
   saveTrackpadZoomSpeed: "image-board:save-trackpad-zoom-speed",
   saveCanvasPreferences: "image-board:save-canvas-preferences",
   canvasInteractionSettingsChanged:
@@ -712,6 +713,7 @@ export interface DesktopBridgeApi {
     collapsed: boolean,
   ): Promise<DesktopCanvasInteractionSettings>;
   openAppSettings?(): Promise<void>;
+  setProjectSettingsVisible?(open: boolean): void;
   saveTrackpadZoomSpeed?(
     speed: TrackpadZoomSpeed,
   ): Promise<DesktopCanvasInteractionSettings>;

@@ -38,7 +38,6 @@ export type LinkedController = ReturnType<typeof useLinkedDirectories>;
 
 const createBrowseMemory = () => ({
   toggled: new Set<string>(),
-  sidebar: { key: "", top: 0 },
   grid: { key: "", top: 0 },
 });
 

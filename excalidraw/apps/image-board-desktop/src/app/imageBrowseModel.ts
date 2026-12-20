@@ -12,6 +12,8 @@ export interface ImageBrowseItem {
   kind?: SourceKind | "folder";
   source?: string;
   caption?: string;
+  depth?: number;
+  expanded?: boolean;
   revision?: string;
   onBoard?: boolean;
   change?: SourceChange;
@@ -140,3 +142,64 @@ export const getBrowseWindow = (
 
 export const isBrowseMenuActionAllowed = (action: DesktopMenuAction) =>
   !action.startsWith("edit-") && action !== "import-images";
+
+export function selectFiles(
+  order: string[],
+  previous: string[],
+  id: string,
+  modifiers: Partial<Pick<MouseEvent, "shiftKey" | "metaKey" | "ctrlKey">>,
+) {
+  const start = order.indexOf(previous[0]),
+    end = order.indexOf(id);
+  if (modifiers.shiftKey && start >= 0 && end >= 0)
+    return order.slice(Math.min(start, end), Math.max(start, end) + 1);
+  if (modifiers.metaKey || modifiers.ctrlKey)
+    return previous.includes(id)
+      ? previous.filter((key) => key !== id)
+      : [...previous, id];
+  return [id];
+}
+
+export const buildListLayout = (
+  items: readonly ImageBrowseItem[],
+  width: number,
+): BrowseLayout => {
+  const height = 72;
+  const tiles = items.map((_, index) => ({
+    left: 0,
+    top: index * height,
+    width,
+    height,
+  }));
+  return {
+    tiles,
+    rows: tiles.map(({ top }, index) => ({
+      start: index,
+      end: index + 1,
+      top,
+      height,
+    })),
+    totalHeight: items.length * height,
+  };
+};
+
+export function adjacentTile(layout: BrowseLayout, index: number, key: string) {
+  const { tiles, rows } = layout;
+  if (!tiles.length) return -1;
+  if (index < 0 || key === "Home") return 0;
+  if (key === "End") return tiles.length - 1;
+  if (key === "ArrowLeft") return Math.max(0, index - 1);
+  if (key === "ArrowRight") return Math.min(tiles.length - 1, index + 1);
+  const position = rows.findIndex(
+    (row) => index >= row.start && index < row.end,
+  );
+  const next = rows[position + (key === "ArrowUp" ? -1 : 1)];
+  if (!next) return index;
+  const center = (i: number) => tiles[i].left + tiles[i].width / 2;
+  const x = center(index);
+  let target = next.start;
+  for (let i = target + 1; i < next.end; i++) {
+    if (Math.abs(center(i) - x) < Math.abs(center(target) - x)) target = i;
+  }
+  return target;
+}

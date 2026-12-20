@@ -16,6 +16,8 @@ import {
 import type { ImageAssetThumbnailStore } from "../imageAssetThumbnailStore";
 import {
   buildBrowseLayout,
+  buildListLayout,
+  adjacentTile,
   getBrowseWindow,
   type ImageBrowseItem,
 } from "../imageBrowseModel";
@@ -25,11 +27,7 @@ import { DesktopButton } from "./DesktopButton";
 import { OpenAlongside, useWorkspace } from "./Workspace";
 import "./ImageBrowseView.css";
 
-import {
-  useGallery,
-  type GallerySequence,
-  type BrowseCollection,
-} from "./Gallery";
+import { useGallery, type BrowseCollection } from "./Gallery";
 export type { BrowseCollection } from "./Gallery";
 
 interface ImageBrowseViewProps {
@@ -68,14 +66,9 @@ export const ImageBrowseView = ({
   embeddedInTopbar = false,
 }: ImageBrowseViewProps) => {
   const workspace = useWorkspace();
-  const [detail, setDetail] = useState<{
-    id: string;
-    sequence: GallerySequence;
-  } | null>(null);
-  const gallery = useGallery(items, collection, (id, sequence) =>
-    setDetail({ id, sequence }),
-  );
-  const selectedId = detail?.id;
+  const [selectedId, setDetail] = useState<string | null>(null);
+  const gallery = useGallery(items, collection, setDetail);
+  const list = !!collection?.list;
   const [ratios, setRatios] = useState(
     () => new Map<string, { value: number; revision?: string }>(),
   );
@@ -97,10 +90,9 @@ export const ImageBrowseView = ({
     [viewKey, projectPath],
   );
   const gridRef = useRef<HTMLDivElement>(null);
-  const scrollIdleTimerRef = useRef<number | undefined>(undefined);
-  const restoreFocus = useRef<{ id?: string; afterFocus?: () => void } | null>(
-    null,
-  );
+  const scrollIdleTimerRef = useRef<(() => void) | undefined>(undefined);
+  const restoreFocus = useRef<string | null>(null);
+  const nextFocus = useRef<string | null>(null);
   const tileRefs = useRef(new Map<string, HTMLElement>());
   const [detailOrigin, setDetailOrigin] = useState<DetailOriginRect | null>(
     null,
@@ -141,39 +133,55 @@ export const ImageBrowseView = ({
   useLayoutEffect(() => {
     setDetail(null);
     setDetailOrigin(null);
-  }, [viewKey]);
-  useEffect(() => () => window.clearTimeout(scrollIdleTimerRef.current), []);
+  }, [viewKey, list]);
+  useEffect(() => () => scrollIdleTimerRef.current?.(), []);
   const layout = useMemo(
-    () => buildBrowseLayout(measuredItems, viewport.width),
-    [measuredItems, viewport.width],
+    () =>
+      list
+        ? buildListLayout(measuredItems, viewport.width)
+        : buildBrowseLayout(measuredItems, viewport.width),
+    [measuredItems, viewport.width, list],
   );
   const previousLayout = useRef<{
     layout: typeof layout;
     items: typeof items;
     viewKey?: string;
+    list: boolean;
   } | null>(null);
   // Absolute-positioned rows cannot use native scroll anchoring. Anchor to
   // the first visible file, even if its neighbors change after decoding.
   useLayoutEffect(() => {
     const before = previousLayout.current;
-    previousLayout.current = { layout, items, viewKey };
+    previousLayout.current = { layout, items, viewKey, list };
     const grid = gridRef.current;
-    if (
-      !grid ||
-      !before ||
-      before.viewKey !== viewKey ||
-      !viewport.scrollTop ||
-      selectedId
-    )
-      return;
-    const row = before.layout.rows.find(
-      (r) => r.top + r.height > viewport.scrollTop,
-    );
+    if (!grid || !before || before.viewKey !== viewKey || selectedId) return;
+    const current = gallery.current.current;
+    const index = current
+      ? before.items.findIndex((i) => i.fileId === current)
+      : -1;
+    const active = before.layout.tiles[index];
+    const useCurrent =
+      active &&
+      active.top < viewport.scrollTop + viewport.height &&
+      active.top + active.height > viewport.scrollTop;
+    const row = useCurrent
+      ? active
+      : before.layout.rows.find((r) => r.top + r.height > viewport.scrollTop);
     if (!row) return;
-    const id = before.items[row.start]?.fileId;
+    const id = useCurrent
+      ? current
+      : before.items["start" in row ? row.start : 0]?.fileId;
     const tile = layout.tiles[items.findIndex((i) => i.fileId === id)];
-    if (!tile || tile.top === row.top) return;
-    grid.scrollTop = Math.max(0, viewport.scrollTop + tile.top - row.top);
+    if (!tile || (tile.top === row.top && before.list === list)) return;
+    const delta = Math.min(
+      Math.max(0, viewport.height - tile.height),
+      Math.max(0, row.top - viewport.scrollTop),
+    );
+    const target =
+      before.list !== list
+        ? tile.top - delta
+        : viewport.scrollTop + tile.top - row.top;
+    grid.scrollTop = Math.max(0, target);
     const top = grid.scrollTop;
     setViewport((v) => ({ ...v, scrollTop: top }));
     collection?.scroll.remember(top);
@@ -194,8 +202,41 @@ export const ImageBrowseView = ({
   const selectedIndex = measuredItems.findIndex(
     (item) => item.fileId === selectedId,
   );
-  const sequence = detail ? Array.from(detail.sequence.keys()) : [];
-  const index = selectedId ? sequence.indexOf(selectedId) : -1;
+  // Roving focus also works when the next row is outside the virtual window.
+  useLayoutEffect(() => {
+    const id = nextFocus.current;
+    if (!id) return;
+    const tile = tileRefs.current.get(id);
+    if (!tile) return;
+    nextFocus.current = null;
+    tile.focus({ preventScroll: true });
+  }, [visibleItems, viewport.scrollTop]);
+  const moveFocus = (key: string, id?: string) => {
+    const from = items.findIndex(
+      (item) => item.fileId === (id ?? gallery.current.current),
+    );
+    const next = adjacentTile(layout, from, key);
+    const grid = gridRef.current;
+    if (next < 0 || !grid) return;
+    const tile = layout.tiles[next],
+      targetId = items[next].fileId;
+    const insets = list ? 8 : 20;
+    const bottom = tile.top + tile.height + insets * 2;
+    const top =
+      tile.top < viewport.scrollTop
+        ? tile.top
+        : bottom > viewport.scrollTop + viewport.height
+        ? Math.min(tile.top, bottom - viewport.height)
+        : viewport.scrollTop;
+    if (top !== viewport.scrollTop) {
+      grid.scrollTop = top;
+      setViewport((v) => ({ ...v, scrollTop: grid.scrollTop }));
+      collection?.scroll.remember(grid.scrollTop);
+    }
+    const target = tileRefs.current.get(targetId);
+    if (target) target.focus({ preventScroll: true });
+    else nextFocus.current = targetId;
+  };
   useLayoutEffect(() => {
     if (!selectedId || selectedIndex < 0) return;
     const grid = gridRef.current;
@@ -239,8 +280,8 @@ export const ImageBrowseView = ({
     viewport.height,
     viewport.scrollTop,
   ]);
-  const close = (afterFocus?: () => void) => {
-    restoreFocus.current = { id: selectedId, afterFocus };
+  const close = () => {
+    restoreFocus.current = selectedId;
     setDetail(null);
     setDetailOrigin(null);
   };
@@ -248,12 +289,11 @@ export const ImageBrowseView = ({
   // focus after the grid has committed and its visible tiles have refs.
   useLayoutEffect(() => {
     const pending = restoreFocus.current;
-    if (detail || !pending) return;
+    if (selectedId || !pending) return;
     restoreFocus.current = null;
-    const tile = pending.id ? tileRefs.current.get(pending.id) : undefined;
+    const tile = tileRefs.current.get(pending);
     (tile ?? gridRef.current)?.focus({ preventScroll: true });
-    pending.afterFocus?.();
-  }, [detail]);
+  }, [selectedId]);
   useEffect(() => {
     if (selectedId && selectedIndex < 0) {
       close();
@@ -262,8 +302,29 @@ export const ImageBrowseView = ({
   return (
     <section
       className="image-browse-view"
+      data-list={list}
       onKeyDown={(event) => {
-        event.stopPropagation();
+        if (event.key !== "Escape") event.stopPropagation();
+        if (
+          collection &&
+          !selectedId &&
+          !event.altKey &&
+          !event.metaKey &&
+          !event.ctrlKey &&
+          [
+            "ArrowUp",
+            "ArrowDown",
+            "ArrowLeft",
+            "ArrowRight",
+            "Home",
+            "End",
+          ].includes(event.key) &&
+          !(event.target as Element).closest("input,button,textarea,select")
+        ) {
+          event.preventDefault();
+          moveFocus(event.key, (event.target as HTMLElement).dataset.sourceRow);
+          return;
+        }
         gallery.keyDown(event);
       }}
     >
@@ -280,8 +341,9 @@ export const ImageBrowseView = ({
                 const grid = gridRef.current;
                 if (!grid) return;
                 const reduceMotion =
-                  window.matchMedia?.("(prefers-reduced-motion: reduce)")
-                    ?.matches ?? false;
+                  grid.ownerDocument.defaultView?.matchMedia?.(
+                    "(prefers-reduced-motion: reduce)",
+                  )?.matches ?? false;
                 grid.scrollTo({
                   top: 0,
                   behavior: reduceMotion ? "auto" : "smooth",
@@ -305,8 +367,9 @@ export const ImageBrowseView = ({
               const grid = gridRef.current;
               if (!grid) return;
               const reduceMotion =
-                window.matchMedia?.("(prefers-reduced-motion: reduce)")
-                  ?.matches ?? false;
+                grid.ownerDocument.defaultView?.matchMedia?.(
+                  "(prefers-reduced-motion: reduce)",
+                )?.matches ?? false;
               grid.scrollTo({
                 top: 0,
                 behavior: reduceMotion ? "auto" : "smooth",
@@ -317,11 +380,7 @@ export const ImageBrowseView = ({
           </DesktopButton>
         )
       )}
-      {collection && (
-        <div inert={!!detail} style={{ display: "contents" }}>
-          {gallery.toolbar}
-        </div>
-      )}
+      {collection?.toolbar}
       <div
         ref={gridRef}
         inert={selectedIndex >= 0 && detailOrigin !== null}
@@ -345,7 +404,7 @@ export const ImageBrowseView = ({
               : new Map(prev).set(id, { value, revision: item.revision }),
           );
         }}
-        aria-label={copy.browse.grid}
+        aria-label={list ? copy.workspace.assets : copy.browse.grid}
         tabIndex={0}
         onScroll={(event) => {
           const scrollTop = event.currentTarget.scrollTop;
@@ -353,11 +412,10 @@ export const ImageBrowseView = ({
           collection?.scroll.remember(scrollTop);
           onScrollTopChange?.(scrollTop);
           setScrolling(true);
-          window.clearTimeout(scrollIdleTimerRef.current);
-          scrollIdleTimerRef.current = window.setTimeout(
-            () => setScrolling(false),
-            650,
-          );
+          const win = event.currentTarget.ownerDocument.defaultView!;
+          scrollIdleTimerRef.current?.();
+          const timer = win.setTimeout(() => setScrolling(false), 650);
+          scrollIdleTimerRef.current = () => win.clearTimeout(timer);
         }}
       >
         {items.length === 0 ? (
@@ -401,10 +459,7 @@ export const ImageBrowseView = ({
                       const { left, top, width, height } =
                         event.currentTarget.getBoundingClientRect();
                       setDetailOrigin({ left, top, width, height });
-                      setDetail({
-                        id: item.fileId,
-                        sequence: gallery.slides(),
-                      });
+                      setDetail(item.fileId);
                     }}
                   >
                     <span className="image-browse-tile__image">
@@ -428,8 +483,8 @@ export const ImageBrowseView = ({
           </div>
         )}
       </div>
-      {collection && !detail && statusToast}
-      {detail && selectedIndex >= 0 && detailOrigin && (
+      {collection && !selectedId && statusToast}
+      {selectedId && selectedIndex >= 0 && detailOrigin && (
         <ImageDetail
           projectPath={projectPath}
           imageRecords={collection?.readImage ? {} : imageRecords}
@@ -437,57 +492,38 @@ export const ImageBrowseView = ({
           onCopyColor={onCopyColor}
           originRect={detailOrigin}
           item={measuredItems[selectedIndex]}
-          index={index}
-          count={sequence.length}
           readOriginal={collection?.readImage ?? readOriginal}
           thumbnail={
             collection?.readImage
-              ? tileRefs.current.get(detail.id)?.querySelector("img")?.src
+              ? tileRefs.current.get(selectedId)?.querySelector("img")?.src
               : thumbnails.projectPath === projectPath
-              ? thumbnails.dataUrls[detail.id]
+              ? thumbnails.dataUrls[selectedId]
               : undefined
           }
-          onReady={() => {
-            const file = detail.sequence.get(detail.id);
-            if (file) workspace?.dispatch({ type: "viewed", file });
-          }}
           onClose={() => close()}
           onOpenAlongside={
             workspace
               ? (zoom) => {
                   close();
-                  gallery.openSide([detail.id], detail.sequence, zoom);
+                  gallery.openSide([selectedId], zoom);
                 }
               : undefined
           }
-          placement={gallery.placement([measuredItems[selectedIndex]], () =>
-            setDetail(null),
-          )}
-          onLocateImage={
+          placement={
             collection
-              ? undefined
-              : (fileId) => {
-                  setDetail(null);
-                  onLocateImage(fileId);
+              ? gallery.placement([measuredItems[selectedIndex]], () =>
+                  setDetail(null),
+                )
+              : {
+                  onBoard: true,
+                  add: async () => false,
+                  locate: () => {
+                    setDetail(null);
+                    onLocateImage(selectedId);
+                  },
                 }
           }
           statusToast={statusToast}
-          onNavigate={(delta) => {
-            const id = sequence[index + delta],
-              file = detail.sequence.get(id);
-            if (!file) return;
-            if (file.kind !== "image") {
-              close(() =>
-                collection?.preview(
-                  Array.from(detail.sequence.values()),
-                  file.id,
-                ),
-              );
-              return;
-            }
-            gallery.select(id);
-            setDetail({ ...detail, id });
-          }}
         />
       )}
     </section>

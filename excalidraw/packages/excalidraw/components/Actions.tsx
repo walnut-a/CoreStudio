@@ -924,7 +924,11 @@ export const ZoomActions = ({
   </div>
 );
 
-const ZoomMenu = ({ actionManager }: { actionManager: ActionManager }) => {
+export const ZoomMenu = ({
+  actionManager,
+}: {
+  actionManager: ActionManager;
+}) => {
   const [isOpen, setIsOpen] = useState(false);
   const setAppState = useExcalidrawSetAppState();
   const zoomValue = useAppStateValue((appState) => appState.zoom.value);

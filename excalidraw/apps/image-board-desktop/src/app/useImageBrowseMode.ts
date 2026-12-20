@@ -1,6 +1,7 @@
 import {
   useCallback,
   useLayoutEffect,
+  useMemo,
   useRef,
   useState,
   type RefObject,
@@ -14,11 +15,11 @@ import type {
 import {
   createWorkspace,
   updateWorkspace,
+  workspaceLayout,
   type WorkspaceAction,
 } from "./workspace";
 import { runCanvasElementsLocateAction } from "./imageRecordLocator";
-import type { AssetView } from "./projectAssetList";
-import type { DirectoryView } from "./linkedBrowserModel";
+import { resizeView } from "./canvasViewport";
 
 type BrowseSelection = Pick<
   AppState,
@@ -38,7 +39,7 @@ export const useImageBrowseMode = (
   if (session.projectPath !== projectPath) {
     setSession({ projectPath, state: createWorkspace() });
   }
-  const state = session.state;
+  const state = useMemo(() => workspaceLayout(session.state), [session.state]);
   const selectionRef = useRef<{
     projectPath: string;
     selection: BrowseSelection;
@@ -50,36 +51,25 @@ export const useImageBrowseMode = (
   const geometry = useRef<{
     box: DOMRect;
     project: string;
-    split: boolean;
   } | null>(null);
 
   // The editor keeps its top left corner fixed by default. Preserve the center
   // across splits so a selected card stays in view even in a narrow column.
   useLayoutEffect(() => {
     const node = canvasRef?.current;
-    if (!node || !projectPath) return;
+    if (!node || !projectPath || browsing) return;
     const measure = () => {
       const box = node.getBoundingClientRect();
       if (!box.width || !box.height) return;
       const previous = geometry.current;
-      geometry.current = { box, project: projectPath, split };
+      geometry.current = { box, project: projectPath };
       const api = apiRef.current;
-      if (
-        !api ||
-        !previous ||
-        previous.project !== projectPath ||
-        (!previous.split && !split)
-      )
-        return;
+      if (!api || !previous || previous.project !== projectPath) return;
       const dw = box.width - previous.box.width,
         dh = box.height - previous.box.height;
       if (dw || dh) {
-        const { scrollX, scrollY, zoom } = api.getAppState();
         api.updateScene({
-          appState: {
-            scrollX: scrollX + dw / (2 * zoom.value),
-            scrollY: scrollY + dh / (2 * zoom.value),
-          },
+          appState: resizeView(api, previous.box, box),
           captureUpdate: CaptureUpdateAction.NEVER,
         });
       }
@@ -98,7 +88,9 @@ export const useImageBrowseMode = (
     (action: WorkspaceAction) => {
       const api = apiRef.current;
       const hidesCanvas =
-        (action.type === "grid" && action.replaceCanvas) ||
+        (action.type === "solo" &&
+          action.id !== null &&
+          action.id !== "canvas") ||
         (action.type === "hide" && action.id === "canvas") ||
         (action.type === "open" && action.replace === "canvas");
       if (hidesCanvas && api && projectPath && !selectionRef.current) {
@@ -192,25 +184,13 @@ export const useImageBrowseMode = (
     };
   }, [browsing, projectPath, apiRef]);
 
-  const changeMode = (
-    next: boolean,
-    view?: DirectoryView,
-    assets?: AssetView,
-  ) => {
-    if (next) {
-      dispatch({ type: "grid", view, assets, replaceCanvas: true });
-    } else if (browsing) {
-      const grids = state.panes.filter((p) => !p.hidden && p.kind === "grid");
-      const grid = grids.find((p) => p.id === state.focus) ?? grids[0];
-      dispatch({ type: "restore", id: "canvas", replace: grid?.id });
-    }
-  };
+  const restoreCanvas = () => dispatch({ type: "restore", id: "canvas" });
   const locate = (target: { locateFileId: string } | { locateId: string }) => {
     if (browsing) {
       const saved = selectionRef.current;
       if (!saved || saved.projectPath !== projectPath) return;
       Object.assign(saved, target);
-      changeMode(false);
+      restoreCanvas();
       return;
     }
     const api = apiRef.current;
@@ -234,7 +214,7 @@ export const useImageBrowseMode = (
   return {
     browsing,
     split,
-    changeMode,
+    restoreCanvas,
     locateImage,
     locateElement,
     workspace: { state, dispatch },

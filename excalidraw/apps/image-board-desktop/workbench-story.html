@@ -1,0 +1,214 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width,initial-scale=1" />
+    <title>桌面收音机 · 设计评审</title>
+    <style>
+      * {
+        box-sizing: border-box;
+      }
+      body {
+        margin: 0;
+        color: #2d2b27;
+        background: #f4f1ec;
+        font-family: system-ui, sans-serif;
+        overflow: hidden;
+      }
+      main {
+        height: 100dvh;
+        display: flex;
+        flex-direction: column;
+        padding: 5vmin 6vmin;
+        gap: 2vmin;
+      }
+      header,
+      footer,
+      nav {
+        display: flex;
+        justify-content: space-between;
+        align-items: center;
+        gap: 1.8vmin;
+      }
+      header {
+        font-size: clamp(10px, 2.3vmin, 22px);
+        font-weight: 600;
+      }
+      header::before {
+        content: "";
+        width: 1.6vmin;
+        height: 1.6vmin;
+        background: #e4612c;
+        border-radius: 50%;
+      }
+      header span {
+        margin-left: auto;
+        color: #746e65;
+        font-variant-numeric: tabular-nums;
+      }
+      figure {
+        margin: 0;
+        min-height: 0;
+        flex: 1;
+        display: flex;
+        gap: 5vmin;
+        align-items: center;
+        justify-content: space-between;
+      }
+      div {
+        flex: 1 0 39%;
+      }
+      h1 {
+        font-size: 6.4vmin;
+        line-height: 1.16;
+        margin: 0 0 3.4vmin;
+        letter-spacing: -0.04em;
+        font-weight: 650;
+      }
+      p {
+        line-height: 1.75;
+        font-size: clamp(12px, 2.6vmin, 27px);
+        max-width: 20em;
+        margin: 0;
+      }
+      img {
+        width: 55%;
+        height: 95%;
+        object-fit: contain;
+        mix-blend-mode: multiply;
+      }
+      button {
+        background: none;
+        color: inherit;
+        border: 1px solid #cecabf;
+        width: clamp(28px, 6vmin, 58px);
+        aspect-ratio: 1;
+        display: grid;
+        place-items: center;
+        border-radius: 100%;
+        cursor: pointer;
+        padding: 0;
+      }
+      button svg {
+        width: 52%;
+        stroke: currentColor;
+        stroke-width: 1.6;
+        fill: none;
+      }
+      button:hover:not(:disabled) {
+        background: #272725;
+        color: #fff;
+      }
+      button:disabled {
+        opacity: 0.32;
+        cursor: default;
+      }
+      progress {
+        height: 0.55vmin;
+        width: 19vmin;
+        accent-color: #eb652b;
+        border: 0;
+      }
+      progress::-webkit-progress-bar {
+        background: #e0dad1;
+      }
+      progress::-webkit-progress-value {
+        background: #e36124;
+      }
+      @media (max-aspect-ratio: 1/1) {
+        figure {
+          flex-direction: column-reverse;
+          justify-content: center;
+          gap: 2vh;
+        }
+        img {
+          width: 100%;
+          height: 44%;
+        }
+        div {
+          flex: none;
+          width: 100%;
+        }
+        p {
+          max-width: none;
+          font-size: 3.4vmin;
+        }
+        h1 {
+          font-size: 7.2vmin;
+        }
+      }
+    </style>
+  </head>
+  <body>
+    <main>
+      <header>产品设计评审<span></span></header>
+      <figure>
+        <div>
+          <h1></h1>
+          <p></p>
+        </div>
+        <img alt="产品示意图" />
+      </figure>
+      <footer>
+        <progress max="3"></progress>
+        <nav>
+          <button aria-label="上一页">
+            <svg viewBox="0 0 24 24"><path d="M20 12H4m7-7-7 7 7 7" /></svg>
+          </button>
+          <button aria-label="下一页">
+            <svg viewBox="0 0 24 24"><path d="M4 12h16m-7-7 7 7-7 7" /></svg>
+          </button>
+        </nav>
+      </footer>
+    </main>
+    <script type="module">
+      import { images } from "./src/app/dev/workbench/assets";
+      const slides = [
+        [
+          "桌面收音机",
+          "一排旋钮，一块网罩。让手指在桌面上就能找到声音的开关。",
+          images.radio,
+        ],
+        [
+          "简化正面",
+          "把调音指示留在上方。网罩的孔距和刻度对齐，远看像一整块面板。",
+          images.t4,
+        ],
+        [
+          "区分手感",
+          "音量和调频采用不同直径，右侧旋钮向内收 3 mm。下一轮试装时闭眼调一次音量。",
+          images.tp1,
+        ],
+      ];
+      const [prev, next] = document.querySelectorAll("button");
+      let page = 0;
+      function show(index) {
+        if (!slides[index]) return;
+        page = index;
+        const [title, copy, url] = slides[page];
+        document.querySelector("img").src = url;
+        document.querySelector("h1").textContent = title;
+        document.querySelector("p").textContent = copy;
+        document.querySelector("span").textContent = "0" + (page + 1) + " / 03";
+        document.querySelector("progress").value = page + 1;
+        prev.disabled = page === 0;
+        next.disabled = page === slides.length - 1;
+      }
+      prev.onclick = () => show(page - 1);
+      next.onclick = () => show(page + 1);
+      document.addEventListener("keydown", (e) => {
+        if (e.key === "ArrowLeft") show(page - 1);
+        if (e.key === "ArrowRight" || e.key === " ") {
+          e.preventDefault();
+          show(page + 1);
+        }
+        if (e.key === "Escape" && window.parent !== window)
+          window.parent.postMessage(
+            "corestudio:exit-presentation-fullscreen",
+            location.origin,
+          );
+      });
+      show(0);
+    </script>
+  </body>
+</html>

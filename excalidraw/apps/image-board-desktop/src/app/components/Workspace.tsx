@@ -1,60 +1,42 @@
 import {
   createContext,
   useContext,
-  useEffect,
   useLayoutEffect,
   useMemo,
   useRef,
-  useState,
   type PointerEvent,
   type ReactNode,
 } from "react";
-import { createPortal } from "react-dom";
 import { copy } from "../copy";
-import { initialDirectoryView } from "../linkedBrowserModel";
-import {
-  slideKey,
-  type WorkspaceAction,
-  type WorkspaceController,
-  type WorkspacePane,
-} from "../workspace";
-import type { LinkedRoot } from "../../shared/linkedDirectories";
+import type { WorkspaceController, WorkspacePane } from "../workspace";
 import {
   closeIcon,
   gridViewIcon,
-  imageAssetsIcon,
   openAlongsideIcon,
   paneGripIcon,
+  paneExpandIcon,
+  paneCollapseIcon,
   paneMinimizeIcon,
-  plusIcon,
   projectBoardIcon,
-  projectFolderIcon,
-  recentProjectIcon,
 } from "./CoreStudioIcons";
 import type { Slide } from "./PresentationDeck";
 import "./Workspace.css";
 
 interface Context extends WorkspaceController {
-  roots: readonly LinkedRoot[];
   visible: WorkspacePane[];
   hidden: WorkspacePane[];
   growScale: number;
-  slot: HTMLElement | null;
-  setSlot: (node: HTMLElement | null) => void;
 }
 const WorkspaceContext = createContext<Context | null>(null);
 export const useWorkspace = () => useContext(WorkspaceContext);
 
 export function WorkspaceProvider({
   workspace,
-  roots,
   children,
 }: {
   workspace: WorkspaceController;
-  roots: readonly LinkedRoot[];
   children: ReactNode;
 }) {
-  const [slot, setSlot] = useState<HTMLElement | null>(null);
   const { panes, order } = workspace.state;
   const layout = useMemo(() => {
     const byId = new Map(panes.map((pane) => [pane.id, pane]));
@@ -70,9 +52,7 @@ export function WorkspaceProvider({
     };
   }, [panes, order]);
   return (
-    <WorkspaceContext.Provider
-      value={{ ...workspace, ...layout, roots, slot, setSlot }}
-    >
+    <WorkspaceContext.Provider value={{ ...workspace, ...layout }}>
       {children}
     </WorkspaceContext.Provider>
   );
@@ -82,15 +62,10 @@ function fileTitle(file: Slide) {
   return file.source ?? copy.workbench.assets + " / " + file.name;
 }
 
-function titleOf(pane: WorkspacePane, roots: readonly LinkedRoot[]) {
+function titleOf(pane: WorkspacePane) {
   if (pane.kind === "canvas") return copy.workspace.canvas;
-  if (pane.kind === "file") return pane.files[pane.index].name;
-  if (!pane.view) return copy.workspace.assets;
-  const { scope, relative } = pane.view;
-  if (scope === "recent") return copy.linked.recent;
-  const folder =
-    roots.find((root) => root.id === scope)?.name ?? copy.linked.all;
-  return relative ? folder + "/" + relative : folder;
+  if (pane.kind === "file") return pane.file.name;
+  return copy.workspace.assets;
 }
 
 export function OpenAlongside({
@@ -126,63 +101,34 @@ export function OpenAlongside({
 
 export function WorkspaceTools() {
   const workspace = useWorkspace();
-  const [open, setOpen] = useState(false);
-  const trigger = useRef<HTMLButtonElement>(null);
-  const picker = useRef<HTMLDivElement>(null);
-  useEffect(() => {
-    const el = picker.current;
-    if (!el || !open) return;
-    const doc = el.ownerDocument;
-    const dismiss = (e: Event) => {
-      if (!el.contains(e.target as Node)) setOpen(false);
-    };
-    doc.addEventListener("pointerdown", dismiss, true);
-    doc.addEventListener("focusin", dismiss);
-    return () => {
-      doc.removeEventListener("pointerdown", dismiss, true);
-      doc.removeEventListener("focusin", dismiss);
-    };
-  }, [open]);
   if (!workspace) return null;
-  const { state, dispatch, roots, setSlot, hidden } = workspace;
-  const labels = copy.workspace;
-  const choose = (action: WorkspaceAction) => {
-    setOpen(false);
-    dispatch(action);
-  };
-  const entry = (
-    text: string,
-    icon: ReactNode,
-    action: WorkspaceAction,
-    key = text,
-    tooltip = text,
-  ) => (
-    <button
-      type="button"
-      key={key}
-      onClick={() => choose(action)}
-      title={tooltip}
-    >
-      {icon}
-      <span>{text}</span>
-    </button>
-  );
-  const directories = roots.filter((root) => root.linked);
+  const { dispatch, hidden, state } = workspace;
+  if (state.solo)
+    return (
+      <button
+        className="workbench-topbar__icon-button"
+        type="button"
+        title={copy.htmlPresentation.exitFullScreen}
+        aria-label={copy.htmlPresentation.exitFullScreen}
+        onClick={() => dispatch({ type: "solo", id: null })}
+      >
+        {paneCollapseIcon}
+      </button>
+    );
   return (
     <>
-      <div className="workspace-single" ref={setSlot} />
       {!!hidden.length && (
         <div className="workspace-minimized">
           {hidden.map((pane) => {
-            const title = titleOf(pane, roots);
-            const file = pane.kind === "file" ? pane.files[pane.index] : null;
+            const title = titleOf(pane);
+            const file = pane.kind === "file" ? pane.file : null;
             return (
               <button
                 type="button"
                 key={pane.id}
                 title={file ? fileTitle(file) : title}
-                aria-label={labels.restore(title)}
-                onClick={() => choose({ type: "restore", id: pane.id })}
+                aria-label={copy.workspace.restore(title)}
+                onClick={() => dispatch({ type: "restore", id: pane.id })}
               >
                 {pane.thumbnail ? (
                   <img src={pane.thumbnail} alt="" draggable={false} />
@@ -201,79 +147,6 @@ export function WorkspaceTools() {
           })}
         </div>
       )}
-      <div
-        className="workspace-picker"
-        ref={picker}
-        onKeyDown={(e) => {
-          e.stopPropagation();
-          if (e.key === "Escape") {
-            setOpen(false);
-            trigger.current?.focus();
-          }
-        }}
-      >
-        <button
-          type="button"
-          className="workbench-topbar__icon-button"
-          ref={trigger}
-          aria-label={labels.add}
-          title={labels.add}
-          aria-expanded={open}
-          onClick={() => setOpen(!open)}
-        >
-          {plusIcon}
-        </button>
-        {open && (
-          <div className="workspace-list" role="group" aria-label={labels.add}>
-            {entry(labels.canvas, projectBoardIcon(), {
-              type: "restore",
-              id: "canvas",
-            })}
-            {entry(labels.assets, gridViewIcon, { type: "grid" })}
-            {!!directories.length && (
-              <>
-                <small>{copy.linked.directories}</small>
-                {entry(copy.linked.recent, recentProjectIcon, {
-                  type: "grid",
-                  view: { ...initialDirectoryView, scope: "recent" },
-                })}
-                {entry(copy.linked.all, projectFolderIcon, {
-                  type: "grid",
-                  view: initialDirectoryView,
-                })}
-                {directories.map((root) =>
-                  entry(
-                    root.name,
-                    projectFolderIcon,
-                    {
-                      type: "grid",
-                      view: { ...initialDirectoryView, scope: root.id },
-                    },
-                    root.id,
-                  ),
-                )}
-              </>
-            )}
-            {!!state.recent.length && (
-              <>
-                <small>{labels.recent}</small>
-                {state.recent.map((file) => {
-                  const sameName = state.recent.some(
-                    (other) => other !== file && other.name === file.name,
-                  );
-                  return entry(
-                    sameName ? fileTitle(file) : file.name,
-                    imageAssetsIcon,
-                    { type: "open", files: state.recent, ids: [file.id] },
-                    slideKey(file),
-                    fileTitle(file),
-                  );
-                })}
-              </>
-            )}
-          </div>
-        )}
-      </div>
     </>
   );
 }
@@ -296,9 +169,13 @@ function PaneDivider({
   right: WorkspacePane;
   dispatch: WorkspaceController["dispatch"];
 }) {
-  const gesture = useRef<{ x: number; start: number; total: number } | null>(
-    null,
-  );
+  const gesture = useRef<{
+    x: number;
+    start: number;
+    total: number;
+    minLeft: number;
+    minRight: number;
+  } | null>(null);
   const setShare = (share: number) =>
     dispatch({ type: "size", left: left.id, right: right.id, share });
   const share = left.weight / (left.weight + right.weight);
@@ -324,17 +201,23 @@ function PaneDivider({
           x: e.clientX,
           start: a.offsetWidth,
           total: a.offsetWidth + b.offsetWidth,
+          minLeft:
+            parseFloat(
+              a.ownerDocument.defaultView!.getComputedStyle(a).minWidth,
+            ) || minWidth,
+          minRight:
+            parseFloat(
+              b.ownerDocument.defaultView!.getComputedStyle(b).minWidth,
+            ) || minWidth,
         };
         a.parentElement!.dataset.resizing = "true";
       }}
       onPointerMove={(e) => {
         if (!gesture.current) return;
-        const { start, total, x } = gesture.current;
+        const { start, total, x, minLeft, minRight } = gesture.current;
         setShare(
-          Math.min(
-            total - minWidth,
-            Math.max(minWidth, start + e.clientX - x),
-          ) / total,
+          Math.min(total - minRight, Math.max(minLeft, start + e.clientX - x)) /
+            total,
         );
       }}
       onLostPointerCapture={(e) => {
@@ -364,7 +247,7 @@ function PaneTitle({
   single: boolean;
   onHide: () => void;
 }) {
-  const { dispatch } = useWorkspace()!;
+  const { dispatch, state } = useWorkspace()!;
   const drag = useRef<{
     start: number;
     target?: HTMLElement;
@@ -393,10 +276,9 @@ function PaneTitle({
     });
   };
   const labels = copy.workspace;
-  const source =
-    pane.kind === "file" ? fileTitle(pane.files[pane.index]) : title;
+  const source = pane.kind === "file" ? fileTitle(pane.file) : title;
   return (
-    <header className="workspace-heading">
+    <div className="workspace-heading">
       <div
         className="workspace-caption"
         title={source}
@@ -429,15 +311,27 @@ function PaneTitle({
         <span>{title}</span>
       </div>
       {children}
-      <button
-        type="button"
-        aria-label={labels.minimize(title)}
-        title={labels.minimize(title)}
-        onClick={onHide}
-      >
-        {paneMinimizeIcon}
-      </button>
-      {pane.kind !== "canvas" && (
+      {pane.kind !== "file" && !state.solo && (
+        <button
+          type="button"
+          aria-label={labels.expand(title)}
+          title={labels.expand(title)}
+          onClick={() => dispatch({ type: "solo", id: pane.id })}
+        >
+          {paneExpandIcon}
+        </button>
+      )}
+      {!state.solo && (
+        <button
+          type="button"
+          aria-label={labels.minimize(title)}
+          title={labels.minimize(title)}
+          onClick={onHide}
+        >
+          {paneMinimizeIcon}
+        </button>
+      )}
+      {pane.kind === "file" && (
         <button
           type="button"
           aria-label={labels.close(title)}
@@ -447,7 +341,7 @@ function PaneTitle({
           {closeIcon}
         </button>
       )}
-    </header>
+    </div>
   );
 }
 
@@ -461,6 +355,27 @@ export function WorkspaceRail({
   onCanvasMove: () => void;
 }) {
   const workspace = useWorkspace();
+  const rail = useRef<HTMLDivElement>(null);
+  const solo = workspace?.state.solo;
+  const dispatch = workspace?.dispatch;
+  useLayoutEffect(() => {
+    const doc = rail.current?.ownerDocument;
+    if (!doc || !solo || !dispatch) return;
+    const exit = (event: KeyboardEvent) => {
+      if (
+        event.key !== "Escape" ||
+        event.defaultPrevented ||
+        event.isComposing ||
+        doc.querySelector('dialog[open], [aria-modal="true"]')
+      )
+        return;
+      event.preventDefault();
+      dispatch({ type: "solo", id: null });
+    };
+    // Let the active preview, input or popup consume Escape first.
+    doc.addEventListener("keydown", exit);
+    return () => doc.removeEventListener("keydown", exit);
+  }, [solo, dispatch]);
   if (!workspace)
     return (
       <div className="image-board-shell">
@@ -472,6 +387,7 @@ export function WorkspaceRail({
   const split = workspace.visible.length > 1;
   return (
     <div
+      ref={rail}
       className="image-board-shell workspace-rail"
       data-split={split}
       data-canvas-hidden={canvas.hidden}
@@ -484,10 +400,12 @@ export function WorkspaceRail({
 }
 
 export function WorkspacePanel({
+  label,
   pane,
   actions,
   children,
 }: {
+  label?: string;
   pane?: WorkspacePane;
   actions?: ReactNode;
   children: ReactNode;
@@ -516,7 +434,14 @@ export function WorkspacePanel({
   useLayoutEffect(() => {
     const node = root.current;
     if (!node || !focused || pane?.hidden) return;
-    node.scrollIntoView?.({ inline: "nearest", block: "nearest" });
+    // Only scroll the rail. Scrolling the body would move the canvas or a dialog.
+    const rail = node.parentElement;
+    if (!rail || rail.scrollWidth <= rail.clientWidth) return;
+    const box = node.getBoundingClientRect(),
+      bounds = rail.getBoundingClientRect();
+    if (box.left < bounds.left) rail.scrollLeft += box.left - bounds.left;
+    else if (box.right > bounds.right)
+      rail.scrollLeft += box.right - bounds.right;
   }, [focused, pane?.hidden, workspace?.state.order]);
   if (!workspace) return <>{children}</>;
   // The launcher and its future file pane need the same wrapper and keyed
@@ -529,14 +454,14 @@ export function WorkspacePanel({
         </div>
       </section>
     );
-  const { state, slot, roots, dispatch, visible, growScale } = workspace;
-  const title = titleOf(pane, roots);
+  const { state, dispatch, visible, growScale } = workspace;
+  const title = label ?? titleOf(pane);
   const single = visible.length === 1;
   const right = visible[visible.indexOf(pane) + 1];
   const minimize = () => {
     // Reuse the displayed content. A minimized pane must never load an original.
     const preview = root.current?.querySelector<HTMLImageElement>(
-      ".image-browse-original__full, .html-presentation__native img, .workspace-image-tile img, .linked-tile img",
+      ".image-browse-original__full, .html-presentation__native img, .material-preview img",
     );
     dispatch({ type: "hide", id: pane.id, thumbnail: preview?.src });
   };
@@ -552,11 +477,15 @@ export function WorkspacePanel({
       aria-label={title}
       data-workspace-id={pane.id}
       data-kind={pane.kind}
+      data-solo={state.solo === pane.id || undefined}
       inert={pane.hidden}
       aria-hidden={pane.hidden || undefined}
       style={{
         order: state.order.indexOf(pane.id),
         flexGrow: pane.weight * growScale,
+      }}
+      onPointerDownCapture={() => {
+        if (!focused) dispatch({ type: "focus", id: pane.id });
       }}
       onCopy={(e) => {
         if (pane.kind !== "canvas") e.stopPropagation();
@@ -565,10 +494,10 @@ export function WorkspacePanel({
         if (pane.kind !== "canvas") e.stopPropagation();
       }}
       onKeyDown={(e) => {
-        if (pane.kind !== "canvas") e.stopPropagation();
+        if (pane.kind !== "canvas" && e.key !== "Escape") e.stopPropagation();
       }}
     >
-      {heading && single && slot ? createPortal(heading, slot) : heading}
+      {heading}
       <div key="body" className="workspace-body">
         {children}
       </div>

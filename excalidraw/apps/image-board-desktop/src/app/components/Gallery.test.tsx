@@ -15,7 +15,7 @@ import type { ImageBrowseItem } from "../imageBrowseModel";
 import { copy } from "../copy";
 import type { Slide } from "./PresentationDeck";
 
-function setup() {
+function setup(list = false) {
   const store = createImageAssetThumbnailStore();
   const dispatch = vi.fn(),
     preview = vi.fn(),
@@ -42,7 +42,7 @@ function setup() {
     const collection: BrowseCollection = {
       paneId: "grid-2",
       scroll: { key: "items", initialTop: 0, remember: vi.fn() },
-      toolbar: null,
+      list,
       empty: "empty",
       slides: () =>
         new Map(
@@ -68,10 +68,7 @@ function setup() {
       ),
     };
     return (
-      <WorkspaceProvider
-        workspace={{ state: createWorkspace(), dispatch }}
-        roots={[]}
-      >
+      <WorkspaceProvider workspace={{ state: createWorkspace(), dispatch }}>
         <section className="linked-browser linked-browser--grid">
           <ImageBrowseView
             items={items}
@@ -106,6 +103,10 @@ function setup() {
     read,
     originals,
     locate,
+    setList: (value: boolean) => {
+      list = value;
+      view.rerender(draw(["a", "b", "c", "doc"]));
+    },
     update: (
       ids: string[],
       status?: Pick<ImageBrowseItem, "unavailable" | "revision">,
@@ -130,7 +131,7 @@ it("keeps adjacent portraits selectable next to a panorama in a narrow split", (
   expect(tiles[2].height).toBe(tiles[3].height);
 });
 
-it("uses the detail in the current pane, with a fixed sequence and zoom handoff", async () => {
+it("keeps a single detail during a source update and hands off its zoom", async () => {
   const { view, row, dispatch, read, originals, update } = setup();
   expect(read).not.toHaveBeenCalled();
   fireEvent.click(row("a"));
@@ -138,17 +139,16 @@ it("uses the detail in the current pane, with a fixed sequence and zoom handoff"
   expect(read).toHaveBeenCalledWith("a");
   expect(originals).not.toHaveBeenCalled();
   update(["c", "a", "new", "b", "doc"]);
-  fireEvent.click(detail.getByRole("button", { name: copy.browse.next }));
+  expect(detail.queryByRole("button", { name: "下一张" })).toBeNull();
   fireEvent.click(detail.getByRole("button", { name: copy.browse.zoomIn }));
   fireEvent.click(detail.getByRole("button", { name: copy.workspace.add }));
   expect(view.queryByRole("dialog")).toBeNull();
   const open = dispatch.mock.calls.find(
     ([action]) => action.type === "open",
   )![0];
-  expect(open.files.map((s: Slide) => s.id)).toEqual(["a", "b", "c", "doc"]);
-  expect(open.ids).toEqual(["b"]);
-  expect(open.files[1]).toMatchObject({ asset: "linked_b", imageZoom: 1.25 });
-  await waitFor(() => expect(row("b")).toHaveFocus());
+  expect(open.ids).toEqual(["a"]);
+  expect(open.files).toMatchObject([{ asset: "linked_a", imageZoom: 1.25 }]);
+  await waitFor(() => expect(row("a")).toHaveFocus());
   fireEvent.click(row("a"));
   fireEvent.click(
     within(view.getByRole("dialog")).getByRole("button", {
@@ -158,27 +158,68 @@ it("uses the detail in the current pane, with a fixed sequence and zoom handoff"
   expect(view.queryByRole("dialog")).toBeNull();
 });
 
-it("fades the local tools between interactions and reveals them on pointer and keyboard input", async () => {
+it("keeps image tools visible, with close and alongside in the heading only", async () => {
   const { view, row } = setup();
-  vi.useFakeTimers();
-  try {
-    fireEvent.click(row("a"));
-    const viewer = view.getByRole("dialog");
-    const tools = within(viewer).getByRole("toolbar");
-    await act(async () => {
-      await vi.advanceTimersByTimeAsync(2500);
-    });
-    expect(tools).toHaveAttribute("data-idle", "true");
-    fireEvent.pointerMove(viewer);
-    expect(tools).toHaveAttribute("data-idle", "false");
-    act(() => {
-      vi.advanceTimersByTime(2500);
-    });
-    fireEvent.keyDown(viewer, { key: "Tab" });
-    expect(tools).toHaveAttribute("data-idle", "false");
-  } finally {
-    vi.useRealTimers();
-  }
+  fireEvent.click(row("a"));
+  const viewer = view.getByRole("dialog");
+  const tools = within(viewer).getByRole("toolbar");
+  expect(tools).not.toHaveAttribute("data-idle");
+  expect(
+    within(tools).getByRole("button", { name: copy.browse.zoomIn }),
+  ).toBeVisible();
+  expect(
+    within(tools).queryByRole("button", { name: copy.workspace.add }),
+  ).toBeNull();
+  const title = within(
+    viewer.querySelector<HTMLElement>(".file-view-heading")!,
+  );
+  expect(title.getByRole("button", { name: "退出" })).toBeVisible();
+  expect(title.getByRole("button", { name: copy.workspace.add })).toBeVisible();
+  expect(await within(viewer).findByAltText("a.file")).toBeVisible();
+});
+
+it("locates placed list rows on click, keeps other rows focused and switches views without losing the selection", () => {
+  const { view, row, locate, add, preview, setList } = setup(true);
+  fireEvent.click(row("a"));
+  expect(locate).toHaveBeenCalledWith("a");
+  expect(view.queryByRole("dialog")).toBeNull();
+  expect(view.queryByText(/已选/)).toBeNull();
+  fireEvent.click(row("b"));
+  expect(row("b")).toHaveFocus();
+  expect(locate).toHaveBeenCalledTimes(1);
+  expect(add).not.toHaveBeenCalled();
+  fireEvent.doubleClick(row("b"));
+  expect(preview).toHaveBeenCalledWith(
+    [expect.objectContaining({ id: "b" })],
+    "b",
+  );
+  fireEvent.click(row("a"), { metaKey: true });
+  expect(locate).toHaveBeenCalledTimes(1);
+  setList(false);
+  expect(row("b")).toHaveAttribute("aria-selected", "true");
+  expect(row("a")).toHaveAttribute("aria-selected", "true");
+  expect(
+    within(row("a")).getByRole("button", { name: copy.workspace.pair }),
+  ).toBeTruthy();
+  expect(view.queryByText(/已选/)).toBeNull();
+  expect(row("a").querySelector(".linked-name")).toBeNull();
+  expect(row("a").querySelector(".linked-change")).toBeNull();
+});
+
+it("uses arrows to move focus and skips placed files on batch add", async () => {
+  const { row, add, locate } = setup(true);
+  row("a").focus();
+  fireEvent.keyDown(row("a"), { key: "ArrowDown" });
+  expect(row("b")).toHaveFocus();
+  expect(locate).not.toHaveBeenCalled();
+  fireEvent.click(row("a"), { metaKey: true });
+  fireEvent.click(row("c"), { shiftKey: true });
+  await act(async () =>
+    fireEvent.click(
+      within(row("c")).getByRole("button", { name: copy.linked.place }),
+    ),
+  );
+  expect(add).toHaveBeenCalledWith(["b", "c"]);
 });
 
 it("labels the last decoded preview offline, then reads a replaced original in place", async () => {
@@ -219,13 +260,14 @@ it("keeps the selection after read failure and retries only the active original"
   fireEvent.click(viewer.getByRole("button", { name: copy.browse.retry }));
   expect(await viewer.findByAltText("b.file")).toBeTruthy();
   expect(read.mock.calls).toEqual([["b"], ["b"]]);
-  fireEvent.click(viewer.getByRole("button", { name: copy.browse.next }));
-  expect(await viewer.findByAltText("c.file")).toBeTruthy();
+  fireEvent.keyDown(view.getByRole("dialog"), { key: "ArrowRight" });
+  expect(viewer.queryByAltText("c.file")).toBeNull();
+  expect(viewer.getByAltText("b.file")).toBeTruthy();
   expect(add).not.toHaveBeenCalled();
 });
 
 it("opens and drags a selection in gallery order, keeps Space local and suppresses the post-drag click", () => {
-  const { row, view, button, drag, cancel, dispatch, preview } = setup();
+  const { row, view, drag, cancel, dispatch, preview } = setup();
   fireEvent.click(
     within(row("c")).getByRole("button", { name: copy.workspace.add }),
     { metaKey: true },
@@ -233,7 +275,7 @@ it("opens and drags a selection in gallery order, keeps Space local and suppress
   fireEvent.click(row("a"), { ctrlKey: true });
   expect(view.queryByRole("dialog")).toBeNull();
   fireEvent.keyDown(row("c"), { key: " ", code: "Space" });
-  expect(preview.mock.calls[0][0].map((s: Slide) => s.id)).toEqual(["a", "c"]);
+  expect(preview.mock.calls[0][0].map((s: Slide) => s.id)).toEqual(["c"]);
   expect(dispatch).not.toHaveBeenCalled();
   const dataTransfer = new DataTransfer();
   fireEvent.dragStart(row("c"), { dataTransfer });
@@ -242,13 +284,18 @@ it("opens and drags a selection in gallery order, keeps Space local and suppress
   expect(cancel).toHaveBeenCalled();
   fireEvent.click(row("c"));
   expect(view.queryByRole("dialog")).toBeNull();
-  fireEvent.click(button(copy.workspace.pair));
+  fireEvent.click(
+    within(row("a")).getByRole("button", { name: copy.workspace.pair }),
+  );
   expect(dispatch).toHaveBeenCalledWith(
     expect.objectContaining({
       type: "open",
       ids: ["a", "c"],
       replace: "grid-2",
-      files: expect.arrayContaining([expect.objectContaining({ id: "b" })]),
+      files: [
+        expect.objectContaining({ id: "a" }),
+        expect.objectContaining({ id: "c" }),
+      ],
     }),
   );
   fireEvent.click(row("c"), { shiftKey: true });
@@ -256,10 +303,14 @@ it("opens and drags a selection in gallery order, keeps Space local and suppress
 });
 
 it("adds missing files in place without changing the sequence or opening documents on first click", async () => {
-  const { row, button, add, preview, dispatch } = setup();
+  const { row, add, preview, dispatch } = setup();
   fireEvent.click(row("doc"));
   expect(preview).not.toHaveBeenCalled();
-  await act(async () => fireEvent.click(button(copy.linked.place)));
+  await act(async () =>
+    fireEvent.click(
+      within(row("doc")).getByRole("button", { name: copy.linked.place }),
+    ),
+  );
   expect(add).toHaveBeenCalledWith(["doc"]);
   expect(dispatch).not.toHaveBeenCalled();
   fireEvent.doubleClick(row("doc"));
@@ -298,5 +349,5 @@ it("moves focus after the grid stops being inert on the closing animation", () =
   fireEvent.keyDown(detail, { key: "Escape" });
   fireEvent.animationEnd(detail.querySelector(".image-browse-detail__media")!);
   expect(view.queryByRole("dialog")).toBeNull();
-  expect(row("b")).toHaveFocus();
+  expect(row("a")).toHaveFocus();
 });

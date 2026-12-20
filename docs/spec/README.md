@@ -8,6 +8,7 @@
 
 项目方向见 [CoreStudio 产品定位](../doc/corestudio-product-positioning.md)。各项规格保留制定时的范围与状态。
 
+- [工作台需求 v2](2026-12-20-corestudio-workbench-interaction.md)（桌面端首轮开发）包含交互规则、4px 间距、组件复用与精简清单、源码验收结果。
 - [画廊与分屏体验优化](2026-12-20-corestudio-gallery-and-splits.md)（桌面端首版，源码已验收）统一素材和目录画廊、看图、并排和拖放，简化最近更新、文件工具及 Agent 入口。
 - [工作区分屏](2026-12-20-corestudio-workspace-splits.md)（桌面端首版）说明如何在画布旁打开画廊和文件、独立翻看内容，以及从全屏回到原布局。
 - [内嵌画布的自动投递](2026-12-20-corestudio-agent-delivery.md)（首版开发）说明当前对话如何逐件交付、分组和原位更新，以及关页停投的边界。

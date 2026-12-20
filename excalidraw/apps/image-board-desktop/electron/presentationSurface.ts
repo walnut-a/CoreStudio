@@ -335,21 +335,6 @@ export async function controlSurface(
             url,
           });
         }
-        return;
-      }
-      if (
-        (input.meta || input.control) &&
-        !input.alt &&
-        !input.shift &&
-        (input.key === "ArrowLeft" || input.key === "ArrowRight")
-      ) {
-        event.preventDefault();
-        if (!owner.isDestroyed())
-          owner.send(IPC_CHANNELS.htmlPresentationEvent, {
-            type: "navigate",
-            url,
-            delta: input.key === "ArrowLeft" ? -1 : 1,
-          });
       }
     });
     void contents.loadURL(url).then(

@@ -254,18 +254,10 @@ it("plays an HTML slide when the deck mounts it under StrictMode", async () => {
   );
 });
 
-it("launches Quick Look on Space tap, respects Spacebar pan drag, and switches slides via keyboard or native navigate event", async () => {
-  let deliver: ((event: PresentationEvent) => void) | undefined;
-  const setPresentationFullscreen = vi.fn(async () => {});
+it("quick-looks one selected file without capturing panning or arrow keys", async () => {
   const bridge = {
     openHtmlPresentation: vi.fn(async () => "about:blank#html-slide"),
-    setPresentationFullscreen,
-    onHtmlPresentationEvent: (fn: (event: PresentationEvent) => void) => {
-      deliver = fn;
-      return () => {
-        deliver = undefined;
-      };
-    },
+    setPresentationFullscreen: vi.fn(async () => {}),
   } as unknown as import("../../shared/desktopBridgeTypes").DesktopBridgeApi;
   const slides = [
     {
@@ -317,24 +309,11 @@ it("launches Quick Look on Space tap, respects Spacebar pan drag, and switches s
   fireEvent.keyUp(window, { code: "Space" });
   expect(dialog.showModal).toHaveBeenCalledTimes(1);
   expect(dialog.getAttribute("data-playing")).toBe("true");
-  expect(view.getByText("1 / 2")).toBeTruthy();
+  expect(view.queryByText("1 / 2")).toBeNull();
   expect(within(dialog).queryByRole("button", { name: "编排顺序" })).toBeNull();
-
-  // ArrowRight switches to the live HTML slide
-  fireEvent.keyDown(dialog, { key: "ArrowRight" });
-  await waitFor(() => expect(view.getByText("2 / 2")).toBeTruthy());
-  await waitFor(() =>
-    expect(dialog.querySelector("iframe")).toHaveAttribute(
-      "src",
-      "about:blank#html-slide",
-    ),
-  );
-
-  // Native navigate event (Cmd/Ctrl+ArrowLeft inside WebContentsView) steps back
-  act(() => {
-    deliver?.({ type: "navigate", url: "about:blank#html-slide", delta: -1 });
-  });
-  await waitFor(() => expect(view.getByText("1 / 2")).toBeTruthy());
+  expect(fireEvent.keyDown(dialog, { key: "ArrowRight" })).toBe(true);
+  expect(await view.findByRole("heading", {name:"First Note"})).toBeTruthy();
+  expect(bridge.openHtmlPresentation).not.toHaveBeenCalled();
   fireEvent.keyDown(dialog, { key: "Escape" });
   expect(dialog).not.toHaveAttribute("open");
   expect(dialog).toBeEmptyDOMElement();
@@ -455,7 +434,7 @@ it("updates viewport ratio from segmented control in inspector", () => {
   expect(onViewport).toHaveBeenCalledWith("desktop");
 });
 
-it("quick-looks two selected images one at a time without entering comparison mode", async () => {
+it("quick-looks the first selected image without creating a sequence", async () => {
   const bridge = {
     setPresentationFullscreen: vi.fn(async () => {}),
   } as unknown as import("../../shared/desktopBridgeTypes").DesktopBridgeApi;
@@ -492,8 +471,8 @@ it("quick-looks two selected images one at a time without entering comparison mo
     expect(fireEvent.keyDown(dialog, { key })).toBe(true);
   }
   fireEvent.keyDown(dialog, { key: "ArrowRight" });
-  expect(await view.findByAltText("Concept B.png")).toBeTruthy();
-  expect(view.queryByAltText("Concept A.png")).toBeNull();
+  expect(view.queryByAltText("Concept B.png")).toBeNull();
+  expect(view.getByAltText("Concept A.png")).toBeTruthy();
 });
 
 it("renders native video, audio, pdf, and text previews in ProjectFileCard", async () => {

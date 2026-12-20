@@ -155,20 +155,20 @@
   left: 50%;
   /* Keep the entire group in view as the number of actions changes. */
   width: max-content;
-  max-width: calc(100vw - var(--hud-left) - var(--hud-right) - 12px);
+  max-width: calc(100vw - var(--hud-left) - var(--hud-right) - 16px);
   transform: translateX(clamp(
-    calc(var(--hud-left) + 6px - var(--hud-center)),
+    calc(var(--hud-left) + 8px - var(--hud-center)),
     -50%,
-    calc(100vw - var(--hud-right) - 6px - var(--hud-center) - 100%)
+    calc(100vw - var(--hud-right) - 8px - var(--hud-center) - 100%)
   ));
   overflow-x: auto;
   scrollbar-width: none;
   display: inline-flex;
   align-items: center;
   box-sizing: border-box;
-  gap: 2px;
-  height: 36px;
-  padding: 2px;
+  gap: 4px;
+  height: 40px;
+  padding: 4px;
   border-radius: 9px;
   background: var(--island-bg-color, white);
   box-shadow:

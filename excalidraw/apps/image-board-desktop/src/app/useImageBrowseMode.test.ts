@@ -2,7 +2,6 @@ import { act, renderHook } from "@testing-library/react";
 import { it, expect, vi } from "vitest";
 import type { ExcalidrawImperativeAPI } from "@excalidraw/excalidraw/types";
 import { useImageBrowseMode } from "./useImageBrowseMode";
-import { initialDirectoryView } from "./linkedBrowserModel";
 
 function setup(canvas?: HTMLDivElement) {
   const updateScene = vi.fn(),
@@ -50,20 +49,22 @@ it("switches grids without losing file panels or surviving canvas selections", a
       ids: ["one"],
     }),
   );
-  act(() => result.current.changeMode(true, initialDirectoryView));
-  expect(visible()).toEqual(["file-1", "grid-1"]);
+  act(() => result.current.workspace.dispatch({ type: "toggleView" }));
+  expect(visible()).toEqual(["canvas", "materials", "file-1"]);
+  act(() => result.current.workspace.dispatch({ type: "hide", id: "canvas" }));
+  expect(visible()).toEqual(["materials", "file-1"]);
   expect(result.current.browsing).toBe(true);
-  await act(async () => result.current.changeMode(false));
-  expect(visible()).toEqual(["canvas", "file-1"]);
+  await act(async () => result.current.restoreCanvas());
+  expect(visible()).toEqual(["canvas", "materials", "file-1"]);
   expect(updateScene).toHaveBeenCalledWith(
     expect.objectContaining({
       appState: expect.objectContaining({ selectedElementIds: { a: true } }),
     }),
   );
   act(() =>
-    result.current.workspace.dispatch({ type: "restore", id: "grid-1" }),
+    result.current.workspace.dispatch({ type: "restore", id: "materials" }),
   );
-  expect(visible()).toEqual(["canvas", "file-1", "grid-1"]);
+  expect(visible()).toEqual(["canvas", "materials", "file-1"]);
 });
 it("locates a card from a hidden canvas and resets the session on project replacement", async () => {
   const { result, rerender, visible, setViewport } = setup();
@@ -76,20 +77,23 @@ it("locates a card from a hidden canvas and resets the session on project replac
     }),
   );
   await act(async () => result.current.locateElement("b"));
-  expect(visible()).toEqual(["canvas", "file-1"]);
+  expect(visible()).toEqual(["canvas", "materials", "file-1"]);
   expect(setViewport).toHaveBeenCalledWith(
     expect.objectContaining({ target: expect.objectContaining({ id: "b" }) }),
   );
   rerender("other");
-  expect(visible()).toEqual(["canvas"]);
-  expect(result.current.workspace.state.recent).toHaveLength(0);
+  expect(visible()).toEqual(["canvas", "materials"]);
+  expect(result.current.workspace.state.panes).toHaveLength(2);
 });
 
-it("can locate an image while the grid and canvas are already side by side", () => {
+it("can locate an image while the grid and canvas are already side by side", async () => {
   const { result, visible, setViewport } = setup();
-  act(() => result.current.workspace.dispatch({ type: "grid" }));
+  act(() => result.current.workspace.dispatch({ type: "toggleView" }));
+  await act(async () =>
+    result.current.workspace.dispatch({ type: "restore", id: "canvas" }),
+  );
   act(() => result.current.locateImage("pic"));
-  expect(visible()).toEqual(["canvas", "grid-1"]);
+  expect(visible()).toEqual(["canvas", "materials"]);
   expect(setViewport).toHaveBeenCalledWith(
     expect.objectContaining({ target: expect.objectContaining({ id: "a" }) }),
   );
@@ -102,10 +106,55 @@ it("keeps the same board point centered when columns reduce the canvas width", (
   canvas.getBoundingClientRect = () => new DOMRect(0, 46, width, 820);
   const { result, updateScene } = setup(canvas);
   width = 400;
-  act(() => result.current.workspace.dispatch({ type: "grid" }));
+  act(() =>
+    result.current.workspace.dispatch({
+      type: "open",
+      files: [{ id: "one", asset: "a.txt", kind: "text", name: "A" }],
+      ids: ["one"],
+    }),
+  );
   expect(updateScene).toHaveBeenCalledWith(
     expect.objectContaining({
       appState: expect.objectContaining({ scrollX: -120, scrollY: -5 }),
+    }),
+  );
+});
+
+it("returns from temporary fullscreen to the same layout and restores a hidden board for location", async () => {
+  const { result, visible, setViewport } = setup();
+  act(() =>
+    result.current.workspace.dispatch({ type: "solo", id: "materials" }),
+  );
+  expect(visible()).toEqual(["materials"]);
+  await act(async () => result.current.locateElement("b"));
+  expect(visible()).toEqual(["canvas", "materials"]);
+  expect(setViewport).toHaveBeenCalledWith(
+    expect.objectContaining({ target: expect.objectContaining({ id: "b" }) }),
+  );
+  act(() =>
+    result.current.workspace.dispatch({ type: "hide", id: "materials" }),
+  );
+  act(() => result.current.workspace.dispatch({ type: "solo", id: "canvas" }));
+  act(() => result.current.workspace.dispatch({ type: "solo", id: null }));
+  expect(visible()).toEqual(["canvas"]);
+});
+
+it("preserves a canvas selection when a file temporarily fills the workspace", async () => {
+  const { result, updateScene, visible } = setup();
+  const dispatch = result.current.workspace.dispatch;
+  act(() =>
+    dispatch({
+      type: "open",
+      files: [{ id: "a", asset: "a.txt", kind: "text", name: "A" }],
+      ids: ["a"],
+    }),
+  );
+  act(() => dispatch({ type: "solo", id: "file-1" }));
+  expect(visible()).toEqual(["file-1"]);
+  await act(async () => dispatch({ type: "solo", id: null }));
+  expect(updateScene).toHaveBeenCalledWith(
+    expect.objectContaining({
+      appState: expect.objectContaining({ selectedElementIds: { a: true } }),
     }),
   );
 });

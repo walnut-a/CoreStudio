@@ -40,8 +40,13 @@
 }
 
 .inspector-sidebar__section:first-child > .inspector-sidebar__section-header h3,
-.inspector-sidebar > .image-inspector .image-inspector__group:first-child > .image-inspector__group-title,
-.inspector-sidebar > .image-inspector__group:first-child > .image-inspector__group-title {
+.inspector-sidebar
+  > .image-inspector
+  .image-inspector__group:first-child
+  > .image-inspector__group-title,
+.inspector-sidebar
+  > .image-inspector__group:first-child
+  > .image-inspector__group-title {
   display: flex;
   align-items: center;
   min-height: 32px;
@@ -548,4 +553,35 @@
 
 .inspector-sidebar__tools-body .selected-shape-actions {
   padding-top: var(--ui-space-xs);
+}
+
+.excalidraw .canvas-inspector {
+  position: absolute;
+  top: 12px;
+  left: 12px;
+  width: min(296px, calc(100% - 24px));
+  box-sizing: border-box;
+  max-height: calc(100% - 88px);
+  display: flex;
+  flex-direction: column;
+  z-index: 25;
+  pointer-events: auto;
+  color: var(--text-primary-color);
+  background: var(--island-bg-color);
+  border-radius: 12px;
+  box-shadow: 0 0 0 1px var(--toolbar-line), 0 8px 24px #0002;
+  --side-dock-content-padding-block: 12px;
+  --side-dock-content-padding-inline: 16px;
+}
+.canvas-inspector .canvas-panel-title {
+  justify-content: space-between;
+  padding: 8px 8px 8px 16px;
+  border-bottom: 1px solid var(--toolbar-line);
+}
+.canvas-inspector .inspector-sidebar {
+  height: auto;
+}
+.canvas-inspector .image-inspector {
+  height: auto;
+  overflow: visible;
 }

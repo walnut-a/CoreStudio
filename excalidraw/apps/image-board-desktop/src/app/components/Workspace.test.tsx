@@ -15,7 +15,14 @@ import {
   updateWorkspace,
   type WorkspaceController,
 } from "../workspace";
-import { WorkspaceRail, WorkspaceProvider, WorkspaceTools } from "./Workspace";
+import {
+  WorkspaceRail,
+  WorkspaceProvider,
+  WorkspaceTools,
+  WorkspacePanel,
+} from "./Workspace";
+import { WorkbenchTopbar } from "./WorkbenchTopbar";
+import { workspaceLayout } from "../workspace";
 import { createProjectRoom } from "../../../electron/room/projectRoom";
 import { createProjectRoomClientController } from "../projectRoomClientController";
 import { createImageAssetThumbnailStore } from "../imageAssetThumbnailStore";
@@ -60,8 +67,10 @@ function setup() {
     );
     panel = { state, dispatch };
     return (
-      <WorkspaceProvider workspace={panel} roots={[]}>
-        <WorkspaceTools />
+      <WorkspaceProvider workspace={panel}>
+        <header>
+          <WorkspaceTools />
+        </header>
         <WorkspaceRail
           onCanvasMove={vi.fn()}
           panels={
@@ -69,6 +78,11 @@ function setup() {
               bridge={bridge}
               project="/project"
               original={original}
+              placement={(file) =>
+                file.kind === "html"
+                  ? { onBoard: false, add: async () => true }
+                  : undefined
+              }
               getSlides={getSlides}
               registerQuickLook={(fn) => {
                 if (fn) preview = fn;
@@ -113,14 +127,33 @@ function setup() {
   };
 }
 
+it("only offers minimized panels in the workspace toolbar", async () => {
+  const { view, open, click, pane } = setup();
+  const tools = within(view.getByRole("banner"));
+  const actions = () =>
+    tools
+      .queryAllByRole("button")
+      .map((button) => button.getAttribute("aria-label"));
+  expect(actions()).toEqual([]);
+  open(["a", "b"]);
+  await view.findByText("b.txt content");
+  expect(actions()).toEqual([]);
+  click("收起 A");
+  expect(actions()).toEqual(["恢复 A"]);
+  click("收起 B");
+  expect(actions()).toEqual(["恢复 A", "恢复 B"]);
+  click("恢复 B");
+  expect(pane("file-2")).not.toHaveAttribute("inert");
+  expect(actions()).toEqual(["恢复 A"]);
+  click("恢复 A");
+  expect(actions()).toEqual([]);
+});
+
 it("dismisses the image detail when locating on the canvas or opening in a neighboring pane", () => {
   const locate = vi.fn(),
     dispatch = vi.fn();
   const view = render(
-    <WorkspaceProvider
-      workspace={{ state: createWorkspace(), dispatch }}
-      roots={[]}
-    >
+    <WorkspaceProvider workspace={{ state: createWorkspace(), dispatch }}>
       <ImageBrowseView
         embeddedInTopbar
         items={[{ fileId: "a", title: "A.png", sizeLabel: "", aspectRatio: 1 }]}
@@ -189,7 +222,7 @@ it("retains the same live page from quick look to a pane, fullscreen, hide and r
   expect(pane("canvas")).not.toHaveAttribute("inert");
 });
 
-it("applies an Agent room delivery without changing focus, live HTML or the open sequence", async () => {
+it("applies an Agent room delivery without changing focus, live HTML or the open file", async () => {
   const { open, pane, bridge, updateBoard, view } = setup();
   const identity = {
     projectId: "project",
@@ -243,7 +276,7 @@ it("applies an Agent room delivery without changing focus, live HTML or the open
     const second = pane("file-2");
     await view.findByText("a.txt content");
     const frame = first.querySelector("iframe")!;
-    const next = within(second).getByRole("button", { name: "下一项" });
+    const next = within(second).getByRole("button", { name: "全屏" });
     next.focus();
     act(() => {
       room.join({
@@ -279,8 +312,8 @@ it("applies an Agent room delivery without changing focus, live HTML or the open
     expect(first).toContainElement(frame);
     expect(bridge.openHtmlPresentation).toHaveBeenCalledOnce();
     expect(next).toHaveFocus();
-    fireEvent.click(next);
-    expect(second).toContainElement(await view.findByText("b.txt content"));
+    fireEvent.keyDown(second, { key: "ArrowRight" });
+    expect(second).toContainElement(view.getByText("a.txt content"));
   } finally {
     await act(async () => {
       await client.stop();
@@ -318,9 +351,15 @@ it("exits only the matching HTML fullscreen on a guest Escape and leaves all pan
   const text = await view.findByText("a.txt content");
   const guest = html.querySelector("iframe")!;
   const dialog = html.querySelector("dialog")!;
+  expect(html.querySelector(".file-tools")).toBeNull();
   dialog.showModal = () => dialog.setAttribute("open", "");
   dialog.close = () => dialog.removeAttribute("open");
   fireEvent.click(within(html).getByRole("button", { name: "全屏" }));
+  expect(
+    dialog.querySelector(
+      ".presentation-deck__dock .presentation-deck__add-preview",
+    ),
+  ).not.toBeNull();
   send({ type: "escape", url: "about:blank#other" });
   expect(dialog.open).toBe(true);
   send({ type: "escape", url: "about:blank#slide" });
@@ -340,6 +379,7 @@ it("uses the full rail when the narrower side is the only pane left", () => {
   expect(Number(pane("canvas").style.flexGrow)).toBeGreaterThan(
     Number(pane("file-1").style.flexGrow),
   );
+  act(() => dispatch({ type: "hide", id: "materials" }));
   click("收起 画布");
   expect(Number(pane("file-1").style.flexGrow)).toBeGreaterThanOrEqual(1);
   click("恢复 画布");
@@ -349,24 +389,26 @@ it("uses the full rail when the narrower side is the only pane left", () => {
   ).toBeCloseTo(0.72 / 0.28);
 });
 
-it("navigates only the requested panel and restores from the recent list, without opening a modal", async () => {
+it("does not change files on arrow keys and restores its neighbor in place without a modal", async () => {
   const { view, click, open, pane, bridge } = setup();
   open(["a", "b"]);
   const first = await view.findByText("a.txt content");
-  fireEvent.click(
-    within(pane("file-2")).getByRole("button", { name: "下一项" }),
+  expect(view.queryByRole("button", { name: "下一项" })).toBeNull();
+  fireEvent.keyDown(pane("file-2").querySelector("dialog")!, {
+    key: "ArrowRight",
+  });
+  expect(pane("file-2")).toContainElement(
+    await view.findByText("b.txt content"),
   );
-  await view.findByText("c.txt content");
   expect(pane("file-1")).toContainElement(first);
   click("收起 A");
-  click("在旁边打开");
-  click("A");
+  click("恢复 A");
   expect(pane("file-1")).not.toHaveAttribute("inert");
   expect(pane("file-1")).toContainElement(first);
   expect(bridge.setPresentationFullscreen).not.toHaveBeenCalled();
 });
 
-it("shares image tools between panes and quick look and retains the inspector across navigation", async () => {
+it("shares image tools between panes and quick look and retains the inspector across fullscreen", async () => {
   const { view, dispatch, bridge, pane, click } = setup();
   const slides: Slide[] = ["A.png", "B.png"].map((name) => {
     const id = crypto.randomUUID();
@@ -398,21 +440,20 @@ it("shares image tools between panes and quick look and retains the inspector ac
   fireEvent.click(panel.getByLabelText("属性"));
   expect(panel.getByText("1280 × 800 px")).toBeTruthy();
   expect(panel.getByText("目录/A.png")).toBeTruthy();
-  click("下一项");
-  expect(await panel.findByAltText("B.png")).toBeTruthy();
-  expect(panel.getByText("目录/B.png")).toBeTruthy();
-  expect(panel.queryByText("1280 × 800 px")).toBeNull();
-  fireEvent.click(panel.getByLabelText("放大"));
+  expect(panel.queryByLabelText("下一项")).toBeNull();
+  fireEvent.keyDown(pic, { key: "ArrowRight" });
+  expect(panel.queryByText("目录/B.png")).toBeNull();
+  expect(panel.getByText("1280 × 800 px")).toBeTruthy();
   click("全屏");
   expect(panel.getAllByRole("button", { name: "放大" })).toHaveLength(1);
   fireEvent.keyDown(view.container.querySelector("dialog[open]")!, {
     key: "Escape",
   });
-  expect(panel.getByAltText("B.png").closest("[data-zoom]")).toHaveAttribute(
+  expect(panel.getByAltText("A.png").closest("[data-zoom]")).toHaveAttribute(
     "data-zoom",
     "1.25",
   );
-  expect(bridge.linkedPreview).toHaveBeenCalledTimes(2);
+  expect(bridge.linkedPreview).toHaveBeenCalledOnce();
 });
 
 it("leaves the zoom and decoded image intact when moving a quick look into a pane", async () => {
@@ -467,8 +508,8 @@ it("reuses the loaded image for its minimized thumbnail without requesting it ag
   expect(bridge.linkedPreview).toHaveBeenCalledOnce();
 });
 
-it("distinguishes a project copy and a linked original with the same name in the switcher", async () => {
-  const { click, dispatch, view } = setup();
+it("distinguishes a project copy and a linked original with the same name when both are minimized", async () => {
+  const { dispatch, view, pane } = setup();
   const files: Slide[] = [
     { kind: "text", id: "one", asset: "project/A.txt", name: "A.txt" },
     {
@@ -481,26 +522,27 @@ it("distinguishes a project copy and a linked original with the same name in the
   ];
   act(() => dispatch({ type: "open", files, ids: ["one", "two"] }));
   await view.findByText("project/A.txt content");
-  fireEvent.click(view.getAllByRole("button", { name: "收起 A.txt" })[0]);
-  expect(view.getByRole("button", { name: "恢复 A.txt" })).toHaveAttribute(
+  for (const button of view.getAllByRole("button", { name: "收起 A.txt" })) {
+    fireEvent.click(button);
+  }
+  const tools = within(view.getByRole("banner"));
+  expect(tools.getAllByRole("button", { name: "恢复 A.txt" })).toHaveLength(2);
+  fireEvent.click(tools.getByTitle("试打/A.txt"));
+  expect(pane("file-2")).not.toHaveAttribute("inert");
+  expect(pane("file-1")).toHaveAttribute("inert");
+  expect(tools.getByRole("button", { name: "恢复 A.txt" })).toHaveAttribute(
     "title",
     "素材 / A.txt",
   );
-  click("在旁边打开");
-  const list = within(view.getByRole("group", { name: "在旁边打开" }));
-  expect(list.getByTitle("试打/A.txt")).toBeTruthy();
-  expect(list.getByTitle("素材 / A.txt")).toBeTruthy();
 });
 
-it("remembers a file after a temporary preview without adding a panel", async () => {
-  const { preview, dialog, click, pane, view } = setup();
+it("leaves no restore entry after dismissing a temporary preview", async () => {
+  const { preview, dialog, pane, view } = setup();
   preview("a");
   await view.findByText("a.txt content");
   fireEvent.keyDown(dialog, { key: "Escape" });
   expect(pane("file-1")).toBeFalsy();
-  click("在旁边打开");
-  click("A");
-  expect(pane("file-1")).toBeTruthy();
+  expect(within(view.getByRole("banner")).queryByRole("button")).toBeNull();
 });
 
 it("limits toolbar Quick Look to the chosen pair and leaves the canvas in place", async () => {
@@ -508,15 +550,84 @@ it("limits toolbar Quick Look to the chosen pair and leaves the canvas in place"
   preview("a", "c");
   await view.findByText("a.txt content");
   expect(within(dialog).queryByRole("button", { name: "编排顺序" })).toBeNull();
-  const next = within(dialog).getByRole("button", { name: "下一项" });
-  fireEvent.click(next);
-  await view.findByText("c.txt content");
-  expect(next).toBeDisabled();
+  expect(within(dialog).queryByRole("button", { name: "下一项" })).toBeNull();
+  fireEvent.keyDown(dialog, { key: "ArrowRight" });
+  expect(view.getByText("a.txt content")).toBeTruthy();
   fireEvent.keyDown(dialog, { key: "Escape" });
   expect(dialog.open).toBe(false);
   expect(pane("canvas")).not.toHaveAttribute("inert");
   preview("b");
   await view.findByText("b.txt content");
-  fireEvent.click(within(dialog).getByRole("button", { name: "上一项" }));
-  await view.findByText("a.txt content");
+  expect(within(dialog).queryByRole("button", { name: "上一项" })).toBeNull();
+});
+
+it("keeps the project menu available and restores the material pane in its original view", () => {
+  const menu = vi.fn();
+  function Workbench() {
+    const [raw, dispatch] = useReducer(
+      updateWorkspace,
+      undefined,
+      createWorkspace,
+    );
+    const state = workspaceLayout(raw);
+    return (
+      <WorkspaceProvider workspace={{ state, dispatch }}>
+        <WorkbenchTopbar
+          projectName="试用项目"
+          onFit={menu}
+          onExport={vi.fn()}
+          onSettings={vi.fn()}
+          onCopyForAgent={vi.fn()}
+        />
+        <WorkspaceRail
+          onCanvasMove={vi.fn()}
+          panels={<WorkspacePanel pane={state.panes[1]}>目录</WorkspacePanel>}
+        >
+          内容
+        </WorkspaceRail>
+      </WorkspaceProvider>
+    );
+  }
+  const view = render(<Workbench />);
+  const bar = within(view.getByRole("banner"));
+  const click = (name: string) =>
+    fireEvent.click(view.getByRole("button", { name }));
+  expect(
+    bar
+      .getAllByRole("button")
+      .map((button) => button.getAttribute("aria-label")),
+  ).toEqual(["项目菜单"]);
+  click("全屏查看画布");
+  expect(bar.queryByRole("button", { name: "恢复 素材浏览器" })).toBeNull();
+  fireEvent.keyDown(document.body, { key: "Escape", isComposing: true });
+  expect(bar.getByRole("button", { name: "退出全屏" })).toBeVisible();
+  fireEvent.keyDown(document.body, { key: "Escape" });
+  expect(bar.queryByRole("button", { name: "退出全屏" })).toBeNull();
+  click("全屏查看素材浏览器");
+  fireEvent.keyDown(view.getByRole("region", { name: "素材浏览器" }), {
+    key: "Escape",
+  });
+  expect(bar.queryByRole("button", { name: "退出全屏" })).toBeNull();
+  click("收起 素材浏览器");
+  expect(view.queryByRole("button", { name: "关闭 素材浏览器" })).toBeNull();
+  click("恢复 素材浏览器");
+  click("收起 画布");
+  click("项目菜单");
+  expect(bar.getAllByRole("menuitem").map((item) => item.textContent)).toEqual([
+    "适应画布",
+    "导出图片…",
+    "复制给 Agent",
+    "项目设置",
+  ]);
+  fireEvent.keyDown(bar.getByRole("menuitem", { name: "适应画布" }), {
+    key: "Escape",
+  });
+  expect(bar.queryByRole("menu")).toBeNull();
+  expect(menu).not.toHaveBeenCalled();
+  click("项目菜单");
+  fireEvent.click(bar.getByRole("menuitem", { name: "适应画布" }));
+  expect(menu).toHaveBeenCalledOnce();
+  expect(bar.queryByRole("menu")).toBeNull();
+  click("恢复 画布");
+  expect(view.getByRole("region", { name: "画布" })).toBeVisible();
 });

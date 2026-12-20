@@ -1,5 +1,5 @@
 .image-board-app {
-  --corestudio-topbar-height: 46px;
+  --corestudio-topbar-height: 48px;
   --corestudio-topbar-control-height: 32px;
   --corestudio-topbar-inset-y: calc(
     (var(--corestudio-topbar-height) - var(--corestudio-topbar-control-height)) /
@@ -49,6 +49,8 @@
   --ui-space-lg: 12px;
   --ui-space-xl: 14px;
   --ui-space-2xl: 16px;
+  --ui-space-3xl: 20px;
+  --ui-space-4xl: 24px;
   --ui-control-size-sm: 28px;
   --ui-control-size-md: 32px;
   --ui-icon-size-md: 16px;

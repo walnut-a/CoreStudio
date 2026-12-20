@@ -277,6 +277,8 @@ const desktopBridge: DesktopBridgeApi = {
   saveNavigationCollapsed: (collapsed) =>
     ipcRenderer.invoke(IPC_CHANNELS.saveNavigationCollapsed, collapsed),
   openAppSettings: () => ipcRenderer.invoke(IPC_CHANNELS.openAppSettings),
+  setProjectSettingsVisible: (open) =>
+    ipcRenderer.send(IPC_CHANNELS.projectSettingsVisibility, open),
   saveTrackpadZoomSpeed: (speed) =>
     ipcRenderer.invoke(IPC_CHANNELS.saveTrackpadZoomSpeed, speed),
   saveCanvasPreferences: (preferences) =>

@@ -30,6 +30,7 @@ import {
   refreshIcon,
   snapshotIcon,
   sourceLinkIcon,
+  settingsSlidersIcon,
   stopIcon,
   toolFreedrawIcon,
 } from "./CoreStudioIcons";
@@ -134,12 +135,14 @@ export function extractCanvasFileOverlayItems(
 export function getCanvasSelectionBounds(
   elements: readonly ExcalidrawElement[],
   selectedIds: readonly string[],
+  isGenerationTask = false,
 ): SceneBounds | null {
   if (!selectedIds.length || selectedIds.length > 2) return null;
   const picked = elements.filter(
     (el) => selectedIds.includes(el.id) && !el.isDeleted,
   );
   if (picked.length !== selectedIds.length) return null;
+  if (isGenerationTask) return getElementsSceneBounds(picked);
   if (picked.length === 1) {
     if (picked[0].type !== "image" || !picked[0].fileId) return null;
   } else if (deckSlides(picked, (id) => id).length !== 2) {
@@ -170,9 +173,10 @@ function kindShortLabel(kind: CanvasCardRuntimeKind) {
 }
 
 interface FileActions {
+  generation?: { retry?: () => void };
   onQuickLook?: (ids: string[]) => void;
   onOpenAlongside?: (ids: string[]) => void;
-  onInspectSource?: (id: string) => void;
+  onInspect?: (id?: string) => void;
 }
 
 export function CanvasFileHudOverlay({
@@ -363,9 +367,10 @@ function CanvasFileToolbar({
   item,
   controller,
   selectedIds,
+  generation,
   onQuickLook,
   onOpenAlongside,
-  onInspectSource,
+  onInspect,
 }: FileActions & {
   bounds: { left: number; top: number; w: number; h: number };
   viewTop: number;
@@ -377,12 +382,13 @@ function CanvasFileToolbar({
   const { left, top, w, h } = bounds;
   // Clear the rotation handle above, or the resize handles below. A tall
   // selection can cover the entire pane, so keep the actions within reach.
-  const above = top - 28 - 36;
+  const toolbarHeight = 40;
+  const above = top - 28 - toolbarHeight;
   const below = top + h + 12;
   const barTop =
     above >= viewTop + 8
       ? above
-      : below + 36 <= viewBottom - 8
+      : below + toolbarHeight <= viewBottom - 8
       ? below
       : Math.max(viewTop, top) + 28;
   const ids = item ? [item.id] : [...selectedIds];
@@ -391,7 +397,8 @@ function CanvasFileToolbar({
   const snapState = controller?.snapshotState ?? "idle";
   const video = controller?.kind === "video";
   const editNote = controller?.kind === "markdown" && !item?.sourceId;
-  const canPreview = controller?.kind !== "attachment";
+  const task = !item && generation;
+  const canPreview = !task && controller?.kind !== "attachment";
 
   return (
     <div
@@ -408,19 +415,28 @@ function CanvasFileToolbar({
         className="canvas-file-hud__bar"
         role="toolbar"
         aria-label={
-          item?.name ?? (pair ? copy.workspace.pair : copy.workbench.image)
+          task
+            ? copy.workbench.imageGeneration
+            : item?.name ?? (pair ? copy.workspace.pair : copy.workbench.image)
         }
         data-interacting={controller?.interacting}
         onPointerDown={(event) => event.stopPropagation()}
       >
+        {task && task.retry && (
+          <FileTool
+            label={copy.workbench.retry}
+            icon={refreshIcon}
+            onClick={task.retry}
+          />
+        )}
         {onOpenAlongside && canPreview && (
           <OpenAlongside pair={pair} onOpen={() => onOpenAlongside(ids)} />
         )}
-        {item?.sourceId && onInspectSource && (
+        {item?.sourceId && onInspect && (
           <FileTool
             label={copy.linked.sourceInfo}
             icon={sourceLinkIcon}
-            onClick={() => onInspectSource(item.id)}
+            onClick={() => onInspect(item.id)}
           />
         )}
         {controller?.kind === "html" && (
@@ -474,6 +490,13 @@ function CanvasFileToolbar({
             label={labels.deck.quickLook}
             icon={quickLookIcon}
             onClick={() => onQuickLook(ids)}
+          />
+        )}
+        {!item?.sourceId && onInspect && (
+          <FileTool
+            label={copy.workbench.inspect}
+            icon={settingsSlidersIcon}
+            onClick={() => (pair ? onInspect() : onInspect(ids[0]))}
           />
         )}
       </div>

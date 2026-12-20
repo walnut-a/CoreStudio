@@ -1,6 +1,6 @@
 import { expect, it } from "vitest";
 import type { Slide } from "./components/PresentationDeck";
-import { initialDirectoryView } from "./linkedBrowserModel";
+
 import {
   createWorkspace,
   updateWorkspace,
@@ -25,40 +25,28 @@ function run(...actions: WorkspaceAction[]) {
 function visible(state: WorkspaceState) {
   return state.order.flatMap((id) => {
     const p = state.panes.find((pane) => pane.id === id)!;
-    return p.hidden ? [] : [p.kind === "file" ? p.files[p.index].asset : id];
+    return p.hidden ? [] : [p.kind === "file" ? p.file.asset : id];
   });
 }
 
-it("applies explicit drawer filters to existing galleries but restores them unchanged from +", () => {
-  const assets = {
-    filter: "image",
-    query: "支架",
-    imageSource: "generated",
-  } as const;
-  const view = {
-    ...initialDirectoryView,
-    scope: "root",
-    relative: "子目录",
-    query: "讲稿",
-  };
-  const state = run(
-    { type: "grid" },
-    { type: "grid", view: { ...initialDirectoryView, scope: "root" } },
-    { type: "grid", replaceCanvas: true, assets },
-    { type: "grid", replaceCanvas: true, view },
-    { type: "hide", id: "grid-1" },
-    { type: "grid" },
-    { type: "grid", view: { ...initialDirectoryView, scope: "root" } },
+it("keeps one material pane across list, gallery, reordering and restore", () => {
+  const state = run();
+  expect(visible(state)).toEqual(["canvas", "materials"]);
+  const moved = run(
+    { type: "move", id: "materials", before: "canvas" },
+    { type: "toggleView" },
+    { type: "size", left: "materials", right: "canvas", share: 0.6 },
+    { type: "hide", id: "materials" },
+    { type: "restore", id: "materials" },
   );
-  expect(visible(state)).toEqual(["grid-1", "grid-2"]);
-  expect(state.panes[1]).toMatchObject({ assets });
-  expect(state.panes[2]).toMatchObject({ view });
-  const updated = updateWorkspace(state, {
-    type: "assets",
-    id: "grid-1",
-    assets: { ...assets, query: "new" },
-  });
-  expect(updated.panes[1]).toMatchObject({ assets: { query: "new" } });
+  expect(visible(moved)).toEqual(["materials", "canvas"]);
+  expect(moved.panes[1]).toMatchObject({ gallery: true });
+  const list = updateWorkspace(moved, { type: "toggleView" });
+  expect(list.panes[1].weight).toBe(state.panes[1].weight);
+  expect(updateWorkspace(list, { type: "toggleView" })).toEqual(moved);
+  expect(
+    updateWorkspace(moved, { type: "close", id: "materials" }).panes,
+  ).toHaveLength(2);
 });
 
 it("opens files by source, restores in place, and leaves one canvas after closing", () => {
@@ -72,10 +60,11 @@ it("opens files by source, restores in place, and leaves one canvas after closin
       ids: ["other-card"],
     },
   );
-  expect(visible(state)).toEqual(["canvas", "a", "b"]);
+  expect(visible(state)).toEqual(["canvas", "a", "b", "materials"]);
   expect(state.focus).toBe("file-1");
-  expect(state.panes).toHaveLength(3);
+  expect(state.panes).toHaveLength(4);
   const remaining = [
+    { type: "hide", id: "materials" },
     { type: "hide", id: "canvas" },
     { type: "close", id: "file-1" },
     { type: "close", id: "file-2" },
@@ -85,7 +74,7 @@ it("opens files by source, restores in place, and leaves one canvas after closin
   expect(visible(remaining.reduce(updateWorkspace, state))).toEqual(["canvas"]);
 });
 
-it("keeps inline notes distinct, remembers recently viewed files, and never opens invalid items", () => {
+it("keeps inline notes distinct and never opens invalid items", () => {
   const notes: Slide[] = files.map((s) => ({
     ...s,
     kind: "markdown",
@@ -96,28 +85,29 @@ it("keeps inline notes distinct, remembers recently viewed files, and never open
     { type: "open", files: notes, ids: ["a", "b"], replace: "canvas" },
     open("missing"),
   );
-  expect(state.panes).toHaveLength(3);
-  expect(state.recent.map((f) => f.id)).toEqual(["b", "a"]);
+  expect(state.panes).toHaveLength(4);
+  expect(state.panes.slice(2)).toMatchObject([
+    { file: notes[0] },
+    { file: notes[1] },
+  ]);
   expect(state.panes[0].hidden).toBe(true);
 });
 
-it("browses a fixed sequence independently and preserves the source grid when opening a pair", () => {
-  const view = { ...initialDirectoryView, query: "支架", scope: "recent" };
+it("opens a pair from the browser without hiding the canvas or retaining a sequence", () => {
   const state = run(
-    { type: "grid", view, replaceCanvas: true },
-    { type: "open", ids: ["c", "a"], files, replace: "grid-1" },
-    { type: "step", id: "file-2", delta: 1 },
-    { type: "step", id: "file-2", delta: 1 },
-    { type: "restore", id: "grid-1" },
+    { type: "toggleView" },
+    { type: "open", ids: ["c", "a"], files, replace: "materials" },
   );
-  expect(visible(state)).toEqual(["grid-1", "a", "d"]);
-  expect(state.panes[1]).toMatchObject({ view, hidden: false });
-  expect(state.recent[0]).toBe(files[3]);
-  expect(state.panes[0].hidden).toBe(true);
+  expect(visible(state)).toEqual(["canvas", "a", "c"]);
+  expect(state.panes[1]).toMatchObject({ hidden: true, gallery: true });
+  expect(state.panes[2]).not.toHaveProperty("files");
+  expect(
+    visible(updateWorkspace(state, { type: "restore", id: "materials" })),
+  ).toEqual(["canvas", "a", "c", "materials"]);
 });
 
 it("pairs in browse order when the second file is already open, keeping other panes mounted", () => {
-  const before = run({ type: "grid" }, open("b"), open("d"), {
+  const before = run(open("b"), open("d"), {
     type: "hide",
     id: "file-1",
   });
@@ -125,12 +115,12 @@ it("pairs in browse order when the second file is already open, keeping other pa
     type: "open",
     files,
     ids: ["b", "a"],
-    replace: "grid-1",
+    replace: "materials",
   });
   expect(visible(pair)).toEqual(["canvas", "a", "b", "d"]);
   expect(pair.panes.map((p) => p.id)).toEqual([
     "canvas",
-    "grid-1",
+    "materials",
     "file-1",
     "file-2",
     "file-3",
@@ -147,25 +137,53 @@ it("resizes neighbors only and changes visual order without moving mounted views
     { type: "size", left: "canvas", right: "file-1", share: 0.6 },
     { type: "move", id: "file-2", before: "canvas" },
   );
-  expect(visible(state)).toEqual(["b", "canvas", "a"]);
+  expect(visible(state)).toEqual(["b", "canvas", "a", "materials"]);
   expect(state.panes.map((pane) => pane.id)).toEqual([
     "canvas",
+    "materials",
     "file-1",
     "file-2",
   ]);
-  expect(state.panes.map((pane) => pane.weight)).toEqual([1.2, 0.8, 1]);
+  expect(state.panes.map((pane) => pane.weight)).toEqual([1.2, 0.28, 0.8, 1]);
 });
 
-it("restores hidden grids with their own filters without replacing another open grid", () => {
-  const view = { ...initialDirectoryView, scope: "root" };
+it("keeps a manually placed browser on the left when opening and pairing from canvas", () => {
   const state = run(
-    { type: "grid", view },
-    { type: "grid", view: { ...view, scope: "recent" } },
-    { type: "directory", id: "grid-1", patch: { query: "coffee" } },
-    { type: "hide", id: "grid-1" },
-    { type: "grid", view },
+    { type: "move", id: "materials", before: "canvas" },
+    open("d"),
+    { type: "open", files, ids: ["b", "a"], replace: "canvas" },
   );
-  expect(visible(state)).toEqual(["canvas", "grid-1", "grid-2"]);
-  expect(state.panes[1]).toMatchObject({ view: { query: "coffee" } });
-  expect(state.panes[2]).toMatchObject({ view: { query: "" } });
+  expect(visible(state)).toEqual(["materials", "d", "a", "b"]);
+  expect(state.panes[0].hidden).toBe(true);
+});
+
+it("keeps the actual list width after dragging the gallery divider, and vice versa", () => {
+  const toggle = { type: "toggleView" } as const;
+  const size = (share: number): WorkspaceAction => ({
+    type: "size",
+    left: "file-1",
+    right: "materials",
+    share,
+  });
+  const list = run(open("a"), size(0.64));
+  const gallery = updateWorkspace(updateWorkspace(list, toggle), size(0.42));
+  const ratios = (state: WorkspaceState) =>
+    state.panes.map(
+      (p) => p.weight / state.panes.reduce((sum, x) => sum + x.weight, 0),
+    );
+  const back = updateWorkspace(gallery, toggle);
+  expect(ratios(back)).toEqual(ratios(list));
+  expect(ratios(updateWorkspace(back, toggle))).toEqual(ratios(gallery));
+  // A resize between canvas and a file stays shared across browser views.
+  const edit = updateWorkspace(back, {
+    type: "size",
+    left: "canvas",
+    right: "file-1",
+    share: 0.63,
+  });
+  const next = updateWorkspace(edit, toggle);
+  expect(
+    next.panes[0].weight / (next.panes[0].weight + next.panes[2].weight),
+  ).toBeCloseTo(0.63);
+  expect(ratios(next)[1]).toBeCloseTo(ratios(gallery)[1]);
 });

@@ -12,8 +12,9 @@ import { getLinkedStore } from "./project/linkedDirectories";
 import { sourceIdFromAsset } from "../src/shared/linkedDirectories";
 import { openProjectMediaUrl } from "./projectMediaProtocol";
 import {
-  PROJECT_NAVIGATION_WIDTH,
+  navigationWidth,
   projectNavigationBounds,
+  projectLayerBounds,
 } from "../src/shared/projectNavigationLayout";
 import {
   focusPresentationWindow,
@@ -1030,10 +1031,11 @@ const animateProjectViewNavigationBounds = (
     projectViewRegistry?.setBounds(getProjectViewBounds(targetWindow));
     return;
   }
+  const expandedWidth = navigationWidth(targetWindow.getContentBounds().width);
   const fromWidth =
     currentAnimatedNavigationWidth ??
-    (lastNavigationCollapsed ? 0 : PROJECT_NAVIGATION_WIDTH);
-  const toWidth = collapsed ? 0 : PROJECT_NAVIGATION_WIDTH;
+    (lastNavigationCollapsed ? 0 : expandedWidth);
+  const toWidth = collapsed ? 0 : expandedWidth;
   if (fromWidth === toWidth) {
     cancelNavigationBoundsAnimation();
     projectViewRegistry?.setBounds(getProjectViewBounds(targetWindow));
@@ -3764,13 +3766,34 @@ const createProjectViewRegistryForWindow = (targetWindow: BrowserWindow) =>
       // children. Keep the project and interactive pages as sibling views.
       const projectLayer = new View();
       projectLayer.addChildView(view);
+      let settingsOpen = false;
       const setProjectBounds = (bounds: Electron.Rectangle) => {
-        projectLayer.setBounds(bounds);
-        view.setBounds({ ...bounds, x: 0, y: 0 });
+        const layer = projectLayerBounds(bounds, settingsOpen);
+        projectLayer.setBounds(layer);
+        view.setBounds({ ...layer, x: 0, y: 0 });
       };
       registerPresentationParent(view.webContents, projectLayer);
       const projectWebContents = view.webContents;
       const projectWebContentsId = projectWebContents.id;
+      // Only this project's main frame may expand its layer. A reload also
+      // discards the React modal, even if its cleanup never ran.
+      const showSettings = (open: boolean) => {
+        if (settingsOpen === open || targetWindow.isDestroyed()) return;
+        settingsOpen = open;
+        setProjectBounds(getProjectViewBounds(targetWindow));
+      };
+      projectWebContents.ipc.on(
+        IPC_CHANNELS.projectSettingsVisibility,
+        (event, open: unknown) => {
+          if (
+            event.senderFrame === projectWebContents.mainFrame &&
+            typeof open === "boolean"
+          ) {
+            showSettings(open);
+          }
+        },
+      );
+      projectWebContents.on("did-navigate", () => showSettings(false));
       const projectRendererLifecycle = createProjectRendererLifecycle({
         webContentsId: projectWebContentsId,
         releaseSessions: releaseProjectRendererRoomSessions,

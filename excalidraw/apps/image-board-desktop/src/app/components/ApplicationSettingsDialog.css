@@ -101,7 +101,7 @@
   min-height: 0;
   overflow: auto;
   scrollbar-gutter: stable;
-  padding: 24px 28px 32px;
+  padding: 24px;
   background: var(--island-bg-color);
   font-size: var(--ui-text-size-md);
 }
@@ -1045,7 +1045,6 @@
   gap: 16px;
   align-items: start;
 }
-
 
 .settings-install-card > div:first-child > p {
   font-size: var(--ui-text-size-md);

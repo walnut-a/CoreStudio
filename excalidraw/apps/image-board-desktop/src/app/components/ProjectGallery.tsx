@@ -8,15 +8,11 @@ import { kindLabel } from "../linkedBrowserModel";
 import {
   assetSlideMap,
   filterProjectAssets,
-  initialAssetView,
-  imageSourceFilters,
-  projectAssetFilters,
   type AssetView,
   type ProjectAssetItem,
   type FileAssetListItem,
 } from "../projectAssetList";
-import type { GridPane } from "../workspace";
-import { useWorkspace } from "./Workspace";
+import { materialsId } from "../workspace";
 import type { BrowseCollection } from "./Gallery";
 import type { Slide, OpenLinkedPreview } from "./PresentationDeck";
 import { usePresentationCover } from "./NativePresentationPage";
@@ -75,7 +71,9 @@ function FilePreview({
 }
 
 export function ProjectGallery({
-  pane,
+  view,
+  list,
+  clearFilters,
   items,
   records,
   onCanvas,
@@ -87,7 +85,9 @@ export function ProjectGallery({
   renderGrid,
   notify,
 }: ProjectSource & {
-  pane: GridPane;
+  list: boolean;
+  view: AssetView;
+  clearFilters: () => void;
   items: readonly ProjectAssetItem[];
   records: ImageRecordMap;
   onCanvas: ReadonlySet<string>;
@@ -103,14 +103,6 @@ export function ProjectGallery({
   ) => ReactNode;
   notify: (message: string) => void;
 }) {
-  const workspace = useWorkspace();
-  const view = pane.assets ?? initialAssetView;
-  const update = (patch: Partial<AssetView>) =>
-    workspace?.dispatch({
-      type: "assets",
-      id: pane.id,
-      assets: { ...view, ...patch },
-    });
   const filtered = useMemo(
     () => filterProjectAssets(items, view.filter, view.query, view.imageSource),
     [items, view],
@@ -167,94 +159,40 @@ export function ProjectGallery({
       }),
     [filtered, records, onCanvas],
   );
-  return (
-    <section
-      className="linked-browser linked-browser--grid"
-      onKeyDown={(e) => e.stopPropagation()}
-    >
-      {renderGrid(tiles, {
-        paneId: pane.id,
-        scroll: {
-          key: JSON.stringify(view),
-          initialTop: 0,
-          remember: () => {},
-        },
-        toolbar: (
-          <>
-            <div className="linked-line linked-search">
-              <input
-                type="search"
-                aria-label={copy.workbench.search}
-                placeholder={copy.workbench.search}
-                value={view.query}
-                onChange={(e) => update({ query: e.currentTarget.value })}
-              />
-            </div>
-            <div className="linked-line linked-filters">
-              <select
-                value={view.filter}
-                aria-label={copy.linked.type}
-                onChange={(e) =>
-                  update({
-                    filter: e.currentTarget.value as AssetView["filter"],
-                  })
-                }
-              >
-                {projectAssetFilters.map(([value, label]) => (
-                  <option key={value} value={value}>
-                    {label}
-                  </option>
-                ))}
-              </select>
-              {view.filter === "image" && (
-                <select
-                  value={view.imageSource}
-                  aria-label={copy.workbench.imageSource}
-                  onChange={(e) =>
-                    update({
-                      imageSource: e.currentTarget
-                        .value as AssetView["imageSource"],
-                    })
-                  }
-                >
-                  {imageSourceFilters.map(([value, label]) => (
-                    <option key={value} value={value}>
-                      {label}
-                    </option>
-                  ))}
-                </select>
-              )}
-            </div>
-          </>
-        ),
-        empty: !items.length ? (
-          copy.browse.emptyLibrary
-        ) : (
-          <>
-            {copy.linked.emptySource}
-            <button type="button" onClick={() => update(initialAssetView)}>
-              {copy.browse.clearFilters}
-            </button>
-          </>
-        ),
-        slides: () => assetSlideMap(filtered, getSlides()),
-        preview,
-        open: (id) => {
-          const item = byId.get(id);
-          if (item?.kind === "attachment" && bridge.accessDocument)
-            void bridge
-              .accessDocument(project, item.asset, "open")
-              .catch(() => notify(copy.workbench.fileUnavailable));
-          else notify(copy.workbench.fileUnavailable);
-        },
-        renderPreview: ({ fileId }) => {
-          const file = byId.get(fileId);
-          return file && "asset" in file ? (
-            <FilePreview project={project} bridge={bridge} file={file} />
-          ) : null;
-        },
-        ...actions,
-      })}
-    </section>
-  );
+  return renderGrid(tiles, {
+    paneId: materialsId,
+    list,
+    scroll: {
+      key: JSON.stringify(view),
+      initialTop: 0,
+      remember: () => {},
+    },
+    empty: !items.length ? (
+      copy.browse.emptyLibrary
+    ) : (
+      <>
+        {copy.linked.emptySource}
+        <button type="button" onClick={clearFilters}>
+          {copy.browse.clearFilters}
+        </button>
+      </>
+    ),
+    slides: () => assetSlideMap(filtered, getSlides()),
+    preview,
+    open: (id) => {
+      const item = byId.get(id);
+      if (item?.kind === "attachment" && bridge.accessDocument)
+        void bridge
+          .accessDocument(project, item.asset, "open")
+          .catch(() => notify(copy.workbench.fileUnavailable));
+      else notify(copy.workbench.fileUnavailable);
+    },
+    renderPreview: ({ fileId }) => {
+      const file = byId.get(fileId);
+      return file && "asset" in file ? (
+        <FilePreview project={project} bridge={bridge} file={file} />
+      ) : null;
+    },
+    ...actions,
+  });
 }

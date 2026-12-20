@@ -1,3 +1,4 @@
+import { CoreStudioHelpSettings } from "./CoreStudioHelp";
 import { createContext, useContext, useState, type ReactNode } from "react";
 
 import { DesktopButton } from "./DesktopButton";
@@ -10,6 +11,7 @@ export type ApplicationSettingsCategory =
   | "linked-directories"
   | "image-generation"
   | "agent-integration"
+  | "help"
   | "about";
 
 export interface ApplicationSettingsDialogProps {
@@ -90,28 +92,33 @@ export const ApplicationSettingsDialog = ({
       id: "agent-integration",
       label: copy.applicationSettings.agentIntegration,
     },
+    { id: "help", label: copy.help.settings },
     { id: "about", label: copy.applicationSettings.about },
   ];
 
   const content =
-    activeCategory === "general"
-      ? generalContent
-      : activeCategory === "linked-directories"
-      ? linkedDirectoriesContent ?? (
-          <section className="settings-page">
-            <header className="settings-page__header">
-              <div>
-                <h3>{copy.linked.settings}</h3>
-                <p>{copy.linked.openProject}</p>
-              </div>
-            </header>
-          </section>
-        )
-      : activeCategory === "image-generation"
-      ? imageGenerationContent
-      : activeCategory === "agent-integration"
-      ? agentIntegrationContent
-      : aboutContent;
+    activeCategory === "general" ? (
+      generalContent
+    ) : activeCategory === "linked-directories" ? (
+      linkedDirectoriesContent ?? (
+        <section className="settings-page">
+          <header className="settings-page__header">
+            <div>
+              <h3>{copy.linked.settings}</h3>
+              <p>{copy.linked.openProject}</p>
+            </div>
+          </header>
+        </section>
+      )
+    ) : activeCategory === "image-generation" ? (
+      imageGenerationContent
+    ) : activeCategory === "agent-integration" ? (
+      agentIntegrationContent
+    ) : activeCategory === "help" ? (
+      <CoreStudioHelpSettings />
+    ) : (
+      aboutContent
+    );
   const activeTabId = `app-settings-tab-${activeCategory}`;
   const activePanelId = `app-settings-panel-${activeCategory}`;
 

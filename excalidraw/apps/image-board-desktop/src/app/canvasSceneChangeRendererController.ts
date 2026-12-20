@@ -15,6 +15,23 @@ import {
   getVisualGenerationScene,
 } from "./selectionReference";
 
+// Opening the composer and editing the canvas must agree on which selection
+// is still pending. A committed or dismissed selection stays dismissed.
+export function readPendingSelection(
+  scene: Parameters<typeof getVisualGenerationScene>[0],
+  dismissed: string | null,
+  isGenerationPlaceholder?: (id: string) => boolean,
+) {
+  const visual = getVisualGenerationScene(scene, isGenerationPlaceholder);
+  const signature = getSelectionReferenceSignature(visual);
+  return {
+    signature,
+    reference: signature && signature !== dismissed
+      ? buildSelectionReferenceSummary(visual)
+      : null,
+  };
+}
+
 export type CanvasSceneChangeRendererActionResult =
   | { status: "updated" }
   | { status: "skipped"; reason: "missing-project" };
@@ -25,6 +42,7 @@ export interface CanvasSceneChangeRendererActionsInput<
   Files extends BinaryFiles,
 > {
   generationActive: boolean;
+  isGenerationPlaceholder?: (id: string) => boolean;
   getActiveProject: () => DesktopProjectBundle | null;
   getRemovedSelectionReferenceSignature: () => string | null;
   setRemovedSelectionReferenceSignature: (signature: string | null) => void;
@@ -62,6 +80,7 @@ export const runCanvasSceneChangeRendererAction = <
   files,
   activeProject,
   generationActive,
+  isGenerationPlaceholder,
   removedSelectionReferenceSignature,
   setRemovedSelectionReferenceSignature,
   setLatestScene,
@@ -76,6 +95,7 @@ export const runCanvasSceneChangeRendererAction = <
   appState: AppStateValue;
   files: Files;
   generationActive: boolean;
+  isGenerationPlaceholder?: (id: string) => boolean;
   activeProject: DesktopProjectBundle | null;
   removedSelectionReferenceSignature: string | null;
   setRemovedSelectionReferenceSignature: (signature: string | null) => void;
@@ -117,14 +137,14 @@ export const runCanvasSceneChangeRendererAction = <
   });
 
   if (generationActive) {
-    const visual = getVisualGenerationScene(nextScene);
-    const signature = getSelectionReferenceSignature(visual);
+    const { signature, reference } = readPendingSelection(
+      nextScene,
+      removedSelectionReferenceSignature,
+      isGenerationPlaceholder,
+    );
     if (removedSelectionReferenceSignature && removedSelectionReferenceSignature !== signature) {
       setRemovedSelectionReferenceSignature(null);
     }
-    const reference = signature && signature !== removedSelectionReferenceSignature
-      ? buildSelectionReferenceSummary(visual)
-      : null;
     setGenerateRequest((current) => syncSelectionReferenceIntoRequest(current, reference));
   }
 
@@ -147,6 +167,7 @@ export const createCanvasSceneChangeRendererActions = <
   Files extends BinaryFiles,
 >({
   generationActive,
+  isGenerationPlaceholder,
   getActiveProject,
   getRemovedSelectionReferenceSignature,
   setRemovedSelectionReferenceSignature,
@@ -165,6 +186,7 @@ export const createCanvasSceneChangeRendererActions = <
       files,
       activeProject: getActiveProject(),
       generationActive,
+      isGenerationPlaceholder,
       removedSelectionReferenceSignature:
         getRemovedSelectionReferenceSignature(),
       setRemovedSelectionReferenceSignature,

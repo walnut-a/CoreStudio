@@ -69,3 +69,33 @@ export const CoreStudioHelpHeader = ({ locale }: { locale: DesktopLocale }) => {
     </div>
   );
 };
+
+export function CoreStudioHelpSettings() {
+  const { help } = getDesktopCopy(DESKTOP_LANG_CODE);
+  const shortcuts = [
+    [help.quickLook, help.space],
+    [help.pan, help.drag],
+    [help.move, "← ↑ ↓ →"],
+    [help.open, "Enter"],
+    [help.exit, "Esc"],
+    [help.allShortcuts, "?"],
+  ];
+  return (
+    <section className="settings-page settings-help">
+      <header className="settings-page__header">
+        <h3>{help.settings}</h3>
+      </header>
+      <CoreStudioHelpHeader locale={DESKTOP_LANG_CODE} />
+      <dl>
+        {shortcuts.map(([name, keys]) => (
+          <div key={name}>
+            <dt>{name}</dt>
+            <dd>
+              <kbd>{keys}</kbd>
+            </dd>
+          </div>
+        ))}
+      </dl>
+    </section>
+  );
+}

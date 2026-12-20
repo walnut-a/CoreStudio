@@ -307,6 +307,11 @@ export const paneMinimizeIcon = (
     <path d="M5 12h14" />
   </LineIcon>
 );
+export const paneCollapseIcon = (
+  <LineIcon>
+    <path d="M4 9h5V4M15 4v5h5M20 15h-5v5M9 20v-5H4" />
+  </LineIcon>
+);
 export const paneExpandIcon = (
   <LineIcon>
     <path d="M4 10V5h5M15 5h5v5M20 14v5h-5M9 19H4v-5" />

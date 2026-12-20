@@ -163,7 +163,7 @@ it("clips a live embedded page to its rail, tracks the fullscreen dock and detac
       control.mockClear();
       await act(async () => frame(5));
       expect(control).not.toHaveBeenCalled();
-      overlay.className = "workspace-list";
+      overlay.setAttribute("aria-modal", "true");
       await act(async () => frame(10));
       layout({ interactive: false });
       control.mockClear();

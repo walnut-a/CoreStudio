@@ -1,44 +1,18 @@
 .desktop-canvas-toolbar {
-  position: fixed;
-  /* 7 组精简工具总宽约 274px：宽屏正居中；窄屏向右弹性避让左下缩放/撤销条；极窄(<546px)才抬升第二排。 */
-  --desktop-toolbar-width: 278px;
-  --desktop-toolbar-left-reserve: 204px;
-  --desktop-toolbar-right-reserve: 62px;
-  --desktop-toolbar-single-row: calc(
-    var(--desktop-toolbar-width) + var(--desktop-toolbar-left-reserve) +
-      var(--desktop-toolbar-right-reserve)
-  );
-  --desktop-toolbar-raise: max(
-    0,
-    sign(var(--desktop-toolbar-single-row) - var(--workbench-canvas-width))
-  );
-  --desktop-toolbar-center: calc(
-    var(--workbench-left-inset) + var(--workbench-canvas-width) / 2
-  );
-  --desktop-toolbar-min-left: calc(
-    var(--workbench-left-inset) + var(--desktop-toolbar-left-reserve) +
-      var(--desktop-toolbar-width) / 2
-  );
-  --desktop-toolbar-max-left: calc(
-    var(--workbench-left-inset) + var(--workbench-canvas-width) -
-      var(--desktop-toolbar-right-reserve) - var(--desktop-toolbar-width) / 2
-  );
-  --desktop-toolbar-row1-left: clamp(
-    var(--desktop-toolbar-min-left),
-    var(--desktop-toolbar-center),
-    var(--desktop-toolbar-max-left)
-  );
-  left: calc(
-    (1 - var(--desktop-toolbar-raise)) * var(--desktop-toolbar-row1-left) +
-      var(--desktop-toolbar-raise) * var(--desktop-toolbar-center)
-  );
-  bottom: calc(16px + var(--desktop-toolbar-raise) * 44px);
+  position: absolute;
+  left: 50%;
+  bottom: 16px;
+  width: max-content;
+  height: 40px;
+  box-sizing: border-box;
+  --lg-button-size: 32px;
+  --lg-icon-size: 18px;
   transform: translateX(-50%);
-  z-index: 20;
+  z-index: 26;
   display: inline-flex;
   align-items: center;
-  gap: 2px;
-  padding: 2px;
+  gap: 4px;
+  padding: 4px;
   border-radius: 9px;
   background: var(--island-bg-color);
   box-shadow: 0 0 0 1px var(--toolbar-line, var(--corestudio-chrome-border)),
@@ -46,10 +20,6 @@
   color: var(--text-primary-color);
   user-select: none;
   pointer-events: auto;
-  transition: left var(--side-dock-motion-duration, 180ms)
-      var(--side-dock-motion-easing, cubic-bezier(0.25, 1, 0.5, 1)),
-    bottom var(--side-dock-motion-duration, 180ms)
-      var(--side-dock-motion-easing, cubic-bezier(0.25, 1, 0.5, 1));
 }
 
 .desktop-canvas-toolbar__btn {
@@ -100,7 +70,7 @@
   flex: none;
   width: 1px;
   height: 16px;
-  margin: 0 3px;
+  margin: 0;
   background: var(--toolbar-line, var(--corestudio-chrome-border));
 }
 
@@ -128,7 +98,7 @@
 }
 
 .desktop-canvas-toolbar__group-main {
-  width: 30px;
+  width: 32px;
   border-top-right-radius: 3px;
   border-bottom-right-radius: 3px;
 }
@@ -194,15 +164,15 @@
 .desktop-canvas-toolbar__popover {
   position: absolute;
   left: 0;
-  bottom: calc(100% + 10px);
+  bottom: calc(100% + 8px);
   z-index: 30;
   min-width: 184px;
-  padding: 5px;
+  padding: 4px;
+  gap: 4px;
   border: 1px solid var(--corestudio-chrome-border);
   border-radius: 10px;
   background: var(--island-bg-color);
-  box-shadow: 0 12px 32px -6px rgb(15 23 42 / 14%),
-    0 2px 6px rgb(15 23 42 / 6%);
+  box-shadow: 0 12px 32px -6px rgb(15 23 42 / 14%), 0 2px 6px rgb(15 23 42 / 6%);
   display: flex;
   flex-direction: column;
   gap: 2px;
@@ -230,11 +200,11 @@
 .desktop-canvas-toolbar__menu-item {
   display: flex;
   align-items: center;
-  gap: 9px;
+  gap: 8px;
   width: 100%;
   height: 32px;
   min-height: 32px;
-  padding: 0 9px;
+  padding: 0 8px;
   border: 0;
   border-radius: 6px;
   background: transparent;
@@ -321,7 +291,7 @@
 
 .desktop-canvas-toolbar__menu-sep {
   height: 1px;
-  margin: 3px 4px;
+  margin: 4px;
   background: var(--corestudio-chrome-border);
 }
 
@@ -330,5 +300,86 @@
   .desktop-canvas-toolbar__popover {
     transition: none;
     animation: none;
+  }
+}
+
+/* Center the native minimap on its toggle (or More) inside this canvas. */
+.excalidraw .desktop-canvas-toolbar .toolbar-map {
+  --map-anchor: 80px;
+  inset-inline-start: clamp(
+    calc(50% - 50cqw + 16px),
+    calc(var(--map-anchor) - 100px),
+    calc(50% + 50cqw - 216px)
+  );
+}
+.excalidraw .desktop-canvas-toolbar .toolbar-map--more {
+  --map-anchor: calc(100% - 20px);
+}
+
+.excalidraw
+  .desktop-canvas-toolbar
+  :is(.zoom-actions, .undo-redo-buttons, .desktop-canvas-toolbar__overflow) {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  background: transparent;
+  box-shadow: none;
+  overflow: visible;
+}
+.excalidraw
+  .desktop-canvas-toolbar
+  :is(.zoom-actions, .undo-redo-buttons, .desktop-canvas-toolbar__overflow)
+  button:is(.ToolIcon, .zoom-menu-trigger) {
+  width: 32px;
+  height: 32px;
+  padding: 0;
+  border: 0 !important;
+  border-radius: 7px !important;
+  box-shadow: none;
+  background: transparent;
+  color: var(--corestudio-secondary-text-color);
+}
+.excalidraw .desktop-canvas-toolbar .zoom-actions button.zoom-menu-trigger {
+  width: 56px;
+  font-size: 12px;
+  color: var(--text-primary-color);
+}
+.excalidraw
+  .desktop-canvas-toolbar
+  :is(.zoom-actions, .undo-redo-buttons, .desktop-canvas-toolbar__overflow)
+  button:is(.ToolIcon, .zoom-menu-trigger):enabled:hover {
+  background: var(--toolbar-hover);
+}
+.excalidraw
+  .desktop-canvas-toolbar
+  .minimap-toggle-button[aria-pressed="true"] {
+  background: var(--toolbar-selection);
+  color: var(--color-primary);
+}
+.excalidraw .desktop-canvas-toolbar .desktop-canvas-toolbar__overflow {
+  justify-content: space-evenly;
+  border-bottom: 1px solid var(--toolbar-line);
+  padding-bottom: 4px;
+  margin-bottom: 4px;
+}
+.excalidraw .desktop-canvas-toolbar__popover > * {
+  flex-shrink: 0;
+}
+.excalidraw .desktop-canvas-toolbar__popover {
+  max-height: calc(100cqh - 84px);
+  overflow-y: auto;
+}
+@container (max-width: 383px) {
+  .excalidraw .desktop-canvas-toolbar .desktop-canvas-toolbar__btn {
+    width: 28px;
+  }
+  .excalidraw .desktop-canvas-toolbar .desktop-canvas-toolbar__divider {
+    display: none;
+  }
+  .excalidraw .desktop-canvas-toolbar .zoom-actions button.zoom-menu-trigger {
+    width: 40px;
+  }
+  .excalidraw .desktop-canvas-toolbar__group .desktop-canvas-toolbar__popover {
+    left: -48px;
   }
 }

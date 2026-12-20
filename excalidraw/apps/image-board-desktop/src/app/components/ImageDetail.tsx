@@ -9,7 +9,6 @@ import {
   useRef,
   useState,
 } from "react";
-import { createPortal } from "react-dom";
 import type { ImageRecordMap } from "../../shared/projectTypes";
 import type { ProjectAssetPayload } from "../../shared/desktopBridgeTypes";
 import { getImageAncestors, getImageDescendants } from "../imageRelationships";
@@ -18,11 +17,6 @@ import { ImagePalette } from "./ImagePalette";
 import { ImageInspector } from "./ImageInspector";
 import { copy } from "../copy";
 import {
-  closeIcon,
-  browsePreviousIcon,
-  browseNextIcon,
-  locateImageIcon,
-  openAlongsideIcon,
   rightDockIcon,
   zoomInIcon,
   zoomOutIcon,
@@ -30,11 +24,8 @@ import {
   fitImageIcon,
 } from "./CoreStudioIcons";
 import { DesktopButton } from "./DesktopButton";
-import {
-  CanvasPlacementButton,
-  type CanvasPlacement,
-} from "./CanvasPlacementButton";
-import { usePreviewControlsIdle } from "./usePreviewControlsIdle";
+import type { CanvasPlacement } from "./CanvasPlacementButton";
+import { FileToolbar } from "./FileToolbar";
 import { useWorkspace } from "./Workspace";
 import "./ImageInspector.css";
 import "./ImageBrowseView.css";
@@ -259,13 +250,9 @@ const clampDetailTransform = (
 export const ImageDetail = ({
   projectPath,
   item,
-  index,
-  count,
   readOriginal,
   onClose,
-  onNavigate,
   onOpenAlongside,
-  onLocateImage,
   placement,
   thumbnail,
   imageRecords,
@@ -273,34 +260,26 @@ export const ImageDetail = ({
   onCopyColor,
   originRect,
   statusToast,
-  onReady,
   initialZoom = 1,
-  toolbarSlot,
+  fullscreen,
 }: {
   projectPath: string;
   imageRecords: ImageRecordMap;
   onCopyText: (text: string) => void;
   onCopyColor: (color: string) => void;
   item: ImageBrowseItem;
-  index: number;
-  count: number;
   readOriginal: ReadImage;
   onClose: () => void;
-  onNavigate: (delta: -1 | 1) => void;
   onOpenAlongside?: (zoom: number) => void;
-  onLocateImage?: (id: string) => void;
   placement?: CanvasPlacement;
   thumbnail?: string;
   originRect?: DetailOriginRect;
-  onReady?: () => void;
   initialZoom?: number;
-  toolbarSlot?: HTMLElement | null;
+  fullscreen?: boolean;
   statusToast?: ReactNode;
 }) => {
   const embedded = !originRect;
   const dialogRef = useRef<HTMLDivElement>(null);
-  const readyRef = useRef(onReady);
-  readyRef.current = onReady;
   const imageStageRef = useRef<HTMLDivElement>(null);
   const [motion, setMotion] = useState<
     "preparing" | "opening" | "idle" | "closing"
@@ -326,7 +305,6 @@ export const ImageDetail = ({
   const onImageReady = useCallback(
     (fileId: string, image: HTMLImageElement) => {
       setLoadedImage({ fileId, image });
-      readyRef.current?.();
     },
     [],
   );
@@ -514,47 +492,11 @@ export const ImageDetail = ({
     win.addEventListener("keydown", onWindowKeyDown);
     return () => win.removeEventListener("keydown", onWindowKeyDown);
   }, [requestClose, inWorkspace, embedded]);
-  const localToolbar = useRef<HTMLDivElement>(null);
-  const idle = usePreviewControlsIdle(localToolbar, !toolbarSlot);
-  const buttonClass = toolbarSlot ? undefined : "image-browse-detail__pill-btn";
-  const buttons = (
+  const viewTools = (
     <>
-      {onOpenAlongside && !item.unavailable && (
-        <button
-          type="button"
-          className={buttonClass}
-          aria-label={copy.workspace.add}
-          title={copy.workspace.add}
-          data-label={copy.workspace.add}
-          onClick={() => onOpenAlongside(viewTransform.scale)}
-        >
-          {openAlongsideIcon}
-        </button>
-      )}
-      {placement ? (
-        <CanvasPlacementButton
-          key={item.fileId}
-          {...placement}
-          className={buttonClass}
-        />
-      ) : (
-        onLocateImage && (
-          <button
-            type="button"
-            className={buttonClass}
-            aria-label={copy.browse.locateOnCanvas}
-            title={copy.browse.locateOnCanvas}
-            data-label={copy.browse.locateOnCanvas}
-            onClick={() => onLocateImage(item.fileId)}
-          >
-            {locateImageIcon}
-          </button>
-        )
-      )}
-      {!embedded && <span className="image-browse-detail__pill-sep" />}
       <button
         type="button"
-        className={buttonClass}
+        className="image-browse-detail__pill-btn"
         aria-label={copy.browse.zoomOut}
         title={copy.browse.zoomOut}
         data-label={copy.browse.zoomOut}
@@ -565,7 +507,7 @@ export const ImageDetail = ({
       </button>
       <button
         type="button"
-        className={buttonClass}
+        className="image-browse-detail__pill-btn"
         aria-label={sizeLabel}
         title={sizeLabel}
         data-label={sizeLabel}
@@ -581,7 +523,7 @@ export const ImageDetail = ({
       </button>
       <button
         type="button"
-        className={buttonClass}
+        className="image-browse-detail__pill-btn"
         aria-label={copy.browse.zoomIn}
         title={copy.browse.zoomIn}
         data-label={copy.browse.zoomIn}
@@ -590,16 +532,9 @@ export const ImageDetail = ({
       >
         {zoomInIcon}
       </button>
-      {!embedded && <span className="image-browse-detail__pill-sep" />}
-      {!embedded && (
-        <span className="image-browse-detail__counter">
-          {index + 1} / {count}
-        </span>
-      )}
-      {!embedded && <span className="image-browse-detail__pill-sep" />}
       <button
         type="button"
-        className={buttonClass}
+        className="image-browse-detail__pill-btn"
         aria-label={copy.browse.properties}
         title={copy.browse.properties}
         data-label={copy.browse.properties}
@@ -641,23 +576,6 @@ export const ImageDetail = ({
             event.preventDefault();
             requestClose();
           }
-          const navigationDelta =
-            event.key === "ArrowLeft" || event.key === "ArrowUp"
-              ? -1
-              : event.key === "ArrowRight" || event.key === "ArrowDown"
-              ? 1
-              : 0;
-          if (
-            motion !== "closing" &&
-            navigationDelta !== 0 &&
-            !event.altKey &&
-            !event.ctrlKey &&
-            !event.metaKey &&
-            !event.shiftKey
-          ) {
-            event.preventDefault();
-            onNavigate(navigationDelta);
-          }
           if (event.key === "+" || event.key === "=") {
             event.preventDefault();
             zoomBy(DETAIL_ZOOM_STEP);
@@ -683,8 +601,6 @@ export const ImageDetail = ({
               }
               if (
                 !event.target.closest(".image-browse-original__frame") &&
-                !event.target.closest(".image-browse-detail__floating-close") &&
-                !event.target.closest(".image-browse-detail__nav-arrow") &&
                 !event.target.closest(".image-browse-detail__pill") &&
                 !event.target.closest(".image-browse-original__status")
               ) {
@@ -692,42 +608,6 @@ export const ImageDetail = ({
               }
             }}
           >
-            {!embedded && (
-              <button
-                type="button"
-                className="image-browse-detail__floating-close"
-                aria-label={copy.browse.close}
-                title={copy.browse.close}
-                disabled={motion === "closing"}
-                onClick={requestClose}
-              >
-                {closeIcon}
-              </button>
-            )}
-            {!embedded && count > 1 && (
-              <>
-                <button
-                  type="button"
-                  className="image-browse-detail__nav-arrow image-browse-detail__nav-arrow--prev"
-                  aria-label={copy.browse.previous}
-                  title={copy.browse.previous}
-                  disabled={index === 0}
-                  onClick={() => onNavigate(-1)}
-                >
-                  {browsePreviousIcon}
-                </button>
-                <button
-                  type="button"
-                  className="image-browse-detail__nav-arrow image-browse-detail__nav-arrow--next"
-                  aria-label={copy.browse.next}
-                  title={copy.browse.next}
-                  disabled={index === count - 1}
-                  onClick={() => onNavigate(1)}
-                >
-                  {browseNextIcon}
-                </button>
-              </>
-            )}
             <div
               ref={imageStageRef}
               className="image-browse-detail__image"
@@ -808,19 +688,19 @@ export const ImageDetail = ({
                 />
               </div>
             </div>
-            {toolbarSlot ? (
-              createPortal(buttons, toolbarSlot)
-            ) : (
-              <div
-                ref={localToolbar}
-                className="image-browse-detail__pill"
-                data-idle={idle}
-                role="toolbar"
-                aria-label={copy.browse.imageActions}
-              >
-                {buttons}
-              </div>
-            )}
+            <FileToolbar
+              viewTools={viewTools}
+              placement={placement}
+              title={item.title}
+              alongside={
+                onOpenAlongside && !item.unavailable
+                  ? () => onOpenAlongside(viewTransform.scale)
+                  : undefined
+              }
+              exit={
+                embedded ? (fullscreen ? onClose : undefined) : requestClose
+              }
+            />
           </div>
           {propertiesOpen && relationships && (
             <aside

@@ -4,14 +4,16 @@ import {
   renderHook,
   act,
   waitFor,
+  within,
 } from "@testing-library/react";
 import { WorkspaceProvider } from "./components/Workspace";
-import { createWorkspace } from "./workspace";
+import { createWorkspace, updateWorkspace, type GridPane } from "./workspace";
 import { ImageBrowseView } from "./components/ImageBrowseView";
 import { createImageAssetThumbnailStore } from "./imageAssetThumbnailStore";
-import { useState } from "react";
+import { useReducer, useState } from "react";
 import { LinkedDirectorySettings } from "./components/LinkedDirectorySettings";
 import { ApplicationSettingsDialog } from "./components/ApplicationSettingsDialog";
+import { MaterialsBrowser } from "./components/MaterialsBrowser";
 import { LinkedDirectoryBrowser } from "./components/LinkedDirectoryBrowser";
 import { LinkedFileCard, LinkedSources } from "./components/LinkedFileCard";
 import { copy } from "./copy";
@@ -26,7 +28,10 @@ import {
   linkedDragType,
 } from "../shared/linkedDirectories";
 import { buildLinkedBatch, placeLinkedBatch } from "./linkedScene";
-import { useLinkedDirectories } from "./useLinkedDirectories";
+import {
+  useLinkedDirectories,
+  type LinkedController,
+} from "./useLinkedDirectories";
 import { extractCanvasFileOverlayItems } from "./components/CanvasFileHudOverlay";
 const dir = "a";
 const file: LinkedFile = {
@@ -177,6 +182,65 @@ it("freezes a folder at drag start, ignores unknown drag tokens and pins only th
   expect(hook.result.current.acceptDrop(drag, { x: 0, y: 0 })).toBe(false);
 });
 
+const store = createImageAssetThumbnailStore();
+function renderGrid(
+  items: import("./imageBrowseModel").ImageBrowseItem[],
+  collection: import("./components/Gallery").BrowseCollection,
+) {
+  return (
+    <ImageBrowseView
+      items={items}
+      collection={collection}
+      embeddedInTopbar
+      imageRecords={{}}
+      projectPath="/p"
+      onCopyText={vi.fn()}
+      onCopyColor={vi.fn()}
+      thumbnailStore={store}
+      onVisibleFileIdsChange={vi.fn()}
+      readOriginal={vi.fn()}
+      onBackToCanvas={vi.fn()}
+      onLocateImage={vi.fn()}
+    />
+  );
+}
+function Browser({
+  linked,
+  manage = vi.fn(),
+}: {
+  linked: LinkedController;
+  manage?: (id?: string) => void;
+}) {
+  const [state, dispatch] = useReducer(
+    updateWorkspace,
+    undefined,
+    createWorkspace,
+  );
+  return (
+    <WorkspaceProvider workspace={{ state, dispatch }}>
+      <MaterialsBrowser
+        linked={linked}
+        onManage={manage}
+        pane={state.panes[1] as GridPane}
+        project="/p"
+        bridge={linked.bridge}
+        items={[]}
+        records={{}}
+        onCanvas={new Set()}
+        getSlides={() => []}
+        preview={vi.fn()}
+        notify={vi.fn()}
+        actions={{
+          add: vi.fn(),
+          locate: vi.fn(),
+          startDrag: vi.fn(),
+          cancelDrag: vi.fn(),
+        }}
+        renderGrid={renderGrid}
+      />
+    </WorkspaceProvider>
+  );
+}
 it("browses before placement, previews on Space and cycles the placements from the sidebar", async () => {
   const { hook, elements } = setup();
   await waitFor(() =>
@@ -185,14 +249,14 @@ it("browses before placement, previews on Space and cycles the placements from t
   const linked = hook.result.current;
   const preview = vi.fn(),
     locate = vi.fn(),
-    add = vi.fn(),
-    openGrid = vi.fn();
+    add = vi.fn();
   linked.preview.current = preview;
   const view = render(
     <LinkedDirectoryBrowser
       onManage={vi.fn()}
-      linked={{ ...linked, add, locate }}
-      onGrid={openGrid}
+      linked={{ ...linked, addFromPreview: add, locate }}
+      list
+      renderGrid={renderGrid}
     />,
   );
   const row = view
@@ -205,15 +269,12 @@ it("browses before placement, previews on Space and cycles the placements from t
     file.id,
   );
   expect(add).not.toHaveBeenCalled();
-  fireEvent.click(view.getByRole("button", { name: /已在画布.*2/ }));
   expect(locate).toHaveBeenCalledWith(file.id);
-  fireEvent.click(view.getByRole("button", { name: /添加到画布/ }));
-  expect(add).toHaveBeenCalledWith([file.id], []);
-  fireEvent.click(view.getByRole("button", { name: /画廊/ }));
-  expect(openGrid).toHaveBeenCalled();
+  expect(view.queryByRole("button", { name: "添加到画布" })).toBeNull();
+  expect(view.queryByText(/已选/)).toBeNull();
   expect(elements).toHaveLength(2);
 });
-it("opens the chosen files in list order without placing them, and limits Space to the pair", async () => {
+it("opens the chosen files in list order without placing them, and limits Space to the focused file", async () => {
   const { hook } = setup();
   await waitFor(() =>
     expect(hook.result.current.snapshot.files).toHaveLength(1),
@@ -229,20 +290,21 @@ it("opens the chosen files in list order without placing them, and limits Space 
     { ...file, id: "three", relative: "C.jpg" },
   ];
   const view = render(
-    <WorkspaceProvider
-      roots={snapshot.roots}
-      workspace={{ state: createWorkspace(), dispatch }}
-    >
+    <WorkspaceProvider workspace={{ state: createWorkspace(), dispatch }}>
       <LinkedDirectoryBrowser
         onManage={vi.fn()}
-        linked={{ ...linked, add, snapshot: { ...snapshot, files } }}
+        linked={{
+          ...linked,
+          addFromPreview: add,
+          snapshot: { ...snapshot, files },
+        }}
+        list
+        renderGrid={renderGrid}
       />
     </WorkspaceProvider>,
   );
   const rows = Array.from(
-    view.container.querySelectorAll<HTMLElement>(
-      '[data-source-row][data-folder="false"]',
-    ),
+    view.container.querySelectorAll<HTMLElement>("[data-source-row]"),
   );
   expect(rows).toHaveLength(3);
   const ids = rows.map((row) => row.dataset.sourceRow);
@@ -254,18 +316,15 @@ it("opens the chosen files in list order without placing them, and limits Space 
   fireEvent.click(rows[0], { metaKey: true });
   fireEvent.keyDown(rows[0], { key: " ", code: "Space" });
   expect(preview).toHaveBeenCalledWith(
-    [
-      expect.objectContaining({ id: ids[0] }),
-      expect.objectContaining({ id: ids[2] }),
-    ],
+    [expect.objectContaining({ id: ids[0] })],
     ids[0],
   );
-  fireEvent.click(view.getByRole("button", { name: "并排打开" }));
+  fireEvent.click(within(rows[0]).getByRole("button", { name: "并排打开" }));
   expect(dispatch).toHaveBeenLastCalledWith({
     type: "open",
-    files: ids.map((id) => expect.objectContaining({ id })),
+    files: [ids[0], ids[2]].map((id) => expect.objectContaining({ id })),
     ids: [ids[0], ids[2]],
-    replace: "canvas",
+    replace: "materials",
   });
   expect(add).not.toHaveBeenCalled();
 });
@@ -355,41 +414,46 @@ it("keeps the actionable failure and omits Electron IPC details from copy notice
   );
 });
 
-it("opens the project settings rather than an inline directory editor in either browser", async () => {
+it("switches sources and view in the same pane, keeping a single header and search query", async () => {
   const { hook } = setup();
   await waitFor(() =>
     expect(hook.result.current.snapshot.roots).toHaveLength(1),
   );
-  const linked = hook.result.current;
   const manage = vi.fn();
-  const view = render(
-    <LinkedDirectoryBrowser
-      linked={{ ...linked, view: { ...linked.view, scope: dir } }}
-      onManage={manage}
-    />,
-  );
-  fireEvent.click(view.getByRole("button", { name: "管理目录" }));
+  const draw = () => <Browser linked={hook.result.current} manage={manage} />;
+  const view = render(draw());
+  const btn = (name: string) => view.getByRole("button", { name });
+  const select = (name: string) => {
+    fireEvent.click(btn("选择来源"));
+    fireEvent.click(view.getByRole("menuitemradio", { name }));
+    view.rerender(draw());
+  };
+  expect(view.getByText("项目素材")).toBeVisible();
+  expect(view.queryByRole("searchbox")).toBeNull();
+  select("设计");
+  const panel = view.getByRole("region", { name: "素材浏览器" });
+  fireEvent.click(btn("搜索素材"));
+  fireEvent.change(view.getByRole("searchbox"), { target: { value: "封面" } });
+  view.rerender(draw());
+  fireEvent.keyDown(view.getByRole("searchbox"), { key: "Enter" });
+  expect(btn("搜索素材")).toHaveAttribute("aria-pressed", "true");
+  fireEvent.click(btn("打开画廊"));
+  expect(view.getByRole("region", { name: "素材浏览器" })).toBe(panel);
+  expect(view.getByRole("option", { name: "封面.jpg" })).toBeTruthy();
+  fireEvent.click(btn("搜索素材"));
+  expect(view.getByRole("searchbox")).toHaveValue("封面");
+  fireEvent.keyDown(view.getByRole("searchbox"), { key: "Escape" });
+  view.rerender(draw());
+  expect(btn("搜索素材")).toHaveAttribute("aria-pressed", "false");
+  fireEvent.click(btn("选择来源"));
+  fireEvent.click(view.getByRole("menuitem", { name: "管理目录" }));
   expect(manage).toHaveBeenCalledWith(dir);
   expect(view.queryByLabelText("显示名称")).toBeNull();
-  expect(view.queryByRole("button", { name: "添加文件夹" })).toBeNull();
-  view.rerender(
-    <LinkedDirectoryBrowser
-      linked={linked}
-      onManage={manage}
-      renderGrid={(_, collection) => collection.toolbar}
-    />,
-  );
-  fireEvent.click(view.getByRole("button", { name: "管理目录" }));
-  expect(manage).toHaveBeenLastCalledWith(undefined);
-  view.rerender(
-    <LinkedDirectoryBrowser
-      linked={{ ...linked, snapshot: { roots: [], files: [], folders: [] } }}
-      onManage={manage}
-    />,
-  );
-  fireEvent.click(view.getByRole("button", { name: "管理目录" }));
-  expect(manage).toHaveBeenCalledTimes(3);
-  expect(view.queryByText("收集外部资源")).toBeNull();
+  select("最近更新");
+  select("全部目录");
+  select("项目素材");
+  fireEvent.click(btn("切换到列表"));
+  expect(view.getByText("项目素材")).toBeVisible();
 });
 
 it("shows a project-scoped linked folders category and explains how to use it from Home", () => {
@@ -408,6 +472,12 @@ it("shows a project-scoped linked folders category and explains how to use it fr
   const view = render(
     <ApplicationSettingsDialog {...props} activeCategory="general" />,
   );
+  fireEvent.click(view.getByRole("tab", { name: "帮助与快捷键" }));
+  expect(onCategoryChange).toHaveBeenCalledWith("help");
+  view.rerender(<ApplicationSettingsDialog {...props} activeCategory="help" />);
+  const help = within(view.getByRole("tabpanel", { name: "帮助与快捷键" }));
+  expect(help.getByText(/更多工具/)).toBeVisible();
+  expect(help.getByText("Esc")).toBeVisible();
   fireEvent.click(view.getByRole("tab", { name: "关联目录" }));
   expect(onCategoryChange).toHaveBeenCalledWith("linked-directories");
   view.rerender(
@@ -428,12 +498,7 @@ it("allows all folders in a multi-drop to be associated explicitly", async () =>
   );
   const linked = hook.result.current,
     command = vi.fn(async () => snapshot);
-  const view = render(
-    <LinkedDirectoryBrowser
-      onManage={vi.fn()}
-      linked={{ ...linked, command }}
-    />,
-  );
+  const view = render(<Browser linked={{ ...linked, command }} />);
   const folders = [new File([], "素材"), new File([], "评审")];
   fireEvent.drop(view.container.querySelector(".linked-browser")!, {
     dataTransfer: { files: folders },
@@ -709,17 +774,22 @@ it("only mounts nearby directory rows, keeps off-screen selections and restores 
     add = vi.fn();
   const renderList = () =>
     render(
-      <LinkedDirectoryBrowser onManage={vi.fn()} linked={{ ...linked, add }} />,
+      <LinkedDirectoryBrowser
+        onManage={vi.fn()}
+        linked={{ ...linked, addFromPreview: add }}
+        list
+        renderGrid={renderGrid}
+      />,
     );
   const view = renderList();
   const list = view.getByRole("listbox");
   expect(list.querySelectorAll("[data-source-row]").length).toBeLessThan(45);
   fireEvent.click(view.getByText("方案0.jpg"));
-  fireEvent.scroll(list, { target: { scrollTop: 360 * 37 } });
+  fireEvent.scroll(list, { target: { scrollTop: 360 * 72 } });
   expect(view.queryByText("方案0.jpg")).toBeNull();
   const last = view.getByText("方案359.jpg");
   fireEvent.click(last, { shiftKey: true });
-  fireEvent.click(view.getByRole("button", { name: "添加到画布" }));
+  fireEvent.click(view.getAllByRole("button", { name: "添加到画布" })[0]);
   expect(add).toHaveBeenCalledWith(
     files.map((f) => f.id),
     [],
@@ -758,12 +828,14 @@ it("shows the containing folder for identically named matches inside one root", 
         ...linked,
         view: { ...linked.view, scope: dir, query: "封面" },
       }}
+      list
+      renderGrid={renderGrid}
     />,
   );
   expect(view.getByText("设计/试装")).toBeTruthy();
   expect(view.getByText("设计/定稿")).toBeTruthy();
 });
-it("keeps the two-column thumbnail list bounded when selecting all files", async () => {
+it("keeps the gallery bounded when selecting all files", async () => {
   const { hook, change } = setup();
   await waitFor(() =>
     expect(hook.result.current.snapshot.files).toHaveLength(1),
@@ -779,13 +851,15 @@ it("keeps the two-column thumbnail list bounded when selecting all files", async
   const view = render(
     <LinkedDirectoryBrowser
       onManage={vi.fn()}
-      linked={{ ...linked, view: { ...linked.view, thumbnails: true }, add }}
+      linked={{ ...linked, addFromPreview: add }}
+      renderGrid={renderGrid}
+      list={false}
     />,
   );
   const list = view.getByRole("listbox");
   expect(list.querySelectorAll("[data-source-row]").length).toBeLessThan(50);
   fireEvent.keyDown(list, { key: "a", metaKey: true });
-  fireEvent.click(view.getByRole("button", { name: "添加到画布" }));
+  fireEvent.click(view.getAllByRole("button", { name: "添加到画布" })[0]);
   expect(add).toHaveBeenCalledWith(
     files.map((f) => f.id),
     [],
@@ -802,16 +876,14 @@ it("opens a linked image inside its gallery and reads external originals only on
   const read = vi.fn(),
     dispatch = vi.fn();
   const view = render(
-    <WorkspaceProvider
-      workspace={{ state: createWorkspace(), dispatch }}
-      roots={snapshot.roots}
-    >
+    <WorkspaceProvider workspace={{ state: createWorkspace(), dispatch }}>
       <LinkedSources.Provider
         value={{ bridge, project: "/p", files: linked.files }}
       >
         <LinkedDirectoryBrowser
           linked={linked}
           onManage={vi.fn()}
+          list={false}
           renderGrid={(items, collection) => (
             <ImageBrowseView
               items={items}
@@ -861,6 +933,7 @@ it("returns to the same grid position and starts a filtered view at the top", as
     <LinkedDirectoryBrowser
       onManage={vi.fn()}
       linked={{ ...linked, view: { ...linked.view, query } }}
+      list={false}
       renderGrid={(items, collection) => (
         <ImageBrowseView
           items={items}
@@ -881,14 +954,14 @@ it("returns to the same grid position and starts a filtered view at the top", as
   const first = render(grid());
   const scroller = () => document.querySelector(".image-browse-grid")!;
   fireEvent.scroll(scroller(), { target: { scrollTop: 4300 } });
-  expect(first.queryByText("图0.jpg")).toBeNull();
+  expect(first.queryByRole("option", { name: "图0.jpg" })).toBeNull();
   first.unmount();
   const second = render(grid());
   expect(scroller().scrollTop).toBe(4300);
-  expect(second.queryByText("图0.jpg")).toBeNull();
+  expect(second.queryByRole("option", { name: "图0.jpg" })).toBeNull();
   second.rerender(grid("图1"));
   expect(scroller().scrollTop).toBe(0);
-  expect(second.getByText("图1.jpg")).toBeTruthy();
+  expect(second.getByRole("option", { name: "图1.jpg" })).toBeTruthy();
 });
 
 it("uses free canvas space before placing a preview behind the side dock or bottom tools, even after panning", async () => {

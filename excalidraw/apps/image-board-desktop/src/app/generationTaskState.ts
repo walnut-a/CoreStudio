@@ -8,6 +8,8 @@ import { copy } from "./copy";
 
 export interface GenerationTaskRecord {
   status: "pending" | "error";
+  // Only held by the live canvas slots. Inline references never enter project metadata.
+  retryRequest?: GenerationRequest;
   provider: ProviderId;
   model: string;
   prompt: string;
@@ -44,6 +46,7 @@ export const buildPendingGenerationTaskRecord = ({
   startedAt: string;
 }): GenerationTaskRecord => ({
   status: "pending",
+  retryRequest: { ...request, imageCount: 1, reference: null },
   provider: request.provider,
   model: request.model,
   prompt: buildPromptTextWithInlineReferences(request).trim() || request.prompt,

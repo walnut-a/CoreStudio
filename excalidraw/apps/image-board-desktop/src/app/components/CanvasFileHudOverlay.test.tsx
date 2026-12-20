@@ -1,5 +1,15 @@
+import {
+  buildFailedGenerationTaskRecord,
+  buildPendingGenerationTaskRecord,
+} from "../generationTaskState";
+import { buildDefaultGenerationRequest } from "../generatePromptRequest";
+import { buildSelectedGenerationTask } from "../selectionState";
 import { fireEvent, render, waitFor, within } from "@testing-library/react";
-import { newEmbeddableElement, newImageElement } from "@excalidraw/element";
+import {
+  newElement,
+  newEmbeddableElement,
+  newImageElement,
+} from "@excalidraw/element";
 import type { FileId } from "@excalidraw/element/types";
 import { expect, it, vi } from "vitest";
 import { ProjectFileCard } from "./ProjectFileCard";
@@ -57,9 +67,11 @@ function expectIconTools(bar: HTMLElement, labels: string[]) {
 it("groups split and quick look over a plain image, following moves, zoom and panning without embedded cards", () => {
   const open = vi.fn();
   const preview = vi.fn();
+  const inspect = vi.fn();
   const renderHud = (x: number, view = viewport) => (
     <CanvasFileHudOverlay
       items={[]}
+      onInspect={inspect}
       viewport={view}
       selectedIds={[image.id]}
       selectionBounds={getCanvasSelectionBounds([{ ...image, x }], [image.id])}
@@ -70,14 +82,16 @@ it("groups split and quick look over a plain image, following moves, zoom and pa
   const view = render(renderHud(600));
   const bar = view.getByRole("toolbar");
   const tools = within(bar);
-  expectIconTools(bar, ["在旁边打开", "快速预览"]);
+  expectIconTools(bar, ["在旁边打开", "快速预览", "检视"]);
+  fireEvent.click(tools.getByRole("button", { name: "检视" }));
+  expect(inspect).toHaveBeenCalledWith(image.id);
   expect(anchorCenter(bar)).toBe(670);
-  expect(bar.parentElement!.style.top).toBe("147px");
+  expect(bar.parentElement!.style.top).toBe("143px");
   view.rerender(renderHud(400));
   expect(anchorCenter(bar)).toBe(570);
   view.rerender(renderHud(400, { ...viewport, zoom: 1, scrollY: -50 }));
   expect(anchorCenter(bar)).toBe(820);
-  expect(bar.parentElement!.style.top).toBe("252px");
+  expect(bar.parentElement!.style.top).toBe("248px");
   fireEvent.click(tools.getByRole("button", { name: "在旁边打开" }));
   expect(open).toHaveBeenCalledWith([image.id]);
   fireEvent.click(tools.getByRole("button", { name: "快速预览" }));
@@ -99,6 +113,7 @@ it("anchors one toolbar to both selected files, flipping below when the top is c
   const ids = [image.id, card.id];
   const open = vi.fn();
   const preview = vi.fn();
+  const inspect = vi.fn();
   const view = render(
     <CanvasFileHudOverlay
       items={extractCanvasFileOverlayItems([card, image])}
@@ -106,11 +121,15 @@ it("anchors one toolbar to both selected files, flipping below when the top is c
       selectedIds={ids}
       selectionBounds={getCanvasSelectionBounds([card, image], ids)}
       onOpenAlongside={open}
+      onInspect={inspect}
       onQuickLook={preview}
     />,
   );
   const bar = view.getByRole("toolbar");
-  expectIconTools(bar, ["并排打开", "快速预览"]);
+  expectIconTools(bar, ["并排打开", "快速预览", "检视"]);
+  fireEvent.click(within(bar).getByRole("button", { name: "检视" }));
+  // Inspect the pair without replacing the selection with its first file.
+  expect(inspect).toHaveBeenCalledWith();
   expect(anchorCenter(bar)).toBe(545);
   expect(Number.parseFloat(bar.parentElement!.style.top)).toBeGreaterThan(301);
   fireEvent.click(within(bar).getByRole("button", { name: "并排打开" }));
@@ -159,7 +178,7 @@ it("keeps playback in the linked card while preview and double click open the vi
         selectedIds={[card.id]}
         onQuickLook={preview}
         onOpenAlongside={open}
-        onInspectSource={inspect}
+        onInspect={inspect}
       />
     </>,
   );
@@ -260,3 +279,66 @@ it.each<{
     }
   },
 );
+
+it("keeps retry and inspection on the failed slot, clear of the drawing toolbar", () => {
+  const slot = newElement({
+    type: "rectangle",
+    x: 300,
+    y: 160,
+    width: 160,
+    height: 160,
+  });
+  const label = newElement({
+    type: "rectangle",
+    x: 330,
+    y: 218,
+    width: 100,
+    height: 40,
+  });
+  const request = buildDefaultGenerationRequest(null, null);
+  const task = buildFailedGenerationTaskRecord({
+    task: buildPendingGenerationTaskRecord({
+      request,
+      startedAt: "2026-12-20",
+    }),
+  });
+  const tasks = new Map([
+    [slot.id, task],
+    [label.id, task],
+  ]);
+  const ids = [slot.id, label.id];
+  expect(
+    buildSelectedGenerationTask(
+      { selectedElementIds: { [slot.id]: true, [image.id]: true } },
+      tasks,
+    ),
+  ).toBeNull();
+  expect(
+    buildSelectedGenerationTask(
+      { selectedElementIds: { [slot.id]: true, [label.id]: true } },
+      tasks,
+    ),
+  ).toBe(task);
+  const bounds = getCanvasSelectionBounds([slot, label], ids, true);
+  const retry = vi.fn(),
+    inspect = vi.fn();
+  const { getByRole } = render(
+    <CanvasFileHudOverlay
+      items={[]}
+      viewport={viewport}
+      selectedIds={ids}
+      selectionBounds={bounds}
+      generation={{ retry }}
+      onQuickLook={vi.fn()}
+      onOpenAlongside={vi.fn()}
+      onInspect={inspect}
+    />,
+  );
+  const bar = getByRole("toolbar");
+  expectIconTools(bar, ["重试生成", "检视"]);
+  expect(anchorCenter(bar)).toBe(500);
+  fireEvent.click(within(bar).getByRole("button", { name: "重试生成" }));
+  expect(retry).toHaveBeenCalledOnce();
+  fireEvent.click(within(bar).getByRole("button", { name: "检视" }));
+  expect(inspect).toHaveBeenCalledWith();
+});

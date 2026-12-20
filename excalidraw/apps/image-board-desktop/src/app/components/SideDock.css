@@ -282,12 +282,6 @@
   visibility: hidden;
 }
 
-/* Project view width already excludes the shell's navigation sidebar. */
-.image-board-app--desktop-project.image-board-app--left-dock-open.image-board-app--right-dock-open {
-  --corestudio-left-sidebar-width: clamp(248px, 24vw, 300px);
-  --corestudio-right-sidebar-width: clamp(260px, 25vw, 300px);
-}
-
 /* 原生底栏及小地图避开宿主侧栏；导航与绘制继续由 Excalidraw 管理。 */
 .image-board-app--left-dock-open .excalidraw .App-menu_bottom {
   padding-left: calc(var(--corestudio-left-sidebar-width) + 1rem);
@@ -386,7 +380,8 @@
   }
 
   .image-board-app:not(.image-board-app--agent-board) .side-dock__toggle,
-  .image-board-app:not(.image-board-app--agent-board) .undo-redo-buttons,
+  .image-board-app:not(.image-board-app--agent-board):not(.image-board-app--desktop-project)
+    .undo-redo-buttons,
   .image-board-app:not(.image-board-app--agent-board) .mobile-toolbar-undo,
   .image-board-app:not(.image-board-app--agent-board)
     .compact-shape-actions
@@ -397,45 +392,4 @@
   .image-board-app:not(.image-board-app--agent-board) .scroll-back-to-content {
     display: none;
   }
-}
-
-.workbench-tabs {
-  display: inline-grid;
-  grid-auto-flow: column;
-  grid-auto-columns: minmax(0, 1fr);
-  align-items: center;
-  gap: 2px;
-  padding: 2px;
-  border-radius: var(--border-radius-md);
-  background: color-mix(in srgb, var(--text-primary-color) 6%, transparent);
-}
-.workbench-tabs button {
-  min-width: 56px;
-  height: 28px;
-  padding: 0 var(--ui-space-md);
-  border: 0;
-  border-radius: calc(var(--border-radius-md) - 2px);
-  color: var(--corestudio-secondary-text-color);
-  background: transparent;
-  font: inherit;
-  font-size: var(--ui-text-size-sm);
-  font-weight: var(--font-weight-medium);
-  line-height: 1;
-  cursor: pointer;
-  transition: background-color 0.15s ease, color 0.15s ease,
-    box-shadow 0.15s ease;
-}
-.workbench-tabs button:hover {
-  color: var(--text-primary-color);
-}
-.workbench-tabs button[aria-selected="true"] {
-  color: var(--text-primary-color);
-  background: var(--island-bg-color);
-  font-weight: var(--font-weight-semibold);
-  box-shadow: 0 1px 2px
-    color-mix(in srgb, var(--text-primary-color) 12%, transparent);
-}
-.workbench-tabs button:focus-visible {
-  outline: 2px solid var(--color-primary);
-  outline-offset: 1px;
 }

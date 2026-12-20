@@ -385,11 +385,17 @@ export const getSelectedReferenceElements = (
 };
 
 /** 内置生图只处理可导出的视觉元素。Agent 上下文仍读取完整选区。 */
-export const getVisualGenerationScene = (scene: SceneSnapshot | null) =>
+export const getVisualGenerationScene = (
+  scene: SceneSnapshot | null,
+  isGenerationPlaceholder?: (id: string) => boolean,
+) =>
   scene && {
     ...scene,
     elements: getSelectedReferenceElements(scene).filter(
-      (element) => element.type !== "embeddable" && element.type !== "iframe",
+      (element) =>
+        element.type !== "embeddable" &&
+        element.type !== "iframe" &&
+        !isGenerationPlaceholder?.(element.id),
     ),
   };
 

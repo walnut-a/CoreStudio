@@ -13,7 +13,6 @@
 }
 
 .workspace-rail:is([data-split="true"], [data-canvas-hidden="true"]) {
-  margin-inline: var(--workbench-left-inset) var(--workbench-right-inset);
   overflow-x: auto;
   overflow-y: hidden;
   overscroll-behavior-x: contain;
@@ -30,6 +29,9 @@
 }
 
 .workspace-rail[data-split="true"] > .workspace-panel {
+  min-width: 288px;
+}
+.workspace-rail[data-split="true"] > .workspace-panel[data-kind="canvas"] {
   min-width: 320px;
 }
 
@@ -105,36 +107,18 @@
   pointer-events: none;
 }
 
-/* Keep the original canvas tools local when the board no longer spans the window. */
-.workspace-rail[data-split="true"]
-  .workspace-panel[data-kind="canvas"]
-  > .workspace-body {
-  container-type: inline-size;
-}
-
-.image-board-app
-  .workspace-rail[data-split="true"]
-  .excalidraw
-  .App-menu_bottom {
-  padding-inline: 1rem;
-}
-.workspace-rail[data-split="true"] .desktop-canvas-toolbar {
-  position: absolute;
-  --workbench-canvas-width: 100cqw;
-  --workbench-left-inset: 0px;
-  --workbench-right-inset: 0px;
-  transition: none;
+.workspace-panel[data-kind="canvas"] > .workspace-body {
+  container-type: size;
 }
 
 .workspace-heading,
 .workspace-caption,
 .workspace-minimized,
-.workspace-minimized button,
-.workspace-list button {
+.workspace-minimized button {
   display: flex;
   align-items: center;
   min-width: 0;
-  gap: 6px;
+  gap: 8px;
   font: 500 var(--ui-text-size-sm, 12px) / 1.4 var(--ui-font);
   color: var(--text-primary-color);
   user-select: none;
@@ -142,11 +126,12 @@
 
 .workspace-heading {
   flex: none;
-  height: 38px;
-  padding: 4px 6px;
+  height: 40px;
+  box-sizing: border-box;
+  padding: 0 8px;
   background: var(--island-bg-color);
   border-bottom: 1px solid var(--corestudio-chrome-border);
-  gap: 2px;
+  gap: 0;
 }
 
 .workspace-caption {
@@ -154,15 +139,14 @@
   height: 100%;
   cursor: grab;
   touch-action: none;
-  padding-inline: 4px;
+  padding-inline: 0 4px;
 }
 
 .workspace-caption:active {
   cursor: grabbing;
 }
 .workspace-caption span,
-.workspace-minimized span,
-.workspace-list button span {
+.workspace-minimized span {
   overflow: hidden;
   white-space: nowrap;
   text-overflow: ellipsis;
@@ -177,8 +161,8 @@ button.workspace-open {
   display: inline-grid;
   place-items: center;
   flex: none;
-  width: 26px;
-  height: 26px;
+  width: 28px;
+  height: 28px;
   padding: 0;
   border: none;
   border-radius: var(--border-radius-md, 6px);
@@ -189,8 +173,7 @@ button.workspace-open {
 
 .workspace-heading svg,
 .workspace-open svg,
-.workspace-minimized svg,
-.workspace-list svg {
+.workspace-minimized svg {
   flex: none;
   width: 16px;
   height: 16px;
@@ -254,22 +237,19 @@ button.workspace-open {
 }
 .workspace-heading button:enabled:hover,
 button.workspace-open:hover,
-.workspace-minimized button:hover,
-.workspace-list button:hover,
-.workspace-picker button[aria-expanded="true"] {
+.workspace-minimized button:hover {
   color: var(--text-primary-color);
   background: var(--toolbar-hover);
 }
 
-:is(.workspace-heading, .workspace-minimized, .workspace-list)
-  button:focus-visible,
+:is(.workspace-heading, .workspace-minimized) button:focus-visible,
 button.workspace-open:focus-visible {
   outline: 2px solid var(--color-primary);
   outline-offset: -2px;
 }
 
 /* The native title covers hover. Show the same action to keyboard users. */
-:is(.workspace-heading, .canvas-file-hud__bar, .linked-toolbar, .linked-actions)
+:is(.workspace-heading, .canvas-file-hud__bar)
   button[aria-label]:focus-visible {
   position: relative;
   z-index: 5;
@@ -277,11 +257,9 @@ button.workspace-open:focus-visible {
 .canvas-file-hud__bar:has(button:focus-visible) {
   overflow: visible;
 }
-:is(.workspace-heading, .canvas-file-hud__bar, .linked-toolbar, .linked-actions)
+:is(.workspace-heading, .canvas-file-hud__bar)
   button[aria-label]:focus-visible::after,
-.workspace-open:focus-visible::after,
-.image-browse-detail__floating-close:focus-visible::after,
-.image-browse-detail__nav-arrow:focus-visible::after {
+.workspace-open:focus-visible::after {
   content: attr(aria-label);
   position: absolute;
   top: calc(100% + 6px);
@@ -296,51 +274,17 @@ button.workspace-open:focus-visible {
   pointer-events: none;
 }
 .workspace-heading button:focus-visible::after,
-.linked-actions button:last-child:focus-visible::after,
-.image-browse-detail__floating-close:focus-visible::after,
-.image-browse-detail__nav-arrow--next:focus-visible::after,
-.gallery-image > button.workspace-open:focus-visible::after {
+.material-actions button:focus-visible::after {
   right: 0;
 }
-.image-browse-detail__nav-arrow--prev:focus-visible::after,
-.linked-tile > button.workspace-open:focus-visible::after {
-  left: 0;
-}
-.linked-browser:not(.linked-browser--grid)
-  .linked-actions
-  button:focus-visible::after {
-  top: auto;
-  bottom: calc(100% + 6px);
-}
-
 .workbench-topbar .workbench-topbar__right {
   flex: 0 1 auto;
 }
 .workbench-topbar .workbench-topbar__left {
   flex: 1 10 auto;
 }
-.workspace-single,
-.workspace-picker,
 .workspace-minimized {
   -webkit-app-region: no-drag;
-}
-.workspace-single {
-  min-width: 0;
-  max-width: min(438px, 50vw);
-  flex: 0 0 auto;
-}
-.workspace-single:empty {
-  display: none;
-}
-.workspace-single .workspace-heading {
-  padding: 0 4px;
-  height: 32px;
-  border: none;
-}
-.workspace-single .workspace-caption {
-  cursor: default;
-}
-.workspace-minimized {
   max-width: 34vw;
   overflow-x: auto;
   scrollbar-width: none;
@@ -360,7 +304,7 @@ button.workspace-open:focus-visible {
   color: var(--corestudio-secondary-text-color);
 }
 .workspace-minimized img {
-  width: 29px;
+  width: 28px;
   height: 20px;
   object-fit: cover;
   border-radius: 4px;
@@ -370,47 +314,6 @@ button.workspace-open:focus-visible {
   font-weight: 600;
   color: var(--corestudio-secondary-text-color);
 }
-.workspace-picker {
-  position: relative;
-  flex: none;
-}
-.workspace-list {
-  position: absolute;
-  top: calc(100% + 5px);
-  right: 0;
-  width: 230px;
-  max-height: min(65vh, 470px);
-  overflow: auto;
-  padding: 5px;
-  background: var(--island-bg-color);
-  border: 1px solid var(--corestudio-chrome-border);
-  border-radius: 12px;
-  box-shadow: var(--shadow-island);
-  user-select: none;
-}
-.workspace-list button {
-  width: 100%;
-  padding: 7px 9px;
-  border: 0;
-  background: transparent;
-  border-radius: 7px;
-  text-align: left;
-  gap: 10px;
-  cursor: pointer;
-}
-.workspace-list small {
-  display: block;
-  margin-top: 5px;
-  padding: 9px 9px 4px;
-  border-top: 1px solid var(--corestudio-chrome-border);
-  font-size: var(--ui-text-size-xs, 11px);
-  color: var(--corestudio-secondary-text-color);
-}
-
-.workspace-asset-row {
-  position: relative;
-  min-width: 0;
-}
 .workspace-image-tile {
   position: absolute;
 }
@@ -418,68 +321,4 @@ button.workspace-open:focus-visible {
   inset: 0;
   width: 100%;
   height: 100%;
-}
-
-:is(.workspace-asset-row, .workspace-image-tile, .linked-tile, .linked-row)
-  > button.workspace-open {
-  opacity: 0;
-  pointer-events: none;
-  color: var(--text-primary-color);
-}
-:is(.workspace-asset-row, .workspace-image-tile, .linked-tile)
-  > button.workspace-open {
-  position: absolute;
-  z-index: 2;
-  top: 7px;
-  right: 7px;
-  background: var(--island-bg-color);
-  border: 1px solid var(--corestudio-chrome-border);
-  box-shadow: 0 2px 6px #0001;
-}
-.workspace-asset-row > button.workspace-open {
-  top: calc(50% - 13px);
-}
-.linked-tile > button.workspace-open {
-  left: 9px;
-  right: auto;
-  top: 9px;
-}
-:is(.workspace-asset-row, .workspace-image-tile, .linked-tile, .linked-row):is(:hover, :focus-within)
-  > button.workspace-open {
-  opacity: 1;
-  pointer-events: auto;
-}
-:is(.workspace-asset-row, .workspace-image-tile, .linked-tile, .linked-row)
-  > button.workspace-open:hover {
-  color: var(--color-primary);
-  background: var(--toolbar-hover);
-}
-@media (hover: none) {
-  :is(.workspace-asset-row, .workspace-image-tile, .linked-tile, .linked-row)
-    > button.workspace-open {
-    opacity: 1;
-    pointer-events: auto;
-  }
-}
-@container (max-width: 630px) {
-  .workspace-panel .linked-browser--grid .linked-toolbar {
-    padding: 8px 10px;
-    gap: 6px;
-  }
-  .workspace-panel .linked-browser--grid .linked-head {
-    max-width: 45%;
-  }
-  .workspace-panel .linked-browser--grid .linked-search {
-    flex: 1 1 110px;
-  }
-  .workspace-panel .linked-browser--grid .linked-actions {
-    margin-inline-start: 0;
-    flex-wrap: wrap;
-  }
-  .workspace-panel .linked-browser--grid .linked-filters {
-    flex-wrap: wrap;
-  }
-  .workspace-panel .image-browse-grid {
-    padding: 12px;
-  }
 }

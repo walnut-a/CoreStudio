@@ -1,0 +1,215 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width,initial-scale=1" />
+    <title>CoreStudio · 工作台间距</title>
+    <style>
+      * {
+        box-sizing: border-box;
+      }
+      body {
+        margin: 0;
+        background: #fafafa;
+        color: #242429;
+        font: 15px/1.6 system-ui, sans-serif;
+      }
+      main {
+        max-width: 960px;
+        margin: auto;
+        padding: 40px 24px;
+      }
+      header,
+      section {
+        margin-bottom: 32px;
+      }
+      small,
+      code {
+        color: #625acb;
+        font: 13px/1.6 ui-monospace, monospace;
+      }
+      h1,
+      h2,
+      p {
+        margin: 8px 0;
+      }
+      h1 {
+        font-size: 32px;
+      }
+      h2 {
+        font-size: 20px;
+      }
+      p {
+        color: #55555f;
+      }
+      table {
+        width: 100%;
+        border-collapse: collapse;
+      }
+      td,
+      th {
+        text-align: left;
+        padding: 8px;
+        border-bottom: 1px solid #ddd;
+      }
+      i {
+        background: repeating-linear-gradient(
+          90deg,
+          #746ce3 0 3px,
+          transparent 3px 4px
+        );
+        display: inline-block;
+        height: 16px;
+        vertical-align: middle;
+        margin-left: 12px;
+      }
+      .layout {
+        display: grid;
+        grid-template-columns: 216fr 320fr 307fr 307fr 288fr;
+        gap: 1px;
+        background: #ddd;
+        border: 1px solid #ddd;
+        overflow: hidden;
+        border-radius: 12px;
+      }
+      .layout div {
+        background: white;
+        padding: 0 8px;
+        text-align: center;
+        line-height: 40px;
+        font-size: 13px;
+      }
+      .layout .nav {
+        grid-row: span 3;
+        background: #f4f4f6;
+      }
+      .layout .top {
+        grid-column: span 4;
+        line-height: 48px;
+        text-align: left;
+        padding-left: 16px;
+      }
+      .layout .body {
+        display: flex;
+        align-items: end;
+        justify-content: center;
+        min-height: 132px;
+        padding-bottom: 16px;
+      }
+      b {
+        display: block;
+        height: 40px;
+        line-height: 40px;
+        width: 92%;
+        background: #efedff;
+        color: #514aae;
+        border-radius: 8px;
+        font-weight: 500;
+      }
+      @media (max-width: 600px) {
+        main {
+          padding: 24px 12px;
+        }
+        .layout div {
+          font-size: 11px;
+          padding: 0;
+        }
+        .layout b {
+          font-size: 10px;
+        }
+        td,
+        th {
+          padding: 4px;
+        }
+      }
+    </style>
+  </head>
+  <body>
+    <main>
+      <header>
+        <small>CoreStudio / 工作台原型 · v1.0</small>
+        <h1>4px 间距系统</h1>
+        <p>
+          界面留白以 4px 为单位。文字、图标笔画和 1px
+          边线按视觉需要保留。分栏可连续拖动，作品保持原比例，画布内容沿用原坐标。
+        </p>
+      </header>
+      <section>
+        <h2>四栏工作区</h2>
+        <p>以 1438px 窗口为例。数字为实际宽度，示意图按比例缩排。</p>
+        <div class="layout">
+          <div class="nav">导航 216</div>
+          <div class="top">项目栏 · 高 48</div>
+          <div>画布 320</div>
+          <div>图片 307</div>
+          <div>图片 307</div>
+          <div>素材 288</div>
+          <div class="body"><b>工具栏</b></div>
+          <div class="body"><b>工具栏</b></div>
+          <div class="body"><b>工具栏</b></div>
+          <div class="body">列表</div>
+        </div>
+        <p>
+          分栏标题和浮动工具栏高 40px。标题按钮为 28px，标题两端留
+          8px。浮动工具栏内边距 4px，常规按钮为 32px，距底部 16px。
+        </p>
+      </section>
+      <section>
+        <h2>间距变量</h2>
+        <table>
+          <tr>
+            <th>尺寸</th>
+            <th>CSS 变量</th>
+            <th>使用位置</th>
+          </tr>
+          <tr>
+            <td>4px<i style="width: 4px"></i></td>
+            <td><code>--ui-space-xs</code></td>
+            <td>按钮间距、标题与说明</td>
+          </tr>
+          <tr>
+            <td>8px<i style="width: 8px"></i></td>
+            <td><code>--ui-space-sm</code></td>
+            <td>列表行内边距、导航图文间距</td>
+          </tr>
+          <tr>
+            <td>12px<i style="width: 12px"></i></td>
+            <td><code>--ui-space-lg</code></td>
+            <td>缩略图与文字间距</td>
+          </tr>
+          <tr>
+            <td>16px<i style="width: 16px"></i></td>
+            <td><code>--ui-space-2xl</code></td>
+            <td>内容边缘、底部工具栏留白</td>
+          </tr>
+          <tr>
+            <td>20px<i style="width: 20px"></i></td>
+            <td><code>--ui-space-3xl</code></td>
+            <td>画廊上下留白</td>
+          </tr>
+          <tr>
+            <td>24px<i style="width: 24px"></i></td>
+            <td><code>--ui-space-4xl</code></td>
+            <td>画廊左右留白、图片间距、设置内容内边距</td>
+          </tr>
+        </table>
+      </section>
+      <section>
+        <h2>空间不足时</h2>
+        <p>
+          素材列表行高 72px，缩略图 56px。画布最窄 320px，文件和素材栏最窄
+          288px。总宽仍不足时工作区允许横向滚动。
+        </p>
+        <p>
+          画布宽度低于 496px 时小地图移入更多菜单，低于 460px
+          时撤销和重做也移入菜单。低于 384px 时隐藏分隔线，绘图按钮缩至
+          28px。验收时拖动分隔线，检查两侧留白和底部对齐。
+        </p>
+      </section>
+      <footer>
+        适用于桌面工作台和浏览器原型 · 依据 ProjectCanvasToolbar.tsx 与项目
+        designTokens.css
+      </footer>
+    </main>
+  </body>
+</html>

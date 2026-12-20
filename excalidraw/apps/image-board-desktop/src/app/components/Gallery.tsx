@@ -7,16 +7,22 @@ import {
   type ReactNode,
   type KeyboardEvent,
 } from "react";
-import type { ImageBrowseItem } from "../imageBrowseModel";
+import { selectFiles, type ImageBrowseItem } from "../imageBrowseModel";
 import { copy } from "../copy";
 import type { Slide, OpenLinkedPreview } from "./PresentationDeck";
 import { OpenAlongside, useWorkspace } from "./Workspace";
 import { CanvasPlacementButton } from "./CanvasPlacementButton";
-import { closeIcon, openAlongsideIcon } from "./CoreStudioIcons";
+import {
+  browseDownIcon,
+  browseNextIcon,
+  projectBoardIcon,
+} from "./CoreStudioIcons";
+import { kindLabel } from "../linkedBrowserModel";
 
 export interface BrowseCollection {
   scroll: { key: string; initialTop: number; remember: (top: number) => void };
-  toolbar: ReactNode;
+  list?: boolean;
+  toolbar?: ReactNode;
   empty: ReactNode;
   paneId?: string;
   slides: () => Map<string, Slide>;
@@ -36,29 +42,28 @@ function isPreviewable(item: ImageBrowseItem) {
   );
 }
 
-export type GallerySequence = Map<string, Slide>;
-
-// Keep the ordered selection separate from the preview snapshot. Sorting a
-// gallery or receiving a new file cannot change a running preview.
 export function useGallery(
   items: readonly ImageBrowseItem[],
   collection: BrowseCollection | undefined,
-  show: (id: string, sequence: GallerySequence) => void,
+  show: (id: string) => void,
 ) {
   const workspace = useWorkspace();
   const [chosen, setChosen] = useState(() => new Set<string>());
   const anchor = useRef<string | undefined>(undefined);
+  const current = useRef<string | undefined>(undefined);
   const dragging = useRef(false);
   const selected = items.filter((item) => chosen.has(item.fileId));
   const pair = selected.length === 2 && selected.every(isPreviewable);
   const clear = () => {
     setChosen(new Set());
     anchor.current = undefined;
+    current.current = undefined;
   };
   useLayoutEffect(() => {
     clear();
   }, [collection?.scroll.key]);
-  const slides = (): GallerySequence =>
+  const list = collection?.list;
+  const slides = (): Map<string, Slide> =>
     collection?.slides() ??
     new Map(
       items.map(({ fileId, title }) => [
@@ -66,74 +71,65 @@ export function useGallery(
         { id: fileId, kind: "image", asset: fileId, name: title },
       ]),
     );
-  const openSide = (ids: string[], sequence = slides(), zoom?: number) => {
+  const openSide = (ids: string[], zoom?: number) => {
     if (!workspace) return;
-    const targets = ids.flatMap((id) => sequence.get(id)?.id ?? []);
-    if (targets.length !== ids.length) return;
+    const byId = slides();
+    const files = ids.flatMap((id) => {
+      const file = byId.get(id);
+      return file ? [zoom == null ? file : { ...file, imageZoom: zoom }] : [];
+    });
+    if (files.length !== ids.length) return;
     workspace.dispatch({
       type: "open",
-      ids: targets,
-      files: Array.from(sequence.values(), (file) =>
-        zoom != null && targets.includes(file.id)
-          ? { ...file, imageZoom: zoom }
-          : file,
-      ),
-      replace: ids.length === 2 ? collection?.paneId : undefined,
+      files,
+      ids: files.map((f) => f.id),
+      replace: files.length === 2 ? collection?.paneId : undefined,
     });
   };
-  const open = (
-    item: ImageBrowseItem,
-    action: "detail" | "preview" | "space",
-  ) => {
-    const id = item.fileId;
-    const sequence = slides();
-    const file = sequence.get(id);
-    if (!file) {
-      collection?.open(id);
+  function open(item: ImageBrowseItem, detail = false) {
+    if (!isPreviewable(item)) {
+      collection?.open(item.fileId);
       return;
     }
-    if (action === "detail" && file.kind === "image") {
-      show(id, sequence);
+    if (detail && item.kind === "image") {
+      show(item.fileId);
       return;
     }
-    const previewPair = action === "space" && pair && chosen.has(id);
-    const files = previewPair
-      ? selected.flatMap((s) => sequence.get(s.fileId) ?? [])
-      : Array.from(sequence.values());
-    collection?.preview(files, previewPair ? files[0].id : file.id);
-  };
-  const click = (item: ImageBrowseItem, e: MouseEvent<HTMLElement>) => {
+    const file = slides().get(item.fileId);
+    if (file) collection?.preview([file], file.id);
+    else collection?.open(item.fileId);
+  }
+  function click(item: ImageBrowseItem, e: MouseEvent<HTMLElement>) {
     e.currentTarget.focus({ preventScroll: true });
     if (dragging.current) {
       dragging.current = false;
       return;
     }
     const id = item.fileId;
-    if (e.shiftKey && anchor.current) {
-      const from = items.findIndex((i) => i.fileId === anchor.current),
-        to = items.indexOf(item);
-      if (from >= 0) {
-        setChosen(
-          new Set(
-            items
-              .slice(Math.min(from, to), Math.max(from, to) + 1)
-              .map((i) => i.fileId),
+    const last = anchor.current;
+    current.current = id;
+    if (!e.shiftKey || !last) anchor.current = id;
+    if (e.metaKey || e.ctrlKey || e.shiftKey) {
+      const previous =
+        last && (e.shiftKey || !chosen.size) ? [last] : [...chosen];
+      setChosen(
+        new Set(
+          selectFiles(
+            items.map((i) => i.fileId),
+            previous,
+            id,
+            e,
           ),
-        );
-        return;
-      }
-    }
-    anchor.current = id;
-    if (e.metaKey || e.ctrlKey) {
-      const next = new Set(chosen);
-      if (!next.delete(id)) next.add(id);
-      setChosen(next);
+        ),
+      );
       return;
     }
-    setChosen(new Set([id]));
-    if (!e.shiftKey && item.kind === "image" && !item.unavailable)
-      open(item, "detail");
-  };
+    setChosen(new Set());
+    if (e.detail > 1) return;
+    if (list && item.onBoard) collection?.locate(id);
+    else if (!list && item.kind === "image" && !item.unavailable)
+      open(item, true);
+  }
   const keyDown = (e: KeyboardEvent) => {
     if (
       !collection ||
@@ -148,14 +144,19 @@ export function useGallery(
         new Set(items.filter((i) => i.kind !== "folder").map((i) => i.fileId)),
       );
     }
-    if (e.key === "Escape") clear();
+    if (e.key === "Escape" && chosen.size) {
+      e.preventDefault();
+      clear();
+    }
     if (
       (e.key === " " || e.code === "Space") &&
       selected.length &&
       !(e.target as Element).closest("[data-source-row]")
     ) {
       e.preventDefault();
-      open(selected[0], "space");
+      open(
+        items.find((item) => item.fileId === current.current) ?? selected[0],
+      );
     }
   };
   function placement(batch: ImageBrowseItem[], onLocate?: () => void) {
@@ -174,49 +175,6 @@ export function useGallery(
           : undefined,
     };
   }
-  const place = placement(selected);
-  const toolbar = collection && (
-    <div className="linked-toolbar">
-      {collection.toolbar}
-      <div className="linked-line linked-actions">
-        {selected.length ? (
-          <>
-            <button
-              type="button"
-              title={copy.linked.clear}
-              aria-label={copy.linked.clear}
-              onClick={clear}
-            >
-              {closeIcon}
-            </button>
-            <small>
-              {copy.linked.selection} {selected.length}
-            </small>
-            {pair && workspace && (
-              <button
-                type="button"
-                title={copy.workspace.pair}
-                aria-label={copy.workspace.pair}
-                onClick={() => openSide(selected.map((i) => i.fileId))}
-              >
-                {openAlongsideIcon}
-              </button>
-            )}
-            {place && (
-              <CanvasPlacementButton
-                key={selected.map((i) => i.fileId).join("/")}
-                {...place}
-              />
-            )}
-          </>
-        ) : (
-          <small>
-            {items.length} {copy.linked.assetCount}
-          </small>
-        )}
-      </div>
-    </div>
-  );
   function renderTile(
     item: ImageBrowseItem,
     style: CSSProperties,
@@ -229,17 +187,27 @@ export function useGallery(
     const label = [title, source, item.sizeLabel, unavailable]
       .filter(Boolean)
       .join(" · ");
+    const batch = chosen.has(id) ? selected : [item];
+    const openPair = pair && chosen.has(id);
+    const action = placement(batch);
     return (
       <div
         key={id}
-        style={style}
+        style={
+          list && item.depth
+            ? { ...style, paddingInlineStart: 8 + Math.min(item.depth, 4) * 12 }
+            : style
+        }
         ref={register}
         data-source-row={id}
         className={
-          image
-            ? "workspace-image-tile gallery-image"
-            : "linked-tile gallery-document"
+          "material-item " +
+          (list ? "material-row" : "material-tile") +
+          (image ? " gallery-image" : "")
         }
+        onFocus={(event) => {
+          if (event.target === event.currentTarget) current.current = id;
+        }}
         tabIndex={0}
         role="option"
         aria-selected={chosen.has(id)}
@@ -270,61 +238,109 @@ export function useGallery(
             !e.metaKey &&
             !e.ctrlKey &&
             !e.shiftKey &&
-            (!image || unavailable)
+            (list || !image || unavailable)
           )
-            open(item, "preview");
+            open(item);
         }}
         onKeyDown={(e) => {
           if (e.target !== e.currentTarget || e.repeat) return;
           if (e.key === "Enter" || e.key === " " || e.code === "Space") {
             e.preventDefault();
             e.stopPropagation();
-            open(item, e.key === "Enter" ? "detail" : "space");
+            open(item, !list && e.key === "Enter");
           }
         }}
       >
-        {image ? (
-          <span className="image-browse-tile__image">
-            {collection.readImage ? (
-              collection.renderPreview(item)
-            ) : thumbnail ? (
-              <img src={thumbnail} alt="" draggable={false} />
-            ) : (
-              <span className="image-browse-tile__placeholder">
-                {copy.browse.previewUnavailable}
-              </span>
-            )}
-          </span>
-        ) : (
-          collection.renderPreview(item)
+        {list && item.expanded !== undefined && (
+          <button
+            type="button"
+            className="material-expand"
+            aria-label={item.title}
+            aria-expanded={item.expanded}
+            onDoubleClick={(e) => e.stopPropagation()}
+            onClick={(e) => {
+              e.stopPropagation();
+              collection.open(id);
+            }}
+          >
+            {item.expanded ? browseDownIcon : browseNextIcon}
+          </button>
         )}
-        {(!image || !unavailable) && (
-          <span className="linked-name">
+        <span className="material-preview">
+          {image ? (
+            <span className="image-browse-tile__image">
+              {collection.readImage ? (
+                collection.renderPreview(item)
+              ) : thumbnail ? (
+                <img src={thumbnail} alt="" draggable={false} />
+              ) : (
+                <span className="image-browse-tile__placeholder">
+                  {copy.browse.previewUnavailable}
+                </span>
+              )}
+            </span>
+          ) : (
+            collection.renderPreview(item)
+          )}
+        </span>
+        {(list || kind === "folder") && (
+          <span className="material-name">
             <span>{title}</span>
-            <small>{item.caption ?? source}</small>
+            <small>
+              <span>
+                {unavailable ||
+                  (collection.readImage
+                    ? item.caption
+                    : image
+                    ? item.sizeLabel
+                    : kind === "folder"
+                    ? copy.linked.folder
+                    : kind
+                    ? kindLabel(kind)
+                    : item.caption)}
+              </span>
+              {change && (
+                <span data-change={change}>{copy.linked[change]}</span>
+              )}
+              {list && item.onBoard && (
+                <span
+                  className="material-placement"
+                  title={copy.linked.onCanvas}
+                >
+                  {projectBoardIcon()}
+                </span>
+              )}
+            </small>
           </span>
         )}
-        {change && (
-          <span className="linked-change" data-change={change}>
-            {copy.linked[change]}
-          </span>
-        )}
-        {workspace && isPreviewable(item) && (
-          <OpenAlongside onOpen={() => openSide([id])} />
-        )}
+        <div
+          className="material-actions"
+          onDoubleClick={(e) => e.stopPropagation()}
+          onClickCapture={(e) => {
+            if (e.metaKey || e.ctrlKey || e.shiftKey) {
+              e.stopPropagation();
+              click(item, e);
+            }
+          }}
+          onClick={(e) => e.stopPropagation()}
+        >
+          {action && (!action.onBoard || (!list && batch.length === 1)) && (
+            <CanvasPlacementButton
+              key={batch.map((i) => i.fileId).join("/")}
+              {...action}
+            />
+          )}
+          {workspace && isPreviewable(item) && (
+            <OpenAlongside
+              pair={openPair}
+              onOpen={() =>
+                openSide(openPair ? selected.map((i) => i.fileId) : [id])
+              }
+            />
+          )}
+        </div>
       </div>
     );
   }
-  return {
-    toolbar,
-    renderTile,
-    keyDown,
-    openSide,
-    slides,
-    placement,
-    select: (id: string) => {
-      anchor.current = id;
-      setChosen(new Set([id]));
-    },
-  };
+  return { renderTile, keyDown, openSide, placement, current };
 }

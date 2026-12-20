@@ -51,7 +51,11 @@ export const useGenerateDialogPanelController = ({
     }
 
     const handleKeyDown = (event: globalThis.KeyboardEvent) => {
-      if (event.key !== "Escape") {
+      if (
+        event.key !== "Escape" ||
+        event.isComposing ||
+        event.defaultPrevented
+      ) {
         return;
       }
 

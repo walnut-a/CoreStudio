@@ -62,7 +62,6 @@ export function HtmlPresentationCard({
   onPlaybackReady,
   onSourceChanged,
   onExit,
-  onNavigate,
   onInspect,
   autoRun = false,
   hideChrome = false,
@@ -74,7 +73,6 @@ export function HtmlPresentationCard({
   onPlaybackReady?: () => void;
   onSourceChanged?: () => void;
   onExit?: (exitTo?: "popout") => void;
-  onNavigate?: (delta: -1 | 1) => void;
   onInspect?: () => void;
   autoRun?: boolean;
   hideChrome?: boolean;
@@ -206,10 +204,6 @@ export function HtmlPresentationCard({
           return;
         }
         if (event.type === "cover") return;
-        if (event.type === "navigate") {
-          if (event.url === playback.current) onNavigate?.(event.delta);
-          return;
-        }
         if (event.type === "escape") {
           if (event.url === playback.current) {
             onExit?.();
@@ -255,7 +249,6 @@ export function HtmlPresentationCard({
       open,
       start,
       onExit,
-      onNavigate,
       onSourceChanged,
       onPlaybackReady,
     ],

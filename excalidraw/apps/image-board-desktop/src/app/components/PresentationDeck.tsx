@@ -10,6 +10,7 @@ import {
   useState,
 } from "react";
 import { ImageDetail } from "./ImageDetail";
+import { FileToolbar } from "./FileToolbar";
 import {
   CanvasPlacementButton,
   type CanvasPlacement,
@@ -41,8 +42,6 @@ import {
 import { copy } from "../copy";
 import { PresentationToolbar } from "./PresentationToolbar";
 import {
-  browseNextIcon,
-  browsePreviousIcon,
   checkIcon,
   closeIcon,
   openAlongsideIcon,
@@ -83,7 +82,6 @@ export interface Slide {
 }
 
 export type OpenLinkedPreview = (items: Slide[], firstId: string) => void;
-type Preview = Pick<FilePane, "files" | "index">;
 
 export function deckSlides(
   elements: readonly ExcalidrawElement[],
@@ -193,15 +191,7 @@ function useSlideSource(
   slide: Slide,
   project: string,
   bridge: DesktopBridgeApi,
-  hidden: boolean,
 ) {
-  const dispatch = useWorkspace()?.dispatch;
-  const [loaded, setLoaded] = useState(false);
-  const ready = useCallback(() => setLoaded(true), []);
-  useEffect(() => {
-    if (!loaded || hidden) return;
-    dispatch?.({ type: "viewed", file: slide });
-  }, [dispatch, slide, loaded, hidden]);
   const [content, setContent] = useState("");
   const [error, setError] = useState("");
   useEffect(() => {
@@ -231,7 +221,6 @@ function useSlideSource(
       (value) => {
         if (!live) return;
         setContent(value);
-        if (slide.kind === "markdown" || slide.kind === "text") ready();
       },
       (e) => {
         if (live)
@@ -241,17 +230,15 @@ function useSlideSource(
     return () => {
       live = false;
     };
-  }, [slide, project, bridge, ready]);
+  }, [slide, project, bridge]);
   return {
     content,
     error,
-    ready,
     failed: () => setError(copy.workbench.fileUnavailable),
   };
 }
 
 function SlideContent({
-  hidden,
   retry,
   onSourceChanged,
   images,
@@ -259,15 +246,12 @@ function SlideContent({
   project,
   bridge,
   onExit,
-  onNavigate,
   onSnapshot,
   onStageControls,
 }: {
-  hidden: boolean;
   retry: () => void;
   onSourceChanged: () => void;
   onExit: (exitTo?: "popout") => void;
-  onNavigate: (delta: -1 | 1) => void;
   onSnapshot?: (bitmap: PresentationBitmap) => Promise<void>;
   onStageControls?: (controls: HtmlStageControls | null) => void;
   images?: { id: string; name: string }[];
@@ -275,12 +259,7 @@ function SlideContent({
   project: string;
   bridge: DesktopBridgeApi;
 }) {
-  const { content, error, ready, failed } = useSlideSource(
-    slide,
-    project,
-    bridge,
-    hidden,
-  );
+  const { content, error, failed } = useSlideSource(slide, project, bridge);
   if (error)
     return (
       <div className="workspace-file-error">
@@ -299,10 +278,8 @@ function SlideContent({
         viewport={slide.viewport}
         onSnapshot={onSnapshot}
         onStageControls={onStageControls}
-        onPlaybackReady={ready}
         onSourceChanged={onSourceChanged}
         onExit={onExit}
-        onNavigate={onNavigate}
         name={slide.name}
         projectPath={project}
         asset={slide.asset}
@@ -317,7 +294,6 @@ function SlideContent({
         src={content}
         crossOrigin="anonymous"
         onError={failed}
-        onLoadedMetadata={ready}
         controls
         controlsList="nofullscreen"
         playsInline
@@ -329,13 +305,7 @@ function SlideContent({
         <span className="presentation-deck__audio-label">AUDIO</span>
         <strong>{slide.name}</strong>
         {content && (
-          <audio
-            src={content}
-            onError={failed}
-            onLoadedMetadata={ready}
-            controls
-            autoPlay={false}
-          />
+          <audio src={content} onError={failed} controls autoPlay={false} />
         )}
       </div>
     );
@@ -344,7 +314,6 @@ function SlideContent({
       <iframe
         title={slide.name}
         className="presentation-deck__pdf"
-        onLoad={ready}
         src={`${content}#view=FitH`}
       />
     ) : null;
@@ -410,7 +379,7 @@ export function PresentationDeck({
   original: (id: string) => Promise<ProjectAssetPayload | undefined>;
 }) {
   const dialog = useRef<HTMLDialogElement>(null);
-  const [preview, setPreview] = useState<Preview | null>(null);
+  const [preview, setPreview] = useState<Slide | null>(null);
   const workspace = useWorkspace();
   const browserFocus = useRef<{
     row: HTMLElement | null;
@@ -421,14 +390,10 @@ export function PresentationDeck({
     (selectedIds: string[]) => {
       const files = sortSpatially(getSlides());
       const ids = new Set(selectedIds);
-      const selected = files.filter((file) => ids.has(file.id));
-      if (!selected.length) return false;
+      const selected = files.find((file) => ids.has(file.id));
+      if (!selected) return false;
       browserFocus.current = null;
-      setPreview(
-        selected.length === 1
-          ? { files, index: files.indexOf(selected[0]) }
-          : { files: selected, index: 0 },
-      );
+      setPreview(selected);
       if (!dialog.current?.open) dialog.current?.showModal();
       return true;
     },
@@ -460,16 +425,6 @@ export function PresentationDeck({
     [restoreCanvasFocus],
   );
 
-  const step = useCallback((delta: -1 | 1) => {
-    setPreview((current) => {
-      if (!current) return current;
-      const index = current.index + delta;
-      return index >= 0 && index < current.files.length
-        ? { ...current, index }
-        : current;
-    });
-  }, []);
-
   // Tap Space on selected media (without panning drag) to launch instant Quick Look.
   useEffect(() => {
     if (disabled || !getSelectedIds) return;
@@ -490,7 +445,7 @@ export function PresentationDeck({
       if (
         event.target instanceof win.Element &&
         event.target.closest(
-          ".linked-browser, .workspace-panel:not([data-kind=canvas]), .workspace-picker, .workspace-heading, button, video, audio, .side-dock",
+          ".linked-browser, .workspace-panel:not([data-kind=canvas]), .workspace-heading, button, video, audio, .side-dock",
         )
       )
         return;
@@ -547,18 +502,15 @@ export function PresentationDeck({
       if (start < 0) return;
       const active = dialog.current?.ownerDocument.activeElement;
       const browser = active?.closest<HTMLElement>(
-        ".linked-browser, .image-asset-sidebar__list",
+        ".linked-browser, .image-browse-grid",
       );
       browserFocus.current = browser
         ? {
             browser,
-            row:
-              active?.closest<HTMLElement>(
-                ".image-asset-sidebar__item, [data-source-row]",
-              ) ?? null,
+            row: active?.closest<HTMLElement>("[data-source-row]") ?? null,
           }
         : null;
-      setPreview({ files: items, index: start });
+      setPreview(items[start]);
       if (!dialog.current?.open) dialog.current?.showModal();
     });
     return () => registerLinkedPreview(null);
@@ -586,10 +538,8 @@ export function PresentationDeck({
       {...options}
       pane={pane}
       launcher={pane ? undefined : dialog}
-      files={pane?.files ?? preview?.files ?? []}
-      index={pane?.index ?? preview?.index ?? 0}
+      activeSlide={pane?.file ?? preview}
       closePreview={close}
-      stepPreview={step}
     />
   ));
 }
@@ -597,10 +547,8 @@ export function PresentationDeck({
 function FileStage({
   pane,
   launcher,
-  files,
-  index,
+  activeSlide,
   closePreview,
-  stepPreview,
   project,
   bridge,
   images,
@@ -619,13 +567,12 @@ function FileStage({
   | "imageTools"
   | "placement"
   | "original"
-> &
-  Preview & {
-    pane?: FilePane;
-    launcher?: RefObject<HTMLDialogElement | null>;
-    closePreview: (exitTo?: "popout") => void;
-    stepPreview: (delta: -1 | 1) => void;
-  }) {
+> & {
+  activeSlide: Slide | null;
+  pane?: FilePane;
+  launcher?: RefObject<HTMLDialogElement | null>;
+  closePreview: (exitTo?: "popout") => void;
+}) {
   const workspace = useWorkspace();
   const dialog = useRef<HTMLDialogElement>(null);
   useImperativeHandle(launcher, () => dialog.current!, [launcher]);
@@ -641,9 +588,7 @@ function FileStage({
   const [htmlStage, setHtmlStage] = useState<HtmlStageControls | null>(null);
   const exitTarget = useRef<"popout" | undefined>(undefined);
   const labels = copy.htmlPresentation.deck;
-  const activeSlide = files[index];
   const playing = !!activeSlide && (!pane || fullscreen);
-  const hasSequence = files.length > 1;
   useEffect(() => {
     if (pane?.hidden) {
       dialog.current
@@ -654,13 +599,6 @@ function FileStage({
     }
   }, [pane?.hidden]);
   const dispatch = workspace?.dispatch;
-  const step = useCallback(
-    (delta: -1 | 1) => {
-      if (pane) dispatch?.({ type: "step", id: pane.id, delta });
-      else stepPreview(delta);
-    },
-    [dispatch, pane, stepPreview],
-  );
   const close = useCallback(
     (exitTo?: "popout") => {
       exitTarget.current = exitTo;
@@ -685,7 +623,8 @@ function FileStage({
     return () => win?.removeEventListener("message", message);
   }, [playing, close]);
 
-  const [showTitlebar, setShowTitlebar] = useState(false);
+  const [nativeTitlebar, setShowTitlebar] = useState(false);
+  const showTitlebar = nativeTitlebar || activeSlide?.kind === "html";
   useEffect(() => {
     if (!playing) return;
     exitTarget.current = undefined;
@@ -704,7 +643,6 @@ function FileStage({
   }, [playing, bridge]);
 
   const kind = activeSlide?.kind;
-  // A disabled navigation button can return focus to the document body.
   useEffect(() => {
     const root = dialog.current;
     if (!root) return;
@@ -732,9 +670,7 @@ function FileStage({
         )
       )
         return;
-      if (event.key === "ArrowRight") step(1);
-      else if (event.key === "ArrowLeft") step(-1);
-      else if (
+      if (
         event.code === "Space" &&
         kind !== "html" &&
         kind !== "video" &&
@@ -748,7 +684,7 @@ function FileStage({
     };
     win.addEventListener("keydown", keyDown, true);
     return () => win.removeEventListener("keydown", keyDown, true);
-  }, [playing, kind, close, step]);
+  }, [playing, kind, close]);
 
   const visibleSources = sourceIdFromAsset(activeSlide?.asset ?? "");
   const [pendingUpdate, setPendingUpdate] = useState<
@@ -769,7 +705,6 @@ function FileStage({
     visibleSources && directoryActions?.files
       ? sourceStatus(sourceFile?.status ?? "missing")
       : "";
-  const [imageSlot, setImageSlot] = useState<HTMLDivElement | null>(null);
   const readImage = useCallback(
     async (asset: string) => {
       const source = sourceIdFromAsset(asset);
@@ -794,22 +729,30 @@ function FileStage({
           add: () => directoryActions.add([visibleSources]),
         }
       : placement?.(activeSlide);
-  const add = action && (
-    <CanvasPlacementButton
-      key={activeSlide.asset || activeSlide.id}
-      {...action}
-      locate={
-        action.locate
-          ? () => {
-              if (playing) close();
-              action.locate?.();
-            }
-          : undefined
-      }
-      tooltip={!playing}
-      className="presentation-deck__add-preview"
-    />
-  );
+  const presentation = kind === "html" && playing;
+  const fileTools = {
+    placement: action && {
+      ...action,
+      locate: action.locate
+        ? () => {
+            if (playing) close();
+            action.locate?.();
+          }
+        : undefined,
+    },
+    exit: playing ? () => close() : undefined,
+    alongside:
+      !pane && workspace && activeSlide && !problem
+        ? () => {
+            closePreview();
+            workspace.dispatch({
+              type: "open",
+              files: [activeSlide],
+              ids: [activeSlide.id],
+            });
+          }
+        : undefined,
+  };
   const paneControls =
     pane && !playing ? (
       <>
@@ -843,29 +786,6 @@ function FileStage({
             {recentProjectIcon}
           </button>
         )}
-        {hasSequence && (
-          <>
-            <button
-              type="button"
-              title={labels.prev}
-              aria-label={labels.prev}
-              disabled={!index}
-              onClick={() => step(-1)}
-            >
-              {browsePreviousIcon}
-            </button>
-            <button
-              type="button"
-              title={labels.next}
-              aria-label={labels.next}
-              disabled={index + 1 >= files.length}
-              onClick={() => step(1)}
-            >
-              {browseNextIcon}
-            </button>
-          </>
-        )}
-        {add}
         <button
           ref={expandButton}
           type="button"
@@ -887,23 +807,9 @@ function FileStage({
         className="presentation-deck"
         ref={dialog}
         data-playing={playing}
+        data-window-controls={playing && nativeTitlebar}
         data-embedded={!!pane && !playing}
         onKeyDown={(event) => {
-          if (
-            !playing &&
-            pane &&
-            !event.defaultPrevented &&
-            !event.altKey &&
-            !event.ctrlKey &&
-            !event.metaKey &&
-            !(event.target as Element).closest(
-              "button,input,textarea,select,video,audio,[contenteditable=true]",
-            ) &&
-            (event.key === "ArrowRight" || event.key === "ArrowLeft")
-          ) {
-            event.preventDefault();
-            step(event.key === "ArrowRight" ? 1 : -1);
-          }
           if (activeSlide) event.stopPropagation();
         }}
         onCancel={(e) => {
@@ -919,7 +825,7 @@ function FileStage({
         {error && <p role="alert">{error}</p>}
         {activeSlide && (
           <>
-            {playing && showTitlebar && (
+            {presentation && showTitlebar && (
               <header className="presentation-deck__window-title">
                 <span title={activeSlide.name}>{activeSlide.name}</span>
               </header>
@@ -948,20 +854,15 @@ function FileStage({
                       record?.assetPath ??
                       activeSlide.name,
                   }}
-                  index={index}
-                  count={files.length}
                   readOriginal={readImage}
                   imageRecords={visibleSources ? {} : imageTools?.records ?? {}}
                   onCopyColor={(color) => imageTools?.onCopyColor(color)}
                   onCopyText={(text) => imageTools?.onCopyText(text)}
                   onClose={close}
-                  onNavigate={step}
                   initialZoom={activeSlide.imageZoom}
-                  toolbarSlot={playing ? imageSlot : null}
-                  onReady={() => {
-                    if (!pane?.hidden)
-                      dispatch?.({ type: "viewed", file: activeSlide });
-                  }}
+                  placement={fileTools.placement}
+                  onOpenAlongside={fileTools.alongside}
+                  fullscreen={playing}
                 />
               ) : (
                 <SlideContent
@@ -969,7 +870,6 @@ function FileStage({
                   key={activeSlide.id + ":" + refreshEpoch}
                   retry={() => refresh((n) => n + 1)}
                   onSourceChanged={onSourceChanged}
-                  hidden={!!pane?.hidden}
                   slide={activeSlide}
                   project={project}
                   bridge={bridge}
@@ -982,11 +882,31 @@ function FileStage({
                     activeSlide.kind === "html" ? setHtmlStage : undefined
                   }
                   onExit={close}
-                  onNavigate={step}
                 />
               )}
             </main>
-            {playing && (
+            {playing &&
+              !presentation &&
+              kind !== "image" &&
+              (problem || pendingUpdate) && (
+                <div className="file-view-notice" role="status">
+                  {problem || copy.linked.sourceUpdated}
+                  {!problem && (
+                    <DockButton
+                      label={copy.linked.refresh}
+                      title={copy.linked.refresh}
+                      icon={refreshIcon}
+                      onClick={() => refresh((n) => n + 1)}
+                    />
+                  )}
+                </div>
+              )}
+            {/* Live HTML is a native sibling view. Its actions live in the
+                fullscreen presentation dock, never underneath the guest. */}
+            {kind !== "html" && kind !== "image" && (
+              <FileToolbar title={activeSlide.name} {...fileTools} />
+            )}
+            {presentation && (
               <PresentationToolbar
                 bridge={bridge}
                 autoHide={
@@ -1024,50 +944,13 @@ function FileStage({
                     )}
                   </div>
                 )}
-                {(hasSequence || !showTitlebar) && (
-                  <div
-                    className="presentation-deck__dock-group"
-                    data-navigation={hasSequence}
+                {!showTitlebar && (
+                  <span
+                    className="presentation-deck__dock-title"
+                    title={activeSlide.name}
                   >
-                    {hasSequence && (
-                      <DockButton
-                        label={labels.prev}
-                        icon={browsePreviousIcon}
-                        aria-keyshortcuts="ArrowLeft"
-                        disabled={!index}
-                        onClick={() => step(-1)}
-                      />
-                    )}
-                    {!showTitlebar && (
-                      <span
-                        className="presentation-deck__dock-title"
-                        title={activeSlide.name}
-                      >
-                        {activeSlide.name}
-                      </span>
-                    )}
-                    {hasSequence && (
-                      <>
-                        <span className="presentation-deck__dock-counter">
-                          {index + 1} / {files.length}
-                        </span>
-                        <DockButton
-                          label={labels.next}
-                          icon={browseNextIcon}
-                          aria-keyshortcuts="ArrowRight"
-                          disabled={index + 1 >= files.length}
-                          onClick={() => step(1)}
-                        />
-                      </>
-                    )}
-                  </div>
-                )}
-
-                {activeSlide.kind === "image" && (
-                  <div
-                    ref={setImageSlot}
-                    className="presentation-deck__dock-group"
-                  />
+                    {activeSlide.name}
+                  </span>
                 )}
                 {activeSlide.kind === "html" &&
                   htmlStage &&
@@ -1110,19 +993,19 @@ function FileStage({
                   )}
 
                 <div className="presentation-deck__dock-group">
-                  {add}
-                  {!pane && workspace && !problem && (
+                  {fileTools.placement && (
+                    <CanvasPlacementButton
+                      key={activeSlide.asset || activeSlide.id}
+                      {...fileTools.placement}
+                      tooltip={false}
+                      className="presentation-deck__add-preview"
+                    />
+                  )}
+                  {fileTools.alongside && (
                     <DockButton
                       label={copy.workspace.add}
                       icon={openAlongsideIcon}
-                      onClick={() => {
-                        closePreview();
-                        workspace.dispatch({
-                          type: "open",
-                          files,
-                          ids: [activeSlide.id],
-                        });
-                      }}
+                      onClick={fileTools.alongside}
                     />
                   )}
                   <DockButton

@@ -5,22 +5,19 @@ import {
 } from "../shared/projectDocumentAsset";
 import { ProjectFileCard, SvgSource } from "./components/ProjectFileCard";
 import { NavigationToggle } from "./components/ProjectNavigation";
-import {
-  WorkspacePanel,
-  WorkspaceProvider,
-  WorkspaceRail,
-} from "./components/Workspace";
+import { WorkspaceProvider, WorkspaceRail } from "./components/Workspace";
 import { WorkbenchTopbar } from "./components/WorkbenchTopbar";
 import {
   HtmlPresentationCard,
   PresentationInspectorHost,
 } from "./components/HtmlPresentationCard";
-import { ProjectGallery } from "./components/ProjectGallery";
+import { MaterialsBrowser } from "./components/MaterialsBrowser";
+import { fitBoard } from "./canvasViewport";
 import {
   projectAssetDragType,
   useProjectAssetPlacement,
 } from "./useProjectAssetPlacement";
-import { assetSlideMap, buildProjectAssetList } from "./projectAssetList";
+import { buildProjectAssetList } from "./projectAssetList";
 import { usePresentationLibrary } from "./usePresentationLibrary";
 import { routeProjectFileDrop } from "./projectFileDrop";
 import { dropHtmlPresentations } from "./htmlPresentationDrop";
@@ -81,7 +78,10 @@ import {
 } from "./agent/agentBoardViewportState";
 import { createProjectRoomFlushLifecycleActions } from "./projectRoomFlushLifecycle";
 import { createQueuedExcalidrawBinaryFilesRendererActions } from "./canvasImageAssetState";
-import { createCanvasSceneChangeRendererActions } from "./canvasSceneChangeRendererController";
+import {
+  createCanvasSceneChangeRendererActions,
+  readPendingSelection,
+} from "./canvasSceneChangeRendererController";
 import { createCanvasNavigationChangeTracker } from "./canvasNavigationChange";
 import { createDesktopProjectRoomTransport } from "./desktopProjectRoomTransport";
 import {
@@ -97,7 +97,6 @@ import { maybeGetDesktopBridge } from "./desktopBridge";
 import { createDesktopMenuEventRendererActions } from "./desktopMenuEventController";
 import {
   type ImageBrowseItem,
-  buildImageBrowseItems,
   isBrowseMenuActionAllowed,
 } from "./imageBrowseModel";
 import {
@@ -164,11 +163,7 @@ import {
   runCurrentProjectCommandStartAction,
 } from "./currentProjectApplyController";
 import { createProviderSettingsRendererActions } from "./providerSettingsLoader";
-import {
-  applyRemoteModelCatalog,
-  getOptionalProviderDefinition,
-  normalizeGenerationRequest,
-} from "../shared/providerCatalog";
+import { applyRemoteModelCatalog } from "../shared/providerCatalog";
 import { appendElementsWithSyncedIndices } from "./sceneOrder";
 import { createSceneImageFileIdsRendererActions } from "./sceneImageFileIds";
 import { buildSelectedImageRelationshipState } from "./imageRecordState";
@@ -183,7 +178,6 @@ import { createViewportChangeRendererActions } from "./viewportChangeRendererCon
 import { createSelectedInspectorRendererActions } from "./selectedInspectorRendererActions";
 import { syncSelectionReferenceIntoRequest } from "./generationRequestState";
 import {
-  buildSelectionReferenceSummary,
   getVisualGenerationScene,
   createSelectionReferenceOriginalSceneRendererActions,
 } from "./selectionReference";
@@ -191,7 +185,7 @@ import { useDesktopMenuEvents } from "./useDesktopMenuEvents";
 import { useDesktopStartupWiring } from "./useDesktopStartupWiring";
 import { useProjectRoomFlushWiring } from "./useProjectRoomFlushWiring";
 import { useAppUpdate } from "./useAppUpdate";
-import { GenerateImageDialog } from "./components/GenerateImageDialog";
+import { CanvasGenerationPanel } from "./components/CanvasGenerationPanel";
 import { AppBridgeUnavailable } from "./components/AppBridgeUnavailable";
 import { runProjectImageAssetInsertAction } from "./projectImageImportController";
 import {
@@ -206,10 +200,7 @@ import {
   type CanvasFileOverlayItem,
   type CanvasViewportSnapshot,
 } from "./components/CanvasFileHudOverlay";
-import {
-  ImageAssetSidebar,
-  type ContentTab,
-} from "./components/ImageAssetSidebar";
+import { ImageAssetSidebar } from "./components/ImageAssetSidebar";
 import { viewportCoordsToSceneCoords } from "@excalidraw/common";
 import {
   linkedDragType,
@@ -218,7 +209,6 @@ import {
 } from "../shared/linkedDirectories";
 import { linkedFileLabel } from "./linkedBrowserModel";
 import { useLinkedDirectories } from "./useLinkedDirectories";
-import { LinkedDirectoryBrowser } from "./components/LinkedDirectoryBrowser";
 import { LinkedDirectorySettings } from "./components/LinkedDirectorySettings";
 import {
   LinkedSources,
@@ -258,6 +248,7 @@ import {
   type PendingGenerationJob,
 } from "./generationJobState";
 import { type GenerationTaskRecord } from "./generationTaskState";
+import { buildSelectedGenerationTask } from "./selectionState";
 import { createBuiltinGenerationJobCompletionRendererActions } from "./builtinGenerationCompletionController";
 import { createPendingGenerationCanvasRendererActions } from "./pendingGenerationCanvasController";
 import { reconcilePendingGenerationScene } from "./pendingGenerationSceneReconciliation";
@@ -282,7 +273,10 @@ import {
   type ImageAssetThumbnailStore,
 } from "./imageAssetThumbnailStore";
 import { createTimedNoticeRendererActions } from "./noticeTimerController";
-import { buildDefaultGenerationRequest } from "./generatePromptRequest";
+import {
+  buildDefaultGenerationRequest,
+  buildGenerationReuseRequest,
+} from "./generatePromptRequest";
 import { createGenerateDialogReferenceRendererActions } from "./generateDialogReferenceController";
 import { createAgentBrowserRuntimePublishRendererActions } from "./agent/agentBrowserRuntimePublishController";
 import { createAgentBrowserBridgeStatusRetryLoopRendererActions } from "./agent/agentBrowserBridgeStatusRetryController";
@@ -320,7 +314,6 @@ import type {
 } from "../shared/projectRoomProtocol";
 import type { StableBoardIntegrationStatus } from "../shared/agentBridgeTypes";
 import type { AgentRendererCommandRequest } from "../shared/agentBridgeTypes";
-
 
 import type {
   ImageAssetRequestRendition,
@@ -435,6 +428,7 @@ const App = ({
     () => ({
       ...CANVAS_UI_OPTIONS,
       // A narrow pane still uses the desktop toolbar and inspector.
+      defaultToolbar: !desktopProjectPath,
       getFormFactor: desktopProjectPath ? () => "desktop" as const : undefined,
       helpDialogHeader: <CoreStudioHelpHeader locale={locale} />,
     }),
@@ -491,8 +485,6 @@ const App = ({
   const [editorApiReadyVersion, setEditorApiReadyVersion] = useState(0);
   const canvasContainerRef = useRef<HTMLDivElement | null>(null);
   const imageAssetDockRef = useRef<HTMLElement | null>(null);
-  const workbenchContentTriggerRef = useRef<HTMLButtonElement | null>(null);
-  const workbenchMenuTriggerRef = useRef<HTMLButtonElement | null>(null);
   const inspectorDockRef = useRef<HTMLElement | null>(null);
   const appRootRef = useRef<HTMLDivElement | null>(null);
   const canvasPreferencesCleanupRef = useRef<(() => void) | null>(null);
@@ -530,6 +522,10 @@ const App = ({
   const generationTaskByElementIdRef = useRef<
     Map<string, GenerationTaskRecord>
   >(new Map());
+  const isGenerationPlaceholder = useCallback(
+    (id: string) => generationTaskByElementIdRef.current.has(id),
+    [],
+  );
   const highResImageLoadTimerRef = useRef<number | null>(null);
   const loadedPreviewImageFileIdsRef = useRef<Set<string>>(new Set());
   const loadingPreviewImageFileIdsRef = useRef<Set<string>>(new Set());
@@ -616,33 +612,19 @@ const App = ({
       setSelectedTask,
     });
   const [sceneImageFileIds, setSceneImageFileIds] = useState<string[]>([]);
-  const { browsing, split, changeMode, locateImage, locateElement, workspace } =
-    useImageBrowseMode(
-      currentProject?.projectPath ?? null,
-      excalidrawAPIRef,
-      isDesktopProjectRenderer ? canvasContainerRef : undefined,
-    );
-  const imageBrowseScrollPositionsRef = useRef(new Map<string, number>());
-  const wasBrowsingRef = useRef(false);
-  useEffect(() => {
-    if (wasBrowsingRef.current && !browsing) {
-      const trigger =
-        workbenchContentTriggerRef.current ??
-        imageAssetDockRef.current?.querySelector<HTMLButtonElement>(
-          ".side-dock__toggle",
-        );
-      trigger?.focus({ preventScroll: true });
-    }
-    wasBrowsingRef.current = browsing;
-  }, [browsing]);
-  const browseItems = useMemo(
-    () =>
-      buildImageBrowseItems(
-        sceneImageFileIds,
-        currentProject?.imageRecords ?? {},
-      ),
-    [sceneImageFileIds, currentProject?.imageRecords],
+  const {
+    browsing,
+    split: workspaceSplit,
+    restoreCanvas,
+    locateImage,
+    locateElement,
+    workspace,
+  } = useImageBrowseMode(
+    currentProject?.projectPath ?? null,
+    excalidrawAPIRef,
+    isDesktopProjectRenderer ? canvasContainerRef : undefined,
   );
+  const split = workspaceSplit && isDesktopProjectRenderer;
   const readImageOriginal = useCallback(
     async (fileId: string) => {
       const project = currentProjectRef.current;
@@ -870,9 +852,15 @@ const App = ({
         }
       : undefined;
 
-  const [contentTab, setContentTab] = useState<ContentTab>("assets");
+  const [generationOpen, setGenerationOpen] = useState(false);
+  const [generationFocus, setGenerationFocus] = useState(0);
   const [startupError, setStartupError] = useState<string | null>(null);
   const [appSettingsOpen, setAppSettingsOpen] = useState(false);
+  useEffect(() => {
+    if (!isDesktopProjectRenderer || !appSettingsOpen) return;
+    desktopBridge.setProjectSettingsVisible?.(true);
+    return () => desktopBridge.setProjectSettingsVisible?.(false);
+  }, [desktopBridge, isDesktopProjectRenderer, appSettingsOpen]);
   const [appSettingsCategory, setAppSettingsCategory] =
     useState<ApplicationSettingsCategory>("general");
   const [settingsRootId, setSettingsRootId] = useState<string>();
@@ -884,23 +872,17 @@ const App = ({
   const [appSettingsDirty, setAppSettingsDirty] = useState(false);
   const [appSettingsDiscardToken, setAppSettingsDiscardToken] = useState(0);
   const appUpdate = useAppUpdate(desktopBridge);
-  const [contentDrawerOpen, setContentDrawerOpen] = useState(false);
+  const [assetDockOpen, setAssetDockOpen] = useState(false);
   const [isEditorInitializing, setIsEditorInitializing] = useState(false);
   const [projectRenderNonce, setProjectRenderNonce] = useState(0);
   const [inspectorDockOpen, setInspectorDockOpen] = useState(false);
-  useEffect(() => {
-    // A min-width pane can move without resizing when a dock opens.
-    if (split && !browsing) excalidrawAPIRef.current?.refresh();
-  }, [split, browsing, inspectorDockOpen, contentDrawerOpen]);
-
   useEffect(
     () =>
       desktopBridge.onGenerationEnabledChanged?.((enabled) => {
         setProviderConfiguration(
           (current) => current && { ...current, composerVisible: enabled },
         );
-        if (!enabled)
-          setContentTab((tab) => (tab === "generate" ? "assets" : tab));
+        if (!enabled) setGenerationOpen(false);
       }),
     [desktopBridge],
   );
@@ -909,23 +891,20 @@ const App = ({
     !isAgentBrowserRoute &&
     !!providerConfiguration &&
     providerConfiguration.composerVisible !== false;
-  const generationActive =
-    generationEnabled &&
-    contentDrawerOpen &&
-    contentTab === "generate" &&
-    !browsing;
+  const generationActive = generationEnabled && generationOpen && !browsing;
 
   useEffect(() => {
-    removedSelectionReferenceSignatureRef.current = null;
     const reference = generationActive
-      ? buildSelectionReferenceSummary(
-          getVisualGenerationScene(latestSceneRef.current),
-        )
+      ? readPendingSelection(
+          latestSceneRef.current,
+          removedSelectionReferenceSignatureRef.current,
+          isGenerationPlaceholder,
+        ).reference
       : null;
     setGenerateRequest((current) =>
       syncSelectionReferenceIntoRequest(current, reference),
     );
-  }, [generationActive]);
+  }, [generationActive, isGenerationPlaceholder]);
 
   const [isImageCropping, setIsImageCropping] = useState(false);
   const [thumbnailMaintenance, setThumbnailMaintenance] =
@@ -1046,10 +1025,9 @@ const App = ({
   const presentations = usePresentationLibrary(
     isDesktopProjectRenderer ? currentProject?.projectPath ?? null : null,
     desktopBridge.listHtmlPresentations,
-    contentDrawerOpen ||
-      inspectorDockOpen ||
+    inspectorDockOpen ||
       workspace.state.panes.some(
-        (pane) => pane.kind === "grid" && !pane.view && !pane.hidden,
+        (pane) => pane.kind === "grid" && !pane.hidden,
       ),
     setProjectError,
   );
@@ -1090,6 +1068,15 @@ const App = ({
           (item) => item.sourceId && item.id === canvasHudState.selectedIds[0],
         )
       : undefined;
+  const fileSelected =
+    !!canvasHudState.selectionBounds ||
+    (canvasHudState.selectedIds.length === 1 &&
+      canvasHudState.items.some(
+        (item) => item.id === canvasHudState.selectedIds[0],
+      ));
+  useEffect(() => {
+    if (isDesktopProjectRenderer && !fileSelected) setInspectorDockOpen(false);
+  }, [isDesktopProjectRenderer, fileSelected]);
   const inspectorId = selectedSource?.id ?? presentations.selected?.id;
   const inspectorTarget = useMemo(
     () =>
@@ -1585,29 +1572,24 @@ const App = ({
       setGenerateRequest,
     });
 
-  function focusGenerationTab() {
-    const dock = imageAssetDockRef.current;
-    dock?.ownerDocument.defaultView?.requestAnimationFrame(() => {
-      dock
-        .querySelector<HTMLButtonElement>('[role="tab"][aria-selected="true"]')
-        ?.focus();
-    });
+  function focusGenerationInput() {
+    setGenerationFocus((token) => token + 1);
   }
 
   const generateDialogReferenceRendererActions =
     createGenerateDialogReferenceRendererActions({
-      getScene: () => getVisualGenerationScene(latestSceneRef.current),
+      getScene: () =>
+        getVisualGenerationScene(
+          latestSceneRef.current,
+          isGenerationPlaceholder,
+        ),
       getImageRecords: () => currentProjectRef.current?.imageRecords || null,
-      getRemovedSelectionReferenceSignature: () =>
-        removedSelectionReferenceSignatureRef.current,
       setRemovedSelectionReferenceSignature: (signature) => {
         removedSelectionReferenceSignatureRef.current = signature;
       },
       getCurrentRequest: () => generateRequest,
       getProviderSettings: () => providerSettings,
-      clearGenerationError: () => setGenerationError(null),
       updateGenerateRequest: setGenerateRequest,
-      focusGenerateInput: focusGenerationTab,
       loadOriginalScene: selectionReferenceOriginalSceneActions.load,
     });
 
@@ -1938,6 +1920,7 @@ const App = ({
       BinaryFiles
     >({
       generationActive,
+      isGenerationPlaceholder,
       getActiveProject: () => currentProjectRef.current,
       getRemovedSelectionReferenceSignature: () =>
         removedSelectionReferenceSignatureRef.current,
@@ -2040,21 +2023,8 @@ const App = ({
     selectedIds: canvasHudState.selectedIds,
     notify: projectNoticeRendererActions.show,
     onRefresh: presentations.refresh,
-    returnCanvas: () => changeMode(false),
-    getOffsets: () => ({
-      left:
-        36 +
-        (split || browsing
-          ? 0
-          : inspectorDockRef.current?.getBoundingClientRect().width ?? 0),
-      right:
-        36 +
-        (split || browsing
-          ? 0
-          : imageAssetDockRef.current?.getBoundingClientRect().width ?? 0),
-      top: 48,
-      bottom: 88,
-    }),
+    returnCanvas: restoreCanvas,
+    getOffsets: () => ({ left: 36, right: 36, top: 48, bottom: 88 }),
     onLocate: locateElement,
     hydrate: async (id) => {
       const project = currentProjectRef.current;
@@ -2071,11 +2041,13 @@ const App = ({
     }),
     [linked.project, desktopBridge, linked.files],
   );
-  const inspectCard = (id: string) => {
-    excalidrawAPIRef.current?.updateScene({
-      appState: { selectedElementIds: { [id]: true } },
-      captureUpdate: CaptureUpdateAction.NEVER,
-    });
+  const inspectCard = (id?: string) => {
+    if (id)
+      excalidrawAPIRef.current?.updateScene({
+        appState: { selectedElementIds: { [id]: true } },
+        captureUpdate: CaptureUpdateAction.NEVER,
+      });
+    setGenerationOpen(false);
     setInspectorDockOpen(true);
   };
   const projectRoomAssetRefreshRendererActions =
@@ -2376,10 +2348,9 @@ const App = ({
               appState,
               sharedSceneConfig,
             ),
-            captureUpdate:
-              shouldCaptureRoomChange(origin)
-                ? CaptureUpdateAction.IMMEDIATELY
-                : CaptureUpdateAction.NEVER,
+            captureUpdate: shouldCaptureRoomChange(origin)
+              ? CaptureUpdateAction.IMMEDIATELY
+              : CaptureUpdateAction.NEVER,
           });
           const latestScene = {
             elements: api.getSceneElementsIncludingDeleted(),
@@ -2503,9 +2474,9 @@ const App = ({
             captureUpdate: CaptureUpdateAction.NEVER,
           });
         }
-        const selectedIds = Object.keys(appState.selectedElementIds ?? {}).filter(
-          (id) => appState.selectedElementIds[id],
-        );
+        const selectedIds = Object.keys(
+          appState.selectedElementIds ?? {},
+        ).filter((id) => appState.selectedElementIds[id]);
         const items = extractCanvasFileOverlayItems(elements);
         const viewport: CanvasViewportSnapshot = {
           scrollX: appState.scrollX,
@@ -2516,7 +2487,14 @@ const App = ({
           width: appState.width,
           height: appState.height,
         };
-        const selectionBounds = getCanvasSelectionBounds(elements, selectedIds);
+        const selectionBounds = getCanvasSelectionBounds(
+          elements,
+          selectedIds,
+          !!buildSelectedGenerationTask(
+            appState,
+            generationTaskByElementIdRef.current,
+          ),
+        );
         const hudSig = [
           Math.round(viewport.scrollX * 10),
           Math.round(viewport.scrollY * 10),
@@ -2636,7 +2614,9 @@ const App = ({
     NonNullable<ExcalidrawProps["onInitialize"]>
   >((api) => {
     canvasPreferencesCleanupRef.current?.();
-    canvasPreferencesCleanupRef.current = api ? bindCanvasPreferences(api, desktopBridge) : null;
+    canvasPreferencesCleanupRef.current = api
+      ? bindCanvasPreferences(api, desktopBridge)
+      : null;
     const runtime = desktopProjectRuntimeRef.current;
     if (!isAgentBrowserRoute && api && runtime) {
       runtime.attachApi(api);
@@ -2653,6 +2633,15 @@ const App = ({
         });
       }
       pendingAgentBoardViewportRestoreRef.current = null;
+    }
+    // Project exports contain scene coordinates, not a desktop viewport. Fit
+    // once on initialization. Subsequent pane changes preserve a manual view.
+    if (
+      api &&
+      isDesktopProjectRenderer &&
+      projectRenderNonce === projectRenderNonceRef.current
+    ) {
+      fitBoard(api);
     }
     currentProjectEditorReadyRendererActions.ready(
       api ?? null,
@@ -2892,10 +2881,10 @@ const App = ({
 
   const openGeneration = () => {
     if (!generationEnabled) return;
-    changeMode(false);
-    setContentTab("generate");
-    setContentDrawerOpen(true);
-    focusGenerationTab();
+    if (browsing) restoreCanvas();
+    setInspectorDockOpen(false);
+    setGenerationOpen(true);
+    focusGenerationInput();
   };
   const previousGeneration =
     selectedTask?.status === "error"
@@ -2906,32 +2895,14 @@ const App = ({
   const reuseGeneration =
     previousGeneration && generationEnabled
       ? () => {
-          const source = previousGeneration;
-          const knownProvider = getOptionalProviderDefinition(
-            source.provider,
-          )?.id;
-          const provider = knownProvider ?? generateRequest.provider;
-          const request = normalizeGenerationRequest(
-            {
-              ...buildDefaultGenerationRequest(providerConfiguration, null),
-              provider,
-              model:
-                knownProvider && source.model
-                  ? source.model
-                  : generateRequest.model,
-              prompt: source.prompt ?? "",
-              negativePrompt: source.negativePrompt ?? undefined,
-              seed: source.seed,
-              width: source.width,
-              height: source.height,
-              ...("aspectRatio" in source
-                ? { aspectRatio: source.aspectRatio }
-                : {}),
-            },
-            { customModels: providerSettings?.[provider]?.customModels ?? [] },
+          generationErrorRendererActions.clear();
+          setGenerateRequest(
+            buildGenerationReuseRequest(
+              previousGeneration,
+              generateRequest,
+              providerSettings,
+            ),
           );
-          setGenerationError(null);
-          setGenerateRequest(request);
           openGeneration();
         }
       : undefined;
@@ -3144,8 +3115,7 @@ const App = ({
               const configuration =
                 await desktopBridge.setGenerateComposerVisible(visible);
               setProviderConfiguration(configuration);
-              if (!visible)
-                setContentTab((tab) => (tab === "generate" ? "assets" : tab));
+              if (!visible) setGenerationOpen(false);
             }}
           />
         ),
@@ -3160,7 +3130,9 @@ const App = ({
             )}
             inspect={() => desktopBridge.inspectAgentIntegration!()}
             install={() => desktopBridge.installAgentIntegration!()}
-            removeAgentIntegration={() => desktopBridge.removeAgentIntegration!()}
+            removeAgentIntegration={() =>
+              desktopBridge.removeAgentIntegration!()
+            }
             copyText={clipboardTextRendererActions.copy}
             loadAgentIntegrationSettings={() => {
               if (!desktopBridge.getAgentIntegrationSettings) {
@@ -3170,7 +3142,9 @@ const App = ({
               }
               return desktopBridge.getAgentIntegrationSettings();
             }}
-            setAgentImageGenerationEnabled={(enabled) => desktopBridge.setAgentImageGenerationEnabled!(enabled)}
+            setAgentImageGenerationEnabled={(enabled) =>
+              desktopBridge.setAgentImageGenerationEnabled!(enabled)
+            }
             loadAgentBridgeStatus={() => {
               if (!desktopBridge.getAgentBridgeStatus) {
                 return Promise.reject(
@@ -3368,9 +3342,9 @@ const App = ({
     <NavigationToggle
       collapsed
       onClick={() => {
-        void desktopBridge.saveNavigationCollapsed?.(false).catch((error: Error) =>
-          setProjectError(error.message),
-        );
+        void desktopBridge
+          .saveNavigationCollapsed?.(false)
+          .catch((error: Error) => setProjectError(error.message));
       }}
     />
   );
@@ -3417,7 +3391,6 @@ const App = ({
         navigationCollapsed={navigationCollapsed}
         startupError={startupError}
         projectError={projectError ?? projectRoomError}
-
         loadingProject={loadingProject}
         recentProjects={recentProjects}
         recentProjectsLoadStatus={recentProjectsLoadStatus}
@@ -3441,9 +3414,9 @@ const App = ({
 
   const projectRenderKey = `${currentProject.projectPath}:${projectRenderNonce}`;
   const generationPanel = (
-    <GenerateImageDialog
-      open
-      persistent
+    <CanvasGenerationPanel
+      open={generationActive}
+      focusToken={generationFocus}
       initialRequest={generateRequest}
       providerSettings={providerSettings}
       loading={pendingGenerationCount > 0}
@@ -3457,7 +3430,7 @@ const App = ({
         setAppSettingsCategory("image-generation");
         setAppSettingsOpen(true);
       }}
-      onClose={() => undefined}
+      onClose={() => setGenerationOpen(false)}
       onRequestChange={generationRequestRendererActions.changeRequest}
       onModelSelectionChange={
         generationModelSelectionRendererActions.rememberSelection
@@ -3467,8 +3440,6 @@ const App = ({
       onSubmit={generationSubmitRendererActions.submit}
     />
   );
-  const canBrowseGrid =
-    !isAgentBrowserRoute && !isEditorInitializing && projectRoomReady;
   const appClassName = [
     "image-board-app",
     "image-board-app--project-open",
@@ -3476,14 +3447,10 @@ const App = ({
     navigationCollapsed ? "image-board-app--nav-collapsed" : "",
     browsing ? "image-board-app--browsing" : "",
     isAgentBrowserRoute ? "image-board-app--agent-board" : "",
-    (
-      isDesktopProjectRenderer
-        ? inspectorDockOpen && !browsing
-        : contentDrawerOpen
-    )
+    !isDesktopProjectRenderer && assetDockOpen
       ? "image-board-app--left-dock-open"
       : "",
-    (isDesktopProjectRenderer ? contentDrawerOpen : inspectorDockOpen)
+    !isDesktopProjectRenderer && inspectorDockOpen
       ? "image-board-app--right-dock-open"
       : "",
   ]
@@ -3565,11 +3532,11 @@ const App = ({
 
   const renderBrowse = (
     items: readonly ImageBrowseItem[],
-    collection?: BrowseCollection,
+    collection: BrowseCollection,
   ) => (
     <ImageBrowseView
       key={currentProject.projectPath}
-      embeddedInTopbar={isDesktopProjectRenderer}
+      embeddedInTopbar
       items={items}
       collection={collection}
       imageRecords={currentProject.imageRecords}
@@ -3583,26 +3550,9 @@ const App = ({
       thumbnailStore={imageAssetThumbnailStore}
       onVisibleFileIdsChange={loadVisibleImageAssetThumbnails}
       readOriginal={readImageOriginal}
-      onBackToCanvas={() => changeMode(false)}
+      onBackToCanvas={restoreCanvas}
       onLocateImage={locateImage}
-      statusToast={renderProjectStatusToast()}
-      initialScrollTop={
-        collection
-          ? 0
-          : imageBrowseScrollPositionsRef.current.get(
-              currentProject.projectPath,
-            ) ?? 0
-      }
-      onScrollTopChange={
-        collection
-          ? undefined
-          : (scrollTop) => {
-              imageBrowseScrollPositionsRef.current.set(
-                currentProject.projectPath,
-                scrollTop,
-              );
-            }
-      }
+      statusToast={browsing && renderProjectStatusToast()}
     />
   );
   const panels = (
@@ -3669,140 +3619,42 @@ const App = ({
           original={readImageOriginal}
         />
       )}
-      {isDesktopProjectRenderer
-        ? workspace.state.panes.map(
-            (pane) =>
-              pane.kind === "grid" && (
-                <WorkspacePanel pane={pane} key={pane.id}>
-                  {pane.view ? (
-                    <LinkedDirectoryBrowser
-                      pane={pane}
-                      linked={linked}
-                      onManage={openDirectorySettings}
-                      renderGrid={renderBrowse}
-                    />
-                  ) : (
-                    <ProjectGallery
-                      pane={pane}
-                      items={projectAssetItems}
-                      records={currentProject.imageRecords}
-                      onCanvas={onCanvasImages}
-                      project={currentProject.projectPath}
-                      bridge={desktopBridge}
-                      getSlides={getBoardSlides}
-                      preview={(files, id) =>
-                        linked.preview.current?.(files, id)
-                      }
-                      actions={assetPlacement}
-                      notify={projectNoticeRendererActions.show}
-                      renderGrid={renderBrowse}
-                    />
-                  )}
-                </WorkspacePanel>
-              ),
-          )
-        : browsing && renderBrowse(browseItems)}
+      {isDesktopProjectRenderer &&
+        workspace.state.panes.map(
+          (pane) =>
+            pane.kind === "grid" && (
+              <MaterialsBrowser
+                key={pane.id}
+                pane={pane}
+                linked={linked}
+                onManage={openDirectorySettings}
+                items={projectAssetItems}
+                records={currentProject.imageRecords}
+                onCanvas={onCanvasImages}
+                project={currentProject.projectPath}
+                bridge={desktopBridge}
+                getSlides={getBoardSlides}
+                preview={(files, id) => linked.preview.current?.(files, id)}
+                actions={assetPlacement}
+                notify={projectNoticeRendererActions.show}
+                renderGrid={renderBrowse}
+              />
+            ),
+        )}
     </>
   );
   const assetSidebar = (
     <ImageAssetSidebar
-      presentationBridge={desktopBridge}
-      hideToggle={isDesktopProjectRenderer}
-      contentDrawer={
-        isDesktopProjectRenderer
-          ? {
-              tab:
-                contentTab === "generate" && !generationEnabled
-                  ? "assets"
-                  : contentTab,
-              directories: desktopBridge.linkedDirectories ? (
-                <LinkedDirectoryBrowser
-                  linked={linked}
-                  onManage={openDirectorySettings}
-                  onGrid={
-                    canBrowseGrid
-                      ? () => {
-                          setContentDrawerOpen(false);
-                          changeMode(true, linked.view);
-                        }
-                      : undefined
-                  }
-                />
-              ) : undefined,
-              onTabChange: setContentTab,
-              generation: generationEnabled ? generationPanel : null,
-            }
-          : undefined
-      }
       rootRef={imageAssetDockRef}
-      open={contentDrawerOpen}
-      onOpenChange={setContentDrawerOpen}
-      onBrowse={
-        canBrowseGrid
-          ? (assets) => {
-              setContentDrawerOpen(false);
-              changeMode(true, undefined, assets);
-            }
-          : undefined
-      }
-      records={projectAssetItems}
-      onStartDrag={
-        isDesktopProjectRenderer ? assetPlacement.startDrag : undefined
-      }
-      onEndDrag={assetPlacement.cancelDrag}
-      onPreview={
-        isDesktopProjectRenderer
-          ? (item, items) => {
-              const sequence = assetSlideMap(items, getBoardSlides());
-              const file = sequence.get(item.id);
-              if (file)
-                linked.preview.current?.(
-                  Array.from(sequence.values()),
-                  file.id,
-                );
-              else projectNoticeRendererActions.show(copy.linked.noPreview);
-            }
-          : undefined
-      }
-      onOpenAlongside={
-        isDesktopProjectRenderer
-          ? (record, items) => {
-              const slides = assetSlideMap(items, getBoardSlides());
-              const files = Array.from(slides.values());
-              const target = slides.get(record.id);
-              if (target)
-                workspace.dispatch({ type: "open", files, ids: [target.id] });
-            }
-          : undefined
-      }
-      selectedFileId={
-        presentations.selected
-          ? selectedPresentation?.id
-          : selectedRecord?.fileId
-      }
-      onSelectPresentation={(item) => {
-        const api = excalidrawAPIRef.current;
-        if (!api) return;
-        const element = api
-          .getSceneElements()
-          .find((el) => item.elementIds.includes(el.id));
-        if (!element) {
-          projectNoticeRendererActions.show(copy.workbench.offCanvas);
-          return;
-        }
-        locateElement(element.id);
-      }}
+      open={assetDockOpen}
+      onOpenChange={setAssetDockOpen}
+      records={imageAssetItems}
+      selectedFileId={selectedRecord?.fileId}
       onVisibleFileIdsChange={loadVisibleImageAssetThumbnails}
       thumbnailProjectPath={currentProject.projectPath}
       thumbnailStore={imageAssetThumbnailStore}
       onSelectRecord={(fileId) => {
         const record = currentProject.imageRecords[fileId];
-        if (isDesktopProjectRenderer) {
-          if (browsing) return locateImage(fileId);
-          if (split) workspace.dispatch({ type: "restore", id: "canvas" });
-          void imageRecordLocatorRendererActions.locateImageRecord(fileId);
-          return;
-        }
         if (record) {
           setSelectedRecord(record);
           setSelectedTask(null);
@@ -3823,6 +3675,33 @@ const App = ({
       }}
     />
   );
+  const copyForAgent = () => {
+    void getBoardInstruction?.()
+      .then(clipboardTextRendererActions.copy)
+      .then((copied) => {
+        if (copied)
+          projectNoticeRendererActions.show(
+            copy.menu.boardLinkInstructionCopied,
+          );
+      })
+      .catch((error) => {
+        projectNoticeRendererActions.show(formatProjectSaveError(error));
+      });
+  };
+  const withCanvas = (
+    action: (api: NonNullable<typeof excalidrawAPIRef.current>) => void,
+  ) => {
+    const run = () => {
+      if (excalidrawAPIRef.current) action(excalidrawAPIRef.current);
+    };
+    if (!browsing) return run();
+    restoreCanvas();
+    appRootRef.current?.ownerDocument.defaultView?.requestAnimationFrame(run);
+  };
+  const exportImage = (api: NonNullable<typeof excalidrawAPIRef.current>) =>
+    api.updateScene({
+      appState: { openDialog: { name: "imageExport" } },
+    });
   const workbench = (
     <div
       ref={appRootRef}
@@ -3850,36 +3729,17 @@ const App = ({
         <WorkbenchTopbar
           projectName={currentProject.project.name}
           navigationToggle={restoreNavigation}
-          browsing={browsing}
-          onBackToCanvas={
-            workspace.state.panes.some((p) => p.kind === "grid" && !p.hidden)
-              ? () => changeMode(false)
+          onFit={() => withCanvas(fitBoard)}
+          onExport={
+            desktopBridge.saveProjectImageExport
+              ? () => withCanvas(exportImage)
               : undefined
           }
-          inspectorOpen={inspectorDockOpen}
-          onToggleInspector={() => setInspectorDockOpen((open) => !open)}
-          contentOpen={contentDrawerOpen}
-          onToggleContent={() => setContentDrawerOpen((open) => !open)}
-          onOpenMenu={() => {
-            const anchorRect =
-              workbenchMenuTriggerRef.current?.getBoundingClientRect();
-            if (anchorRect && appRootRef.current) {
-              const maxLeft = Math.max(12, window.innerWidth - 260);
-              const menuLeft = Math.min(
-                Math.max(12, Math.round(anchorRect.left)),
-                maxLeft,
-              );
-              appRootRef.current.style.setProperty(
-                "--workbench-menu-left",
-                `${menuLeft}px`,
-              );
-            }
-            canvasContainerRef.current
-              ?.querySelector<HTMLButtonElement>(".main-menu-trigger")
-              ?.click();
+          onCopyForAgent={copyForAgent}
+          onSettings={() => {
+            setAppSettingsCategory("general");
+            setAppSettingsOpen(true);
           }}
-          menuButtonRef={workbenchMenuTriggerRef}
-          contentButtonRef={workbenchContentTriggerRef}
         />
       ) : (
         restoreNavigation
@@ -4038,17 +3898,6 @@ const App = ({
               />
             ) : null}
             {!browsing && renderProjectStatusToast()}
-            {!browsing &&
-              !generationActive &&
-              selectedTask?.status === "error" &&
-              reuseGeneration && (
-                <DesktopButton
-                  className="canvas-generation-retry"
-                  onClick={reuseGeneration}
-                >
-                  {copy.workbench.retry}
-                </DesktopButton>
-              )}
             <Suspense fallback={null}>
               <LazyExcalidraw
                 onLinkOpen={(element, event) => {
@@ -4270,101 +4119,116 @@ const App = ({
                 onChange={handleCanvasSceneChange}
                 UIOptions={canvasUIOptions}
                 detectScroll={split}
-                handleKeyboardGlobally={!browsing}
+                handleKeyboardGlobally={!isDesktopProjectRenderer && !browsing}
                 autoFocus={true}
-                renderSelectedShapeActions={({
-                  fullSelectedShapeActions,
-                  shouldRenderSelectedShapeActions,
-                }) => (
-                  <InspectorSidebar
-                    desktopWorkbench={isDesktopProjectRenderer}
-                    linkedControls={
-                      linked.selection.length ? (
-                        <LinkedInspector linked={linked} />
-                      ) : undefined
-                    }
-                    presentation={
-                      linked.selection.length
-                        ? {
-                            label: copy.linked.external,
-                            name:
-                              linked.selection.length > 1
-                                ? copy.linked.selection +
-                                  " " +
-                                  linked.selection.length
-                                : linked.selectedFile
-                                ? sourceName(linked.selectedFile)
-                                : linked.selection[0].name,
-                            sizeLabel:
-                              linked.selection.length === 1 &&
-                              linked.selectedFile
-                                ? formatFileSize(linked.selectedFile.size)
-                                : "",
+                renderSelectedShapeActions={
+                  isDesktopProjectRenderer &&
+                  ((!fileSelected && !generationActive) || isImageCropping)
+                    ? undefined
+                    : ({
+                        fullSelectedShapeActions,
+                        shouldRenderSelectedShapeActions,
+                      }) => (
+                        <InspectorSidebar
+                          desktopWorkbench={isDesktopProjectRenderer}
+                          multipleFiles={
+                            !selectedTask &&
+                            canvasHudState.selectedIds.length > 1
                           }
-                        : selectedPresentation
-                        ? {
-                            name: selectedPresentation.title,
-                            label: selectedPresentation.sourceLabel,
-                            sizeLabel: selectedPresentation.sizeLabel,
+                          linkedControls={
+                            linked.selection.length &&
+                            linked.selection.length ===
+                              canvasHudState.selectedIds.length ? (
+                              <LinkedInspector linked={linked} />
+                            ) : undefined
                           }
-                        : undefined
-                    }
-                    presentationControlsRef={setInspectorHost}
-                    onReuseGeneration={reuseGeneration}
-                    svgSource={
-                      selectedRecord?.mimeType === "image/svg+xml" ? (
-                        <SvgSource
-                          fileId={selectedRecord.fileId}
+                          presentation={
+                            linked.selection.length
+                              ? {
+                                  label: copy.linked.external,
+                                  name:
+                                    linked.selection.length > 1
+                                      ? copy.linked.selection +
+                                        " " +
+                                        linked.selection.length
+                                      : linked.selectedFile
+                                      ? sourceName(linked.selectedFile)
+                                      : linked.selection[0].name,
+                                  sizeLabel:
+                                    linked.selection.length === 1 &&
+                                    linked.selectedFile
+                                      ? formatFileSize(linked.selectedFile.size)
+                                      : "",
+                                }
+                              : selectedPresentation
+                              ? {
+                                  name: selectedPresentation.title,
+                                  label: selectedPresentation.sourceLabel,
+                                  sizeLabel: selectedPresentation.sizeLabel,
+                                }
+                              : undefined
+                          }
+                          presentationControlsRef={setInspectorHost}
+                          onReuseGeneration={
+                            selectedTask ? undefined : reuseGeneration
+                          }
+                          svgSource={
+                            selectedRecord?.mimeType === "image/svg+xml" ? (
+                              <SvgSource
+                                fileId={selectedRecord.fileId}
+                                readOriginal={readImageOriginal}
+                                copyText={clipboardTextRendererActions.copy}
+                              />
+                            ) : null
+                          }
                           readOriginal={readImageOriginal}
-                          copyText={clipboardTextRendererActions.copy}
+                          onCopyColor={(hex) => {
+                            void copyImagePaletteColor(hex);
+                          }}
+                          projectPath={currentProject?.projectPath}
+                          rootRef={inspectorDockRef}
+                          open={inspectorDockOpen && !generationActive}
+                          onOpenChange={setInspectorDockOpen}
+                          selectedShapeActions={fullSelectedShapeActions}
+                          shouldRenderSelectedShapeActions={
+                            shouldRenderSelectedShapeActions
+                          }
+                          isImageCropping={isImageCropping}
+                          onFinishImageCropping={finishImageCropping}
+                          record={selectedRecord}
+                          ancestorRecords={
+                            selectedImageRelationship.ancestorRecords
+                          }
+                          descendantRecords={
+                            selectedImageRelationship.descendantRecords
+                          }
+                          task={selectedTask}
+                          onCopyPrompt={() => {
+                            void imageAssetRendererActions.copyPrompt();
+                          }}
+                          onCopyImageId={() => {
+                            if (selectedRecord?.fileId) {
+                              void clipboardTextRendererActions.copy(
+                                selectedRecord.fileId,
+                              );
+                            }
+                          }}
+                          onCopyTaskError={() => {
+                            void generationErrorRendererActions.copyTaskError();
+                          }}
+                          onLocateImageRecord={(fileId) => {
+                            void imageRecordLocatorRendererActions.locateImageRecord(
+                              fileId,
+                            );
+                          }}
+                          onLocatePromptReference={(reference) => {
+                            void imageRecordLocatorRendererActions.locatePromptReference(
+                              reference,
+                            );
+                          }}
                         />
-                      ) : null
-                    }
-                    readOriginal={readImageOriginal}
-                    onCopyColor={(hex) => {
-                      void copyImagePaletteColor(hex);
-                    }}
-                    projectPath={currentProject?.projectPath}
-                    rootRef={inspectorDockRef}
-                    open={inspectorDockOpen}
-                    onOpenChange={setInspectorDockOpen}
-                    selectedShapeActions={fullSelectedShapeActions}
-                    shouldRenderSelectedShapeActions={
-                      shouldRenderSelectedShapeActions
-                    }
-                    isImageCropping={isImageCropping}
-                    onFinishImageCropping={finishImageCropping}
-                    record={selectedRecord}
-                    ancestorRecords={selectedImageRelationship.ancestorRecords}
-                    descendantRecords={
-                      selectedImageRelationship.descendantRecords
-                    }
-                    task={selectedTask}
-                    onCopyPrompt={() => {
-                      void imageAssetRendererActions.copyPrompt();
-                    }}
-                    onCopyImageId={() => {
-                      if (selectedRecord?.fileId) {
-                        void clipboardTextRendererActions.copy(
-                          selectedRecord.fileId,
-                        );
-                      }
-                    }}
-                    onCopyTaskError={() => {
-                      void generationErrorRendererActions.copyTaskError();
-                    }}
-                    onLocateImageRecord={(fileId) => {
-                      void imageRecordLocatorRendererActions.locateImageRecord(
-                        fileId,
-                      );
-                    }}
-                    onLocatePromptReference={(reference) => {
-                      void imageRecordLocatorRendererActions.locatePromptReference(
-                        reference,
-                      );
-                    }}
-                  />
-                )}
+                      )
+                }
               >
                 {!isAgentBrowserRoute && desktopBridge.saveProjectImageExport && (
                   <Suspense fallback={null}>
@@ -4381,47 +4245,36 @@ const App = ({
                     />
                   </Suspense>
                 )}
-                <LazyProjectMainMenu
-                  onExportImage={
-                    !isAgentBrowserRoute && desktopBridge.saveProjectImageExport
-                      ? () =>
-                          excalidrawAPIRef.current?.updateScene({
-                            appState: { openDialog: { name: "imageExport" } },
-                          })
-                      : undefined
-                  }
-                  canvasUtilityActionsVisible={!isAgentBrowserRoute}
-                  onCopyBoardLinkInstruction={() => {
-                    void getBoardInstruction?.()
-                      .then(clipboardTextRendererActions.copy)
-                      .then((copied) => {
-                        if (copied)
-                          projectNoticeRendererActions.show(
-                            copy.menu.boardLinkInstructionCopied,
-                          );
-                      })
-                      .catch((error) => {
-                        projectNoticeRendererActions.show(
-                          formatProjectSaveError(error),
-                        );
-                      },
-                    );
-                  }}
-                  onSwitchProject={
-                    isAgentBrowserRoute
-                      ? () => {
-                          void desktopBridge
-                            .switchAgentBoardProject?.()
-                            .catch((error) => {
-                              setProjectError(formatProjectSaveError(error));
-                            });
-                        }
-                      : undefined
-                  }
-                />
+                {!isDesktopProjectRenderer && (
+                  <LazyProjectMainMenu
+                    onExportImage={
+                      !isAgentBrowserRoute &&
+                      desktopBridge.saveProjectImageExport
+                        ? () => withCanvas(exportImage)
+                        : undefined
+                    }
+                    canvasUtilityActionsVisible={!isAgentBrowserRoute}
+                    onCopyBoardLinkInstruction={copyForAgent}
+                    onSwitchProject={
+                      isAgentBrowserRoute
+                        ? () => {
+                            void desktopBridge
+                              .switchAgentBoardProject?.()
+                              .catch((error) => {
+                                setProjectError(formatProjectSaveError(error));
+                              });
+                          }
+                        : undefined
+                    }
+                  />
+                )}
                 {isDesktopProjectRenderer && !browsing && (
                   <Suspense fallback={null}>
-                    <LazyProjectCanvasToolbar targetRef={canvasContainerRef} />
+                    <LazyProjectCanvasToolbar
+                      onGenerate={
+                        generationEnabled ? () => openGeneration() : undefined
+                      }
+                    />
                   </Suspense>
                 )}
                 <ExcalidrawThemeTokenBridge targetRef={appRootRef} />
@@ -4449,12 +4302,14 @@ const App = ({
             ) : null}
             {isDesktopProjectRenderer ? (
               <CanvasFileHudOverlay
+                generation={
+                  selectedTask ? { retry: reuseGeneration } : undefined
+                }
                 onOpenAlongside={openBoardFiles}
                 selectionBounds={canvasHudState.selectionBounds}
-                onInspectSource={inspectCard}
+                onInspect={inspectCard}
                 items={canvasHudState.items.map((item) => {
-                  const file =
-                    item.sourceId && linked.files.get(item.sourceId);
+                  const file = item.sourceId && linked.files.get(item.sourceId);
                   return file
                     ? { ...item, name: sourceName(file), kind: file.kind }
                     : item;
@@ -4465,10 +4320,9 @@ const App = ({
                 onQuickLook={(ids) => openQuickLookRef.current?.(ids)}
               />
             ) : null}
-            {!isDesktopProjectRenderer && assetSidebar}
+            {isDesktopProjectRenderer ? generationPanel : assetSidebar}
           </div>
         </WorkspaceRail>
-        {isDesktopProjectRenderer && assetSidebar}
       </ProjectRenderBoundary>
     </div>
   );
@@ -4476,10 +4330,7 @@ const App = ({
     <PresentationInspectorHost.Provider value={inspectorTarget}>
       <LinkedSources.Provider value={linkedContext}>
         {isDesktopProjectRenderer ? (
-          <WorkspaceProvider
-            workspace={workspace}
-            roots={linked.snapshot.roots}
-          >
+          <WorkspaceProvider workspace={workspace}>
             {workbench}
           </WorkspaceProvider>
         ) : (

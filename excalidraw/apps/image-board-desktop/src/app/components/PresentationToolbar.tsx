@@ -9,8 +9,6 @@ import type { DesktopBridgeApi } from "../../shared/desktopBridgeTypes";
 import { usePreviewControlsIdle } from "./usePreviewControlsIdle";
 
 const keyLabels: Record<string, string> = {
-  ArrowLeft: "←",
-  ArrowRight: "→",
   Escape: "Esc",
 };
 

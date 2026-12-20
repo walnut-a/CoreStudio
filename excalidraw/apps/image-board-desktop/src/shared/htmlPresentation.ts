@@ -44,7 +44,6 @@ export type PresentationChange =
 export type PresentationEvent =
   | { type: "ready"; url: string }
   | { type: "escape"; url: string }
-  | { type: "navigate"; url: string; delta: -1 | 1 }
   | { type: "viewport"; url: string; mode: "desktop" | "slides" | "phone" }
   | { type: "cover"; asset: string }
   | { type: "changed"; asset: string }

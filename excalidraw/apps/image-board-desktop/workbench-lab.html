@@ -1,0 +1,29 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width,initial-scale=1" />
+    <meta name="referrer" content="no-referrer" />
+    <meta
+      http-equiv="Content-Security-Policy"
+      content="default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; font-src 'self' data:; img-src 'self' data: blob:; media-src 'self' blob:; connect-src 'self' ws://127.0.0.1:*; worker-src 'self' blob:; frame-src 'self'; object-src 'none'; base-uri 'self'; form-action 'none'"
+    />
+    <link rel="icon" href="data:," />
+    <title>CoreStudio · 工作台交互原型</title>
+  </head>
+  <body>
+    <div
+      id="root"
+      style="
+        display: grid;
+        place-items: center;
+        font: 14px system-ui;
+        color: #696873;
+      "
+    >
+      正在打开示例画布…
+    </div>
+    <script type="module" src="/src/excalidrawAssets.ts"></script>
+    <script type="module" src="/src/app/dev/workbench/main.tsx"></script>
+  </body>
+</html>

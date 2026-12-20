@@ -139,9 +139,7 @@ export function NativePresentationPage({
         state.current.interacting &&
         !(
           embedded &&
-          node.ownerDocument.querySelector(
-            '.workspace-list, dialog[open], [aria-modal="true"]',
-          )
+          node.ownerDocument.querySelector('dialog[open], [aria-modal="true"]')
         )
       ) {
         const insetX = Math.min(
@@ -343,25 +341,4 @@ export function usePresentationCover(
     };
   }, [bridge, project, asset]);
   return cover;
-}
-export function PresentationThumbnail({
-  bridge,
-  project,
-  asset,
-}: {
-  bridge: DesktopBridgeApi;
-  project: string;
-  asset: string;
-}) {
-  const src = usePresentationCover(bridge, project, asset);
-  return src ? (
-    <img className="image-asset-sidebar__thumbnail" src={src} alt="" />
-  ) : (
-    <span
-      className="image-asset-sidebar__thumbnail image-asset-sidebar__file"
-      data-kind="html"
-    >
-      HTML
-    </span>
-  );
 }

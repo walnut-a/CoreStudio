@@ -2,7 +2,7 @@ import { useState } from "react";
 import type { DragEvent, KeyboardEvent } from "react";
 
 import type { DesktopProjectTheme } from "../../shared/desktopBridgeTypes";
-import { copy } from "../copy";
+import { copy, DESKTOP_APP_NAME } from "../copy";
 import {
   closeIcon,
   homeIcon,
@@ -158,12 +158,21 @@ export const ProjectNavigation = ({
     finishDragging();
   };
 
+  const home = (
+    <button
+      type="button"
+      aria-current={activeProjectPath === null ? "page" : undefined}
+      aria-label={copy.projectNavigation.home}
+      title={copy.projectNavigation.home}
+      onClick={onShowHome}
+    >
+      {homeIcon}
+    </button>
+  );
+
   return (
     <nav
-      className={[
-        "project-nav",
-        collapsed ? "project-nav--collapsed" : "",
-      ]
+      className={["project-nav", collapsed ? "project-nav--collapsed" : ""]
         .filter(Boolean)
         .join(" ")}
       data-theme={theme}
@@ -175,20 +184,9 @@ export const ProjectNavigation = ({
         <NavigationToggle collapsed={false} onClick={onCollapse} />
       </div>
       <div className="project-nav__actions">
-        <button
-          type="button"
-          aria-current={activeProjectPath === null ? "page" : undefined}
-          onClick={onShowHome}
-        >
-          {homeIcon}
-          {copy.projectNavigation.home}
-        </button>
+        <strong>{DESKTOP_APP_NAME}</strong>
+        {home}
       </div>
-      {tabs.length > 0 && (
-        <h2 className="project-nav__heading">
-          {copy.projectNavigation.openProjects}
-        </h2>
-      )}
       <div
         className="project-nav__list"
         role="tablist"

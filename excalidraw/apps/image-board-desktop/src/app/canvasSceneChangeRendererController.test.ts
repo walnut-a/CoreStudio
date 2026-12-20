@@ -3,7 +3,10 @@ import type { ExcalidrawElement } from "@excalidraw/element/types";
 import type { AppState } from "@excalidraw/excalidraw/types";
 import type { DesktopProjectBundle } from "../shared/desktopBridgeTypes";
 import type { GenerationRequest } from "../shared/providerTypes";
-import { runCanvasSceneChangeRendererAction } from "./canvasSceneChangeRendererController";
+import {
+  readPendingSelection,
+  runCanvasSceneChangeRendererAction,
+} from "./canvasSceneChangeRendererController";
 
 const scene = {
   elements: ["embeddable", "rectangle"].map((type) => ({
@@ -59,4 +62,24 @@ it("includes only visual elements when creating a pending image reference", () =
   expect(
     change(true, { embeddable: true }).mock.calls[0][0](draft).reference,
   ).toBeNull();
+});
+
+it("does not offer the same selection twice when the generation panel reopens", () => {
+  const pending = readPendingSelection(scene, null);
+  expect(pending.reference?.elementCount).toBe(1);
+  expect(readPendingSelection(scene, pending.signature).reference).toBeNull();
+  expect(readPendingSelection(scene, "previous").reference).toEqual(
+    pending.reference,
+  );
+});
+
+it("keeps a failed generation placeholder out of the prompt when retrying it", () => {
+  const isPlaceholder = (id: string) => id === "rectangle";
+  expect(readPendingSelection(scene, null, isPlaceholder)).toEqual({
+    signature: null,
+    reference: null,
+  });
+  expect(
+    readPendingSelection(scene, null, () => false).reference?.elementCount,
+  ).toBe(1);
 });

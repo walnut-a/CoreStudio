@@ -108,7 +108,7 @@ afterEach(async () => {
   await fs.rm(project, { recursive: true, force: true });
 });
 
-it("lets the slide handle plain arrows and routes Escape only to its project and URL", async () => {
+it("lets the slide handle plain and modified arrows and routes Escape only to its project and URL", async () => {
   await controlSurface(owner, project, profile, "live-pane", {
     type: "start",
     asset,
@@ -121,6 +121,16 @@ it("lets the slide handle plain arrows and routes Escape only to its project and
   guest.emit("before-input-event", event, {
     type: "keyDown",
     key: "ArrowRight",
+  });
+  guest.emit("before-input-event", event, {
+    type: "keyDown",
+    key: "ArrowLeft",
+    meta: true,
+  });
+  guest.emit("before-input-event", event, {
+    type: "keyDown",
+    key: "ArrowRight",
+    control: true,
   });
   expect(event.preventDefault).not.toHaveBeenCalled();
   expect(owner.focus).not.toHaveBeenCalled();

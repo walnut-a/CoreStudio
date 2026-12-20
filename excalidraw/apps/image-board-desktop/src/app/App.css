@@ -233,11 +233,3 @@ video[controlslist~="nofullscreen"]::-webkit-media-controls-fullscreen-button {
     transition-duration: 0.01ms !important;
   }
 }
-
-.canvas-generation-retry {
-  position: absolute;
-  bottom: var(--canvas-footer-edge-offset);
-  left: 50%;
-  transform: translateX(-50%);
-  z-index: var(--canvas-footer-overlay-z-index);
-}

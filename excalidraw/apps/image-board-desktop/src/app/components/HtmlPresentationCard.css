@@ -1059,14 +1059,7 @@
   color: var(--text-primary-color);
 }
 
-.presentation-deck__dock-group[data-navigation="true"] .presentation-deck__dock-title {
-  width: min(92px, 17vw);
-  padding: 0 2px;
-  text-align: center;
-}
-
-.presentation-deck__dock-status,
-.presentation-deck__dock-counter {
+.presentation-deck__dock-status {
   padding: 0 4px;
   color: var(--corestudio-secondary-text-color);
   font-size: 0.75rem;
@@ -1107,9 +1100,7 @@
     display: none;
   }
 
-  .presentation-deck__dock-group[data-navigation="true"] .presentation-deck__dock-title {
-    display: none;
-  }
+
 }
 
 @media (prefers-reduced-motion: no-preference) {

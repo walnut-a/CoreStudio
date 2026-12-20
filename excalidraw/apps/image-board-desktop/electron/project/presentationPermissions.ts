@@ -3,6 +3,9 @@ import { constants } from "node:fs";
 import fs from "node:fs/promises";
 import path from "node:path";
 import { Readable } from "node:stream";
+import { sourceIdFromAsset } from "../../src/shared/linkedDirectories";
+import { getLinkedStore } from "./linkedDirectories";
+import { checkedSource } from "./linkedDirectoryScan";
 import { isPresentationAsset } from "../../src/shared/htmlPresentation";
 import type {
   PresentationAccess,
@@ -13,6 +16,7 @@ import { withProjectWritebackLock } from "./projectImageWriteback";
 import {
   projectAssetsDirectory,
   resolvePresentationAsset,
+  resolvePlaybackEntry,
 } from "./htmlPresentations";
 
 const mimeTypes: Record<string, string> = {
@@ -56,11 +60,15 @@ export function resourceMime(file: string) {
 }
 
 type BundleManifest = Record<string, string>;
-async function bundleManifest(root: string) {
+async function bundleManifest(root: string, external = false) {
   const result: BundleManifest = Object.create(null);
   async function visit(dir: string) {
     for (const entry of await fs.readdir(dir, { withFileTypes: true })) {
-      if (entry.name.startsWith(".")) continue;
+      if (
+        entry.name.startsWith(".") ||
+        (external && ["node_modules", "__MACOSX"].includes(entry.name))
+      )
+        continue;
       const file = path.join(dir, entry.name);
       if (entry.isDirectory()) await visit(file);
       else if (entry.isFile() && resourceMime(entry.name)) {
@@ -81,6 +89,7 @@ async function bundleUnchanged(
   root: string,
   saved: BundleManifest,
   requestPath?: string,
+  external = false,
 ) {
   if (requestPath) {
     let relative: string;
@@ -105,7 +114,7 @@ async function bundleUnchanged(
         saved[relative] === [st.dev, st.ino, st.size, st.ctimeNs].join("-"))
     );
   }
-  const actual = await bundleManifest(root);
+  const actual = await bundleManifest(root, external);
   return (
     Object.keys(actual).length === Object.keys(saved).length &&
     Object.entries(actual).every(
@@ -253,13 +262,13 @@ export async function presentationAccess(
   requestPath?: string,
   entrySubdirectory?: string,
 ): Promise<PresentationAccess> {
-  const entry = await resolvePresentationAsset(project, asset);
+  const entry = await resolvePlaybackEntry(project, asset);
   const revision = await presentationRevision(entry);
   const file = permissionFile(profile, project, asset);
-  const bundle = path.join(
-    await projectAssetsDirectory(project),
-    "." + asset + ".files",
-  );
+  const linked = sourceIdFromAsset(asset);
+  let bundle = linked
+    ? ""
+    : path.join(await projectAssetsDirectory(project), "." + asset + ".files");
   let manifest: BundleManifest | undefined;
   const read = async () => {
     let imageIds: string[] = [];
@@ -270,6 +279,13 @@ export async function presentationAccess(
       const saved = JSON.parse(await fs.readFile(file, "utf8"));
       if (saved.revision === revision && Array.isArray(saved.imageIds))
         imageIds = saved.imageIds.filter((v: unknown) => typeof v === "string");
+      if (
+        linked &&
+        saved.revision === revision &&
+        typeof saved.sourceFolder === "string"
+      ) {
+        bundle = saved.sourceFolder;
+      }
       manifest = saved.bundleManifest;
       wasm = saved.revision === revision && saved.wasm === true;
       local = saved.revision === revision && saved.local === true;
@@ -281,10 +297,23 @@ export async function presentationAccess(
       )
         throw error;
     }
-    const bundled = await hasBundle(bundle);
+    const bundled = !!bundle && (await hasBundle(bundle));
+    if (
+      linked &&
+      (!manifest ||
+        !bundle ||
+        !validExternalFolder(project, linked, entry, bundle))
+    )
+      local = false;
     if (local && bundled && manifest)
-      local = await bundleUnchanged(bundle, manifest, requestPath);
-    return { local: local && bundled, network, wasm, bundled, imageIds };
+      local = await bundleUnchanged(bundle, manifest, requestPath, !!linked);
+    return {
+      local: local && bundled,
+      network,
+      wasm,
+      bundled: linked ? false : bundled,
+      imageIds,
+    };
   };
   if (!change) {
     const current = await read();
@@ -330,8 +359,15 @@ export async function presentationAccess(
     ) {
       if (!source || !path.isAbsolute(source))
         throw new Error("请选择 HTML 配套文件夹");
-      await snapshotFolder(source, bundle, entrySubdirectory);
-      access.bundled = true;
+      if (linked) {
+        bundle = await fs.realpath(source);
+        if (!validExternalFolder(project, linked, entry, bundle))
+          throw new Error("请选择关联目录内包含这份演示的配套文件夹");
+        manifest = await bundleManifest(bundle, true);
+      } else {
+        await snapshotFolder(source, bundle, entrySubdirectory);
+        access.bundled = true;
+      }
     }
     if (change.permission === "local" && change.enabled && access.bundled)
       manifest = await bundleManifest(bundle);
@@ -341,6 +377,7 @@ export async function presentationAccess(
     await writeJsonAtomic(file, {
       revision,
       bundleManifest: manifest,
+      sourceFolder: linked ? bundle : undefined,
       imageIds: access.imageIds,
       local: access.local,
       network: access.network,
@@ -350,12 +387,64 @@ export async function presentationAccess(
   });
 }
 
+function validExternalFolder(
+  project: string,
+  id: string,
+  entry: string,
+  folder: string,
+) {
+  const root = getLinkedStore(project).get(id).dir;
+  return (
+    (root === folder || folder.startsWith(root + path.sep)) &&
+    entry.startsWith(folder + path.sep)
+  );
+}
+export async function externalGrant(
+  profile: string,
+  project: string,
+  asset: string,
+) {
+  const id = sourceIdFromAsset(asset);
+  if (!id) throw new Error("无效的外部演示");
+  const { sourceFolder, revision, local, bundleManifest } = JSON.parse(
+    await fs.readFile(permissionFile(profile, project, asset), "utf8"),
+  );
+  const entry = await resolvePlaybackEntry(project, asset);
+  if (
+    !local ||
+    !sourceFolder ||
+    !bundleManifest ||
+    !validExternalFolder(project, id, entry, sourceFolder) ||
+    revision !== (await presentationRevision(entry))
+  )
+    throw new Error("配套文件未授权");
+  return {
+    entry,
+    folder: sourceFolder as string,
+    manifest: bundleManifest as BundleManifest,
+  };
+}
+export async function linkedEntryPrefix(
+  profile: string,
+  project: string,
+  asset: string,
+) {
+  const grant = await externalGrant(profile, project, asset).catch(() => null);
+  if (!grant) return "";
+  const relative = path.relative(grant.folder, path.dirname(grant.entry));
+  return relative
+    ? relative.split(path.sep).map(encodeURIComponent).join("/") + "/"
+    : "";
+}
 export async function readPresentationResource(
   project: string,
   asset: string,
   pathname: string,
+  profile?: string,
 ) {
-  if (!isPresentationAsset(asset)) throw new Error("无效的 HTML 素材");
+  const linked = sourceIdFromAsset(asset);
+  if (!isPresentationAsset(asset) && !linked)
+    throw new Error("无效的 HTML 素材");
   let decoded: string;
   try {
     decoded = decodeURIComponent(pathname);
@@ -366,11 +455,25 @@ export async function readPresentationResource(
   const mime = resourceMime(parts.at(-1) ?? "");
   if (!mime || parts.some((p) => !p || p.startsWith(".") || /[\\\0]/.test(p)))
     throw new Error("无效的配套文件路径");
-  const target = path.join(
-    await projectAssetsDirectory(project),
-    "." + asset + ".files",
-    ...parts,
-  );
+  let target: string;
+  if (linked) {
+    if (!profile) throw new Error("配套文件未授权");
+    const { folder, manifest } = await externalGrant(profile, project, asset);
+    const relative = parts.join("/");
+    target = await checkedSource(folder, relative);
+    if (
+      !Object.hasOwn(manifest, relative) ||
+      (await presentationRevision(target)) !== manifest[relative]
+    )
+      throw new Error("配套文件已变化，请重新授权");
+    getLinkedStore(project).trackResource(linked, target, manifest[relative]);
+  } else {
+    target = path.join(
+      await projectAssetsDirectory(project),
+      "." + asset + ".files",
+      ...parts,
+    );
+  }
   if (
     (await fs.realpath(target)) !== target ||
     !(await fs.lstat(target)).isFile()
@@ -399,8 +502,9 @@ export async function presentationContentSignature(
   project: string,
   asset: string,
 ) {
-  const entry = await resolvePresentationAsset(project, asset),
-    st = await fs.stat(entry, { bigint: true });
+  const entry = await resolvePlaybackEntry(project, asset);
+  if (sourceIdFromAsset(asset)) return presentationRevision(entry);
+  const st = await fs.stat(entry, { bigint: true });
   const folder = path.join(path.dirname(entry), "." + asset + ".files");
   const files = (await hasBundle(folder)) ? await bundleManifest(folder) : {};
   return createHash("sha256")

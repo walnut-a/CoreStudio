@@ -36,7 +36,14 @@ import {
 import { DesktopButton } from "./DesktopButton";
 import "./ImageBrowseView.css";
 
+export interface BrowseCollection {
+  scroll: { key: string; initialTop: number; remember: (top: number) => void };
+  toolbar: ReactNode;
+  empty: ReactNode;
+  renderTile: (item: ImageBrowseItem, style: CSSProperties) => ReactNode;
+}
 interface ImageBrowseViewProps {
+  collection?: BrowseCollection;
   items: readonly ImageBrowseItem[];
   imageRecords: ImageRecordMap;
   onCopyText: (text: string) => void;
@@ -708,6 +715,7 @@ const ImageDetail = ({
 };
 
 export const ImageBrowseView = ({
+  collection,
   items,
   imageRecords,
   onCopyText,
@@ -723,6 +731,7 @@ export const ImageBrowseView = ({
   onScrollTopChange,
   embeddedInTopbar = false,
 }: ImageBrowseViewProps) => {
+  const initialTop = collection?.scroll.initialTop ?? initialScrollTop;
   const gridRef = useRef<HTMLDivElement>(null);
   const scrollIdleTimerRef = useRef<number | undefined>(undefined);
   const triggerRef = useRef<HTMLButtonElement | null>(null);
@@ -733,7 +742,7 @@ export const ImageBrowseView = ({
   const [viewport, setViewport] = useState({
     width: 900,
     height: 600,
-    scrollTop: initialScrollTop,
+    scrollTop: initialTop,
   });
   const [scrolling, setScrolling] = useState(false);
   const [selectedId, setSelectedId] = useState<string | null>(null);
@@ -743,23 +752,25 @@ export const ImageBrowseView = ({
   );
   useLayoutEffect(() => {
     const grid = gridRef.current!;
-    grid.scrollTop = initialScrollTop;
+    const win = grid.ownerDocument.defaultView!;
+    grid.scrollTop = initialTop;
     const resize = () => {
-      const style = getComputedStyle(grid);
+      const style = win.getComputedStyle(grid);
       const padding =
         (parseFloat(style.paddingLeft) || 0) +
         (parseFloat(style.paddingRight) || 0);
       setViewport((value) => ({
         ...value,
+        scrollTop: grid.scrollTop,
         width: grid.clientWidth ? grid.clientWidth - padding : 900,
         height: grid.clientHeight || 600,
       }));
     };
     resize();
-    const observer = new ResizeObserver(resize);
+    const observer = new win.ResizeObserver(resize);
     observer.observe(grid);
     return () => observer.disconnect();
-  }, [initialScrollTop]);
+  }, [initialTop, collection?.scroll.key]);
   useEffect(() => () => window.clearTimeout(scrollIdleTimerRef.current), []);
   const layout = useMemo(
     () => buildBrowseLayout(items, viewport.width),
@@ -771,8 +782,9 @@ export const ImageBrowseView = ({
     [items, range.start, range.end],
   );
   useEffect(() => {
-    void onVisibleFileIdsChange(visibleItems.map((item) => item.fileId));
-  }, [visibleItems, onVisibleFileIdsChange]);
+    if (!collection)
+      void onVisibleFileIdsChange(visibleItems.map((item) => item.fileId));
+  }, [collection, visibleItems, onVisibleFileIdsChange]);
   const selectedIndex = items.findIndex((item) => item.fileId === selectedId);
   useLayoutEffect(() => {
     if (!selectedId || selectedIndex < 0) return;
@@ -888,6 +900,7 @@ export const ImageBrowseView = ({
           </DesktopButton>
         )
       )}
+      {collection?.toolbar}
       <div
         ref={gridRef}
         inert={selectedIndex >= 0 && detailOrigin !== null}
@@ -899,6 +912,7 @@ export const ImageBrowseView = ({
         onScroll={(event) => {
           const scrollTop = event.currentTarget.scrollTop;
           setViewport((value) => ({ ...value, scrollTop }));
+          collection?.scroll.remember(scrollTop);
           onScrollTopChange?.(scrollTop);
           setScrolling(true);
           window.clearTimeout(scrollIdleTimerRef.current);
@@ -909,13 +923,20 @@ export const ImageBrowseView = ({
         }}
       >
         {items.length === 0 ? (
-          <p className="image-browse-message">{copy.browse.empty}</p>
+          <p className="image-browse-message">
+            {collection?.empty ?? copy.browse.empty}
+          </p>
         ) : (
           <div
             className="image-browse-grid__items"
             style={{ height: layout.totalHeight }}
           >
             {visibleItems.map((item, index) => {
+              if (collection)
+                return collection.renderTile(
+                  item,
+                  layout.tiles[range.start + index],
+                );
               const thumbnail =
                 thumbnails.projectPath === projectPath
                   ? thumbnails.dataUrls[item.fileId]
@@ -955,6 +976,7 @@ export const ImageBrowseView = ({
           </div>
         )}
       </div>
+      {collection && statusToast}
       {selectedIndex >= 0 && detailOrigin && (
         <ImageDetail
           projectPath={projectPath}

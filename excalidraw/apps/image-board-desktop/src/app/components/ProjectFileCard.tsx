@@ -16,6 +16,7 @@ import {
   type CanvasFilePreviewKind,
 } from "../../shared/projectDocumentAsset";
 import { copy, formatFileSize } from "../copy";
+import { sourceIdFromAsset } from "../../shared/linkedDirectories";
 import { PresentationInspectorHost } from "./HtmlPresentationCard";
 import {
   registerCanvasCardController,
@@ -131,6 +132,7 @@ export function ProjectFileCard({
   bridge,
   editable,
   onSaveInline,
+  onPreview,
   onSave,
   onSnapshot,
   onVideoAspect,
@@ -144,6 +146,7 @@ export function ProjectFileCard({
   inline?: string;
   bridge: DesktopBridgeApi;
   editable: boolean;
+  onPreview?: () => void;
   onSaveInline: (before: string, source: string) => void;
   onSave: () => void;
   onSnapshot?: (bitmap: PresentationBitmap) => Promise<void>;
@@ -360,6 +363,10 @@ export function ProjectFileCard({
     }
   };
   const activateMedia = () => {
+    if (onPreview && kind !== "attachment") {
+      onPreview();
+      return;
+    }
     if (kind === "video") {
       setInteracting(true);
       const video = videoRef.current;
@@ -481,7 +488,7 @@ export function ProjectFileCard({
           {copy.workbench.copySource}
         </button>
       )}
-      {asset && bridge.accessDocument && (
+      {asset && bridge.accessDocument && !sourceIdFromAsset(asset) && (
         <>
           <button
             type="button"
@@ -742,7 +749,7 @@ export function ProjectFileCard({
               </small>
             )}
             {controls}
-            {asset && (
+            {asset && !sourceIdFromAsset(asset) && (
               <details className="image-inspector__disclosure file-inspector__path">
                 <summary>{copy.inspector.assetPath}</summary>
                 <code>{"assets/" + asset}</code>

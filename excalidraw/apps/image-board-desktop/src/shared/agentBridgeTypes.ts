@@ -57,6 +57,7 @@ export const AGENT_HTTP_ROUTES = {
   sceneImagePaths: "/v1/scene/image-paths",
   sceneLocate: "/v1/scene/locate",
   sceneSelect: "/v1/scene/select",
+  sceneDeliverArtifact: "/v1/scene/deliver-artifact",
   sceneAddImage: "/v1/scene/add-image",
   sceneAddPrompt: "/v1/scene/add-prompt",
   sceneAddDiagram: "/v1/scene/add-diagram",

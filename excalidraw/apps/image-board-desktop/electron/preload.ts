@@ -106,6 +106,36 @@ const desktopBridge: DesktopBridgeApi = {
         })
       : null;
   },
+  linkedDirectories: (project, action, folder) => {
+    let selected = folder ? webUtils.getPathForFile(folder) : undefined;
+    if (folder?.webkitRelativePath && selected) {
+      const relative = folder.webkitRelativePath.split("/").slice(1).join("/");
+      const absolute = selected.replace(/\\/g, "/");
+      if (!relative || !absolute.endsWith("/" + relative))
+        throw new Error("请选择文件夹");
+      selected = absolute.slice(0, -(relative.length + 1));
+    }
+    return ipcRenderer.invoke(
+      IPC_CHANNELS.linkedDirectories,
+      project,
+      action,
+      selected,
+    );
+  },
+  onLinkedChanges: (listener) => {
+    const handle = (
+      _event: Electron.IpcRendererEvent,
+      ...args: Parameters<typeof listener>
+    ) => listener(...args);
+    ipcRenderer.on(IPC_CHANNELS.linkedChanges, handle);
+    return () => {
+      ipcRenderer.removeListener(IPC_CHANNELS.linkedChanges, handle);
+    };
+  },
+  linkedPreview: (project, id, original) =>
+    ipcRenderer.invoke(IPC_CHANNELS.linkedPreview, project, id, original),
+  collectLinkedFile: (project, id) =>
+    ipcRenderer.invoke(IPC_CHANNELS.collectLinkedFile, project, id),
   importDocument: (projectPath, file) =>
     ipcRenderer.invoke(
       IPC_CHANNELS.importDocument,

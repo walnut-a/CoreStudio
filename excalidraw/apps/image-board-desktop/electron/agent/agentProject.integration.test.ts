@@ -18,6 +18,7 @@ import {
   writeProjectScene,
 } from "../projectFs";
 import { createProjectRoomService } from "../room/projectRoomService";
+import { getProjectImageRecordBoardRepairFileIds } from "../../src/shared/projectRecordIntegrity";
 import { createStableBoardSessionClaimStore } from "../room/stableBoardSessionClaimStore";
 import { executeProjectRoomAgentWriterCommand } from "../room/projectRoomAgentWriter";
 import { createAgentProjectLifecycle } from "./agentProjectLifecycle";
@@ -54,6 +55,8 @@ const harness = async () => {
     }),
   );
   let failStorage = false;
+  let beforePrepare: (() => Promise<void> | void) | undefined;
+  let beforeApply: (() => Promise<void> | void) | undefined;
   let storageGate: { entered: () => void; resume: Promise<void> } | null = null;
   let currentProject: typeof projects[number] | null = projects[1];
   const rooms = createProjectRoomService({
@@ -100,6 +103,8 @@ const harness = async () => {
       (
         await rooms.findOpenRoom(project.projectPath)
       )?.getParticipantSelectionByActor(actorId ?? `codex:${threadId}`) ?? null,
+    isAgentBoardLive: (actorId, roomId) =>
+      lifecycle.isBoardLive(actorId, roomId),
     resolveAgentProject: (identity) =>
       lifecycle.resolveTarget(identity.actorId!),
     claimStableBoardSession: (input) =>
@@ -146,9 +151,15 @@ const harness = async () => {
         settingsDirectory: path.join(root, "settings"),
         actorId: actorId!,
         displayLabel,
-        prepare,
+        prepare: async (context) => {
+          await beforePrepare?.();
+          return prepare(context);
+        },
         request,
         dryRun,
+        validateOperation: async () => {
+          await beforeApply?.();
+        },
         persistAssets: (files) =>
           persistImageAssets({ projectPath: project.projectPath, files }),
       });
@@ -181,6 +192,7 @@ const harness = async () => {
           ? {
               fetch: async (...input: Parameters<typeof fetch>) => {
                 const response = await fetch(...input);
+                if (input[1]?.method === "GET") return response;
                 await response.text();
                 throw new Error(
                   "injected response loss after server committed",
@@ -244,6 +256,13 @@ const harness = async () => {
       elements: JSON.parse(bundle.sceneJson).elements as Array<{
         id: string;
         type: string;
+        name?: string;
+        frameId?: string | null;
+        x: number;
+        y: number;
+        width: number;
+        height: number;
+        customData?: Record<string, unknown>;
         fileId?: string;
         text?: string;
       }>,
@@ -258,6 +277,54 @@ const harness = async () => {
     claim,
     cli,
     image,
+    imagePath,
+    beforeApply: (callback: () => Promise<void> | void) => {
+      beforeApply = callback;
+    },
+    beforePrepare: (callback: () => Promise<void> | void) => {
+      beforePrepare = callback;
+    },
+    editElement: (id: string, changes: Record<string, unknown>) => {
+      const room = rooms.manager.get(projects[0].projectId)!;
+      const el = room
+        .getSnapshot()
+        .scene.elements.find((item) => item.id === id)!;
+      room.applyMaintenanceOperation({
+        ...room.identity,
+        operationId: randomUUID(),
+        baseSequence: room.sequence,
+        elements: [{ ...el, ...changes, version: el.version + 1 }],
+      });
+    },
+    openBoard: (
+      session: string,
+      index = 0,
+      viewport?: {
+        width: number;
+        height: number;
+        zoom: number;
+        scrollX: number;
+        scrollY: number;
+      },
+    ) => {
+      const room = rooms.manager.get(projects[index].projectId)!;
+      const sessionId = randomUUID();
+      room.join({
+        sessionId,
+        actorId: sessions.resolve(session).actorId,
+        transport: "websocket",
+        role: "board-editor",
+        displayLabel: "内嵌画布",
+      });
+      if (viewport)
+        room.updateParticipantSelection(sessionId, {
+          source: "agent-board",
+          projectPath: room.identity.canonicalProjectPath,
+          updatedAt: new Date().toISOString(),
+          scene: { viewport },
+        });
+      return () => room.leave(sessionId);
+    },
     read,
     root,
     pauseNextSave: () => {
@@ -280,6 +347,462 @@ const harness = async () => {
     },
   };
 };
+
+describe("Agent artifact delivery", () => {
+  const deliver = (file: string, task = "发布会提案") => [
+    "write",
+    "artifact",
+    "--file",
+    file,
+    "--task",
+    task,
+  ];
+
+  it("requires the matching live page, stops on close, and keeps manual writes working", async () => {
+    const h = await harness();
+    const a = await h.connect("甲");
+    const b = await h.connect("乙");
+    await h.claim(a, 0);
+    await h.claim(b, 0);
+    const status = async (session?: string) =>
+      (await h.cli(["read", "status"], session)).data.autoDelivery;
+    const close = h.openBoard(a);
+    expect(await status(a)).toEqual({ active: true });
+    expect(await status(b)).toEqual({ active: false });
+    expect(await status()).toEqual({ active: false });
+    expect(await h.cli(deliver(h.imagePath), b)).toMatchObject({
+      ok: false,
+      error: { code: "AGENT_TARGET_REQUIRED" },
+    });
+    close();
+    expect(await status(a)).toEqual({ active: false });
+    // A closed page must stop the CLI before opening files on the user's disk.
+    expect(
+      await h.cli(deliver(path.join(h.root, "not-created.md")), a),
+    ).toMatchObject({
+      ok: false,
+      error: { code: "AGENT_TARGET_REQUIRED" },
+    });
+    expect(await h.cli(deliver(h.imagePath), a)).toMatchObject({
+      ok: false,
+      error: { code: "AGENT_TARGET_REQUIRED" },
+    });
+    expect((await h.read(0)).elements).toEqual([]);
+    expect(await h.image(a, "manual")).toMatchObject({ ok: true });
+    expect((await h.read(0)).elements).toHaveLength(1);
+  });
+
+  it("shows each completed file immediately in a task frame and updates the same card in place", async () => {
+    const h = await harness();
+    const a = await h.connect("甲");
+    await h.claim(a, 0);
+    h.openBoard(a);
+    const doc = path.join(h.root, "说明.md");
+    const slide = path.join(h.root, "发布会.html");
+    await fs.writeFile(doc, "# 草图说明");
+    await fs.writeFile(slide, "<h1>第一页</h1>");
+    const first = await h.cli(deliver(doc), a);
+    expect(first).toMatchObject({ ok: true, data: { persisted: true } });
+    const one = await h.read(0);
+    expect(one.elements).toHaveLength(2);
+    const frame = one.elements.find((e) => e.type === "frame")!;
+    expect(frame).toMatchObject({ id: first.data.frameId, name: "发布会提案" });
+    const card = one.elements.find((e) => e.id === first.data.elementId)!;
+    expect(card).toMatchObject({
+      frameId: frame.id,
+      customData: { markdown: "# 草图说明" },
+    });
+    const image = await h.cli(deliver(h.imagePath), a);
+    const html = await h.cli(deliver(slide), a);
+    expect(image).toMatchObject({ ok: true, data: { frameId: frame.id } });
+    expect(html).toMatchObject({ ok: true, data: { frameId: frame.id } });
+    await fs.writeFile(doc, "# 最终说明");
+    await fs.writeFile(slide, "<h1>定稿</h1>");
+    expect(await h.cli(deliver(doc, "修改"), a)).toMatchObject({
+      ok: true,
+      data: { elementId: card.id, frameId: frame.id, updated: true },
+    });
+    const revised = await h.cli(deliver(slide), a);
+    expect(revised).toMatchObject({
+      ok: true,
+      data: {
+        elementId: html.data.elementId,
+        asset: html.data.asset,
+        updated: true,
+      },
+    });
+    expect(revised.data.version).not.toBe(html.data.version);
+    const final = await h.read(0);
+    expect(final.elements).toHaveLength(4);
+    expect(final.elements.find((e) => e.id === card.id)).toMatchObject({
+      x: card.x,
+      y: card.y,
+      customData: { markdown: "# 最终说明" },
+    });
+    expect(final.elements.filter((e) => e.frameId === frame.id)).toHaveLength(
+      3,
+    );
+    expect(final.sceneJson).not.toContain(h.root);
+    expect(final.sceneJson).not.toContain(a);
+    expect((await h.read(1)).elements).toEqual([]);
+  });
+
+  it("preserves manual layout, refuses to overwrite edited content or resurrect deleted cards", async () => {
+    const h = await harness();
+    const a = await h.connect("甲");
+    await h.claim(a, 0);
+    h.openBoard(a);
+    const doc = path.join(h.root, "说明.md");
+    await fs.writeFile(doc, "v1");
+    const { data } = await h.cli(deliver(doc), a);
+    h.editElement(data.frameId, { locked: true });
+    expect(await h.cli(deliver(doc), a)).toMatchObject({
+      ok: false,
+      error: { code: "WRITEBACK_CONFLICT" },
+    });
+    h.editElement(data.frameId, { locked: false });
+    h.editElement(data.elementId, {
+      x: 225,
+      y: -55,
+      width: 530,
+      frameId: null,
+    });
+    await fs.writeFile(doc, "v2");
+    expect(await h.cli(deliver(doc), a)).toMatchObject({
+      ok: true,
+      data: { updated: true, frameId: null, elementId: data.elementId },
+    });
+    expect(
+      (await h.read(0)).elements.find((el) => el.id === data.elementId),
+    ).toMatchObject({
+      x: 225,
+      y: -55,
+      width: 530,
+      frameId: null,
+      customData: { markdown: "v2" },
+    });
+    h.editElement(data.elementId, { customData: { markdown: "用户改过" } });
+    await fs.writeFile(doc, "v3");
+    expect(await h.cli(deliver(doc), a)).toMatchObject({
+      ok: false,
+      error: { code: "WRITEBACK_CONFLICT" },
+    });
+    h.editElement(data.elementId, { isDeleted: true });
+    expect(await h.cli(deliver(doc), a)).toMatchObject({
+      ok: false,
+      error: { code: "WRITEBACK_CONFLICT" },
+    });
+  });
+
+  it("does not deliver after the page closes or the conversation switches board during preparation", async () => {
+    const h = await harness();
+    const a = await h.connect("甲");
+    await h.claim(a, 0);
+    const close = h.openBoard(a);
+    h.beforePrepare(() => {
+      close();
+    });
+    expect(await h.cli(deliver(h.imagePath), a)).toMatchObject({
+      ok: false,
+      error: { code: "AGENT_TARGET_REQUIRED" },
+    });
+    h.openBoard(a);
+    h.beforePrepare(async () => {
+      await h.claim(a, 1);
+      h.openBoard(a, 1);
+    });
+    expect(await h.cli(deliver(h.imagePath), a)).toMatchObject({
+      ok: false,
+      error: { code: "AGENT_TARGET_REQUIRED" },
+    });
+    for (const index of [0, 1]) {
+      const bundle = await h.read(index);
+      expect(bundle.elements).toEqual([]);
+      expect(bundle.imageRecords).toEqual({});
+    }
+  });
+
+  it("rejects non-artifacts, retries lost replies once and keeps image provenance", async () => {
+    const h = await harness();
+    const a = await h.connect("甲");
+    await h.claim(a, 0);
+    h.openBoard(a);
+    for (const name of ["build.js", "trace.log", "data.json", "part.md.tmp"]) {
+      expect(await h.cli(deliver(path.join(h.root, name)), a)).toMatchObject({
+        ok: false,
+        error: { code: "BAD_REQUEST" },
+      });
+    }
+    const args = [
+      ...deliver(h.imagePath),
+      "--request-id",
+      "retry-once",
+      "--prompt",
+      "海报",
+    ];
+    expect(await h.cli(args, a, true)).toMatchObject({
+      ok: false,
+      error: { details: { writeStatus: { accepted: "unknown" } } },
+    });
+    const retry = await h.cli(args, a);
+    expect(retry).toMatchObject({ ok: true, data: { persisted: true } });
+    const { elements, imageRecords } = await h.read(0);
+    expect(Object.values(imageRecords)).toHaveLength(1);
+    expect(Object.values(imageRecords)[0]).toMatchObject({
+      sourceType: "generated",
+      generationOrigin: "agent-board",
+      prompt: "海报",
+    });
+    expect(elements).toHaveLength(2);
+    expect(
+      await h.cli([...deliver(h.imagePath), "--request-id", "retry-once"], a),
+    ).toMatchObject({
+      ok: false,
+      error: { code: "WRITEBACK_CONFLICT" },
+    });
+  });
+
+  it("rolls back unpublished assets if the page closes during image validation", async () => {
+    const h = await harness();
+    const a = await h.connect("甲");
+    await h.claim(a, 0);
+    const close = h.openBoard(a);
+    const assetFolder = path.join(h.projects[0].projectPath, "assets");
+    const before = await fs.readdir(assetFolder);
+    h.beforeApply(async () => {
+      expect(Object.keys((await h.read(0)).imageRecords)).toHaveLength(1);
+      close();
+    });
+    expect(await h.cli(deliver(h.imagePath), a)).toMatchObject({
+      ok: false,
+      error: { code: "AGENT_TARGET_REQUIRED" },
+    });
+    expect((await h.read(0)).imageRecords).toEqual({});
+    expect(await fs.readdir(assetFolder)).toEqual(before);
+  });
+
+  it("retains an accepted delivery and resumes persistence without creating another frame", async () => {
+    const h = await harness();
+    const a = await h.connect("甲");
+    await h.claim(a, 0);
+    h.openBoard(a);
+    const args = [...deliver(h.imagePath), "--request-id", "deliver-once"];
+    h.failStorage(true);
+    const failed = await h.cli(args, a);
+    expect(failed).toMatchObject({
+      ok: false,
+      error: {
+        code: "PERSISTENCE_FAILED",
+        details: { writeStatus: { accepted: true } },
+      },
+    });
+    expect(Object.keys((await h.read(0)).imageRecords)).toHaveLength(1);
+    h.failStorage(false);
+    const retry = await h.cli(args, a);
+    expect(retry).toMatchObject({
+      ok: true,
+      data: {
+        persisted: true,
+        elementId: failed.error.details.writeStatus.elementId,
+      },
+    });
+    expect((await h.read(0)).elements).toHaveLength(2);
+    expect((await h.cli(deliver(h.imagePath), a)).data.unchanged).toBe(true);
+  });
+
+  it("never discards a project image edited on disk during a cancelled delivery", async () => {
+    const h = await harness();
+    const a = await h.connect("甲");
+    await h.claim(a, 0);
+    const close = h.openBoard(a);
+    let changed = "";
+    h.beforeApply(async () => {
+      const record = Object.values((await h.read(0)).imageRecords)[0];
+      changed = path.join(h.projects[0].projectPath, record.assetPath);
+      await fs.writeFile(changed, "外部编辑");
+      close();
+    });
+    const result = await h.cli(deliver(h.imagePath), a);
+    expect(result).toMatchObject({
+      ok: false,
+      error: { code: "WRITEBACK_CONFLICT" },
+    });
+    expect(await fs.readFile(changed, "utf8")).toEqual("外部编辑");
+    const { imageRecords, sceneJson } = await readProjectBundle(
+      h.projects[0].projectPath,
+    );
+    expect(Object.keys(imageRecords)).toHaveLength(1);
+    expect(JSON.parse(sceneJson).elements).toHaveLength(0);
+  });
+
+  it("updates an image without duplicate assets or obsolete pictures flagged for repair", async () => {
+    const h = await harness();
+    const a = await h.connect("甲");
+    await h.claim(a, 0);
+    h.openBoard(a);
+    const svg = path.join(h.root, "图标.svg");
+    const save = (colour: string) =>
+      fs.writeFile(
+        svg,
+        `<svg xmlns="http://www.w3.org/2000/svg" width="240" height="160"><circle cx="100" cy="80" r="40" fill="${colour}"/></svg>`,
+      );
+    await save("orange");
+    const first = await h.cli(deliver(svg), a);
+    expect(first).toMatchObject({ ok: true });
+    const retry = await h.cli(deliver(svg), a);
+    expect(retry).toMatchObject({
+      ok: true,
+      data: {
+        elementId: first.data.elementId,
+        unchanged: true,
+        roomSequence: first.data.roomSequence,
+      },
+    });
+    await save("yellow");
+    const updated = await h.cli(deliver(svg), a);
+    expect(updated).toMatchObject({
+      ok: true,
+      data: { elementId: first.data.elementId, updated: true },
+    });
+    const { sceneJson, imageRecords } = await readProjectBundle(
+      h.projects[0].projectPath,
+    );
+    const images = (
+      JSON.parse(sceneJson).elements as Array<{
+        type: string;
+        fileId: string;
+        isDeleted: boolean;
+      }>
+    ).filter((el) => el.type === "image");
+    const visible = images.filter((el) => !el.isDeleted).map((el) => el.fileId);
+    expect(visible).toEqual(updated.data.fileIds);
+    expect(visible).not.toEqual(first.data.fileIds);
+    expect(Object.keys(imageRecords)).toHaveLength(2);
+    expect(
+      getProjectImageRecordBoardRepairFileIds({
+        imageRecords,
+        sceneImageFileIds: visible,
+        deletedSceneImageFileIds: images
+          .filter((el) => el.isDeleted)
+          .map((el) => el.fileId),
+      }),
+    ).toEqual([]);
+  });
+
+  it("fits the first four cards within the claimed viewport without shifting the earlier cards", async () => {
+    const h = await harness();
+    const a = await h.connect("甲");
+    await h.claim(a, 0);
+    const viewport = {
+      width: 1280,
+      height: 800,
+      scrollX: 92,
+      scrollY: 66,
+      zoom: 1,
+    };
+    h.openBoard(a, 0, viewport);
+    const doc = path.join(h.root, "计划.md");
+    const slide = path.join(h.root, "演示.html");
+    await fs.writeFile(doc, "# 计划");
+    await fs.writeFile(slide, "<h1>标题</h1>");
+    const originals = [];
+    for (const [index, file] of [doc, slide, slide, doc].entries()) {
+      const result = await h.cli(
+        [...deliver(file), "--artifact-id", "card-" + index],
+        a,
+      );
+      const { elements } = await h.read(0);
+      const card = elements.find((item) => item.id === result.data.elementId)!;
+      originals.push(card);
+      for (const el of originals)
+        expect(elements.find((item) => item.id === el.id)).toEqual(el);
+      const frame = elements.find((item) => item.type === "frame")!;
+      expect(frame.x + viewport.scrollX).toBeGreaterThanOrEqual(12);
+      expect(frame.y + viewport.scrollY).toBeGreaterThanOrEqual(105);
+      expect(frame.x + frame.width + viewport.scrollX).toBeLessThanOrEqual(
+        viewport.width - 12,
+      );
+      expect(frame.y + frame.height + viewport.scrollY).toBeLessThanOrEqual(
+        viewport.height - 48,
+      );
+    }
+  });
+
+  it("keeps frame contents contained, avoids adjacent work, and respects a renamed task frame", async () => {
+    const h = await harness();
+    const a = await h.connect("甲");
+    await h.claim(a, 0);
+    h.openBoard(a);
+    const doc = path.join(h.root, "计划.md");
+    await fs.writeFile(doc, "# 计划");
+    const first = await h.cli(deliver(doc), a);
+    const frameId = first.data.frameId;
+    h.editElement(frameId, { name: "我命名的任务" });
+    const second = await h.cli(
+      [...deliver(doc, "其他任务"), "--artifact-id", "other"],
+      a,
+    );
+    h.editElement(second.data.frameId, { x: 300, y: -164 });
+    h.editElement(second.data.elementId, { x: 324, y: -140 });
+    for (let i = 0; i < 5; i++) {
+      expect(
+        await h.cli([...deliver(doc), "--artifact-id", "part-" + i], a),
+      ).toMatchObject({
+        ok: true,
+        data: { frameId },
+      });
+    }
+    const { elements } = await h.read(0);
+    const frame = elements.find((item) => item.id === frameId)!;
+    expect(frame.name).toBe("我命名的任务");
+    expect(frame.x + frame.width).toBeLessThanOrEqual(300);
+    const cards = elements.filter((item) => item.frameId === frameId);
+    expect(cards).toHaveLength(6);
+    for (const [i, card] of cards.entries()) {
+      expect(card.x).toBeGreaterThanOrEqual(frame.x);
+      expect(card.y).toBeGreaterThanOrEqual(frame.y);
+      expect(card.x + card.width).toBeLessThanOrEqual(frame.x + frame.width);
+      expect(card.y + card.height).toBeLessThanOrEqual(frame.y + frame.height);
+      for (const other of cards.slice(0, i)) {
+        expect(
+          card.x + card.width <= other.x ||
+            other.x + other.width <= card.x ||
+            card.y + card.height <= other.y ||
+            other.y + other.height <= card.y,
+        ).toBe(true);
+      }
+    }
+  });
+
+  it("serializes simultaneous completions and isolates other tasks and conversations", async () => {
+    const h = await harness();
+    const a = await h.connect("甲");
+    const b = await h.connect("乙");
+    await h.claim(a, 0);
+    await h.claim(b, 0);
+    h.openBoard(a);
+    h.openBoard(b);
+    const notes = await Promise.all(
+      ["一", "二", "三"].map(async (name) => {
+        const file = path.join(h.root, name + ".md");
+        await fs.writeFile(file, "# " + name);
+        return file;
+      }),
+    );
+    const results = await Promise.all([
+      h.cli(deliver(notes[0]), a),
+      h.cli(deliver(notes[1]), a),
+      h.cli(deliver(notes[2], "新任务"), a),
+      h.cli(deliver(notes[0]), b),
+    ]);
+    for (const result of results) expect(result).toMatchObject({ ok: true });
+    const { elements } = await h.read(0);
+    expect(elements.filter((e) => e.type === "frame")).toHaveLength(3);
+    expect(elements.filter((e) => e.type === "embeddable")).toHaveLength(4);
+    expect(results[0].data.frameId).toBe(results[1].data.frameId);
+    expect(results[0].data.frameId).not.toBe(results[3].data.frameId);
+  });
+});
 
 describe("CLI to project lifecycle integration", () => {
   it("isolates two trusted sessions from desktop focus and works with no desktop project", async () => {
@@ -607,6 +1130,19 @@ it("connects a standard MCP client, writes and previews a native diagram using t
       pageNonce: randomUUID(),
     });
     expect(claim.ok).toBe(true);
+    const closeBoard = h.openBoard(sessionRef);
+    const artifactPath = path.join(h.root, "提案.md");
+    await fs.writeFile(artifactPath, "# 提案");
+    const artifact = { file: artifactPath, sessionRef, task: "提案" };
+    expect((await call("deliver_artifact", artifact)).reply).toMatchObject({
+      ok: true,
+      data: { persisted: true, updated: false },
+    });
+    closeBoard();
+    expect((await call("deliver_artifact", artifact)).reply).toMatchObject({
+      ok: false,
+      error: { code: "AGENT_TARGET_REQUIRED" },
+    });
     const create = {
       sessionRef,
       source: "<h1>First</h1>",

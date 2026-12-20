@@ -2,6 +2,7 @@
 .excalidraw-hyperlinkContainer:has(
     a[href^="https://html.corestudio.invalid/"],
     a[href^="https://file.corestudio.invalid/"],
+    a[href^="https://source.corestudio.invalid/"],
     a[href^="https://note.corestudio.invalid/"]
   ) {
   display: none !important;
@@ -11,6 +12,9 @@
   position: fixed;
   inset: 0;
   z-index: 12;
+  clip-path: inset(
+    0 var(--workbench-right-inset, 0px) 0 var(--workbench-left-inset, 0px)
+  );
   pointer-events: none;
   overflow: hidden;
   font-family: var(--ui-font);

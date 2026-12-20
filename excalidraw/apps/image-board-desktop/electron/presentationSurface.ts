@@ -14,7 +14,8 @@ import {
   isPresentationTicket,
 } from "./htmlPresentationProtocol";
 import { guardDesktopNavigation } from "./desktopNavigation";
-import { resolvePresentationAsset } from "./project/htmlPresentations";
+import { sourceIdFromAsset } from "../src/shared/linkedDirectories";
+import { resolvePlaybackEntry } from "./project/htmlPresentations";
 import {
   presentationAccess,
   presentationContentSignature,
@@ -29,7 +30,7 @@ import {
 } from "../src/shared/htmlPresentation";
 
 async function coverIdentity(project: string, asset: string, profile: string) {
-  const entry = await resolvePresentationAsset(project, asset);
+  const entry = await resolvePlaybackEntry(project, asset);
   const [signature, access, grant] = await Promise.all([
     presentationContentSignature(project, asset),
     presentationAccess(profile, project, asset),
@@ -48,7 +49,13 @@ async function coverIdentity(project: string, asset: string, profile: string) {
     .update(signature + String(grant?.ctimeNs) + JSON.stringify(access))
     .digest("hex");
   return {
-    file: path.join(path.dirname(entry), "." + asset + ".cover.json"),
+    file: sourceIdFromAsset(asset)
+      ? path.join(
+          profile,
+          "linked-previews",
+          presentationKey(project, asset) + ".cover.json",
+        )
+      : path.join(path.dirname(entry), "." + asset + ".cover.json"),
     key,
   };
 }

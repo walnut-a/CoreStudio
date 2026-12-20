@@ -70,6 +70,10 @@ export const IPC_CHANNELS = {
   presentationPointer: "image-board:presentation-pointer",
   setPresentationFullscreen: "image-board:set-presentation-fullscreen",
   copyDroppedImage: "image-board:copy-dropped-image",
+  linkedDirectories: "image-board:linked-directories",
+  linkedChanges: "image-board:linked-changes",
+  linkedPreview: "image-board:linked-preview",
+  collectLinkedFile: "image-board:collect-linked-file",
   importDocument: "image-board:import-document",
   accessDocument: "image-board:access-document",
   saveMarkdown: "image-board:save-markdown",
@@ -581,6 +585,26 @@ export interface DesktopBridgeApi {
     projectPath: string,
     file: File,
   ): Promise<ImageRecordMap[string] | null>;
+  linkedDirectories?(
+    projectPath: string,
+    action: import("./linkedDirectories").LinkedDirectoryAction,
+    folder?: File,
+  ): Promise<import("./linkedDirectories").LinkedDirectoryResult>;
+  onLinkedChanges?(
+    listener: (
+      snapshot: import("./linkedDirectories").LinkedDirectorySnapshot,
+      error?: string,
+    ) => void,
+  ): () => void;
+  linkedPreview?(
+    projectPath: string,
+    id: string,
+    original?: boolean,
+  ): Promise<string>;
+  collectLinkedFile?(
+    projectPath: string,
+    id: string,
+  ): Promise<import("./linkedDirectories").CollectedFile>;
   importDocument?(projectPath: string, file: File): Promise<string | null>;
   accessDocument?(
     projectPath: string,

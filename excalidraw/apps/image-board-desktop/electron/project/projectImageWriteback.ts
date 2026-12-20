@@ -629,7 +629,7 @@ export const beginProjectImageWriteback = async ({
     };
   });
 
-export const commitProjectImageWriteback = async ({
+const commitWithJournal = async ({
   projectPath,
   transactionId,
 }: {
@@ -659,17 +659,48 @@ export const commitProjectImageWriteback = async ({
     await fs.unlink(
       getProjectImageWritebackJournalPath(projectPath, transactionId),
     );
+    return journal;
   });
 
-export const rollbackProjectImageWriteback = async ({
-  projectPath,
-  transactionId,
-}: {
-  projectPath: string;
-  transactionId: string;
-}): Promise<ImageRecordMap> =>
+export const commitProjectImageWriteback = async (
+  input: Parameters<typeof commitWithJournal>[0],
+) => {
+  await commitWithJournal(input);
+};
+
+// Validation reads the project bundle, which recovers unfinished journals.
+// Keep this delivery's inverse in memory until the room accepts the card.
+export async function persistDeliveryImage(
+  projectPath: string,
+  file: PersistedImageAssetInput,
+) {
+  const transaction = await beginProjectImageWriteback({
+    projectPath,
+    files: [file],
+  });
+  const journal = await commitWithJournal(transaction);
+  return {
+    imageRecords: transaction.imageRecords,
+    rollback: () => rollbackWriteback(transaction, { journal, file }),
+  };
+}
+
+const rollbackWriteback = async (
+  {
+    projectPath,
+    transactionId,
+  }: {
+    projectPath: string;
+    transactionId: string;
+  },
+  unpublished?: {
+    journal: ProjectImageWritebackJournal;
+    file: PersistedImageAssetInput;
+  },
+): Promise<ImageRecordMap> =>
   withProjectWritebackLock(projectPath, async () => {
-    const journal = await readJournal(projectPath, transactionId);
+    const journal =
+      unpublished?.journal ?? (await readJournal(projectPath, transactionId));
     const currentSnapshot = await readImageRecordsWritebackSnapshot(
       getImageRecordsPath(projectPath),
     );
@@ -690,6 +721,21 @@ export const rollbackProjectImageWriteback = async ({
       );
     }
 
+    if (unpublished) {
+      const file = unpublished.file;
+      const record = journal.nextRecords[file.fileId];
+      const bytes = await readRegisteredProjectAsset(projectPath, record);
+      if (!bytes.equals(Buffer.from(file.dataBase64, "base64"))) {
+        throw createWritebackConflict(
+          "刚写入的图片已在外部修改，已保留项目文件。",
+        );
+      }
+      // A crash during rollback is recoverable by the normal journal reader.
+      await writeJsonAtomic(
+        getProjectImageWritebackJournalPath(projectPath, transactionId),
+        journal,
+      );
+    }
     const restoredPersistedRecords = buildPersistedImageRecords({
       snapshot: currentSnapshot,
     });
@@ -720,6 +766,10 @@ export const rollbackProjectImageWriteback = async ({
     );
     return parseProjectImageRecords(restoredPersistedRecords).imageRecords;
   });
+
+export const rollbackProjectImageWriteback = (
+  input: Parameters<typeof rollbackWriteback>[0],
+) => rollbackWriteback(input);
 
 export const updateProjectImageRecordMetadata = async ({
   projectPath,

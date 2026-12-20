@@ -1035,6 +1035,10 @@
 }
 
 /* Dedicated non-overlapping footer bar so native WebContentsView never occludes controls */
+.presentation-deck__stage-footer[data-collapsed="true"] {
+  display: none;
+}
+
 .presentation-deck__stage-footer {
   flex: none;
   display: flex;
@@ -1048,6 +1052,8 @@
 
 .presentation-deck__dock {
   display: inline-flex;
+  flex-wrap: wrap;
+  justify-content: center;
   align-items: center;
   gap: 6px;
   max-width: calc(100vw - 32px);
@@ -1061,8 +1067,14 @@
   box-shadow: 0 4px 16px color-mix(in srgb, #000 10%, transparent);
 }
 
+.presentation-deck__dock .presentation-deck__add-preview:not(:disabled) {
+  color: var(--color-primary);
+  background: color-mix(in srgb, var(--color-primary) 10%, transparent);
+}
+
 .presentation-deck__dock button {
   height: 28px;
+  white-space: nowrap;
   padding: 0 10px;
   border-radius: var(--ui-radius-pill, 999px);
   border-color: transparent;

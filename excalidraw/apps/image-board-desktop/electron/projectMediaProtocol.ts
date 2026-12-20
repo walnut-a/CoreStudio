@@ -7,6 +7,15 @@ import path from "node:path";
 import type { WebContents } from "electron";
 import { previewMimeForFile } from "../src/shared/projectDocumentAsset";
 import { resolveDocument } from "./project/documentAssets";
+import { sourceIdFromAsset } from "../src/shared/linkedDirectories";
+import { getLinkedStore } from "./project/linkedDirectories";
+
+const resolveMedia = (project: string, asset: string) => {
+  const id = sourceIdFromAsset(asset);
+  return id
+    ? getLinkedStore(project).resolve(id)
+    : resolveDocument(project, asset);
+};
 
 type MediaEntry = {
   projectPath: string;
@@ -90,7 +99,7 @@ function ensureMediaServer() {
       let handle: fs.FileHandle | null = null;
       let streaming = false;
       try {
-        const target = await resolveDocument(entry.projectPath, entry.asset);
+        const target = await resolveMedia(entry.projectPath, entry.asset);
         handle = await fs.open(
           target,
           constants.O_RDONLY | constants.O_NOFOLLOW,
@@ -101,7 +110,9 @@ function ensureMediaServer() {
           ...corsHeaders,
           "Content-Type": entry.mime,
           "Accept-Ranges": "bytes",
-          "Cache-Control": "private, max-age=60",
+          "Cache-Control": sourceIdFromAsset(entry.asset)
+            ? "no-store"
+            : "private, max-age=60",
         };
         if (req.method === "HEAD") {
           res.writeHead(200, {
@@ -186,9 +197,9 @@ export async function openProjectMediaUrl(
   projectPath: string,
   asset: string,
 ) {
-  const mime = previewMimeForFile(asset);
+  const resolved = await resolveMedia(projectPath, asset);
+  const mime = previewMimeForFile(resolved);
   if (!mime) throw new Error("该文件不支持内嵌媒体预览");
-  await resolveDocument(projectPath, asset);
   const { port } = await ensureMediaServer();
   const compositeKey = `${owner.id}\0${projectPath}\0${asset}`;
   let token = tokenByOwnerAsset.get(compositeKey);
@@ -216,6 +227,6 @@ export async function openProjectMediaUrl(
       }
     });
   }
-  const filename = encodeURIComponent(path.basename(asset));
+  const filename = encodeURIComponent(path.basename(resolved));
   return `http://127.0.0.1:${port}/${token}/${filename}`;
 }

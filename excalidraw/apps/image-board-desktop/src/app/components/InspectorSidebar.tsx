@@ -16,6 +16,7 @@ import "./ImageInspector.css";
 interface InspectorSidebarProps {
   svgSource?: ReactNode;
   presentation?: { name: string; sizeLabel: string; label: string };
+  linkedControls?: ReactNode;
   presentationControlsRef?: Ref<HTMLDivElement>;
   desktopWorkbench?: boolean;
   onReuseGeneration?: () => void;
@@ -45,6 +46,7 @@ export const InspectorSidebar = ({
   presentation,
   svgSource,
   presentationControlsRef,
+  linkedControls,
   onReuseGeneration,
   readOriginal,
   onCopyColor,
@@ -140,6 +142,11 @@ export const InspectorSidebar = ({
               )}
             </div>
             <p className="presentation-inspector__name">{presentation.name}</p>
+            {linkedControls ?? (
+              <small className="file-inspector__meta-line">
+                {copy.linked.local}
+              </small>
+            )}
             <div
               className="presentation-inspector__controls"
               ref={presentationControlsRef}
@@ -149,6 +156,7 @@ export const InspectorSidebar = ({
           (record || task || !desktopWorkbench) && (
             <>
               <ImageInspector
+                showStorage={desktopWorkbench}
                 colorProperties={
                   record && readOriginal && onCopyColor ? (
                     <ImagePalette

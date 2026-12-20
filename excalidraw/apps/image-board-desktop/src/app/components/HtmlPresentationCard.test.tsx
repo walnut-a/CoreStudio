@@ -16,6 +16,19 @@ import { PresentationDeck } from "./PresentationDeck";
 import { ProjectFileCard } from "./ProjectFileCard";
 import { CanvasFileHudOverlay } from "./CanvasFileHudOverlay";
 
+it("tells viewers how to play HTML when the embedded Board has no desktop player", () => {
+  const view = render(
+    <HtmlPresentationCard
+      elementId="board-card"
+      name="Review.html"
+      asset="presentation-review.html"
+      projectPath="/temporary"
+    />,
+  );
+  expect(view.getByText("在 CoreStudio 桌面端打开演示")).toBeTruthy();
+  expect(view.queryByText("双击或按空格交互")).toBeNull();
+});
+
 it("keeps canvas HTML cards static and routes double-click, HUD, and popout cleanly", async () => {
   const open = vi.fn(async ({ asset }: { asset: string }) => "ticket#" + asset);
   const surface = vi.fn(async () => undefined);
@@ -661,7 +674,7 @@ it("grants a missing project image from the fullscreen deck", async () => {
   });
 });
 
-it("highlights enabled dock buttons without DOM mouse events and clears on leave or exit", async () => {
+it("reveals the HTML dock at bottom center, tracks native hover and hides on leave", async () => {
   let move!: (point: { x: number; y: number } | null) => void;
   const off = vi.fn();
   const bridge = {
@@ -680,6 +693,8 @@ it("highlights enabled dock buttons without DOM mouse events and clears on leave
       original={async () => undefined}
     />,
   );
+  view.container.classList.add("excalidraw-container");
+  view.container.tabIndex = -1;
   const dialog = view.container.querySelector("dialog")!;
   dialog.showModal = () => dialog.setAttribute("open", "");
   dialog.close = () => dialog.removeAttribute("open");
@@ -692,21 +707,84 @@ it("highlights enabled dock buttons without DOM mouse events and clears on leave
   const original = document.elementFromPoint;
   document.elementFromPoint = hit;
   try {
+    const footer = dialog.querySelector(".presentation-deck__stage-footer")!;
+    const edge = { x: window.innerWidth / 2, y: window.innerHeight - 2 };
+    expect(footer.getAttribute("data-collapsed")).toBe("true");
+    act(() => move({ ...edge, x: window.innerWidth - 20 }));
+    expect(footer.getAttribute("data-collapsed")).toBe("true");
+    act(() => move(edge));
+    expect(footer.getAttribute("data-collapsed")).toBe("false");
+    const inside = { ...edge, y: edge.y - 45 };
+    act(() => move(inside));
+    expect(footer.getAttribute("data-collapsed")).toBe("false");
     for (const button of buttons) {
       hit.mockReturnValue(button);
-      move({ x: 800, y: 922 });
-      expect(hit).toHaveBeenCalledWith(800, 922);
+      move(inside);
+      expect(hit).toHaveBeenCalledWith(inside.x, inside.y);
       expect(Array.from(dialog.querySelectorAll("[data-pointer-hover]"))).toEqual(
         button.disabled ? [] : [button],
       );
     }
-    move(null);
+    act(() => move(null));
+    expect(footer.getAttribute("data-collapsed")).toBe("true");
     expect(dialog.querySelector("[data-pointer-hover]")).toBeNull();
-    move({ x: 800, y: 922 });
+    act(() => move(edge));
     fireEvent.keyDown(window, { key: "Escape" });
+    expect(view.container).toHaveFocus();
     expect(off).toHaveBeenCalledOnce();
     expect(buttons.some(b => b.hasAttribute("data-pointer-hover"))).toBe(false);
   } finally {
     document.elementFromPoint = original;
   }
+});
+
+it("offers the collected bundle in fullscreen without choosing the original folder or silently granting access", async () => {
+  let deliver!: (event: PresentationEvent) => void;
+  const access = vi.fn(async () => ({
+    bundled: true,
+    local: false,
+    network: false,
+    wasm: false,
+    imageIds: [],
+  }));
+  const permissions = {
+    onHtmlPresentationEvent: (fn: typeof deliver) => {
+      deliver = fn;
+      return () => {};
+    },
+    htmlPresentationAccess: access,
+  };
+  const view = render(
+    <HtmlPresentationCard
+      autoRun
+      hideChrome
+      permissions={permissions}
+      asset="archived.html"
+      projectPath="/project"
+      name="archive"
+      open={async () => "about:blank#archive"}
+    />,
+  );
+  await waitFor(() =>
+    expect(view.container.querySelector("iframe")?.src).toContain("#archive"),
+  );
+  act(() =>
+    deliver({
+      type: "resource",
+      url: "about:blank#archive",
+      reason: "local",
+      resource: "/slides.css",
+    }),
+  );
+  const button = await view.findByRole("button", {
+    name: "允许加载项目内配套文件",
+  });
+  expect(access.mock.calls).toEqual([["/project", "archived.html"]]);
+  fireEvent.click(button);
+  expect(access).toHaveBeenLastCalledWith(
+    "/project",
+    "archived.html",
+    { permission: "local", enabled: true },
+    undefined,
+  );
 });

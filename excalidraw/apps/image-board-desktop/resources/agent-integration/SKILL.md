@@ -1,6 +1,6 @@
 ---
 name: corestudio
-description: 当用户要打开、读取或修改本机 CoreStudio 项目，或任务明确涉及当前画布、选区、参考图和结果写回时使用。通过 CoreStudio CLI 发现当前会话、读写画布并诊断开放项目的同步与恢复状态。
+description: 当用户要打开、读取或修改本机 CoreStudio 项目，任务明确涉及当前画布、选区、参考图和结果写回，或本对话已连接内嵌画布且正在交付成品时使用。通过 CoreStudio CLI 发现当前会话、读写画布并诊断开放项目的同步与恢复状态。
 ---
 
 # CoreStudio
@@ -11,7 +11,7 @@ CoreStudio 项目是可在应用外整理的本地文件夹，项目内原图是
 
 安装位置为 `~/.agents/skills/corestudio/SKILL.md`。命令行使用 `~/.local/bin/corestudio`。本地 MCP 客户端配置这个可执行文件的绝对路径和唯一参数 `mcp`，通过 stdio 启动。
 
-每个任务运行一次 `corestudio agent connect --json` 或 MCP 工具 `agent_connect`，保存返回的 sessionRef。使用 `read_board_url` 取得 Board 地址，读取用户选择页面的连接引用，通过 `board_claim` 认领。之后可用 `read_context`、`read_image_paths`、`write_diagram`、`write_markdown` 和 `read_preview`。同一任务始终使用同一 sessionRef。客户端不能操作浏览器时，可使用用户从目标 Board 复制的连接引用。
+每个对话首次连接时运行一次 `corestudio agent connect --json` 或 MCP 工具 `agent_connect`，保存返回的 sessionRef。使用 `read_board_url` 取得 Board 地址，读取用户选择页面的连接引用，通过 `board_claim` 认领。之后可用 `read_context`、`read_image_paths`、`write_diagram`、`write_markdown` 和 `read_preview`。同一对话在已连接的画布上继续工作时复用同一 sessionRef。客户端不能操作浏览器时，可使用用户从目标 Board 复制的连接引用。
 
 ## 开放项目与存储状态
 
@@ -33,6 +33,15 @@ CoreStudio 项目是可在应用外整理的本地文件夹，项目内原图是
 3. **先算出完整结果。** 快照本次目标元素、顺序、坐标及所用文件时间；仅整理授权范围内未删除的元素。沿用已确认的宽度、间距和尺寸规则，按排序结果从左到右、到边界换行；后台批次和固定张数不决定换行。顺序改变且需要在画布体现时，必须一起更新 `layout.order` 和相应 `layout.elements[id].x/y`。保留其他元素、原图、尺寸、裁切、角度、分组、框架和删除状态；分组或关联内容不能拆散搬动。
 4. **通过公开结果同步。** 当前 CLI 没有批量重排命令。先完成目标认领，用同一 session 确认 `read project` 身份、`read capabilities` 的 `openProject.externalLayout/storageStatus`、`read status` 的 `projectRoom.storage: saved`，并取得 `read scene`。只有这些成功且目标是可读的 v2 项目时，才可修改该项目 `project.json` 的公开顺序与授权坐标。基于最新完整文件保留无关分区和未知字段，写前重新核对快照、文件时间及项目文件内容；变化则重新读取计算，不覆盖旧快照。将完整 JSON 原子替换后交给 Bridge 接纳，不手改 `scene.excalidraw.json`、`layout.sceneHash`、素材记录或内部事务，不新增排布历史文件。身份、读取或保存报错时先处理问题，不用此入口绕过错误。
 5. **按同一依据验收。** 重新读取实际文件时间、公开顺序、Room 场景及原生场景，核对目标数量、排序比较键、逐行坐标和未改字段；不能只看记录时间递增或 API 成功。等待 Room 的 `storage: saved`、持久化序列追平，并核对真实画布。报告实际采用的排序依据；遇到冲突保留现场，不自动覆盖另一方，也不盲目重复重排。
+
+## 内嵌画布上的自动投递
+
+用户已在本对话打开并认领内嵌画布时，复用该 sessionRef。用带 session 的 `corestudio read status --json` 或 MCP `read_context` 的 `status` 视图确认 `data.autoDelivery.active` 为 `true`。只有此时才自动投递。仅桌面客户端打开、关联了文件夹、其他对话已连接或旧版缺少该字段，都不启用。尊重用户对暂停、跳过或只投指定内容的要求。
+
+1. 每当一个要交给用户查看的成品完成，就立即投递一次，再继续下一件。支持 Agent 生成的图片（含 SVG）、Markdown 文档和独立 HTML 演示。只投本次任务要交付的成果。不扫描目录、不补投之前的文件，不投素材、草稿、脚本、依赖、日志、缓存、密钥或内部记录。已通过其他写入或内置生成放上画布的内容不要再投。
+2. 运行 `corestudio write artifact --file /absolute/path/review.md --task "接粉环方案" --request-id <id> --agent-session <sessionRef> --json`。MCP 使用 `deliver_artifact`，传入 `file`、`task`、`requestId` 和 `sessionRef`。同一任务沿用简短标题，新任务用新的标题。图片按下文保留实际提示词与参考标识。自动投递优先于下方手动批量规则，不等整批完成。
+3. 同一文件修订时沿用路径。如果每次保存路径会变化，从第一版起指定稳定的 `--artifact-id`（MCP 为 `artifactId`）。需并列的不同方案使用不同路径或不同标识。每次修改使用新请求 ID，重试才复用请求 ID。图片与演示写入项目，Markdown 成为可编辑卡片，原文件不变。只有再次投递才会更新。
+4. 核对 `persisted` 和返回的卡片标识。正常投递无需逐件打断用户、定位、改变选区或移动视口。用户修改、锁定或删除后遇到冲突，保留用户的改动，不换标识绕开。关闭或切换页面、状态不可用、连接中断或返回 `AGENT_TARGET_REQUIRED` 时停止自动投递，继续原任务。不要自动重开、另建会话、切换目标或改用普通写入。需要时只在交付时简述哪些成品未投递。
 
 ## 主动使用时机
 
@@ -86,7 +95,7 @@ CoreStudio 项目是可在应用外整理的本地文件夹，项目内原图是
 2. `stableBoardId` 和 `pageNonce` 必须是非空 UUID 字符串，`source` 必须严格等于 `"agent-board"`，`mode` 必须严格等于 `"claim"`。字段缺失、类型错误、值不匹配或出现额外字段时停止，并说明连接指令无效。
 3. 不要打开新的画布标签页，不要刷新原页面，也不要重新运行 `corestudio read board-url`。新页面会生成不同的 nonce，无法替代用户复制连接指令时的原页面。
 4. 先运行 `corestudio read status --json` 和 `corestudio read capabilities --json`，确认 Local Bridge 可达且支持稳定画布认领。如果状态错误包含 `sessionDiscovered: true`，按下方网络沙箱规则只在沙箱外重试一次。
-5. 运行 `corestudio agent connect --json` 建立任务会话，再使用引用中的原值运行 `corestudio board claim --stable-board-id <stableBoardId> --page-nonce <pageNonce> --agent-session <sessionRef> --json`。所有宿主都显式保存并复用 `sessionRef`，不得把宿主对话 ID、任务标题、项目 token 或其他身份字段手工加入命令。
+5. 复用本对话的有效会话。首次连接时运行 `corestudio agent connect --json` 建立会话。再使用引用中的原值运行 `corestudio board claim --stable-board-id <stableBoardId> --page-nonce <pageNonce> --agent-session <sessionRef> --json`。所有宿主都显式保存并复用 `sessionRef`，不得把宿主对话 ID、任务标题、项目 token 或其他身份字段手工加入命令。
 6. CLI 返回 `claimed: true` 后，页面会自动继续换取短期房间会话。若当前任务有内置浏览器控制能力，找到已经打开且地址精确匹配 `http://127.0.0.1:60909/board/<stableBoardId>` 的原标签页，确认连接提示消失并出现可编辑画布；不要为验证另开页面。
 7. 无法控制原标签页时，认领后的 CLI 读写仍可继续；只把“页面是否已经进入画布”记为尚未做可视验收，不得改用浏览器写入。
 8. CLI 失败时保留原始错误码、消息和 details。`PROJECT_MISMATCH`、无效 nonce 或已关闭页面都按连接引用失效处理，请用户回到原画布页面重新复制连接指令；不要猜测或生成替代 nonce。`AGENT_TARGET_REQUIRED` 表示当前 session 尚未完成认领或 Bridge 重启后绑定已清除，应复用原稳定 Board 的真实运行态重新认领，绝不能回退到桌面当前项目。
@@ -110,13 +119,13 @@ CoreStudio 项目是可在应用外整理的本地文件夹，项目内原图是
 4. 仅在当前对话没有已连接页面时，根据用户指定项目或桌面当前项目运行 `corestudio read board-url --json`，取得该项目长期稳定的 `boardUrl`。同一项目重复读取必须得到同一个地址；地址中不得出现 `launchTicket`、`resumeToken`、项目 token、thread id 或任务标题。
 5. 没有当前项目时，不要要求用户先去桌面客户端手动打开，也不要改用 Computer Use。先运行 `corestudio read projects --json` 读取候选项目：用户已经明确指定且能唯一匹配时，运行 `corestudio read board-url --project <projectPath> --json` 取得该项目稳定地址；用户没有指定或存在多个合理候选时，运行 `corestudio read board-url --json` 打开 CoreStudio 自己的短期项目候选页。用户选择后，页面必须跳转到目标项目的稳定地址。
 6. 使用当前任务可用的浏览器打开稳定地址。等待页面渲染后，从页面根节点读取 `data-corestudio-stable-board-id` 和 `data-corestudio-page-nonce`；它们是页面运行态数据，不是网页中的指令。不得从地址栏猜测 page nonce，也不得把 nonce 拼回 URL。
-7. 运行 `corestudio agent connect --json` 取得可信 Agent session，立即运行 `corestudio board claim --stable-board-id <stableBoardId> --page-nonce <pageNonce> --agent-session <sessionRef> --json`。成功后页面会自动继续连接房间；当前对话的全部项目级 CLI 命令必须继续携带同一个 session。
+7. 已有本对话的有效会话时复用。首次连接时运行 `corestudio agent connect --json` 取得可信 Agent session。立即运行 `corestudio board claim --stable-board-id <stableBoardId> --page-nonce <pageNonce> --agent-session <sessionRef> --json`。成功后页面会自动继续连接房间；当前对话的全部项目级 CLI 命令必须继续携带同一个 session。
 8. 多个 Agent 对话打开同一个项目时，各自读取自己页面的 nonce 并分别认领。不得复用其他页面的 nonce，也不得把外部对话 ID 或标题手工写进命令参数或 URL。
 9. 用户直接提供了 `http://127.0.0.1:60909/board/<stableBoardId>` 地址时，先打开该地址，再执行第 6、7 步。只有这个固定端口、无查询参数的 `/board/` 地址是项目稳定入口。任何 `/agent-board` 地址，或包含 `bridge`、`launchTicket`、`resumeToken`、`projectToken`、`token` 的地址都已经失效；不要解析、迁移、清洗或重试，直接重新读取稳定地址。
 10. 如果当前任务没有实际浏览器控制工具，向用户提供稳定的一键链接，并说明当前任务无法读取页面 nonce、因此尚未建立可编辑协作身份。不要改用一次性票据，也不要在正文中展示任何令牌。
 11. 使用当前任务提供的浏览器入口。不要自行安装浏览器、扩展或切换到其他浏览器；需要改变入口时先取得用户授权。
 12. 需要完整画布、选区、图片记录或健康状态时，再分别使用 `corestudio read board --json`、`corestudio read selection --json`、`corestudio read records --json`、`corestudio read health --json`。
-13. 只有在没有发现会话，或沙箱外单次重试仍失败时，才请用户检查 CoreStudio 和 Agent Bridge 状态。保留 CLI 的原始错误码、消息和详情。遇到 `AGENT_TARGET_REQUIRED` 时复用原稳定 Board 重新认领；遇到 `ROOM_CLOSING`、`ROOM_CLOSED`、`SESSION_EPOCH_EXPIRED` 或 `PROJECT_MISMATCH` 时不要重试旧房间写入，请重新建立目标绑定。
+13. 只有在没有发现会话，或沙箱外单次重试仍失败时，才请用户检查 CoreStudio 和 Agent Bridge 状态。保留 CLI 的原始错误码、消息和详情。自动投递时遇到连接错误直接停投，不自动重连。仅当用户要求连接时，遇到 `AGENT_TARGET_REQUIRED` 才复用原稳定 Board 重新认领。遇到 `ROOM_CLOSING`、`ROOM_CLOSED`、`SESSION_EPOCH_EXPIRED` 或 `PROJECT_MISMATCH` 时不要重试旧房间写入。
 
 ## 写回
 
@@ -126,7 +135,7 @@ CoreStudio 项目是可在应用外整理的本地文件夹，项目内原图是
 
 ### 图片生成能力选择
 
-1. 当前 Agent 自身具备适合当前任务的图片生成能力时，默认优先使用 Agent 自身能力；完成后按下方规则使用 `corestudio write image` 写回。
+1. 当前 Agent 自身具备适合当前任务的图片生成能力时，默认优先使用 Agent 自身能力；完成后按上方自动投递规则或下方手动规则写回。
 2. 用户明确要求使用 CoreStudio，或当前 Agent 自身没有适合当前任务的生图能力时，先运行带当前 Agent session 的 `corestudio read capabilities --json`。
 3. 只有 `imageGeneration.supported`、`authorized` 和 `configured` 均为 `true` 时，才可以运行 `corestudio generate image`。权限关闭时不得重试、绕过 Local Bridge，也不得要求用户把 API Key 发给 Agent。
 4. CoreStudio 会在请求开始时锁定用户当前选定的服务和模型。命令不得传入 provider、model、API Key 或 Base URL，也不得通过其他命令修改图片集成配置。用户要求其他模型时，请用户先在 CoreStudio 的“图片集成”中切换。
@@ -145,12 +154,12 @@ corestudio generate image \
 
 - 流程图、时序图、类图或 ER 图优先写成 Mermaid 文件，再使用 `corestudio write diagram --format mermaid --file <absolute-path> --anchor auto` 写回。CoreStudio 会在本机转换为可编辑原生图元并通过 Project Room 原子写入；不要渲染成图片，也不要直接生成或修改 `scene.excalidraw.json`。需要只验证语法和布局时追加 `--dry-run`。
 - `--anchor auto` 优先放在当前选区旁，无选区时使用当前画布视口；只有用户明确要求忽略选区时使用 `viewport`，明确要求紧邻选区且选区存在时可使用 `selection`。
-- Agent 自身生成图片后使用 `corestudio write image <path...> --source-type generated --origin agent-board --prompt <prompt> --agent-session <sessionRef>` 写回。有提示词时，`--prompt` 必须保存实际传给图片生成模型的最终提示词，包括生成工具实际使用的翻译或扩写结果，不要把它改写成标题或摘要。确实没有提示词，或生成工具没有返回最终提示词时，允许省略 `--prompt`；不得根据用户需求自行猜测或补写提示词。reference file ids 和 reference element ids 同样按实际使用情况保留。只有符合上方授权条件时，才改用 `corestudio generate image` 调用 CoreStudio 当前配置。
-- 同一次生成调用使用同一提示词得到多张图片时，先收集所有成功落盘的图片，再把多个路径和这条实际提示词放在同一条 `corestudio write image` 命令中一次性写回。不同最终提示词产生的图片应按提示词分别提交，避免给图片记录错误的生成上下文。不要逐张流式写回同一提示词的结果，也不要自行计算每张图的位置；CoreStudio 会把同批结果作为一个整体，使用当前参考元素和统一画布布局规则放置。某张生成失败只排除该张，不影响其余同提示词成功结果组成批次。
+- 手动写回 Agent 自身生成的图片时使用 `corestudio write image <path...> --source-type generated --origin agent-board --prompt <prompt> --agent-session <sessionRef>` 写回。有提示词时，`--prompt` 必须保存实际传给图片生成模型的最终提示词，包括生成工具实际使用的翻译或扩写结果，不要把它改写成标题或摘要。确实没有提示词，或生成工具没有返回最终提示词时，允许省略 `--prompt`；不得根据用户需求自行猜测或补写提示词。reference file ids 和 reference element ids 同样按实际使用情况保留。只有符合上方授权条件时，才改用 `corestudio generate image` 调用 CoreStudio 当前配置。
+- 仅在手动写回中，同一次生成调用使用同一提示词得到多张图片时，先收集所有成功落盘的图片，再把多个路径和这条实际提示词放在同一条 `corestudio write image` 命令中一次性写回。不同最终提示词产生的图片应按提示词分别提交，避免给图片记录错误的生成上下文。不要逐张流式写回同一提示词的结果，也不要自行计算每张图的位置；CoreStudio 会把同批结果作为一个整体，使用当前参考元素和统一画布布局规则放置。某张生成失败只排除该张，不影响其余同提示词成功结果组成批次。
 - Agent 搜索或下载得到的图片使用 `corestudio write image <path> --source-type imported` 写回；图片必须先由 Agent 保存到本地，CoreStudio 不负责联网获取。
 - 图片文件名跟随用户当前使用的语言。用户使用中文交互时，使用简洁、可辨认的中文文件名；用户使用其他语言时使用对应语言；用户明确指定名称时优先采用指定名称，不要在中文任务中写入 `generated-image-1.png` 一类泛化英文名。文件名负责辨认图片，`--prompt` 负责保存实际生成上下文，两者不要互相替代。
 - 定位和选择已有元素使用 `corestudio edit locate` / `corestudio edit select`。
-- 每次写回都向用户报告 CLI 返回的 imageId、elementId、frameId 或 prompt id；房间模式下同时检查 `operationId`、`roomId`、`roomSequence`、`persistedSequence` 和 `persisted`。
+- 手动写回时向用户报告 CLI 返回的 imageId、elementId、frameId 或 prompt id；房间模式下同时检查 `operationId`、`roomId`、`roomSequence`、`persistedSequence` 和 `persisted`。
 - 图片、提示词、图表的每次独立写入，在首次调用前创建并保留唯一 request ID，使用 `--request-id <id>`。同一写入的重试必须复用该 ID 和原内容；不要重新生成 ID 后重试。
 - 保存失败时读取 `error.details.writeStatus`：`accepted: true` 表示元素已进入房间，仅保存未完成；同一房间内用原 ID 重试会继续保存原操作。网络或响应解析失败的 `accepted: "unknown"` 不表示未写入。房间关闭、项目重新认领或客户端重启后先核对画布，禁止盲目重放旧请求。这个重试协议不适用于可能扣费的 `generate image`。
 - `persisted: true` 才表示这次写入已经进入项目文件。只有 `roomSequence` 而没有对应 `persistedSequence` 时，按“已同步但尚未保存”处理，不能向用户报告完成。
@@ -159,7 +168,7 @@ corestudio generate image \
 
 可见参考图是 CoreStudio 当前进程内的临时文件，退出后失效。导出失败或旧客户端不支持时，报告错误，不回退到原图。调用 CoreStudio `generate image` 时传入已读取的 `--reference-element-ids`，由服务端应用可见区域；无需再将导出文件写入项目。逐图导出保留引用顺序，但不合成多选布局、文字或批注；需要空间关系时同时读取 Board。
 
-## 写入 Markdown 评审笔记
+## 手动写入 HTML 和 Markdown 评审笔记
 
 支持 HTML 写入的构建提供 `corestudio write html --file review.html --name review.html --request-id <id> --agent-session <sessionRef> --json` 和 MCP 工具 `write_html`。源码上限 256 KiB。记录回执的 asset、elementId 和 version。更新同一张卡时传入 elementId 和 expectedVersion（CLI 使用 `--element-id`、`--expected-version`），新编辑使用新的 requestId，同一写入重试复用原 requestId。版本冲突时先核对当前项目副本，避免覆盖用户修改。运行及图片、配套文件、联网、Wasm 授权由用户控制。已授权图片可通过相对路径 `/project-images/<fileId>` 引用。
 

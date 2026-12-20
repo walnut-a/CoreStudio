@@ -138,3 +138,32 @@
     flex: 1 1 auto;
   }
 }
+
+.agent-board-selection-bar--delivery {
+  width: max-content;
+  gap: var(--ui-space-xs);
+}
+
+/* A pending result is a more specific destination than the generic recenter
+   control. Dismissing the notice restores the canvas's own control. */
+.image-board-canvas:has(> .agent-board-selection-bar--delivery)
+  .scroll-back-to-content {
+  display: none;
+}
+
+.image-board-canvas:has(.excalidraw--mobile)
+  > .agent-board-selection-bar--delivery {
+  bottom: calc(
+    3 * var(--canvas-footer-button-size) + var(--canvas-footer-edge-offset) +
+      env(safe-area-inset-bottom, 0px)
+  );
+}
+
+.agent-board-selection-bar--delivery .image-board-button {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--ui-space-xs);
+  white-space: nowrap;
+  border: none;
+  box-shadow: none;
+}

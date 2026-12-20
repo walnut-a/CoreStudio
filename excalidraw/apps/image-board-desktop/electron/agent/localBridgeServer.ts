@@ -55,7 +55,10 @@ import {
   PROJECT_ROOM_PROTOCOL_VERSION,
 } from "../../src/shared/projectRoomProtocol";
 import type { TaskGrantStore } from "./taskGrants";
-import { parseAgentWriteRequest } from "./agentWriteRequest";
+import {
+  parseAgentWriteRequest,
+  parseArtifactWriteRequest,
+} from "./agentWriteRequest";
 import type { AgentWriteRequest } from "../room/projectRoomAgentWriter";
 import {
   attachProjectRoomWebSocketServer,
@@ -130,6 +133,7 @@ export interface LocalBridgeServerOptions {
     externalConversationId?: string;
   }) => LocalAgentSession | Promise<LocalAgentSession>;
   resolveAgentSession?: (sessionRef: string) => LocalAgentSession;
+  isAgentBoardLive?: (actorId: string, roomId: string) => boolean;
   resolveAgentProject?: (
     identity:
       | LocalAgentSession
@@ -1198,6 +1202,16 @@ const handleDesktopBridgeCommand = async (
   }
 };
 
+const isAutoDeliveryActive = (
+  options: LocalBridgeServerOptions,
+  project: LocalBridgeCurrentProject | null,
+) =>
+  !!(
+    project?.agentActorId &&
+    project.agentRoomId &&
+    options.isAgentBoardLive?.(project.agentActorId, project.agentRoomId)
+  );
+
 const handleWriteCommand = async (
   response: http.ServerResponse,
   request: http.IncomingMessage,
@@ -1211,9 +1225,16 @@ const handleWriteCommand = async (
     body,
     currentProject.projectPath,
     body.dryRun === true,
-    runtimeState ? buildAgentBoardCommandContext(runtimeState) : null,
+    runtimeState && config.route !== AGENT_HTTP_ROUTES.sceneDeliverArtifact
+      ? buildAgentBoardCommandContext(runtimeState)
+      : null,
   );
-  if (body.dryRun === true && config.command !== "scene.addDiagram") {
+  const delivering = config.route === AGENT_HTTP_ROUTES.sceneDeliverArtifact;
+  if (
+    !delivering &&
+    body.dryRun === true &&
+    config.command !== "scene.addDiagram"
+  ) {
     sendJson(
       response,
       200,
@@ -1280,7 +1301,26 @@ const handleWriteCommand = async (
         {
           project: currentProject,
           ...trustedParticipant,
-          request: parseAgentWriteRequest(config.command, body),
+          request: delivering
+            ? parseArtifactWriteRequest(
+                body,
+                runtimeState?.scene?.viewport,
+                () => {
+                  if (
+                    !trustedParticipant.actorId ||
+                    trustedParticipant.actorId !==
+                      currentProject.agentActorId ||
+                    body.roomId !== currentProject.agentRoomId ||
+                    !isAutoDeliveryActive(options, currentProject)
+                  ) {
+                    throw Object.assign(
+                      new Error("当前对话没有在线的内嵌画布，自动投递已停止。"),
+                      { code: "AGENT_TARGET_REQUIRED" },
+                    );
+                  }
+                },
+              )
+            : parseAgentWriteRequest(config.command, body),
           ...(body.dryRun === true ? { dryRun: true } : {}),
         },
         (context) =>
@@ -1935,6 +1975,11 @@ export const createLocalBridgeServer = async (
           200,
           createAgentOk({
             ready: true,
+            autoDelivery: {
+              active:
+                !!getSingleHeader(request, AGENT_SESSION_HEADER) &&
+                isAutoDeliveryActive(options, currentProject),
+            },
             currentProject,
             boardUrl: options.getBoardUrl?.() ?? null,
             ...(options.getProjectRoomStatus
@@ -1986,6 +2031,7 @@ export const createLocalBridgeServer = async (
               "presence",
               "persistence-confirmation",
             ],
+            autoDelivery: { formats: ["image", "markdown", "html"] },
             diagrams: {
               formats: ["mermaid", "skeleton"],
               replace: true,
@@ -2161,6 +2207,8 @@ export const createLocalBridgeServer = async (
         return;
       }
 
+      const isDelivery =
+        url.pathname === AGENT_HTTP_ROUTES.sceneDeliverArtifact;
       const writeRoute = WRITE_ROUTES.find(
         (config) => config.route === url.pathname,
       );
@@ -2181,6 +2229,7 @@ export const createLocalBridgeServer = async (
         !isSceneImagePathsRoute &&
         !isPreviewRoute &&
         !writeRoute &&
+        !isDelivery &&
         !projectCommandRoute &&
         !isDesktopBridgeRoute &&
         !isImageGenerationRoute
@@ -2198,7 +2247,9 @@ export const createLocalBridgeServer = async (
         request.method === "POST"
           ? await readRequestBody(
               request,
-              writeRoute?.command === "scene.addImage" || isDesktopBridgeRoute
+              isDelivery ||
+                writeRoute?.command === "scene.addImage" ||
+                isDesktopBridgeRoute
                 ? payloadLimit
                 : controlLimit,
             )
@@ -2396,7 +2447,7 @@ export const createLocalBridgeServer = async (
         return;
       }
 
-      if (request.method === "POST" && writeRoute && body) {
+      if (request.method === "POST" && (writeRoute || isDelivery) && body) {
         const currentProject = await authenticateProjectRequest(
           request,
           response,
@@ -2421,7 +2472,11 @@ export const createLocalBridgeServer = async (
           request,
           options,
           currentProject,
-          writeRoute,
+          writeRoute ?? {
+            route: AGENT_HTTP_ROUTES.sceneDeliverArtifact,
+            command:
+              body.format === "image" ? "scene.addImage" : "scene.addPrompt",
+          },
           body,
           roomRuntimeState,
         );

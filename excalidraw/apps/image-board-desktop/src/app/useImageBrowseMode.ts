@@ -21,6 +21,7 @@ export const useImageBrowseMode = (
     projectPath: string;
     selection: BrowseSelection;
     locateFileId?: string;
+    locateId?: string;
   } | null>(null);
   const browsing = Boolean(projectPath && browseProjectPath === projectPath);
 
@@ -49,7 +50,9 @@ export const useImageBrowseMode = (
       const elements = api
         .getSceneElements()
         .filter((element) => !element.isDeleted);
-      const target = saved.locateFileId
+      const target = saved.locateId
+        ? elements.find((element) => element.id === saved.locateId)
+        : saved.locateFileId
         ? elements.find(
             (element) =>
               element.type === "image" && element.fileId === saved.locateFileId,
@@ -123,5 +126,11 @@ export const useImageBrowseMode = (
     saved.locateFileId = fileId;
     setBrowseProjectPath(null);
   };
-  return { browsing, changeMode, locateImage };
+  const locateElement = (id: string) => {
+    const saved = selectionRef.current;
+    if (!browsing || !saved || saved.projectPath !== projectPath) return;
+    saved.locateId = id;
+    setBrowseProjectPath(null);
+  };
+  return { browsing, changeMode, locateImage, locateElement };
 };

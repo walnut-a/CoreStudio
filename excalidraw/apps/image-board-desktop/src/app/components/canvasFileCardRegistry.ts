@@ -1,4 +1,5 @@
 export type CanvasCardRuntimeKind =
+  | "image"
   | "html"
   | "video"
   | "pdf"

@@ -32,6 +32,7 @@ import {
   unregisterCanvasCardController,
 } from "./canvasFileCardRegistry";
 import { copy } from "../copy";
+import { sourceIdFromAsset } from "../../shared/linkedDirectories";
 import "./HtmlPresentationCard.css";
 
 export const PresentationInspectorHost = createContext<{
@@ -58,6 +59,7 @@ export function HtmlPresentationCard({
   onSnapshot,
   onOpenFullscreen,
   onStageControls,
+  onPlaybackReady,
   onExit,
   onNavigate,
   onInspect,
@@ -68,6 +70,7 @@ export function HtmlPresentationCard({
   onSnapshot?: (bitmap: PresentationBitmap) => Promise<void>;
   onOpenFullscreen?: () => void;
   onStageControls?: (controls: HtmlStageControls | null) => void;
+  onPlaybackReady?: () => void;
   onExit?: (exitTo?: "popout") => void;
   onNavigate?: (delta: -1 | 1) => void;
   onInspect?: () => void;
@@ -95,6 +98,23 @@ export function HtmlPresentationCard({
     Extract<PresentationEvent, { type: "resource" }>[]
   >([]);
   const folderPicker = useRef<HTMLInputElement>(null);
+  const [bundled, setBundled] = useState(false);
+  const localBlocked = issues.some((issue) => issue.reason === "local");
+  useEffect(() => {
+    if (!localBlocked || sourceIdFromAsset(asset)) return;
+    let current = true;
+    void permissions?.htmlPresentationAccess?.(projectPath, asset).then(
+      (access) => {
+        if (current) setBundled(access.bundled);
+      },
+      () => {
+        if (current) setBundled(false);
+      },
+    );
+    return () => {
+      current = false;
+    };
+  }, [localBlocked, permissions, projectPath, asset]);
   const [suggested, setSuggested] = useState<PresentationViewportMode>();
   const [source, setSource] = useState<string | null>(null);
   const [snapshotState, setSnapshotState] = useState<
@@ -109,6 +129,7 @@ export function HtmlPresentationCard({
     if (!open) return;
     wantsPlayback.current = true;
     setIssues([]);
+    setBundled(false);
     const id = ++requestId.current;
     setError("");
     setPending(true);
@@ -127,13 +148,14 @@ export function HtmlPresentationCard({
         return;
       }
       setUrl(nextUrl);
+      onPlaybackReady?.();
     } catch (err) {
       if (id === requestId.current)
         setError(err instanceof Error ? err.message : String(err));
     } finally {
       if (id === requestId.current) setPending(false);
     }
-  }, [open, projectPath, asset, permissions]);
+  }, [open, projectPath, asset, permissions, onPlaybackReady]);
 
   // Independent floating window: either promotes a running fullscreen surface
   // (and closes fullscreen cleanly) or opens directly from a canvas card.
@@ -203,6 +225,8 @@ export function HtmlPresentationCard({
         }
         if (event.type === "changed" || event.type === "access") {
           if (event.asset === asset) setSource(null);
+          if (event.type === "changed" && autoRun && sourceIdFromAsset(asset))
+            return;
           if (event.asset !== asset || !wantsPlayback.current || !open) return;
           playback.current = "";
           setUrl("");
@@ -227,7 +251,7 @@ export function HtmlPresentationCard({
             : [...previous, event],
         );
       }),
-    [permissions, asset, open, start, onExit, onNavigate],
+    [permissions, asset, open, start, onExit, onNavigate, autoRun],
   );
 
   // Fullscreen stage (inside PresentationDeck) runs automatically on mount.
@@ -474,18 +498,20 @@ export function HtmlPresentationCard({
                     )}
                     {permissions?.presentationSource && (
                       <>
-                        <button
-                          type="button"
-                          onClick={() =>
-                            void permissions.presentationSource!(
-                              projectPath,
-                              asset,
-                              "edit",
-                            ).catch((e) => setError(String(e)))
-                          }
-                        >
-                          {copy.htmlPresentation.editSource}
-                        </button>
+                        {!sourceIdFromAsset(asset) && (
+                          <button
+                            type="button"
+                            onClick={() =>
+                              void permissions.presentationSource!(
+                                projectPath,
+                                asset,
+                                "edit",
+                              ).catch((e) => setError(String(e)))
+                            }
+                          >
+                            {copy.htmlPresentation.editSource}
+                          </button>
+                        )}
                         <button
                           type="button"
                           onClick={() =>
@@ -631,7 +657,9 @@ export function HtmlPresentationCard({
               <span className="html-presentation__poster-hint">
                 {pending
                   ? copy.htmlPresentation.opening
-                  : copy.htmlPresentation.doubleClickHint}
+                  : open
+                  ? copy.htmlPresentation.doubleClickHint
+                  : copy.htmlPresentation.desktopPlaybackHint}
               </span>
             </div>
           )}
@@ -659,14 +687,19 @@ export function HtmlPresentationCard({
                 </button>
               )}
               {permissions?.htmlPresentationAccess &&
-                (reason === "local" || reason === "missing") && (
+                (reason === "local" || reason === "missing") &&
+                (reason === "local" && bundled ? (
+                  <button type="button" onClick={() => void grant("local")}>
+                    {copy.htmlPresentation.retryAccess.bundled}
+                  </button>
+                ) : (
                   <button
                     type="button"
                     onClick={() => folderPicker.current?.click()}
                   >
                     {copy.htmlPresentation.retryAccess.local}
                   </button>
-                )}
+                ))}
             </div>
           ))}
           <input

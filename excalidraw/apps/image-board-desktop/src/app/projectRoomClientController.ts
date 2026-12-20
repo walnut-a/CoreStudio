@@ -59,6 +59,7 @@ export interface CreateProjectRoomClientControllerInput {
   applyParticipants?: (participants: ProjectRoomParticipant[]) => void;
   applyImageRecords?: (imageRecords: ImageRecordMap) => void;
   onRoomClosed?: (event: ProjectRoomClosed) => void;
+  onArtifactDelivered?: (elementId: string) => void;
   onSyncStateChange?: (
     state: "syncing" | "pending-persistence" | "saved" | "error",
     error?: Error,
@@ -112,6 +113,7 @@ export class ProjectRoomClientController {
 
   private identity: ProjectRoomIdentity | null = null;
   private activeSessionId: string | null = null;
+  private activeActorId?: string;
   private elements: ProjectRoomSceneElement[] = [];
   private sharedSceneConfig: Record<string, unknown> = {};
   private readonly pendingOperations = new Set<string>();
@@ -527,6 +529,13 @@ export class ProjectRoomClientController {
       this.sharedSceneConfig = previousSharedSceneConfig;
       this.confirmedSequence = previousConfirmedSequence;
       this.handleSceneApplicationFailure(error);
+      return;
+    }
+    if (
+      event.deliveredElementId &&
+      event.originActorId === this.activeActorId
+    ) {
+      this.input.onArtifactDelivered?.(event.deliveredElementId);
     }
   }
 
@@ -540,6 +549,9 @@ export class ProjectRoomClientController {
   private applySnapshot(joined: ProjectRoomJoinResult) {
     const snapshot = joined.snapshot;
     this.activeSessionId = joined.sessionId;
+    this.activeActorId = snapshot.participants.find(
+      (participant) => participant.sessionId === joined.sessionId,
+    )?.actorId;
     this.identity = structuredClone(snapshot.identity);
     this.confirmedSequence = snapshot.sequence;
     this.persistedSequence = snapshot.persistedSequence;

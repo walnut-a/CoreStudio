@@ -1,5 +1,7 @@
 import { createHash } from "node:crypto";
 import type { AgentWriteRequest } from "../room/projectRoomAgentWriter";
+import type { AgentBrowserRuntimeViewport } from "../../src/shared/agentBridgeTypes";
+import { getPlacementViewportFromRuntimeViewport } from "../../src/app/agent/agentCommandBoardContext";
 
 const canonicalize = (value: unknown): unknown => {
   if (Array.isArray(value)) return value.map(canonicalize);
@@ -41,7 +43,8 @@ export const parseAgentWriteRequest = (
     );
   }
   const normalized =
-    command === "scene.addImage"
+    command === "scene.addImage" ||
+    (command === "scene.deliverArtifact" && body.format === "image")
       ? {
           ...(withoutImageReadMetadata(content) as Record<string, unknown>),
           ...(Array.isArray(content.files)
@@ -54,5 +57,48 @@ export const parseAgentWriteRequest = (
     fingerprint: createHash("sha256")
       .update(JSON.stringify(canonicalize({ command, content: normalized })))
       .digest("hex"),
+  };
+};
+
+export const parseArtifactWriteRequest = (
+  body: Record<string, unknown>,
+  viewport: AgentBrowserRuntimeViewport | undefined,
+  assertActive: () => void,
+): AgentWriteRequest => {
+  assertActive();
+  const { task, artifactId, format } = body;
+  const request = parseAgentWriteRequest("scene.deliverArtifact", body);
+  if (
+    !request ||
+    typeof task !== "string" ||
+    !task.trim() ||
+    task.length > 80 ||
+    /[\r\n]/.test(task) ||
+    typeof artifactId !== "string" ||
+    !artifactId.trim() ||
+    artifactId.length > 128 ||
+    (format !== "image" && format !== "markdown" && format !== "html") ||
+    (format !== "image" &&
+      (typeof body.text !== "string" ||
+        Buffer.byteLength(body.text) > 256 * 1024)) ||
+    body.files !== undefined ||
+    body.elementId !== undefined ||
+    body.expectedVersion !== undefined ||
+    body.dryRun !== undefined
+  ) {
+    throw Object.assign(
+      new Error("每次投递需要一个成品、任务名、产物标识和请求 ID。"),
+      { code: "BAD_REQUEST" },
+    );
+  }
+  return {
+    ...request,
+    delivery: {
+      task: task.trim(),
+      artifactId: artifactId.trim(),
+      fingerprint: request.fingerprint,
+      viewport: getPlacementViewportFromRuntimeViewport(viewport),
+      assertActive,
+    },
   };
 };

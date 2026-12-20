@@ -1,3 +1,5 @@
+import { sourceIdFromAsset } from "../../src/shared/linkedDirectories";
+import { getLinkedStore } from "./linkedDirectories";
 import { randomUUID } from "node:crypto";
 import { constants } from "node:fs";
 import fs from "node:fs/promises";
@@ -147,6 +149,16 @@ export const resolvePresentationAsset = (
   );
 };
 
+// Playback can read a locally granted entry. Project writers always use
+// resolvePresentationAsset and therefore never resolve a reference.
+export async function resolvePlaybackEntry(project: string, asset: string) {
+  const id = sourceIdFromAsset(asset);
+  if (!id) return resolvePresentationAsset(project, asset);
+  const store = getLinkedStore(project);
+  if (store.get(id).file.kind !== "html") throw new Error("请选择 HTML 演示");
+  return store.resolve(id);
+}
+
 export function presentationPolicy(access: Omit<PresentationAccess, "bundled">) {
   const sources = [access.local && "'self'", access.network && "https:"].filter(Boolean).join(" ");
   const wasm = access.wasm ? " 'wasm-unsafe-eval'" : "";
@@ -176,7 +188,7 @@ export const serveHtmlPresentation = async (
   asset: string,
   access = { local: false, network: false, wasm: false },
 ) => {
-  const target = await resolvePresentationAsset(projectPath, asset);
+  const target = await resolvePlaybackEntry(projectPath, asset);
   const handle = await fs.open(
     target,
     constants.O_RDONLY | constants.O_NOFOLLOW,

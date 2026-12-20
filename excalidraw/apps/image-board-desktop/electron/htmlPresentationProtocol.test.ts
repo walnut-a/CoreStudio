@@ -11,7 +11,7 @@ vi.mock("electron", () => ({
   webContents: { fromId: () => ({ send, isDestroyed: () => false }) },
 }));
 vi.mock("./project/htmlPresentations", () => ({
-  resolvePresentationAsset: vi.fn(),
+  resolvePlaybackEntry: vi.fn(),
   presentationEntryPrefix: vi.fn(async () => ""),
   serveHtmlPresentation: vi.fn(async () => new Response("demo")),
 }));

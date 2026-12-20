@@ -6,6 +6,10 @@ import {
   resolveDocument,
   saveMarkdown,
 } from "./project/documentAssets";
+import { registerLinkedDirectoryIpc } from "./linkedDirectoryIpc";
+import { readLinkedText } from "./project/linkedAccess";
+import { getLinkedStore } from "./project/linkedDirectories";
+import { sourceIdFromAsset } from "../src/shared/linkedDirectories";
 import { openProjectMediaUrl } from "./projectMediaProtocol";
 import {
   PROJECT_NAVIGATION_WIDTH,
@@ -21,7 +25,7 @@ import { bindPresentationDiagnostics, bindPresentationKeyboard, openHtmlPresenta
 import { copyDroppedImage } from "./project/projectImageWriteback";
 import {
   importHtmlPresentation,
-  resolvePresentationAsset,
+  resolvePlaybackEntry,
   listHtmlPresentations,
 } from "./project/htmlPresentations";
 import { execFile } from "node:child_process";
@@ -1573,6 +1577,7 @@ const startLocalBridge = async () => {
       issueAgentSession: (input) => localAgentSessionStore.issue(input),
       resolveAgentSession: (sessionRef) =>
         localAgentSessionStore.resolve(sessionRef),
+      isAgentBoardLive: agentProjectLifecycle.isBoardLive,
       resolveAgentProject: async (identity) => {
         return agentProjectLifecycle.resolveTarget(
           resolveAgentActorId({
@@ -3225,35 +3230,60 @@ const registerIpcHandlers = () => {
       throw new Error("仅项目窗口可访问文件");
     return requireProjectRendererSender(event.sender, projectPath).projectPath;
   };
+  const confirmLarge = async (name: string, size: number) => {
+    const options: Electron.MessageBoxOptions = {
+      type: "question",
+      message: "将大附件复制到项目？",
+      detail: name + " · " + Math.ceil(size / 1024 / 1024) + " MB",
+      buttons: ["取消", "复制到项目"],
+      defaultId: 0,
+      cancelId: 0,
+    };
+    const result = mainWindow
+      ? await dialog.showMessageBox(mainWindow, options)
+      : await dialog.showMessageBox(options);
+    return result.response === 1;
+  };
+  registerLinkedDirectoryIpc({
+    profile: desktopRuntime.settingsDirectory,
+    openRoom: (project) => projectRoomService.openProject(project),
+    projectForDocument,
+    confirmLarge,
+    decode: intakeDecoder.decode,
+    copyImage: async (project, target) => {
+      const ext = path.extname(target).slice(1).toLowerCase();
+      const mime =
+        IMAGE_MIME_TYPE_BY_EXTENSION[
+          ext as keyof typeof IMAGE_MIME_TYPE_BY_EXTENSION
+        ];
+      if (!mime) throw new Error("不支持此图片格式");
+      const { record, imageRecords } = await copyDroppedImage(
+        project,
+        target,
+        mime,
+        intakeDecoder.decode,
+      );
+      await publishProjectImageRecords(project, imageRecords);
+      return record.fileId;
+    },
+  });
   ipcMain.handle(IPC_CHANNELS.importDocument, async (event, project, source) =>
-    importDocument(
-      projectForDocument(event, project),
-      source,
-      async (name, size) => {
-        const options: Electron.MessageBoxOptions = {
-          type: "question",
-          message: "将大附件复制到项目？",
-          detail: name + " · " + Math.ceil(size / 1024 / 1024) + " MB",
-          buttons: ["取消", "复制到项目"],
-          defaultId: 0,
-          cancelId: 0,
-        };
-        const result = mainWindow
-          ? await dialog.showMessageBox(mainWindow, options)
-          : await dialog.showMessageBox(options);
-        return result.response === 1;
-      },
-    ),
+    importDocument(projectForDocument(event, project), source, confirmLarge),
   );
   ipcMain.handle(
     IPC_CHANNELS.accessDocument,
     async (event, project, asset, action) => {
       const root = projectForDocument(event, project);
+      const sourceId = sourceIdFromAsset(asset);
+      if (sourceId && (action === "read" || action === "read-text"))
+        return readLinkedText(getLinkedStore(root), sourceId);
       if (action === "read") return readMarkdown(root, asset);
       if (action === "read-text") return readTextPreview(root, asset);
       if (action === "url")
         return openProjectMediaUrl(event.sender, root, asset);
-      const target = await resolveDocument(root, asset);
+      const target = sourceId
+        ? await getLinkedStore(root).resolve(sourceId)
+        : await resolveDocument(root, asset);
       if (action === "reveal") shell.showItemInFolder(target);
       else if (action === "open") {
         const error = await shell.openPath(target);
@@ -3334,7 +3364,9 @@ const registerIpcHandlers = () => {
   ipcMain.handle(
     IPC_CHANNELS.presentationSource,
     async (event, project, asset, action) => {
-      const file = await resolvePresentationAsset(
+      if (sourceIdFromAsset(asset) && action !== "read")
+        throw new Error("外部演示只读");
+      const file = await resolvePlaybackEntry(
         projectForDocument(event, project),
         asset,
       );

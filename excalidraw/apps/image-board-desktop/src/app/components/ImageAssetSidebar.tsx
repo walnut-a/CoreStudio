@@ -17,6 +17,7 @@ import {
   type AssetFilter,
 } from "../projectAssetList";
 import type { ImageAssetThumbnailStore } from "../imageAssetThumbnailStore";
+import { getVirtualRange } from "../sidebarVirtualRange";
 import { copy } from "../copy";
 import { checkIcon, gridViewIcon } from "./CoreStudioIcons";
 import type { DesktopBridgeApi } from "../../shared/desktopBridgeTypes";
@@ -26,12 +27,15 @@ import { SideDock } from "./SideDock";
 
 import "./ImageAssetSidebar.css";
 
+export type ContentTab = "assets" | "generate" | "directories";
 interface ImageAssetSidebarProps {
   open: boolean;
   hideToggle?: boolean;
   contentDrawer?: {
-    tab: "assets" | "generate";
-    onTabChange: (tab: "assets" | "generate") => void;
+    tab: ContentTab;
+    onTabChange: (tab: ContentTab) => void;
+    directories?: ReactNode;
+    unread?: number;
     generation: ReactNode;
   };
   onOpenChange: (open: boolean) => void;
@@ -51,33 +55,12 @@ interface ImageAssetSidebarProps {
 
 const IMAGE_ASSET_ROW_HEIGHT = 56;
 const IMAGE_ASSET_DEFAULT_VISIBLE_ROWS = 12;
-const IMAGE_ASSET_OVERSCAN_ROWS = 6;
 const EMPTY_THUMBNAIL_SNAPSHOT: {
   projectPath: null;
   dataUrls: Readonly<Record<string, string>>;
 } = { projectPath: null, dataUrls: {} };
 const subscribeToNoopStore = () => () => undefined;
 const getEmptyThumbnailSnapshot = () => EMPTY_THUMBNAIL_SNAPSHOT;
-
-const getVirtualRange = ({
-  itemCount,
-  scrollTop,
-  viewportHeight,
-}: {
-  itemCount: number;
-  scrollTop: number;
-  viewportHeight: number;
-}) => {
-  const firstVisibleIndex = Math.floor(scrollTop / IMAGE_ASSET_ROW_HEIGHT);
-  const visibleCount = Math.ceil(viewportHeight / IMAGE_ASSET_ROW_HEIGHT);
-  return {
-    startIndex: Math.max(0, firstVisibleIndex - IMAGE_ASSET_OVERSCAN_ROWS),
-    endIndex: Math.min(
-      itemCount,
-      firstVisibleIndex + visibleCount + IMAGE_ASSET_OVERSCAN_ROWS,
-    ),
-  };
-};
 
 export const ImageAssetSidebar = ({
   open,
@@ -100,7 +83,9 @@ export const ImageAssetSidebar = ({
   const showingGeneration = Boolean(
     contentDrawer?.generation && contentDrawer.tab === "generate",
   );
-  const assetsVisible = open && !showingGeneration;
+  const showingDirectories =
+    contentDrawer?.tab === "directories" && !!contentDrawer.directories;
+  const assetsVisible = open && !showingGeneration && !showingDirectories;
   const [filter, setFilter] = useState<AssetFilter>("all");
   const [filterMenuOpen, setFilterMenuOpen] = useState(false);
   const [imageSource, setImageSource] = useState<
@@ -149,6 +134,7 @@ export const ImageAssetSidebar = ({
     : copy.agentUi.imageAssetSearch;
   const { startIndex, endIndex } = getVirtualRange({
     itemCount: filteredRecords.length,
+    rowHeight: IMAGE_ASSET_ROW_HEIGHT,
     scrollTop: viewport.scrollTop,
     viewportHeight: viewport.height,
   });
@@ -280,7 +266,10 @@ export const ImageAssetSidebar = ({
     filters.find(([value]) => value === filter)?.[1] ??
     copy.agentUi.imageAssetFilterAll;
 
-  const hasDrawerTabs = Boolean(contentDrawer?.generation);
+  const tabs: ContentTab[] = ["assets"];
+  if (contentDrawer?.directories) tabs.push("directories");
+  if (contentDrawer?.generation) tabs.push("generate");
+  const hasDrawerTabs = tabs.length > 1;
   const hideHeader = Boolean(contentDrawer) && !hasDrawerTabs;
 
   return (
@@ -293,13 +282,13 @@ export const ImageAssetSidebar = ({
         contentDrawer ? copy.workbench.assets : copy.agentUi.imageAssetsTitle
       }
       headerContent={
-        contentDrawer?.generation ? (
+        contentDrawer && hasDrawerTabs ? (
           <div
             className="workbench-tabs"
             role="tablist"
             aria-label={copy.workbench.content}
           >
-            {(["assets", "generate"] as const).map((tab) => (
+            {tabs.map((tab, index) => (
               <button
                 key={tab}
                 type="button"
@@ -310,15 +299,30 @@ export const ImageAssetSidebar = ({
                 onKeyDown={(event) => {
                   if (event.key === "ArrowLeft" || event.key === "ArrowRight") {
                     event.preventDefault();
-                    const next = tab === "assets" ? "generate" : "assets";
-                    contentDrawer.onTabChange(next);
+                    const next =
+                      (index +
+                        (event.key === "ArrowRight" ? 1 : -1) +
+                        tabs.length) %
+                      tabs.length;
+                    contentDrawer.onTabChange(tabs[next]);
                     event.currentTarget.parentElement
                       ?.querySelectorAll("button")
-                      [next === "assets" ? 0 : 1]?.focus();
+                      [next]?.focus();
                   }
                 }}
               >
-                {copy.workbench[tab]}
+                {tab === "directories" ? (
+                  <>
+                    {copy.linked.directories}
+                    {!!contentDrawer.unread && (
+                      <span className="linked-count">
+                        {contentDrawer.unread}
+                      </span>
+                    )}
+                  </>
+                ) : (
+                  copy.workbench[tab]
+                )}
               </button>
             ))}
           </div>
@@ -328,7 +332,9 @@ export const ImageAssetSidebar = ({
       onOpenChange={onOpenChange}
       rootRef={rootRef}
     >
-      {showingGeneration ? (
+      {showingDirectories ? (
+        contentDrawer.directories
+      ) : showingGeneration ? (
         contentDrawer?.generation
       ) : (
         <div className="image-asset-sidebar">

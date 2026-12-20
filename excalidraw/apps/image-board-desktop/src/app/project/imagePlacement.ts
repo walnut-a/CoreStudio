@@ -111,6 +111,7 @@ export const findNearestOpenScenePlacement = ({
   totalHeight,
   occupiedBounds,
   gap,
+  preferredBounds,
 }: {
   startX: number;
   startY: number;
@@ -118,7 +119,24 @@ export const findNearestOpenScenePlacement = ({
   totalHeight: number;
   occupiedBounds: readonly SceneBounds[];
   gap: number;
+  preferredBounds?: SceneBounds;
 }) => {
+  const area =
+    preferredBounds &&
+    preferredBounds.width >= totalWidth &&
+    preferredBounds.height >= totalHeight
+      ? preferredBounds
+      : null;
+  if (area) {
+    startX = Math.max(
+      area.x,
+      Math.min(startX, area.x + area.width - totalWidth),
+    );
+    startY = Math.max(
+      area.y,
+      Math.min(startY, area.y + area.height - totalHeight),
+    );
+  }
   const getBatchBounds = (x: number, y: number) => ({
     x,
     y,
@@ -146,10 +164,19 @@ export const findNearestOpenScenePlacement = ({
       return;
     }
     visited.add(key);
+    // Prefer a visible candidate. If the viewport is full, keep the
+    // nearest off-screen option instead of moving existing elements.
+    const outside =
+      area &&
+      (x < area.x ||
+        y < area.y ||
+        x + totalWidth > area.x + area.width ||
+        y + totalHeight > area.y + area.height);
+    const penalty = outside ? area.width ** 2 + area.height ** 2 : 0;
     candidates.push({
       x,
       y,
-      distanceSquared: (x - startX) ** 2 + (y - startY) ** 2,
+      distanceSquared: (x - startX) ** 2 + (y - startY) ** 2 + penalty,
     });
   };
 

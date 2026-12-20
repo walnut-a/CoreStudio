@@ -57,6 +57,7 @@ const createHarness = (
     randomId?: () => string;
     applyImageRecords?: (imageRecords: ImageRecordMap) => void;
     onRoomClosed?: (event: ProjectRoomClosed) => void;
+    onArtifactDelivered?: (elementId: string) => void;
   } = {},
 ) => {
   let listener: ((event: ProjectRoomEvent) => void) | null = null;
@@ -126,6 +127,51 @@ const createHarness = (
 };
 
 describe("ProjectRoomClientController", () => {
+  it("only announces newly accepted deliveries from the Board's own actor", async () => {
+    const notify = vi.fn();
+    const h = createHarness({ onArtifactDelivered: notify });
+    await h.controller.start();
+    h.emitSnapshot(
+      {
+        ...snapshot,
+        participants: [
+          {
+            actorId: "agent:a",
+            sessionId: "web-session",
+            displayLabel: "甲",
+            role: "board-editor",
+            transport: "websocket",
+          },
+        ],
+      },
+      "web-session",
+    );
+    const update = {
+      type: "scene.update" as const,
+      identity,
+      sequence: 1,
+      operationId: "delivery-1",
+      baseSequence: 0,
+      originActorId: "agent:b",
+      originSessionId: "writer",
+      elements: initialElements,
+      deliveredElementId: "element-a",
+      acceptedElementIds: ["element-a"],
+      supersededElementIds: [],
+    };
+    h.emit(update);
+    h.emit({
+      ...update,
+      sequence: 2,
+      originActorId: "agent:a",
+      deliveredElementId: undefined,
+    });
+    expect(notify).not.toHaveBeenCalled();
+    h.emit({ ...update, sequence: 3, originActorId: "agent:a" });
+    expect(notify).toHaveBeenCalledExactlyOnceWith("element-a");
+    await h.controller.stop();
+  });
+
   it("makes new image assets durable before publishing their elements", async () => {
     const harness = createHarness();
     const ensureAssetsForElements = vi.fn(async () => undefined);

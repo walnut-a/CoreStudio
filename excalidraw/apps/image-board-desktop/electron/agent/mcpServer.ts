@@ -13,10 +13,16 @@ const session = z
   .describe("Session returned by agent_connect for this task.");
 const id = z.string().min(1);
 export function createAgentMcpServer(runtime: Runtime = {}) {
-  const server = new McpServer({
-    name: "corestudio",
-    version: AGENT_INTEGRATION_VERSION,
-  });
+  const server = new McpServer(
+    {
+      name: "corestudio",
+      version: AGENT_INTEGRATION_VERSION,
+    },
+    {
+      instructions:
+        "Only in a conversation that opened and claimed a CoreStudio Board, check read_context(view=status) for autoDelivery.active. When true, use deliver_artifact immediately for each finished, user-facing artifact unless the user opts out. Do not collect earlier outputs, scan directories, duplicate existing Board writes or send intermediate files. Stop automatic delivery when the page disconnects. Never switch to a different target to continue delivery.",
+    },
+  );
   async function call(
     args: string[],
     options: {
@@ -62,7 +68,7 @@ export function createAgentMcpServer(runtime: Runtime = {}) {
     "agent_connect",
     {
       description:
-        "Start one session per task. Reuse its sessionRef when claiming a Board and using project tools.",
+        "Start a session for this conversation. Reuse its sessionRef for the claimed Board and subsequent tasks in this conversation.",
       inputSchema: { label: z.string().trim().min(1).optional() },
     },
     ({ label }) =>
@@ -82,7 +88,7 @@ export function createAgentMcpServer(runtime: Runtime = {}) {
     "board_claim",
     {
       description:
-        "Bind this task to the selected Board using the values displayed on its page.",
+        "Bind this conversation to the selected Board. Once connected, use deliver_artifact as each user-facing artifact is finished while the page is live.",
       inputSchema: { sessionRef: session, stableBoardId: id, pageNonce: id },
     },
     ({ sessionRef, stableBoardId, pageNonce }) =>
@@ -128,6 +134,58 @@ export function createAgentMcpServer(runtime: Runtime = {}) {
     },
     ({ sessionRef }) =>
       call(["read", "image-paths", "--selection"], { sessionRef }),
+  );
+  server.registerTool(
+    "deliver_artifact",
+    {
+      description:
+        "When this conversation's claimed Board page is live, deliver each finished user-facing image, Markdown or HTML file immediately, unless the user opts out. Never send drafts, logs, dependencies or unrelated files. Keep the task title constant for the group. Reuse the path or artifactId for revisions. Stop when the page closes.",
+      inputSchema: {
+        sessionRef: session,
+        file: id.describe("Absolute local path of one completed artifact."),
+        task: z
+          .string()
+          .trim()
+          .min(1)
+          .max(80)
+          .describe("Short task title shown on the frame."),
+        artifactId: id.optional(),
+        requestId: id.optional(),
+        prompt: id.optional(),
+        referenceFileIds: z.array(id).optional(),
+        referenceElementIds: z.array(id).optional(),
+      },
+    },
+    ({
+      sessionRef,
+      file,
+      task,
+      artifactId,
+      requestId,
+      prompt,
+      referenceFileIds,
+      referenceElementIds,
+    }) =>
+      call(
+        [
+          "write",
+          "artifact",
+          "--file",
+          file,
+          "--task",
+          task,
+          ...(artifactId ? ["--artifact-id", artifactId] : []),
+          ...(requestId ? ["--request-id", requestId] : []),
+          ...(prompt ? ["--prompt", prompt] : []),
+          ...(referenceFileIds?.length
+            ? ["--reference-file-ids", referenceFileIds.join(",")]
+            : []),
+          ...(referenceElementIds?.length
+            ? ["--reference-element-ids", referenceElementIds.join(",")]
+            : []),
+        ],
+        { sessionRef },
+      ),
   );
   server.registerTool(
     "write_html",

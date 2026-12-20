@@ -1,4 +1,10 @@
 import { applyHtmlWrite } from "../project/agentHtmlWrite";
+import { persistDeliveryImage } from "../project/projectImageWriteback";
+import {
+  enqueueArtifactDelivery,
+  prepareArtifactDelivery,
+  type ArtifactDelivery,
+} from "../agent/agentArtifactDelivery";
 import { randomUUID } from "node:crypto";
 
 import type { PreparedAgentWriterCommand } from "../../src/shared/agentBridgeTypes";
@@ -11,6 +17,7 @@ import type { ProjectRoom } from "./projectRoom";
 export interface AgentWriteRequest {
   id: string;
   fingerprint: string;
+  delivery?: ArtifactDelivery;
 }
 
 interface AgentWriteReceipt extends Record<string, unknown> {
@@ -65,7 +72,7 @@ export const executeProjectRoomAgentWriterCommand = async ({
   prepare,
   persistAssets,
   validateOperation,
-  assertActorActive = () => undefined,
+  assertActorActive: assertActor = () => undefined,
   dryRun = false,
   randomId = randomUUID,
   request,
@@ -89,6 +96,11 @@ export const executeProjectRoomAgentWriterCommand = async ({
   randomId?: () => string;
   request?: AgentWriteRequest;
 }): Promise<AgentWriteReceipt> => {
+  const delivery = request?.delivery;
+  const assertActorActive = () => {
+    assertActor();
+    delivery?.assertActive();
+  };
   assertActorActive();
   let entry: WriteRequestEntry | undefined;
   let entries: Map<string, WriteRequestEntry> | undefined;
@@ -173,6 +185,9 @@ export const executeProjectRoomAgentWriterCommand = async ({
       role: "agent-writer",
       displayLabel,
     });
+    let unpublished:
+      | Awaited<ReturnType<typeof persistDeliveryImage>>
+      | undefined;
     try {
       const snapshot = room.getSnapshot();
       const command = parsePreparedCommand(
@@ -184,8 +199,24 @@ export const executeProjectRoomAgentWriterCommand = async ({
         }),
       );
       assertActorActive();
+      const onAccepted = delivery
+        ? prepareArtifactDelivery(
+            room,
+            actorId,
+            snapshot.scene,
+            delivery,
+            command,
+          )
+        : undefined;
       if (!dryRun && command.files?.length) {
-        await persistAssets(command.files);
+        if (delivery) {
+          unpublished = await persistDeliveryImage(
+            room.identity.canonicalProjectPath,
+            command.files[0],
+          );
+        } else {
+          await persistAssets(command.files);
+        }
       }
       const operation: ProjectRoomSceneOperation = {
         ...room.identity,
@@ -197,8 +228,8 @@ export const executeProjectRoomAgentWriterCommand = async ({
       assertActorActive();
       const replacement =
         typeof command.result?.replacedElementCount === "number";
-      if (replacement && room.sequence !== snapshot.sequence)
-        throw requestError("Scene changed while replacing the diagram.");
+      if ((replacement || delivery) && room.sequence !== snapshot.sequence)
+        throw requestError("画布在更新期间已修改");
       if (dryRun) {
         return {
           ...(command.result ?? {}),
@@ -213,12 +244,15 @@ export const executeProjectRoomAgentWriterCommand = async ({
       }
       const apply = () => {
         assertActorActive();
-        if (replacement && room.sequence !== snapshot.sequence)
+        if ((replacement || delivery) && room.sequence !== snapshot.sequence)
           throw requestError("画布在更新期间已修改");
         return room.applyAgentCommandOperation(
           sessionId,
           operation,
           replacement,
+          delivery && typeof command.result?.elementId === "string"
+            ? command.result.elementId
+            : undefined,
         );
       };
       const result = command.htmlWrite
@@ -229,10 +263,16 @@ export const executeProjectRoomAgentWriterCommand = async ({
             settingsDirectory,
           )
         : apply();
+      if (unpublished) {
+        const { imageRecords } = unpublished;
+        unpublished = undefined;
+        room.publishAssetRecords(imageRecords);
+      }
+      onAccepted?.();
       const receipt: AgentWriteReceipt = {
         ...(command.result ?? {}),
         ...(request ? { requestId: request.id } : {}),
-        inserted: true,
+        inserted: command.elements.length > 0,
         operationId: result.operationId,
         roomId: room.identity.roomId,
         roomSequence: result.sequence,
@@ -247,11 +287,14 @@ export const executeProjectRoomAgentWriterCommand = async ({
         entry.receipt = receipt;
       }
       return await persistReceipt(receipt);
+    } catch (error) {
+      await unpublished?.rollback();
+      throw error;
     } finally {
       room.leave(sessionId);
     }
   };
-  const pending = execute();
+  const pending = delivery ? enqueueArtifactDelivery(room, execute) : execute();
   if (entry) entry.pending = pending;
   try {
     return await pending;

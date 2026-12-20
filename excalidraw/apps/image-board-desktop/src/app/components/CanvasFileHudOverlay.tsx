@@ -14,6 +14,7 @@ import {
   type CanvasCardRuntimeKind,
 } from "./canvasFileCardRegistry";
 import { copy } from "../copy";
+import { sourceIdFromLink, sourceKind } from "../../shared/linkedDirectories";
 import "./CanvasFileHudOverlay.css";
 
 export interface CanvasViewportSnapshot {
@@ -29,6 +30,7 @@ export interface CanvasViewportSnapshot {
 export interface CanvasFileOverlayItem {
   id: string;
   kind: CanvasCardRuntimeKind;
+  sourceId?: string;
   name: string;
   x: number;
   y: number;
@@ -42,6 +44,21 @@ export function extractCanvasFileOverlayItems(
   const result: CanvasFileOverlayItem[] = [];
   for (const el of elements) {
     if (el.isDeleted || el.type !== "embeddable") continue;
+    const sourceId = sourceIdFromLink(el.link);
+    if (sourceId) {
+      const name = String(el.customData?.presentationName ?? "");
+      result.push({
+        id: el.id,
+        sourceId,
+        kind: sourceKind(name),
+        name,
+        x: el.x,
+        y: el.y,
+        width: el.width,
+        height: el.height,
+      });
+      continue;
+    }
     const html = presentationAssetFromLink(el.link);
     if (html) {
       const name =
@@ -96,6 +113,8 @@ export function extractCanvasFileOverlayItems(
 
 function kindShortLabel(kind: CanvasCardRuntimeKind) {
   switch (kind) {
+    case "image":
+      return "IMG";
     case "html":
       return "HTML";
     case "video":
@@ -119,12 +138,14 @@ export function CanvasFileHudOverlay({
   selectedIds,
   disabled = false,
   onQuickLook,
+  onInspectSource,
 }: {
   items: readonly CanvasFileOverlayItem[];
   viewport: CanvasViewportSnapshot | null;
   selectedIds: readonly string[];
   disabled?: boolean;
   onQuickLook?: (id: string) => void;
+  onInspectSource?: (id: string) => void;
 }) {
   // Re-render whenever any mounted card updates its runtime/snapshot state.
   useSyncExternalStore(
@@ -200,6 +221,7 @@ export function CanvasFileHudOverlay({
                 }}
               >
                 <span className="canvas-file-hud__kind">
+                  {item.sourceId ? "↗ " : ""}
                   {kindShortLabel(item.kind)}
                 </span>
                 <span className="canvas-file-hud__name" title={item.name}>
@@ -243,6 +265,15 @@ export function CanvasFileHudOverlay({
             }}
             onPointerDown={(e) => e.stopPropagation()}
           >
+            {item.sourceId && onInspectSource && (
+              <button
+                type="button"
+                className="canvas-file-hud__btn"
+                onClick={() => onInspectSource(item.id)}
+              >
+                {copy.linked.sourceInfo}
+              </button>
+            )}
             {controller.kind === "html" ? (
               <>
                 <button
@@ -353,7 +384,7 @@ export function CanvasFileHudOverlay({
                   </button>
                 )}
               </>
-            ) : controller.kind === "markdown" ? (
+            ) : controller.kind === "markdown" && !item.sourceId ? (
               <>
                 <button
                   type="button"

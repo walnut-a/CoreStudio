@@ -24,10 +24,72 @@ it("uses the same deck and HUD for each referenced file without a raw path", () 
   expect(deckSlides([el], () => "-")).toMatchObject([
     { kind: "image", name: "试装.jpg", asset: linkedAsset(id) },
   ]);
+  expect(
+    deckSlides(
+      [el],
+      () => "-",
+      () => ({
+        name: "试装.jpg",
+        source: "支架试打/一版/试装.jpg",
+      }),
+    ),
+  ).toMatchObject([{ name: "试装.jpg", source: "支架试打/一版/试装.jpg" }]);
   expect(extractCanvasFileOverlayItems([el])).toMatchObject([
     { kind: "image", name: "试装.jpg", sourceId: id },
   ]);
 });
+it("keeps video controls inline while the deck fills the app", async () => {
+  const id = crypto.randomUUID();
+  let showTitlebar!: (visible: boolean) => void;
+  const unsubscribe = vi.fn();
+  const bridge = {
+    accessDocument: async () => "corestudio-file://media/video.mp4",
+    onPresentationTitlebar: (listener: typeof showTitlebar) => {
+      showTitlebar = listener;
+      return unsubscribe;
+    },
+  } as unknown as DesktopBridgeApi;
+  let preview!: OpenLinkedPreview;
+  const view = render(
+    <PresentationDeck
+      project="/p"
+      disabled
+      bridge={bridge}
+      registerLinkedPreview={(fn) => {
+        if (fn) preview = fn;
+      }}
+      getSlides={() => []}
+      original={async () => undefined}
+    />,
+  );
+  const dialog = view.container.querySelector("dialog")!;
+  dialog.showModal = () => dialog.setAttribute("open", "");
+  dialog.close = () => dialog.removeAttribute("open");
+  act(() =>
+    preview(
+      [{ id, kind: "video", asset: linkedAsset(id), name: "视频.mp4" }],
+      id,
+    ),
+  );
+  await waitFor(() =>
+    expect(dialog.querySelector("video")).toHaveAttribute("controls"),
+  );
+  const video = dialog.querySelector("video");
+  expect(video).toHaveAttribute("controlslist", "nofullscreen");
+  act(() => showTitlebar(true));
+  expect(dialog.querySelector("header")).toHaveTextContent("视频.mp4");
+  expect(dialog.querySelector("footer")).not.toHaveTextContent("视频.mp4");
+  act(() => showTitlebar(false));
+  expect(dialog.querySelector("header")).toBeNull();
+  expect(dialog.querySelector("footer")).toHaveTextContent("视频.mp4");
+  expect(dialog.querySelector("video")).toBe(video);
+  view.container.classList.add("excalidraw-container");
+  view.container.tabIndex = -1;
+  fireEvent.keyDown(dialog, { key: "Escape" });
+  expect(view.container).toHaveFocus();
+  expect(unsubscribe).toHaveBeenCalledOnce();
+});
+
 it("marks only previewed results read, defers source changes during a live demonstration and navigates to the next file", async () => {
   const listeners = new Set<(e: PresentationEvent) => void>();
   const open = vi.fn(async () => "ticket");
@@ -76,6 +138,10 @@ it("marks only previewed results read, defers source changes during a live demon
     ),
   );
   await waitFor(() => expect(open).toHaveBeenCalledTimes(1));
+  expect(read).not.toHaveBeenCalled();
+  act(() => listeners.forEach((fn) => fn({ type: "ready", url: "other" })));
+  expect(read).not.toHaveBeenCalled();
+  act(() => listeners.forEach((fn) => fn({ type: "ready", url: "ticket" })));
   expect(read).toHaveBeenCalledWith([a]);
   act(() =>
     listeners.forEach((fn) => fn({ type: "changed", asset: linkedAsset(a) })),
@@ -117,7 +183,7 @@ it("marks only previewed results read, defers source changes during a live demon
   expect(read).toHaveBeenLastCalledWith([b]);
 });
 
-it("lets reviewers add the visible results without leaving the preview, then skip duplicates when comparing", async () => {
+it("lets reviewers add the visible results without leaving the preview, then skip duplicates when paging", async () => {
   const a = crypto.randomUUID(),
     b = crypto.randomUUID();
   const slides = [a, b].map((id, i) => ({
@@ -175,7 +241,7 @@ it("lets reviewers add the visible results without leaving the preview, then ski
   await waitFor(() => expect(add).toHaveBeenCalledWith([a]));
   expect(dialog.open).toBe(true);
   await view.findByRole("button", { name: "已在画布" });
-  fireEvent.click(view.getByRole("button", { name: "并排对比" }));
+  fireEvent.click(view.getByRole("button", { name: "下一项" }));
   await view.findByText("方案乙");
   fireEvent.click(view.getByRole("button", { name: "添加到画布" }));
   await waitFor(() => expect(add).toHaveBeenLastCalledWith([b]));
@@ -242,7 +308,7 @@ it("does not clear unread files when a preview fails or when the user skips a lo
   expect(read).toHaveBeenCalledExactlyOnceWith([c]);
 });
 
-it("shows named icons, the active comparison mode and the pending canvas count", async () => {
+it("keeps named dock icons, hints, and retry when the file cannot be added", async () => {
   const ids = [crypto.randomUUID(), crypto.randomUUID()];
   const slides = ids.map((id) => ({
     id,
@@ -271,67 +337,49 @@ it("shows named icons, the active comparison mode and the pending canvas count",
   );
   const dialog = view.container.querySelector("dialog")!;
   dialog.showModal = () => dialog.setAttribute("open", "");
-  await act(async () => preview(slides, ids[0], true));
+  await act(async () => preview(slides, ids[0]));
   const button = (name: string) => view.getByRole("button", { name });
-  const names = ["单页", "并排对比", "拉帘对比", "添加到画布 × 2", "退出"];
-  for (const name of names) {
+  for (const name of ["上一项", "下一项", "添加到画布", "退出"]) {
     const action = button(name);
-    expect(action).toHaveAttribute("aria-label", name);
     expect(action.querySelector('svg[aria-hidden="true"]')).toBeTruthy();
-    expect(action.textContent).toBe(name === names[3] ? "×2" : "");
+    expect(action.textContent).toBe("");
   }
-  expect(button("并排对比")).toHaveAttribute("aria-pressed", "true");
-  expect(button("单页")).toHaveAttribute("aria-keyshortcuts", "1");
+  expect(view.queryByRole("button", { name: "并排对比" })).toBeNull();
   expect(button("退出")).toHaveAttribute("aria-keyshortcuts", "Escape");
   // Wait before showing the first hint. Adjacent buttons reveal theirs immediately.
   vi.useFakeTimers();
   try {
-    fireEvent.pointerOver(button("单页"));
+    fireEvent.pointerOver(button("下一项"));
     act(() => vi.advanceTimersByTime(180));
     expect(view.queryByRole("tooltip")).toBeNull();
     act(() => vi.advanceTimersByTime(350));
-    expect(view.getByRole("tooltip")).toHaveTextContent("单页");
+    expect(view.getByRole("tooltip")).toHaveTextContent("下一项");
     expect(view.getByRole("tooltip").querySelector("kbd")).toHaveTextContent(
-      "1",
+      "→",
     );
-    fireEvent.pointerOver(button("拉帘对比"));
-    expect(view.getByRole("tooltip")).toHaveTextContent("拉帘对比");
-    fireEvent.pointerDown(button("拉帘对比"));
+    fireEvent.pointerOver(button("添加到画布"));
+    expect(view.getByRole("tooltip")).toHaveTextContent("添加到画布");
+    fireEvent.pointerDown(button("添加到画布"));
     expect(view.queryByRole("tooltip")).toBeNull();
   } finally {
     vi.useRealTimers();
   }
-  fireEvent.keyDown(dialog, { key: "1", metaKey: true });
-  expect(button("并排对比")).toHaveAttribute("aria-pressed", "true");
-  // Replacing the arrange form or disabling the last navigation button can
-  // leave keyboard focus on the document body until the user clicks again.
-  fireEvent.keyDown(dialog.ownerDocument.body, { key: "1" });
-  expect(button("单页")).toHaveAttribute("aria-pressed", "true");
   expect(button("下一项")).toHaveAttribute("aria-keyshortcuts", "ArrowRight");
-  fireEvent.keyDown(dialog, { key: "3" });
-  const slider = view.getByRole("slider");
-  expect(fireEvent.keyDown(slider, { key: "ArrowRight" })).toBe(true);
-  fireEvent.keyDown(slider, { key: "1" });
-  expect(button("拉帘对比")).toHaveAttribute("aria-pressed", "true");
-  fireEvent.keyDown(dialog, { key: "2" });
-  expect(button("并排对比")).toHaveAttribute("aria-pressed", "true");
+  expect(fireEvent.keyDown(dialog.ownerDocument.body, { key: "1" })).toBe(true);
   // The canvas listens on the document and cancels Space to start panning.
   const pan = vi.fn((e: KeyboardEvent) => e.preventDefault());
   dialog.ownerDocument.addEventListener("keydown", pan);
   try {
-    expect(fireEvent.keyDown(button("单页"), { code: "Space", key: " " })).toBe(
-      true,
-    );
+    expect(
+      fireEvent.keyDown(button("下一项"), { code: "Space", key: " " }),
+    ).toBe(true);
     expect(pan).not.toHaveBeenCalled();
   } finally {
     dialog.ownerDocument.removeEventListener("keydown", pan);
   }
   expect(dialog.open).toBe(true);
-  fireEvent.click(button("拉帘对比"));
-  expect(button("拉帘对比")).toHaveAttribute("aria-pressed", "true");
-  expect(button("并排对比")).toHaveAttribute("aria-pressed", "false");
-  fireEvent.click(button("添加到画布 × 2"));
-  expect(add).toHaveBeenCalledWith(ids);
+  fireEvent.click(button("添加到画布"));
+  expect(add).toHaveBeenCalledWith([ids[0]]);
   const retry = await view.findByRole("button", { name: "未能添加，重试" });
   expect(retry).toHaveAttribute("aria-label", "未能添加，重试");
   expect(retry.querySelector("svg")).toBeTruthy();

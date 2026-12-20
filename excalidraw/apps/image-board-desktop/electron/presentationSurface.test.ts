@@ -39,7 +39,10 @@ vi.mock("electron", async () => {
     focus() {}
   }
   class View {
-    addChildView() {}
+    children: unknown[] = [];
+    addChildView(view: unknown) {
+      this.children.push(view);
+    }
     removeChildView() {}
     setBounds() {}
   }
@@ -103,6 +106,68 @@ afterEach(async () => {
   owner.emit("destroyed");
   vi.restoreAllMocks();
   await fs.rm(project, { recursive: true, force: true });
+});
+
+it("lets the slide handle plain arrows and routes Escape only to its project and URL", async () => {
+  await controlSurface(owner, project, profile, "live-pane", {
+    type: "start",
+    asset,
+  });
+  const clip = parent.children[0] as unknown as {
+    children: { webContents: EventEmitter }[];
+  };
+  const guest = clip.children[0].webContents;
+  const event = { preventDefault: vi.fn() };
+  guest.emit("before-input-event", event, {
+    type: "keyDown",
+    key: "ArrowRight",
+  });
+  expect(event.preventDefault).not.toHaveBeenCalled();
+  expect(owner.focus).not.toHaveBeenCalled();
+  guest.emit("before-input-event", event, { type: "keyDown", key: "Escape" });
+  expect(event.preventDefault).toHaveBeenCalledOnce();
+  expect(owner.focus).toHaveBeenCalledOnce();
+  expect(owner.send).toHaveBeenCalledWith(expect.anything(), {
+    type: "escape",
+    url: "live-pane",
+  });
+  await controlSurface(owner, project, profile, "live-pane", { type: "stop" });
+  guest.emit("before-input-event", event, { type: "keyDown", key: "Escape" });
+  expect(event.preventDefault).toHaveBeenCalledOnce();
+});
+
+it("only acknowledges an HTML guest that finished loading and still belongs to this project view", async () => {
+  let resolve!: () => void;
+  load.mockImplementationOnce(
+    () =>
+      new Promise<void>((done) => {
+        resolve = done;
+      }),
+  );
+  await controlSurface(owner, project, profile, "slow", {
+    type: "start",
+    asset,
+  });
+  expect(owner.send).not.toHaveBeenCalledWith(expect.anything(), {
+    type: "ready",
+    url: "slow",
+  });
+  await controlSurface(owner, project, profile, "slow", { type: "stop" });
+  resolve();
+  await controlSurface(owner, project, profile, "new", {
+    type: "start",
+    asset,
+  });
+  await vi.waitFor(() =>
+    expect(owner.send).toHaveBeenCalledWith(expect.anything(), {
+      type: "ready",
+      url: "new",
+    }),
+  );
+  expect(owner.send).not.toHaveBeenCalledWith(expect.anything(), {
+    type: "ready",
+    url: "slow",
+  });
 });
 
 it.each(["direct", "promoted"])(

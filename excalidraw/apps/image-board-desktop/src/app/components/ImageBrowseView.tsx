@@ -29,11 +29,13 @@ import {
   browseNextIcon,
   browseUpIcon,
   locateImageIcon,
+  openAlongsideIcon,
   rightDockIcon,
   zoomInIcon,
   zoomOutIcon,
 } from "./CoreStudioIcons";
 import { DesktopButton } from "./DesktopButton";
+import { OpenAlongside, useWorkspace } from "./Workspace";
 import "./ImageBrowseView.css";
 
 export interface BrowseCollection {
@@ -254,6 +256,7 @@ const ImageDetail = ({
   readOriginal,
   onClose,
   onNavigate,
+  onOpenAlongside,
   onLocateImage,
   thumbnail,
   imageRecords,
@@ -272,6 +275,7 @@ const ImageDetail = ({
   readOriginal: ImageBrowseViewProps["readOriginal"];
   onClose: () => void;
   onNavigate: (delta: number) => void;
+  onOpenAlongside?: (zoom: number) => void;
   onLocateImage: ImageBrowseViewProps["onLocateImage"];
   thumbnail?: string;
   originRect: DetailOriginRect;
@@ -419,16 +423,21 @@ const ImageDetail = ({
   const requestClose = useCallback(() => {
     setMotion((current) => (current === "closing" ? current : "closing"));
   }, []);
+  // In a workspace the local dialog handler owns Escape. A key pressed in
+  // the canvas or another pane must not dismiss this grid's image detail.
+  const inWorkspace = Boolean(useWorkspace());
   useEffect(() => {
+    const win = dialogRef.current?.ownerDocument.defaultView;
+    if (inWorkspace || !win) return;
     const onWindowKeyDown = (event: KeyboardEvent) => {
       if (event.key === "Escape") {
         event.preventDefault();
         requestClose();
       }
     };
-    window.addEventListener("keydown", onWindowKeyDown);
-    return () => window.removeEventListener("keydown", onWindowKeyDown);
-  }, [requestClose]);
+    win.addEventListener("keydown", onWindowKeyDown);
+    return () => win.removeEventListener("keydown", onWindowKeyDown);
+  }, [requestClose, inWorkspace]);
   return (
     <div
       className="image-browse-detail-backdrop"
@@ -623,6 +632,18 @@ const ImageDetail = ({
             role="toolbar"
             aria-label={copy.browse.imageActions}
           >
+            {onOpenAlongside && (
+              <button
+                type="button"
+                className="image-browse-detail__pill-btn"
+                aria-label={copy.workspace.add}
+                title={copy.workspace.add}
+                data-label={copy.workspace.add}
+                onClick={() => onOpenAlongside(viewTransform.scale)}
+              >
+                {openAlongsideIcon}
+              </button>
+            )}
             <button
               type="button"
               className="image-browse-detail__pill-btn"
@@ -731,6 +752,19 @@ export const ImageBrowseView = ({
   onScrollTopChange,
   embeddedInTopbar = false,
 }: ImageBrowseViewProps) => {
+  const workspace = useWorkspace();
+  const openAlongside = (item: ImageBrowseItem, zoom?: number) =>
+    workspace?.dispatch({
+      type: "open",
+      ids: [item.fileId],
+      files: items.map(({ fileId, title }) => ({
+        id: fileId,
+        kind: "image",
+        asset: fileId,
+        name: title,
+        imageZoom: fileId === item.fileId ? zoom : undefined,
+      })),
+    });
   const initialTop = collection?.scroll.initialTop ?? initialScrollTop;
   const gridRef = useRef<HTMLDivElement>(null);
   const scrollIdleTimerRef = useRef<number | undefined>(undefined);
@@ -942,35 +976,42 @@ export const ImageBrowseView = ({
                   ? thumbnails.dataUrls[item.fileId]
                   : undefined;
               return (
-                <button
+                <div
+                  className="workspace-image-tile"
                   key={item.fileId}
-                  ref={(element) => {
-                    if (element) tileRefs.current.set(item.fileId, element);
-                    else tileRefs.current.delete(item.fileId);
-                  }}
-                  type="button"
-                  className="image-browse-tile"
                   style={layout.tiles[range.start + index]}
-                  aria-label={item.title}
-                  title={item.title}
-                  onClick={(event) => {
-                    triggerRef.current = event.currentTarget;
-                    const { left, top, width, height } =
-                      event.currentTarget.getBoundingClientRect();
-                    setDetailOrigin({ left, top, width, height });
-                    setSelectedId(item.fileId);
-                  }}
                 >
-                  <span className="image-browse-tile__image">
-                    {thumbnail ? (
-                      <img src={thumbnail} alt="" draggable={false} />
-                    ) : (
-                      <span className="image-browse-tile__placeholder">
-                        {copy.browse.previewUnavailable}
-                      </span>
-                    )}
-                  </span>
-                </button>
+                  <button
+                    ref={(element) => {
+                      if (element) tileRefs.current.set(item.fileId, element);
+                      else tileRefs.current.delete(item.fileId);
+                    }}
+                    type="button"
+                    className="image-browse-tile"
+                    aria-label={item.title}
+                    title={item.title}
+                    onClick={(event) => {
+                      triggerRef.current = event.currentTarget;
+                      const { left, top, width, height } =
+                        event.currentTarget.getBoundingClientRect();
+                      setDetailOrigin({ left, top, width, height });
+                      setSelectedId(item.fileId);
+                    }}
+                  >
+                    <span className="image-browse-tile__image">
+                      {thumbnail ? (
+                        <img src={thumbnail} alt="" draggable={false} />
+                      ) : (
+                        <span className="image-browse-tile__placeholder">
+                          {copy.browse.previewUnavailable}
+                        </span>
+                      )}
+                    </span>
+                  </button>
+                  {workspace && (
+                    <OpenAlongside onOpen={() => openAlongside(item)} />
+                  )}
+                </div>
               );
             })}
           </div>
@@ -994,7 +1035,18 @@ export const ImageBrowseView = ({
               : undefined
           }
           onClose={close}
-          onLocateImage={onLocateImage}
+          onOpenAlongside={
+            workspace
+              ? (zoom) => {
+                  setSelectedId(null);
+                  openAlongside(items[selectedIndex], zoom);
+                }
+              : undefined
+          }
+          onLocateImage={(fileId) => {
+            setSelectedId(null);
+            onLocateImage(fileId);
+          }}
           statusToast={statusToast}
           onNavigate={(delta) => {
             const next = items[selectedIndex + delta];

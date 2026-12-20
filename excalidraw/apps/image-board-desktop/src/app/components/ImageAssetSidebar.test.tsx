@@ -19,13 +19,15 @@ it("combines the compact type picker with search and keeps file selection availa
       },
     ],
   );
-  const select = vi.fn();
+  const select = vi.fn(),
+    alongside = vi.fn();
   const view = render(
     <ImageAssetSidebar
       open
       onOpenChange={() => {}}
       records={records}
       onSelectPresentation={select}
+      onOpenAlongside={alongside}
       contentDrawer={{ tab: "assets", onTabChange: () => {}, generation: null }}
     />,
   );
@@ -33,6 +35,9 @@ it("combines the compact type picker with search and keeps file selection availa
   fireEvent.click(view.getByRole("button", { name: /^素材类型/ }));
   fireEvent.click(view.getByRole("menuitemradio", { name: "Markdown" }));
   expect(view.queryByText("评审演示.html")).toBeNull();
+  fireEvent.click(view.getByRole("button", { name: "在旁边打开" }));
+  expect(alongside).toHaveBeenCalledWith(records[0], [records[0]]);
+  expect(select).not.toHaveBeenCalled();
   fireEvent.click(view.getByText("评审.md"));
   expect(select).toHaveBeenCalledWith(
     expect.objectContaining({ kind: "markdown" }),

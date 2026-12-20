@@ -22,6 +22,7 @@
 ## 重要文档
 
 - [CoreStudio 产品定位](doc/corestudio-product-positioning.md)说明本地优先的可视化项目工作空间面向谁、解决哪些问题，以及怎样判断功能优先级。
+- [工作区分屏](spec/2026-12-20-corestudio-workspace-splits.md)说明画布、网格和文件如何在同一项目中并排使用。
 - [外部文件引用与关联目录](spec/2026-12-18-corestudio-linked-directories.md)说明如何从多个目录选取文件、跟随原件更新或保存项目副本。
 - [doc/README.md](doc/README.md)：说明类文档入口。
 - [doc/corestudio-open-project-contract.md](doc/corestudio-open-project-contract.md)：开放项目数据的长期原则与读写、同步、恢复合同；目标能力与实现状态分别记录。

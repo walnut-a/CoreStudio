@@ -28,6 +28,11 @@ export const initialDirectoryView: DirectoryView = {
   flat: true,
   thumbnails: false,
 };
+export function linkedFileLabel(file: LinkedFile, root?: LinkedRoot) {
+  const folder = !root || root.singleFile ? copy.linked.external : root.name;
+  return { name: sourceName(file), source: folder + "/" + file.relative };
+}
+
 export function linkedCounts(snapshot: LinkedDirectorySnapshot) {
   const byRoot = new Map<string, number>();
   let total = 0;

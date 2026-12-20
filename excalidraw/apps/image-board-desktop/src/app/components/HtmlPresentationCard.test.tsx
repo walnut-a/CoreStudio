@@ -455,7 +455,7 @@ it("updates viewport ratio from segmented control in inspector", () => {
   expect(onViewport).toHaveBeenCalledWith("desktop");
 });
 
-it("opens 2 selected images in side-by-side split compare and switches to curtain slider", async () => {
+it("quick-looks two selected images one at a time without entering comparison mode", async () => {
   const bridge = {
     setPresentationFullscreen: vi.fn(async () => {}),
   } as unknown as import("../../shared/desktopBridgeTypes").DesktopBridgeApi;
@@ -485,16 +485,15 @@ it("opens 2 selected images in side-by-side split compare and switches to curtai
 
   fireEvent.keyDown(window, { code: "Space" });
   fireEvent.keyUp(window, { code: "Space" });
-  expect(dialog.querySelector(".presentation-deck__split")).toBeTruthy();
-  expect(view.getByRole("button", { name: "拉帘对比" })).toBeTruthy();
-
-  fireEvent.click(view.getByRole("button", { name: "拉帘对比" }));
-  await waitFor(() =>
-    expect(dialog.querySelector(".presentation-deck__curtain")).toBeTruthy(),
-  );
-  const slider = view.getByRole("slider", { name: "拖动对比滑块" });
-  fireEvent.change(slider, { target: { value: "72" } });
-  expect((slider as HTMLInputElement).value).toBe("72");
+  expect(await view.findByAltText("Concept A.png")).toBeTruthy();
+  expect(view.queryByAltText("Concept B.png")).toBeNull();
+  expect(view.queryByRole("button", { name: "拉帘对比" })).toBeNull();
+  for (const key of ["1", "2", "3"]) {
+    expect(fireEvent.keyDown(dialog, { key })).toBe(true);
+  }
+  fireEvent.keyDown(dialog, { key: "ArrowRight" });
+  expect(await view.findByAltText("Concept B.png")).toBeTruthy();
+  expect(view.queryByAltText("Concept A.png")).toBeNull();
 });
 
 it("renders native video, audio, pdf, and text previews in ProjectFileCard", async () => {
@@ -521,6 +520,11 @@ it("renders native video, audio, pdf, and text previews in ProjectFileCard", asy
     expect(videoView.container.querySelector("video")?.getAttribute("src")).toContain(
       "corestudio-file://media/tok/",
     ),
+  );
+
+  expect(videoView.container.querySelector("video")).toHaveAttribute(
+    "controlslist",
+    "nofullscreen",
   );
 
   const pdfView = render(

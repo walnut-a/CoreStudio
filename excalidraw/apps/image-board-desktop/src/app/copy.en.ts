@@ -15,6 +15,17 @@ const formatFileSize = (bytes: number) => {
 };
 
 export const enCopy: DesktopCopy = {
+  workspace: {
+    canvas: "Canvas",
+    assets: "Asset grid",
+    add: "Open alongside",
+    pair: "Open side by side",
+    recent: "Recently viewed",
+    size: "Resize panes",
+    minimize: (name: string) => "Minimize " + name,
+    restore: (name: string) => "Restore " + name,
+    close: (name: string) => "Close " + name,
+  },
   linked: {
     directories: "Folders",
     addDirectory: "Add folder",
@@ -241,10 +252,6 @@ export const enCopy: DesktopCopy = {
       next: "Next",
       exit: "Exit",
       arrange: "Arrange",
-      single: "Single",
-      splitCompare: "Side by side",
-      curtainCompare: "Curtain",
-      curtainSlider: "Drag comparison divider",
       shortcutHint: "← / → Switch · Esc Exit",
     },
     images: "Canvas image access",

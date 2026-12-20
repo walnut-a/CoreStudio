@@ -8,13 +8,14 @@ import {
   settingsSlidersIcon,
 } from "./CoreStudioIcons";
 
+import { WorkspaceTools } from "./Workspace";
 import "./WorkbenchTopbar.css";
 
 interface WorkbenchTopbarProps {
   projectName: string;
   navigationToggle?: ReactNode;
   browsing: boolean;
-  onBackToCanvas: () => void;
+  onBackToCanvas?: () => void;
   inspectorOpen: boolean;
   onToggleInspector: () => void;
   contentOpen: boolean;
@@ -42,15 +43,19 @@ export const WorkbenchTopbar = ({
       {navigationToggle}
       {browsing ? (
         <>
-          <button
-            type="button"
-            className="workbench-topbar__back-button"
-            onClick={onBackToCanvas}
-          >
-            {browsePreviousIcon}
-            <span>{copy.browse.backToCanvas}</span>
-          </button>
-          <span className="workbench-topbar__divider" aria-hidden="true" />
+          {onBackToCanvas && (
+            <>
+              <button
+                type="button"
+                className="workbench-topbar__back-button"
+                onClick={onBackToCanvas}
+              >
+                {browsePreviousIcon}
+                <span>{copy.browse.backToCanvas}</span>
+              </button>
+              <span className="workbench-topbar__divider" aria-hidden="true" />
+            </>
+          )}
           <span className="workbench-topbar__title" title={projectName}>
             {projectName}
           </span>
@@ -87,20 +92,19 @@ export const WorkbenchTopbar = ({
     </div>
 
     <div className="workbench-topbar__right">
-      {!browsing && (
-        <button
-          ref={contentButtonRef}
-          type="button"
-          className="workbench-topbar__icon-button workbench-topbar__content-trigger"
-          title={copy.workbench.assets}
-          aria-label={copy.workbench.assets}
-          aria-pressed={contentOpen}
-          aria-expanded={contentOpen}
-          onClick={onToggleContent}
-        >
-          {rightDockIcon}
-        </button>
-      )}
+      <WorkspaceTools />
+      <button
+        ref={contentButtonRef}
+        type="button"
+        className="workbench-topbar__icon-button workbench-topbar__content-trigger"
+        title={copy.workbench.assets}
+        aria-label={copy.workbench.assets}
+        aria-pressed={contentOpen}
+        aria-expanded={contentOpen}
+        onClick={onToggleContent}
+      >
+        {rightDockIcon}
+      </button>
     </div>
   </header>
 );

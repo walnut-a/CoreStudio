@@ -15,6 +15,7 @@ import {
 } from "./canvasFileCardRegistry";
 import { copy } from "../copy";
 import { sourceIdFromLink, sourceKind } from "../../shared/linkedDirectories";
+import { OpenAlongside } from "./Workspace";
 import "./CanvasFileHudOverlay.css";
 
 export interface CanvasViewportSnapshot {
@@ -138,6 +139,7 @@ export function CanvasFileHudOverlay({
   selectedIds,
   disabled = false,
   onQuickLook,
+  onOpenAlongside,
   onInspectSource,
 }: {
   items: readonly CanvasFileOverlayItem[];
@@ -145,6 +147,7 @@ export function CanvasFileHudOverlay({
   selectedIds: readonly string[];
   disabled?: boolean;
   onQuickLook?: (id: string) => void;
+  onOpenAlongside?: (id: string) => void;
   onInspectSource?: (id: string) => void;
 }) {
   // Re-render whenever any mounted card updates its runtime/snapshot state.
@@ -194,7 +197,18 @@ export function CanvasFileHudOverlay({
   const labels = copy.htmlPresentation;
 
   return (
-    <div className="canvas-file-hud-layer" aria-hidden={false}>
+    <div
+      className="canvas-file-hud-layer"
+      aria-hidden={false}
+      style={{
+        clipPath: `inset(
+          ${viewTop}px
+          max(var(--workbench-right-inset, 0px), 100% - ${viewRight}px)
+          calc(100% - ${viewBottom}px)
+          max(var(--workbench-left-inset, 0px), ${viewLeft}px)
+        )`,
+      }}
+    >
       {/* 1. Figma-style constant screen-size external labels for every file card */}
       {visibleEntries.map(({ item, left, top, w, h, controller }) => {
         const isRunning = Boolean(controller?.running);
@@ -249,9 +263,10 @@ export function CanvasFileHudOverlay({
         const { item, left, top, w, h, controller } = selectedEntry;
         const centerX = left + w / 2;
         const barTop = Math.max(viewTop + 10, top - 64);
+        const reserve = Math.min(180, width / 2);
         const clampedCenterX = Math.max(
-          viewLeft + 180,
-          Math.min(viewRight - 180, centerX),
+          viewLeft + reserve,
+          Math.min(viewRight - reserve, centerX),
         );
         const snapState = controller.snapshotState ?? "idle";
         return (
@@ -261,10 +276,16 @@ export function CanvasFileHudOverlay({
             aria-label={item.name}
             data-interacting={controller.interacting}
             style={{
+              maxWidth: width < 400 ? width - 12 : undefined,
+              overflowX: "auto",
+              scrollbarWidth: "none",
               transform: `translate3d(${Math.round(clampedCenterX)}px, ${Math.round(barTop)}px, 0) translateX(-50%)`,
             }}
             onPointerDown={(e) => e.stopPropagation()}
           >
+            {onOpenAlongside && controller.kind !== "attachment" && (
+              <OpenAlongside onOpen={() => onOpenAlongside(item.id)} />
+            )}
             {item.sourceId && onInspectSource && (
               <button
                 type="button"

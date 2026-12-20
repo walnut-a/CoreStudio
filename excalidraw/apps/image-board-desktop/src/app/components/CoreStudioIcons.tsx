@@ -254,18 +254,29 @@ export const browseDownIcon = (
   </LineIcon>
 );
 
-export const compareSideBySideIcon = (
+export const openAlongsideIcon = (
   <LineIcon>
     <rect x="3" y="5" width="7.25" height="14" rx="1.75" />
     <rect x="13.75" y="5" width="7.25" height="14" rx="1.75" />
   </LineIcon>
 );
 
-export const compareCurtainIcon = (
+export const paneGripIcon = (
   <LineIcon>
-    <path d="M12 3v6.75M12 14.25V21" />
-    <path d="M9 5H5a2 2 0 0 0-2 2v10a2 2 0 0 0 2 2h4M15 5h4a2 2 0 0 1 2 2v10a2 2 0 0 1-2 2h-4" />
-    <circle cx="12" cy="12" r="2.25" />
+    <path
+      strokeWidth="3"
+      d="M8.5 6h.01M15.5 6h.01M8.5 12h.01M15.5 12h.01M8.5 18h.01M15.5 18h.01"
+    />
+  </LineIcon>
+);
+export const paneMinimizeIcon = (
+  <LineIcon>
+    <path d="M5 12h14" />
+  </LineIcon>
+);
+export const paneExpandIcon = (
+  <LineIcon>
+    <path d="M4 10V5h5M15 5h5v5M20 14v5h-5M9 19H4v-5" />
   </LineIcon>
 );
 

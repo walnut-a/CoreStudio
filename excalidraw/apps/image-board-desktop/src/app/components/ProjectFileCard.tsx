@@ -582,6 +582,7 @@ export function ProjectFileCard({
               preload="metadata"
               playsInline
               controls={interacting}
+              controlsList="nofullscreen"
               onLoadedMetadata={(e) => {
                 const { videoWidth, videoHeight } = e.currentTarget;
                 if (videoWidth > 0 && videoHeight > 0) {

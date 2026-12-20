@@ -23,6 +23,7 @@ import { checkIcon, gridViewIcon } from "./CoreStudioIcons";
 import type { DesktopBridgeApi } from "../../shared/desktopBridgeTypes";
 import { previewKindForFile } from "../../shared/projectDocumentAsset";
 import { PresentationThumbnail } from "./NativePresentationPage";
+import { OpenAlongside } from "./Workspace";
 import { SideDock } from "./SideDock";
 
 import "./ImageAssetSidebar.css";
@@ -47,6 +48,10 @@ interface ImageAssetSidebarProps {
   deck?: ReactNode;
   onBrowse?: () => void;
   onSelectRecord?: (fileId: string) => void;
+  onOpenAlongside?: (
+    record: ProjectAssetItem,
+    items: readonly ProjectAssetItem[],
+  ) => void;
   onVisibleFileIdsChange?: (fileIds: string[]) => void;
   thumbnailProjectPath?: string | null;
   thumbnailStore?: ImageAssetThumbnailStore;
@@ -74,6 +79,7 @@ export const ImageAssetSidebar = ({
   deck,
   onBrowse,
   onSelectRecord,
+  onOpenAlongside,
   onSelectPresentation,
   onVisibleFileIdsChange,
   thumbnailProjectPath,
@@ -501,127 +507,138 @@ export const ImageAssetSidebar = ({
                   }}
                 >
                   {visibleRecords.map((record) => (
-                    <button
-                      key={record.id}
-                      title={[
-                        record.title,
-                        record.timeLabel,
-                        ...record.statusLabels,
-                      ]
-                        .filter(Boolean)
-                        .join(" · ")}
-                      type="button"
-                      className={`image-asset-sidebar__item${
-                        record.id === selectedFileId
-                          ? " image-asset-sidebar__item--selected"
-                          : ""
-                      }`}
-                      aria-current={
-                        record.id === selectedFileId ? "true" : undefined
-                      }
-                      ref={
-                        "fileId" in record &&
-                        record.fileId === revealRequest?.fileId
-                          ? revealTargetRef
-                          : undefined
-                      }
-                      disabled={
-                        !("fileId" in record)
-                          ? !onSelectPresentation
-                          : !onSelectRecord
-                      }
-                      onClick={() =>
-                        !("fileId" in record)
-                          ? onSelectPresentation?.(record)
-                          : onSelectRecord?.(record.fileId)
-                      }
-                    >
-                      {!("fileId" in record) &&
-                      record.kind === "html" &&
-                      presentationBridge &&
-                      thumbnailProjectPath ? (
-                        <PresentationThumbnail
-                          bridge={presentationBridge}
-                          project={thumbnailProjectPath}
-                          asset={record.asset}
-                        />
-                      ) : !("fileId" in record) ? (
-                        <span
-                          className="image-asset-sidebar__thumbnail image-asset-sidebar__file"
-                          data-kind={
-                            record.kind === "attachment"
-                              ? previewKindForFile(record.title)
-                              : record.kind
-                          }
-                          aria-hidden="true"
-                        >
-                          {record.kind === "markdown"
-                            ? "MD"
-                            : record.kind === "html"
-                            ? "HTML"
-                            : record.title
-                                .split(".")
-                                .pop()
-                                ?.slice(0, 5)
-                                .toUpperCase()}
-                        </span>
-                      ) : thumbnailDataUrls[record.fileId] ||
-                        record.thumbnailDataUrl ? (
-                        <img
-                          src={
-                            thumbnailDataUrls[record.fileId] ??
-                            record.thumbnailDataUrl ??
-                            undefined
-                          }
-                          alt=""
-                          aria-hidden="true"
-                          loading="lazy"
-                          decoding="async"
-                          width={38}
-                          height={38}
-                        />
-                      ) : (
-                        <span
-                          className="image-asset-sidebar__thumbnail"
-                          aria-hidden="true"
-                        />
-                      )}
-                      <span className="image-asset-sidebar__item-body">
-                        <span className="image-asset-sidebar__item-heading">
-                          <strong title={record.title}>{record.title}</strong>
-                          <span className="image-asset-sidebar__badges">
-                            {record.statusLabels
-                              .filter(
-                                (label) =>
-                                  !contentDrawer ||
-                                  label !== copy.agentUi.imageAsset.onBoard,
-                              )
-                              .map((label) => (
-                                <span
-                                  key={label}
-                                  className="image-asset-sidebar__badge"
-                                >
-                                  {label}
-                                </span>
-                              ))}
+                    <div key={record.id} className="workspace-asset-row">
+                      <button
+                        title={[
+                          record.title,
+                          record.timeLabel,
+                          ...record.statusLabels,
+                        ]
+                          .filter(Boolean)
+                          .join(" · ")}
+                        type="button"
+                        className={`image-asset-sidebar__item${
+                          record.id === selectedFileId
+                            ? " image-asset-sidebar__item--selected"
+                            : ""
+                        }`}
+                        aria-current={
+                          record.id === selectedFileId ? "true" : undefined
+                        }
+                        ref={
+                          "fileId" in record &&
+                          record.fileId === revealRequest?.fileId
+                            ? revealTargetRef
+                            : undefined
+                        }
+                        disabled={
+                          !("fileId" in record)
+                            ? !onSelectPresentation
+                            : !onSelectRecord
+                        }
+                        onClick={() =>
+                          !("fileId" in record)
+                            ? onSelectPresentation?.(record)
+                            : onSelectRecord?.(record.fileId)
+                        }
+                      >
+                        {!("fileId" in record) &&
+                        record.kind === "html" &&
+                        presentationBridge &&
+                        thumbnailProjectPath ? (
+                          <PresentationThumbnail
+                            bridge={presentationBridge}
+                            project={thumbnailProjectPath}
+                            asset={record.asset}
+                          />
+                        ) : !("fileId" in record) ? (
+                          <span
+                            className="image-asset-sidebar__thumbnail image-asset-sidebar__file"
+                            data-kind={
+                              record.kind === "attachment"
+                                ? previewKindForFile(record.title)
+                                : record.kind
+                            }
+                            aria-hidden="true"
+                          >
+                            {record.kind === "markdown"
+                              ? "MD"
+                              : record.kind === "html"
+                              ? "HTML"
+                              : record.title
+                                  .split(".")
+                                  .pop()
+                                  ?.slice(0, 5)
+                                  .toUpperCase()}
+                          </span>
+                        ) : thumbnailDataUrls[record.fileId] ||
+                          record.thumbnailDataUrl ? (
+                          <img
+                            src={
+                              thumbnailDataUrls[record.fileId] ??
+                              record.thumbnailDataUrl ??
+                              undefined
+                            }
+                            alt=""
+                            aria-hidden="true"
+                            loading="lazy"
+                            decoding="async"
+                            width={38}
+                            height={38}
+                          />
+                        ) : (
+                          <span
+                            className="image-asset-sidebar__thumbnail"
+                            aria-hidden="true"
+                          />
+                        )}
+                        <span className="image-asset-sidebar__item-body">
+                          <span className="image-asset-sidebar__item-heading">
+                            <strong title={record.title}>{record.title}</strong>
+                            <span className="image-asset-sidebar__badges">
+                              {record.statusLabels
+                                .filter(
+                                  (label) =>
+                                    !contentDrawer ||
+                                    label !== copy.agentUi.imageAsset.onBoard,
+                                )
+                                .map((label) => (
+                                  <span
+                                    key={label}
+                                    className="image-asset-sidebar__badge"
+                                  >
+                                    {label}
+                                  </span>
+                                ))}
+                            </span>
+                          </span>
+                          <span className="image-asset-sidebar__meta">
+                            <span className="image-asset-sidebar__meta-context">
+                              {[
+                                contentDrawer ? undefined : record.timeLabel,
+                                record.sourceLabel,
+                                record.providerLabel,
+                              ]
+                                .filter(Boolean)
+                                .join(" · ")}
+                            </span>
+                            <span className="image-asset-sidebar__meta-size">
+                              {record.sizeLabel}
+                            </span>
                           </span>
                         </span>
-                        <span className="image-asset-sidebar__meta">
-                          <span className="image-asset-sidebar__meta-context">
-                            {[
-                              contentDrawer ? undefined : record.timeLabel,
-                              record.sourceLabel,
-                              record.providerLabel,
-                            ]
-                              .filter(Boolean)
-                              .join(" · ")}
-                          </span>
-                          <span className="image-asset-sidebar__meta-size">
-                            {record.sizeLabel}
-                          </span>
-                        </span>
-                      </span>
-                    </button>
+                      </button>
+                      {onOpenAlongside &&
+                        (record.kind !== "attachment" ||
+                          previewKindForFile(record.title) !==
+                            "attachment") && (
+                          <OpenAlongside
+                            onOpen={() =>
+                              onOpenAlongside(record, filteredRecords)
+                            }
+                          />
+                        )}
+                    </div>
                   ))}
                 </div>
               </div>

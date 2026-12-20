@@ -6,15 +6,12 @@ import {
   type ReactNode,
   type MouseEvent,
 } from "react";
-import {
-  linkedAsset,
-  sourceName,
-  type SourceKind,
-} from "../../shared/linkedDirectories";
+import { linkedAsset, type SourceKind } from "../../shared/linkedDirectories";
 import { copy, formatFileSize } from "../copy";
 import {
   kindLabel,
   linkedListing,
+  linkedFileLabel,
   parentDirectory,
   sourceStatus,
   type DirectoryRow,
@@ -26,6 +23,8 @@ import {
 } from "../useLinkedDirectories";
 import type { ImageBrowseItem } from "../imageBrowseModel";
 import type { BrowseCollection } from "./ImageBrowseView";
+import type { GridPane } from "../workspace";
+import { OpenAlongside, useWorkspace } from "./Workspace";
 import type { Slide } from "./PresentationDeck";
 import {
   browseNextIcon,
@@ -44,18 +43,23 @@ export function LinkedDirectoryBrowser({
   linked,
   onManage,
   onGrid,
+  pane,
   renderGrid,
 }: {
   linked: LinkedController;
   onManage: (rootId?: string) => void;
   onGrid?: () => void;
+  pane?: GridPane;
   renderGrid?: (
     items: ImageBrowseItem[],
     collection: BrowseCollection,
   ) => ReactNode;
 }) {
   const labels = copy.linked;
-  const { view, changeView, snapshot, counts, command, placements } = linked;
+  const { snapshot, counts, command, placements } = linked;
+  const workspace = useWorkspace();
+  const view = pane?.view ?? linked.view;
+  const localScroll = useRef({ key: "", top: 0 });
   const grid = !!renderGrid;
   const recent = view.scope === "recent";
   const [chosen, setChosen] = useState<string[]>([]);
@@ -97,7 +101,9 @@ export function LinkedDirectoryBrowser({
     [grid, rows],
   );
   const gridScroll = useMemo(() => {
-    const position = linked.browserMemory.current.grid;
+    const position = pane
+      ? localScroll.current
+      : linked.browserMemory.current.grid;
     return {
       key: viewKey,
       initialTop: position.key === viewKey ? position.top : 0,
@@ -106,7 +112,7 @@ export function LinkedDirectoryBrowser({
         position.top = top;
       },
     };
-  }, [linked.browserMemory, viewKey]);
+  }, [linked.browserMemory, viewKey, !!pane]);
   const index = useMemo(
     () => new Map(rows.map((row) => [row.key, row])),
     [rows],
@@ -126,7 +132,9 @@ export function LinkedDirectoryBrowser({
   };
   const update = (patch: Partial<DirectoryView>) => {
     clear();
-    changeView(patch);
+    if (pane && workspace)
+      workspace.dispatch({ type: "directory", id: pane.id, patch });
+    else linked.changeView(patch);
   };
   const scope = (id: string, relative = "") => {
     update({ scope: id, relative, query: "", kind: "" });
@@ -153,7 +161,10 @@ export function LinkedDirectoryBrowser({
         : [key],
     );
   };
-  function open(row: DirectoryRow, compare = false) {
+  function open(
+    row: DirectoryRow,
+    mode: "preview" | "selection" | "side" | "pair" = "preview",
+  ) {
     if (row.folder) {
       if (grid) {
         scope(row.root.id, row.folder.relative);
@@ -174,23 +185,41 @@ export function LinkedDirectoryBrowser({
       return;
     }
     const slides: Slide[] = [];
-    for (const { file } of compare ? selected : rows) {
+    for (const { file, root } of rows) {
       if (!file || file.kind === "attachment" || file.status !== "ready")
         continue;
       slides.push({
         id: file.id,
         kind: file.kind,
-        name: sourceName(file),
+        ...linkedFileLabel(file, root),
         asset: linkedAsset(file.id),
       });
     }
-    linked.preview.current?.(slides, row.key, compare);
+    const pair = slides.filter((slide) => chosenSet.has(slide.id));
+    if (workspace && (mode === "side" || mode === "pair")) {
+      const visible = workspace.state.panes.filter((p) => !p.hidden);
+      const source =
+        pane?.id ??
+        (visible.length === 1 && visible[0].kind === "canvas"
+          ? "canvas"
+          : undefined);
+      workspace.dispatch({
+        type: "open",
+        files: slides,
+        ids: mode === "pair" ? pair.map((file) => file.id) : [row.key],
+        replace: mode === "pair" ? source : undefined,
+      });
+      return;
+    }
+    const items =
+      mode === "selection" && canPair && chosenSet.has(row.key) ? pair : slides;
+    linked.preview.current?.(items, items === pair ? items[0].id : row.key);
   }
   const filesOf = (list: DirectoryRow[]) =>
     list.flatMap((row) => (row.file ? [row.file.id] : []));
   const foldersOf = (list: DirectoryRow[]) =>
     list.flatMap((row) => (row.folder ? [row.folder] : []));
-  const compare =
+  const canPair =
     selected.length === 2 &&
     selected.every(
       (r) =>
@@ -245,7 +274,7 @@ export function LinkedDirectoryBrowser({
           ) {
             event.preventDefault();
             event.stopPropagation();
-            open(row);
+            open(row, event.key === "Enter" ? "preview" : "selection");
           }
         }}
       >
@@ -283,6 +312,12 @@ export function LinkedDirectoryBrowser({
             </small>
           )}
         </span>
+        {workspace &&
+          file &&
+          file.kind !== "attachment" &&
+          file.status === "ready" && (
+            <OpenAlongside onOpen={() => open(row, "side")} />
+          )}
         <span className="linked-badges">
           {!!status ? (
             <small>{status}</small>
@@ -462,9 +497,9 @@ export function LinkedDirectoryBrowser({
           <small>
             {labels.selection} {selected.length}
           </small>
-          {compare && (
-            <button type="button" onClick={() => open(selected[0], true)}>
-              {copy.htmlPresentation.deck.splitCompare}
+          {canPair && workspace && (
+            <button type="button" onClick={() => open(selected[0], "pair")}>
+              {copy.workspace.pair}
             </button>
           )}
           <button

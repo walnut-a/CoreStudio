@@ -8,6 +8,7 @@
 
 项目方向见 [CoreStudio 产品定位](../doc/corestudio-product-positioning.md)。各项规格保留制定时的范围与状态。
 
+- [工作区分屏](2026-12-20-corestudio-workspace-splits.md)（桌面端首版）说明如何在画布旁打开网格和文件、独立翻看内容，以及从全屏回到原布局。
 - [内嵌画布的自动投递](2026-12-20-corestudio-agent-delivery.md)（首版开发）说明当前对话如何逐件交付、分组和原位更新，以及关页停投的边界。
 - [外部文件引用与关联目录](2026-12-18-corestudio-linked-directories.md)（桌面端首版）说明画布如何跟随或留存文件，以及用户如何从多个外部目录手动选取内容。
 - [CoreStudio 富媒体画布重新定位与工作台重构规格](2026-12-04-corestudio-rich-media-canvas-repositioning.md)（Phase 1 已定稿）：定义本地优先轻量富媒体画布定位（5 类原生富媒体 + 通用文件附件）、对齐左侧项目导航栏的方案 B 工作台（左检视 / 右素材与生成双 Tab）、生图双态选区解耦规则与分阶段实施路线。

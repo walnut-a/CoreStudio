@@ -4,7 +4,9 @@ import {
   isMarkdownName,
   markdownTitle,
   noteLink,
+  previewKindForFile,
 } from "../shared/projectDocumentAsset";
+import type { Slide } from "./components/PresentationDeck";
 import type { ExcalidrawElement } from "@excalidraw/element/types";
 import {
   presentationAssetFromLink,
@@ -133,6 +135,27 @@ export function buildProjectAssetList(
   return [...images, ...fileItems].sort(
     (a, b) => b.createdAt - a.createdAt || a.id.localeCompare(b.id),
   );
+}
+
+// Include unused files too. Inline board notes do not have a file to load.
+export function assetSlides(
+  items: readonly ProjectAssetItem[],
+  board: readonly Slide[],
+) {
+  const byElement = new Map(board.map((file) => [file.id, file]));
+  return items.flatMap((item): Slide[] => {
+    if ("fileId" in item) {
+      return [
+        { id: item.id, name: item.title, kind: "image", asset: item.fileId },
+      ];
+    }
+    const card = byElement.get(item.elementIds[0]);
+    if (card) return [card];
+    const kind =
+      item.kind === "attachment" ? previewKindForFile(item.title) : item.kind;
+    if (kind === "attachment" || item.asset.startsWith("notes/")) return [];
+    return [{ id: item.id, asset: item.asset, name: item.title, kind }];
+  });
 }
 
 export function filterProjectAssets(

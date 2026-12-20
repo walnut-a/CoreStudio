@@ -46,6 +46,11 @@ html.image-board-desktop-project-renderer {
   --desktop-window-control-safe-left: 80px;
 }
 
+/* Chromium can still draw a disabled fullscreen button for inline videos. */
+video[controlslist~="nofullscreen"]::-webkit-media-controls-fullscreen-button {
+  display: none;
+}
+
 .image-board-shell {
   display: grid;
   grid-template-columns: minmax(0, 1fr);

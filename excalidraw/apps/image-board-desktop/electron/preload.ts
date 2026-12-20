@@ -95,6 +95,11 @@ const desktopBridge: DesktopBridgeApi = {
     ipcRenderer.on(IPC_CHANNELS.presentationPointer, handler);
     return () => ipcRenderer.off(IPC_CHANNELS.presentationPointer, handler);
   },
+  onPresentationTitlebar: (listener) => {
+    const handler = (_event: unknown, visible: boolean) => listener(visible);
+    ipcRenderer.on(IPC_CHANNELS.presentationTitlebar, handler);
+    return () => ipcRenderer.off(IPC_CHANNELS.presentationTitlebar, handler);
+  },
   setPresentationFullscreen: (enabled, exitTo) =>
     ipcRenderer.invoke(IPC_CHANNELS.setPresentationFullscreen, enabled, exitTo),
   copyDroppedImage: async (projectPath, file) => {

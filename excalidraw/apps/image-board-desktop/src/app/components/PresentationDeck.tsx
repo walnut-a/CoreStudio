@@ -4,9 +4,16 @@ import {
   useCallback,
   useEffect,
   useMemo,
+  useImperativeHandle,
+  useLayoutEffect,
+  type RefObject,
   useRef,
   useState,
 } from "react";
+import { WorkspacePanel, useWorkspace } from "./Workspace";
+import { projectErrorMessage } from "../currentProjectState";
+import { sourceStatus } from "../linkedBrowserModel";
+import type { FilePane } from "../workspace";
 import type { ExcalidrawElement } from "@excalidraw/element/types";
 import type {
   DesktopBridgeApi,
@@ -35,19 +42,19 @@ import {
   browsePreviousIcon,
   checkIcon,
   closeIcon,
-  compareCurtainIcon,
-  compareSideBySideIcon,
+  openAlongsideIcon,
+  paneExpandIcon,
   popoutIcon,
   recentProjectIcon,
   refreshIcon,
   snapshotIcon,
-  toolRectangleIcon,
 } from "./CoreStudioIcons";
 import {
   linkedAsset,
   sourceIdFromAsset,
   sourceIdFromLink,
   sourceKind,
+  type LinkedFile,
 } from "../../shared/linkedDirectories";
 
 export type SlideKind =
@@ -61,27 +68,23 @@ export type SlideKind =
 
 export interface Slide {
   id: string;
+  source?: string;
   name: string;
   kind: SlideKind;
   asset: string;
   inline?: string;
+  imageZoom?: number;
   viewport?: unknown;
   x?: number;
   y?: number;
 }
 
-export type OpenLinkedPreview = (
-  items: Slide[],
-  firstId: string,
-  compare?: boolean,
-) => void;
-
-type CompareViewMode = "single" | "split" | "curtain";
+export type OpenLinkedPreview = (items: Slide[], firstId: string) => void;
 
 export function deckSlides(
   elements: readonly ExcalidrawElement[],
   imageName: (id: string) => string,
-  linkedName?: (id: string) => string | undefined,
+  linkedLabel?: (id: string) => Pick<Slide, "name" | "source"> | undefined,
 ): Slide[] {
   const result: Slide[] = [];
   for (const el of elements) {
@@ -99,8 +102,8 @@ export function deckSlides(
     }
     const sourceId = sourceIdFromLink(el.link);
     if (sourceId) {
-      const name =
-        linkedName?.(sourceId) ?? String(el.customData?.presentationName ?? "");
+      const label = linkedLabel?.(sourceId);
+      const name = label?.name ?? String(el.customData?.presentationName ?? "");
       const kind = sourceKind(name);
       if (kind !== "attachment")
         result.push({
@@ -108,6 +111,7 @@ export function deckSlides(
           kind,
           name,
           asset: linkedAsset(sourceId),
+          source: label?.source ?? copy.linked.external + " / " + name,
           x: el.x,
           y: el.y,
           viewport: el.customData?.presentationViewport,
@@ -157,7 +161,7 @@ export function deckSlides(
   return result;
 }
 
-function sortSpatially(items: readonly Slide[]) {
+export function sortSpatially(items: readonly Slide[]) {
   return [...items].sort((a, b) => {
     const ay = a.y ?? 0;
     const by = b.y ?? 0;
@@ -194,6 +198,8 @@ function slideKindLabel(kind: SlideKind) {
 
 type OnSourcePreview = (ids: string[]) => void;
 type DirectoryActions = {
+  files?: ReadonlyMap<string, LinkedFile>;
+  manage?: (id?: string) => void;
   add: (ids: string[]) => Promise<boolean>;
   placements: ReadonlyMap<string, readonly string[]>;
 };
@@ -203,17 +209,22 @@ function useSlideSource(
   project: string,
   bridge: DesktopBridgeApi,
   original: (id: string) => Promise<ProjectAssetPayload | undefined>,
+  hidden: boolean,
   onSourcePreview?: OnSourcePreview,
 ) {
   // The stage is keyed by slide and reload. Only acknowledge the revision
   // that was visible at the start of this load, and only after it succeeded.
+  const dispatch = useWorkspace()?.dispatch;
   const onLoaded = useRef(onSourcePreview);
-  const ready = useCallback(() => {
+  const [loaded, setLoaded] = useState(false);
+  const ready = useCallback(() => setLoaded(true), []);
+  useEffect(() => {
+    if (!loaded || hidden) return;
+    dispatch?.({ type: "viewed", file: slide });
     const id = sourceIdFromAsset(slide.asset);
-    if (!id) return;
-    onLoaded.current?.([id]);
+    if (id) onLoaded.current?.([id]);
     onLoaded.current = undefined;
-  }, [slide.asset]);
+  }, [dispatch, slide, loaded, hidden]);
   const [content, setContent] = useState("");
   const [error, setError] = useState("");
   useEffect(() => {
@@ -254,17 +265,122 @@ function useSlideSource(
         if (slide.kind === "markdown" || slide.kind === "text") ready();
       },
       (e) => {
-        if (live) setError(String(e));
+        if (live)
+          setError(projectErrorMessage(e, copy.workbench.fileUnavailable));
       },
     );
     return () => {
       live = false;
     };
   }, [slide, project, bridge, original, ready]);
-  return { content, error, ready };
+  return {
+    content,
+    error,
+    ready,
+    failed: () => setError(copy.workbench.fileUnavailable),
+  };
+}
+
+function StageImage({
+  src,
+  name,
+  initialZoom = 1,
+  ready,
+  failed,
+}: {
+  src: string;
+  name: string;
+  initialZoom?: number;
+  ready: () => void;
+  failed: () => void;
+}) {
+  const [scale, zoom] = useState(initialZoom);
+  const image = useRef<HTMLImageElement>(null);
+  const anchor = useRef<{ x: number; y: number } | null>(null);
+  const drag = useRef<{ x: number; y: number } | null>(null);
+  useLayoutEffect(() => {
+    const stage = image.current?.parentElement;
+    if (stage && initialZoom > 1) {
+      stage.scrollLeft = (stage.scrollWidth - stage.clientWidth) / 2;
+      stage.scrollTop = (stage.scrollHeight - stage.clientHeight) / 2;
+    }
+  }, [initialZoom]);
+  const setScale = (next: number, x: number, y: number) => {
+    const img = image.current;
+    if (!img) return;
+    const stage = img.parentElement!;
+    const rect = stage.getBoundingClientRect();
+    const left = x - rect.left,
+      top = y - rect.top;
+    anchor.current = {
+      x: ((stage.scrollLeft + left) * next) / scale - left,
+      y: ((stage.scrollTop + top) * next) / scale - top,
+    };
+    zoom(next);
+  };
+  useLayoutEffect(() => {
+    const node = image.current;
+    if (!node) return;
+    const stage = node.parentElement!;
+    if (anchor.current) {
+      stage.scrollLeft = anchor.current.x;
+      stage.scrollTop = anchor.current.y;
+      anchor.current = null;
+    }
+    const wheel = (event: WheelEvent) => {
+      if (!event.ctrlKey && !event.metaKey) return;
+      event.preventDefault();
+      event.stopPropagation();
+      setScale(
+        Math.min(8, Math.max(1, scale * Math.exp(-event.deltaY / 150))),
+        event.clientX,
+        event.clientY,
+      );
+    };
+    node.addEventListener("wheel", wheel, { passive: false });
+    return () => node.removeEventListener("wheel", wheel);
+  }, [scale]);
+  return (
+    <img
+      src={src}
+      alt={name}
+      ref={image}
+      onLoad={ready}
+      onError={failed}
+      draggable={false}
+      style={{
+        flexShrink: 0,
+        width: scale * 100 + "%",
+        height: scale * 100 + "%",
+        cursor: scale === 1 ? "zoom-in" : "grab",
+      }}
+      onDoubleClick={(e) => setScale(scale === 1 ? 2 : 1, e.clientX, e.clientY)}
+      onPointerDown={(e) => {
+        if (scale === 1 || e.button !== 0) return;
+        e.currentTarget.setPointerCapture(e.pointerId);
+        const stage = e.currentTarget.parentElement!;
+        drag.current = {
+          x: stage.scrollLeft + e.clientX,
+          y: stage.scrollTop + e.clientY,
+        };
+      }}
+      onPointerMove={(e) => {
+        if (!drag.current) return;
+        const stage = e.currentTarget.parentElement!;
+        stage.scrollLeft = drag.current.x - e.clientX;
+        stage.scrollTop = drag.current.y - e.clientY;
+      }}
+      onLostPointerCapture={() => {
+        drag.current = null;
+      }}
+    />
+  );
 }
 
 function SlideContent({
+  hidden,
+  retry,
+  onSourceChanged,
   images,
   slide,
   project,
@@ -276,6 +392,9 @@ function SlideContent({
   onStageControls,
   onSourcePreview,
 }: {
+  hidden: boolean;
+  retry: () => void;
+  onSourceChanged: () => void;
   onSourcePreview?: OnSourcePreview;
   onExit: (exitTo?: "popout") => void;
   onNavigate: (delta: -1 | 1) => void;
@@ -287,14 +406,23 @@ function SlideContent({
   bridge: DesktopBridgeApi;
   original: (id: string) => Promise<ProjectAssetPayload | undefined>;
 }) {
-  const { content, error, ready } = useSlideSource(
+  const { content, error, ready, failed } = useSlideSource(
     slide,
     project,
     bridge,
     original,
+    hidden,
     onSourcePreview,
   );
-  if (error) return <p role="alert">{error}</p>;
+  if (error)
+    return (
+      <div className="workspace-file-error">
+        <p role="alert">{error}</p>
+        <button type="button" onClick={retry}>
+          {copy.browse.retry}
+        </button>
+      </div>
+    );
   if (slide.kind === "html")
     return (
       <HtmlPresentationCard
@@ -305,6 +433,7 @@ function SlideContent({
         onSnapshot={onSnapshot}
         onStageControls={onStageControls}
         onPlaybackReady={ready}
+        onSourceChanged={onSourceChanged}
         onExit={onExit}
         onNavigate={onNavigate}
         name={slide.name}
@@ -316,7 +445,13 @@ function SlideContent({
     );
   if (slide.kind === "image")
     return content ? (
-      <img src={content} alt={slide.name} onLoad={ready} />
+      <StageImage
+        src={content}
+        name={slide.name}
+        initialZoom={slide.imageZoom}
+        failed={failed}
+        ready={ready}
+      />
     ) : null;
   if (slide.kind === "video")
     return content ? (
@@ -324,8 +459,10 @@ function SlideContent({
         className="presentation-deck__video"
         src={content}
         crossOrigin="anonymous"
+        onError={failed}
         onLoadedMetadata={ready}
         controls
+        controlsList="nofullscreen"
         playsInline
       />
     ) : null;
@@ -339,6 +476,7 @@ function SlideContent({
         {content && (
           <audio
             src={content}
+            onError={failed}
             onLoadedMetadata={ready}
             controls
             autoPlay={false}
@@ -362,72 +500,6 @@ function SlideContent({
       </article>
     );
   return <article dangerouslySetInnerHTML={{ __html: content }} />;
-}
-
-function CurtainImageCompare({
-  left,
-  right,
-  project,
-  bridge,
-  original,
-  onSourcePreview,
-}: {
-  onSourcePreview?: OnSourcePreview;
-  left: Slide;
-  right: Slide;
-  project: string;
-  bridge: DesktopBridgeApi;
-  original: (id: string) => Promise<ProjectAssetPayload | undefined>;
-}) {
-  const [percent, setPercent] = useState(50);
-  const a = useSlideSource(left, project, bridge, original, onSourcePreview);
-  const b = useSlideSource(right, project, bridge, original, onSourcePreview);
-  if (a.error || b.error) return <p role="alert">{a.error || b.error}</p>;
-  return (
-    <div
-      className="presentation-deck__curtain"
-      style={{ "--curtain-pos": `${percent}%` } as React.CSSProperties}
-    >
-      <div className="presentation-deck__curtain-frame">
-        {b.content && (
-          <img
-            className="presentation-deck__curtain-img"
-            src={b.content}
-            alt={right.name}
-            onLoad={b.ready}
-          />
-        )}
-        {a.content && (
-          <div className="presentation-deck__curtain-clip">
-            <img
-              className="presentation-deck__curtain-img"
-              src={a.content}
-              alt={left.name}
-              onLoad={a.ready}
-            />
-          </div>
-        )}
-        <div className="presentation-deck__curtain-line" aria-hidden="true">
-          <span className="presentation-deck__curtain-handle">⇄</span>
-        </div>
-        <span className="presentation-deck__pane-label presentation-deck__pane-label--left">
-          {left.name}
-        </span>
-        <span className="presentation-deck__pane-label presentation-deck__pane-label--right">
-          {right.name}
-        </span>
-        <input
-          type="range"
-          min={0}
-          max={100}
-          value={percent}
-          aria-label={copy.htmlPresentation.deck.curtainSlider}
-          className="presentation-deck__curtain-range"
-          onChange={(e) => setPercent(Number(e.target.value))}
-        />
-      </div>
-    </div>
-  );
 }
 
 const presentIcon = (
@@ -473,11 +545,6 @@ export function PresentationDeckTrigger({
   );
 }
 
-export interface SelectedComparePair {
-  ids: [string, string];
-  bothImages: boolean;
-}
-
 function DockButton({
   label,
   icon,
@@ -498,29 +565,30 @@ function DockButton({
 }
 
 function AddPreviewToCanvas({
-  ids,
+  id,
   actions,
+  embedded,
 }: {
-  ids: string[];
+  id: string;
+  embedded: boolean;
   actions: DirectoryActions;
 }) {
   const [adding, setAdding] = useState(false);
   const [failed, setFailed] = useState(false);
-  const wanted = ids.filter((id) => !actions.placements.get(id)?.length);
-  const done = !wanted.length;
+  const done = !!actions.placements.get(id)?.length;
   const labels = copy.linked;
-  const multiple = wanted.length > 1;
   const label = done
     ? labels.onCanvas
     : adding
     ? labels.busy
     : failed
     ? labels.retryPlace
-    : labels.place + (multiple ? " × " + wanted.length : "");
+    : labels.place;
   return (
     <DockButton
       label={label}
       icon={done ? checkIcon : failed ? refreshIcon : addToCanvasIcon}
+      title={embedded ? label : undefined}
       className="presentation-deck__add-preview"
       busy={adding}
       data-added={done}
@@ -530,18 +598,14 @@ function AddPreviewToCanvas({
         setFailed(false);
         setAdding(true);
         try {
-          setFailed(!(await actions.add(wanted)));
+          setFailed(!(await actions.add([id])));
         } catch {
           setFailed(true);
         } finally {
           setAdding(false);
         }
       }}
-    >
-      {multiple && !adding && !failed && (
-        <span aria-hidden="true">×{wanted.length}</span>
-      )}
-    </DockButton>
+    />
   );
 }
 
@@ -551,7 +615,6 @@ export function PresentationDeck({
   bridge,
   getSlides,
   getSelectedIds,
-  selectedComparePair = null,
   disabled = false,
   hideTrigger = false,
   registerOpen,
@@ -567,7 +630,6 @@ export function PresentationDeck({
   images?: { id: string; name: string }[];
   getSlides: () => Slide[];
   getSelectedIds?: () => string[];
-  selectedComparePair?: SelectedComparePair | null;
   disabled?: boolean;
   hideTrigger?: boolean;
   registerOpen?: (fn: (() => void) | null) => void;
@@ -583,12 +645,10 @@ export function PresentationDeck({
   const [ids, setIds] = useState<string[]>([]);
   const [index, setIndex] = useState<number | null>(null);
   const [quickLook, setQuickLook] = useState(false);
-  const [compareMode, setCompareMode] = useState<CompareViewMode>("single");
-  const [htmlStage, setHtmlStage] = useState<HtmlStageControls | null>(null);
+  const workspace = useWorkspace();
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
   const labels = copy.htmlPresentation.deck;
-  const [fromDirectory, setFromDirectory] = useState(false);
   const browserFocus = useRef<{
     row: HTMLElement | null;
     browser: HTMLElement;
@@ -599,12 +659,10 @@ export function PresentationDeck({
   }, [ids, slides]);
 
   const openArrange = useCallback(async () => {
-    setFromDirectory(false);
     browserFocus.current = null;
     setBusy(true);
     setError("");
     setQuickLook(false);
-    setCompareMode("single");
     try {
       const choices = sortSpatially(getSlides());
       const saved = await bridge.presentationDeck?.(project);
@@ -624,7 +682,7 @@ export function PresentationDeck({
   }, [bridge, getSlides, project]);
 
   const openQuickLook = useCallback(
-    (selectedIds: string[], initialMode?: CompareViewMode) => {
+    (selectedIds: string[]) => {
       const choices = sortSpatially(getSlides());
       if (!choices.length) return false;
       const selectedSlides = choices.filter((s) => selectedIds.includes(s.id));
@@ -638,12 +696,8 @@ export function PresentationDeck({
             )
           : 0;
       setError("");
-      setFromDirectory(false);
       browserFocus.current = null;
       setQuickLook(true);
-      setCompareMode(
-        initialMode ?? (selectedSlides.length === 2 ? "split" : "single"),
-      );
       setSlides(choices);
       setIds(list.map((s) => s.id));
       setIndex(startAt);
@@ -667,21 +721,15 @@ export function PresentationDeck({
     }
     const container = doc.querySelector<HTMLElement>(".excalidraw-container");
     if (container) container.focus({ preventScroll: true });
-    else doc.defaultView?.focus();
   }, []);
 
-  const exitTarget = useRef<"popout" | undefined>(undefined);
   const close = useCallback(
     (exitTo?: "popout") => {
-      exitTarget.current = exitTo;
       dialog.current?.close();
       setIndex(null);
       setSlides([]);
       setIds([]);
-      setFromDirectory(false);
       setQuickLook(false);
-      setCompareMode("single");
-      setHtmlStage(null);
       if (!exitTo) restoreCanvasFocus();
     },
     [restoreCanvasFocus],
@@ -716,11 +764,13 @@ export function PresentationDeck({
       if (isEditableTarget(event.target)) return;
       if (
         event.target instanceof win.Element &&
-        event.target.closest(".linked-browser")
+        event.target.closest(
+          ".linked-browser, .workspace-panel:not([data-kind=canvas]), .workspace-picker, .workspace-heading, button, video, audio, .side-dock",
+        )
       )
         return;
       if (
-        document.querySelector(
+        win.document.querySelector(
           ".html-presentation[data-interacting='true'], .project-file-card[data-interacting='true']",
         )
       )
@@ -760,36 +810,6 @@ export function PresentationDeck({
   }, [disabled, getSelectedIds, openQuickLook]);
 
   useEffect(() => {
-    if (index === null) return;
-    const win = dialog.current?.ownerDocument.defaultView;
-    const message = (e: MessageEvent) => {
-      if (
-        e.source === dialog.current?.querySelector("iframe")?.contentWindow &&
-        e.data === "corestudio:exit-presentation-fullscreen"
-      )
-        close();
-    };
-    win?.addEventListener("message", message);
-    return () => win?.removeEventListener("message", message);
-  }, [index, close]);
-
-  const playing = index !== null && index < ordered.length;
-  useEffect(() => {
-    if (!playing) return;
-    exitTarget.current = undefined;
-    let live = true;
-    void bridge.setPresentationFullscreen?.(true).catch((e) => {
-      if (live) setError(String(e));
-    });
-    return () => {
-      live = false;
-      void bridge
-        .setPresentationFullscreen?.(false, exitTarget.current)
-        .catch(() => {});
-    };
-  }, [playing, bridge]);
-
-  useEffect(() => {
     if (!registerOpen) return;
     registerOpen(() => {
       void openArrange();
@@ -800,14 +820,14 @@ export function PresentationDeck({
   useEffect(() => {
     if (!registerQuickLook) return;
     registerQuickLook((id: string) => {
-      openQuickLook([id], "single");
+      openQuickLook([id]);
     });
     return () => registerQuickLook(null);
   }, [registerQuickLook, openQuickLook]);
 
   useEffect(() => {
     if (!registerLinkedPreview) return;
-    registerLinkedPreview((items, firstId, compare = false) => {
+    registerLinkedPreview((items, firstId) => {
       const start = items.findIndex((item) => item.id === firstId);
       if (start < 0) return;
       const active = dialog.current?.ownerDocument.activeElement;
@@ -818,13 +838,11 @@ export function PresentationDeck({
             row: active?.closest<HTMLElement>("[data-source-row]") ?? null,
           }
         : null;
-      setFromDirectory(true);
       setError("");
       setQuickLook(false);
       setSlides(items);
       setIds(items.map((item) => item.id));
       setIndex(start);
-      setCompareMode(compare ? "split" : "single");
       if (!dialog.current?.open) dialog.current?.showModal();
     });
     return () => registerLinkedPreview(null);
@@ -839,23 +857,241 @@ export function PresentationDeck({
     setIds(next);
   };
 
-  const activeSlide = playing && index !== null ? ordered[index] : null;
-  const canSplit = ordered.length >= 2;
-  const pairLeft =
-    canSplit && index !== null
-      ? ordered[Math.min(index, ordered.length - 2)]
-      : null;
-  const pairRight =
-    canSplit && index !== null
-      ? ordered[Math.min(index, ordered.length - 2) + 1]
-      : null;
-  const canCurtain = pairLeft?.kind === "image" && pairRight?.kind === "image";
-  const effectiveCompare: CompareViewMode =
-    compareMode === "curtain" && canCurtain
-      ? "curtain"
-      : compareMode === "split" && canSplit
-      ? "split"
-      : "single";
+  const options = {
+    project,
+    bridge,
+    images,
+    onSnapshot,
+    onSourcePreview,
+    directoryActions,
+    original,
+  };
+  // The last seat hosts quick look. Pinning it to the workspace retains its key,
+  // live HTML guest, video/PDF element and current reading position.
+  const sessions =
+    workspace?.state.panes.filter((p): p is FilePane => p.kind === "file") ??
+    [];
+  const nextId = "file-" + (workspace?.state.nextFile ?? 1);
+  return (
+    <>
+      {!hideTrigger && (
+        <PresentationDeckTrigger
+          disabled={busy}
+          onClick={() => void openArrange()}
+        />
+      )}
+      {error && !dialog.current?.open && <span role="alert">{error}</span>}
+      {[...sessions, undefined].map((pane) => (
+        <FileStage
+          key={pane?.id ?? nextId}
+          {...options}
+          pane={pane}
+          launcher={pane ? undefined : dialog}
+          ordered={pane?.files ?? ordered}
+          index={pane?.index ?? index}
+          closePreview={close}
+          stepPreview={step}
+          arrange={!pane && quickLook ? openArrange : undefined}
+        >
+          {!pane && index === null && (
+            <>
+              {error && <p role="alert">{error}</p>}
+              <header className="presentation-deck__header">
+                <h2>{labels.order}</h2>
+              </header>
+              <ol className="presentation-deck__list">
+                {[...ordered, ...slides.filter((s) => !ids.includes(s.id))].map(
+                  (s) => (
+                    <li key={s.id} className="presentation-deck__item">
+                      <label>
+                        <input
+                          type="checkbox"
+                          checked={ids.includes(s.id)}
+                          onChange={(e) =>
+                            setIds(
+                              e.target.checked
+                                ? [...ids, s.id]
+                                : ids.filter((id) => id !== s.id),
+                            )
+                          }
+                        />
+                        <span
+                          className="presentation-deck__kind"
+                          data-kind={s.kind}
+                        >
+                          {slideKindLabel(s.kind)}
+                        </span>
+                        <span className="presentation-deck__item-name">
+                          {s.name}
+                        </span>
+                      </label>
+                      {ids.includes(s.id) && (
+                        <div className="presentation-deck__reorder">
+                          <button
+                            type="button"
+                            aria-label={labels.up + " " + s.name}
+                            disabled={ids[0] === s.id}
+                            onClick={() => move(s.id, -1)}
+                          >
+                            ↑
+                          </button>
+                          <button
+                            type="button"
+                            aria-label={labels.down + " " + s.name}
+                            disabled={ids.at(-1) === s.id}
+                            onClick={() => move(s.id, 1)}
+                          >
+                            ↓
+                          </button>
+                        </div>
+                      )}
+                    </li>
+                  ),
+                )}
+              </ol>
+              <footer className="presentation-deck__footer">
+                <button type="button" onClick={() => close()}>
+                  {labels.close}
+                </button>
+                <button
+                  type="button"
+                  className="presentation-deck__primary"
+                  disabled={!ordered.length || busy}
+                  onClick={async () => {
+                    setBusy(true);
+                    try {
+                      await bridge.presentationDeck?.(project, ids);
+                      setQuickLook(false);
+                      setIndex(0);
+                    } catch (e) {
+                      setError(String(e));
+                    } finally {
+                      setBusy(false);
+                    }
+                  }}
+                >
+                  {labels.play}
+                </button>
+              </footer>
+            </>
+          )}
+        </FileStage>
+      ))}
+    </>
+  );
+}
+
+function FileStage({
+  pane,
+  launcher,
+  ordered,
+  index,
+  closePreview,
+  stepPreview,
+  arrange,
+  project,
+  bridge,
+  images,
+  onSnapshot,
+  onSourcePreview,
+  directoryActions,
+  original,
+  children,
+}: Pick<
+  Parameters<typeof PresentationDeck>[0],
+  | "project"
+  | "bridge"
+  | "images"
+  | "onSnapshot"
+  | "onSourcePreview"
+  | "directoryActions"
+  | "original"
+> & {
+  pane?: FilePane;
+  launcher?: RefObject<HTMLDialogElement | null>;
+  ordered: readonly Slide[];
+  index: number | null;
+  closePreview: (exitTo?: "popout") => void;
+  stepPreview: (delta: -1 | 1) => void;
+  arrange?: () => Promise<void>;
+  children: ReactNode;
+}) {
+  const workspace = useWorkspace();
+  const dialog = useRef<HTMLDialogElement>(null);
+  useImperativeHandle(launcher, () => dialog.current!, [launcher]);
+  const [fullscreen, setFullscreen] = useState(false);
+  const expandButton = useRef<HTMLButtonElement>(null);
+  const wasFullscreen = useRef(false);
+  useLayoutEffect(() => {
+    if (wasFullscreen.current && !fullscreen)
+      expandButton.current?.focus({ preventScroll: true });
+    wasFullscreen.current = fullscreen;
+  }, [fullscreen]);
+  const [error, setError] = useState("");
+  const [htmlStage, setHtmlStage] = useState<HtmlStageControls | null>(null);
+  const exitTarget = useRef<"popout" | undefined>(undefined);
+  const labels = copy.htmlPresentation.deck;
+  const activeSlide = index === null ? null : ordered[index];
+  const playing = !!activeSlide && (!pane || fullscreen);
+  const hasSequence = ordered.length > 1;
+  useEffect(() => {
+    if (pane?.hidden) {
+      dialog.current
+        ?.querySelectorAll<HTMLMediaElement>("audio, video")
+        .forEach((media) => {
+          if (!media.paused) media.pause();
+        });
+    }
+  }, [pane?.hidden]);
+  const dispatch = workspace?.dispatch;
+  const step = useCallback(
+    (delta: -1 | 1) => {
+      if (pane) dispatch?.({ type: "step", id: pane.id, delta });
+      else stepPreview(delta);
+    },
+    [dispatch, pane, stepPreview],
+  );
+  const close = useCallback(
+    (exitTo?: "popout") => {
+      exitTarget.current = exitTo;
+      if (!pane) return closePreview(exitTo);
+      if (dialog.current?.open) dialog.current.close();
+      setFullscreen(false);
+      if (exitTo === "popout") dispatch?.({ type: "close", id: pane.id });
+    },
+    [closePreview, pane, dispatch],
+  );
+  useEffect(() => {
+    if (!playing) return;
+    const win = dialog.current?.ownerDocument.defaultView;
+    const message = (e: MessageEvent) => {
+      if (
+        e.source === dialog.current?.querySelector("iframe")?.contentWindow &&
+        e.data === "corestudio:exit-presentation-fullscreen"
+      )
+        close();
+    };
+    win?.addEventListener("message", message);
+    return () => win?.removeEventListener("message", message);
+  }, [playing, close]);
+
+  const [showTitlebar, setShowTitlebar] = useState(false);
+  useEffect(() => {
+    if (!playing) return;
+    exitTarget.current = undefined;
+    let live = true;
+    const unsubscribe = bridge.onPresentationTitlebar?.(setShowTitlebar);
+    void bridge.setPresentationFullscreen?.(true).catch((e) => {
+      if (live) setError(String(e));
+    });
+    return () => {
+      live = false;
+      unsubscribe?.();
+      void bridge
+        .setPresentationFullscreen?.(false, exitTarget.current)
+        .catch(() => {});
+    };
+  }, [playing, bridge]);
 
   const kind = activeSlide?.kind;
   // Opening the viewer replaces the focused arrangement form. At either
@@ -887,16 +1123,7 @@ export function PresentationDeck({
         )
       )
         return;
-      const mode =
-        event.key === "1"
-          ? "single"
-          : event.key === "2"
-          ? "split"
-          : event.key === "3" && canCurtain
-          ? "curtain"
-          : null;
-      if (canSplit && mode) setCompareMode(mode);
-      else if (event.key === "ArrowRight") step(1);
+      if (event.key === "ArrowRight") step(1);
       else if (event.key === "ArrowLeft") step(-1);
       else if (
         event.code === "Space" &&
@@ -912,408 +1139,331 @@ export function PresentationDeck({
     };
     win.addEventListener("keydown", keyDown, true);
     return () => win.removeEventListener("keydown", keyDown, true);
-  }, [playing, canSplit, canCurtain, kind, close, step]);
+  }, [playing, kind, close, step]);
 
-  const visibleSources = [
-    ...new Set(
-      (effectiveCompare === "single"
-        ? [activeSlide]
-        : [pairLeft, pairRight]
-      ).flatMap((slide) => sourceIdFromAsset(slide?.asset ?? "") ?? []),
-    ),
-  ].join(",");
+  const visibleSources = sourceIdFromAsset(activeSlide?.asset ?? "");
   const [pendingUpdate, setPendingUpdate] = useState<
     "prompt" | "later" | false
   >(false);
   const [refreshEpoch, refresh] = useState(0);
   useEffect(() => {
     setPendingUpdate(false);
-    if (!visibleSources) return;
-    const activeIds = visibleSources.split(",");
-    return bridge.onHtmlPresentationEvent?.((event) => {
-      if (
-        event.type === "changed" &&
-        activeIds.includes(sourceIdFromAsset(event.asset) ?? "")
-      )
-        setPendingUpdate((state) => (state === "later" ? state : "prompt"));
-    });
-  }, [visibleSources, bridge, refreshEpoch]);
+  }, [activeSlide, refreshEpoch]);
+  const onSourceChanged = useCallback(() => {
+    setPendingUpdate((state) => (state === "later" ? state : "prompt"));
+  }, []);
 
-  return (
-    <>
-      {!hideTrigger && (
-        <PresentationDeckTrigger
-          disabled={busy}
-          onClick={() => void openArrange()}
-        />
-      )}
-      {!playing && !disabled && selectedComparePair && (
-        <div
-          className="presentation-deck__selection-bar"
-          role="toolbar"
-          aria-label={labels.splitCompare}
-        >
+  const sourceFile = visibleSources
+    ? directoryActions?.files?.get(visibleSources)
+    : undefined;
+  const problem =
+    visibleSources && directoryActions?.files
+      ? sourceStatus(sourceFile?.status ?? "missing")
+      : "";
+  const add =
+    directoryActions && visibleSources && !problem ? (
+      <AddPreviewToCanvas
+        key={visibleSources}
+        id={visibleSources}
+        embedded={!playing}
+        actions={directoryActions}
+      />
+    ) : null;
+  const paneControls =
+    pane && index !== null && !playing ? (
+      <>
+        {problem && (
+          <button
+            className="workspace-problem"
+            title={problem + " · " + copy.linked.controls}
+            type="button"
+            onClick={() => directoryActions?.manage?.(sourceFile?.rootId)}
+          >
+            <span role="status">{problem}</span>
+          </button>
+        )}
+        {pendingUpdate && !problem && (
           <button
             type="button"
-            className="presentation-deck__selection-action"
-            onClick={() => openQuickLook(selectedComparePair.ids, "split")}
+            title={copy.linked.refresh}
+            aria-label={copy.linked.refresh}
+            onClick={() => refresh((n) => n + 1)}
           >
-            {labels.splitCompare}
+            {refreshIcon}
           </button>
-          {selectedComparePair.bothImages && (
+        )}
+        {pendingUpdate === "prompt" && !problem && (
+          <button
+            type="button"
+            title={copy.linked.later}
+            aria-label={copy.linked.later}
+            onClick={() => setPendingUpdate("later")}
+          >
+            {recentProjectIcon}
+          </button>
+        )}
+        {hasSequence && (
+          <>
             <button
               type="button"
-              className="presentation-deck__selection-action"
-              onClick={() => openQuickLook(selectedComparePair.ids, "curtain")}
+              title={labels.prev}
+              aria-label={labels.prev}
+              disabled={!index}
+              onClick={() => step(-1)}
             >
-              {labels.curtainCompare}
+              {browsePreviousIcon}
             </button>
-          )}
-          <kbd className="presentation-deck__kbd">Space</kbd>
-        </div>
-      )}
-      {error && !dialog.current?.open && <span role="alert">{error}</span>}
+            <button
+              type="button"
+              title={labels.next}
+              aria-label={labels.next}
+              disabled={index + 1 >= ordered.length}
+              onClick={() => step(1)}
+            >
+              {browseNextIcon}
+            </button>
+          </>
+        )}
+        {add}
+        <button
+          ref={expandButton}
+          type="button"
+          title={copy.htmlPresentation.fullScreen}
+          aria-label={copy.htmlPresentation.fullScreen}
+          onClick={() => {
+            dialog.current?.showModal();
+            setFullscreen(true);
+          }}
+        >
+          {paneExpandIcon}
+        </button>
+      </>
+    ) : null;
+
+  return (
+    <WorkspacePanel pane={pane} actions={paneControls}>
       <dialog
         className="presentation-deck"
         ref={dialog}
         data-playing={playing}
+        data-embedded={!!pane && !playing}
         onKeyDown={(event) => {
-          // Keep native control keys (e.g. Space on a focused button) out
-          // of the canvas shortcuts registered on the owner document.
-          if (playing) event.stopPropagation();
+          if (
+            !playing &&
+            pane &&
+            !event.defaultPrevented &&
+            !event.altKey &&
+            !event.ctrlKey &&
+            !event.metaKey &&
+            !(event.target as Element).closest(
+              "button,input,textarea,select,video,audio,[contenteditable=true]",
+            ) &&
+            (event.key === "ArrowRight" || event.key === "ArrowLeft")
+          ) {
+            event.preventDefault();
+            step(event.key === "ArrowRight" ? 1 : -1);
+          }
+          if (activeSlide) event.stopPropagation();
         }}
         onCancel={(e) => {
           e.preventDefault();
           close();
         }}
-        onClose={(event) => {
-          // A queued close from the previous session can arrive after showModal.
-          if (event.currentTarget.open) return;
-          setIndex(null);
-          setQuickLook(false);
-          setCompareMode("single");
-          if (!exitTarget.current) restoreCanvasFocus();
+        onClose={(e) => {
+          if (e.currentTarget.open) return;
+          if (pane) setFullscreen(false);
+          else if (activeSlide) closePreview(exitTarget.current);
         }}
       >
         {error && <p role="alert">{error}</p>}
-        {!playing || !activeSlide || index === null ? (
-          <>
-            <header className="presentation-deck__header">
-              <h2>{labels.order}</h2>
-            </header>
-            <ol className="presentation-deck__list">
-              {[...ordered, ...slides.filter((s) => !ids.includes(s.id))].map(
-                (s) => (
-                  <li key={s.id} className="presentation-deck__item">
-                    <label>
-                      <input
-                        type="checkbox"
-                        checked={ids.includes(s.id)}
-                        onChange={(e) =>
-                          setIds(
-                            e.target.checked
-                              ? [...ids, s.id]
-                              : ids.filter((id) => id !== s.id),
-                          )
-                        }
-                      />
-                      <span
-                        className="presentation-deck__kind"
-                        data-kind={s.kind}
-                      >
-                        {slideKindLabel(s.kind)}
-                      </span>
-                      <span className="presentation-deck__item-name">
-                        {s.name}
-                      </span>
-                    </label>
-                    {ids.includes(s.id) && (
-                      <div className="presentation-deck__reorder">
-                        <button
-                          type="button"
-                          aria-label={labels.up + " " + s.name}
-                          disabled={ids[0] === s.id}
-                          onClick={() => move(s.id, -1)}
-                        >
-                          ↑
-                        </button>
-                        <button
-                          type="button"
-                          aria-label={labels.down + " " + s.name}
-                          disabled={ids.at(-1) === s.id}
-                          onClick={() => move(s.id, 1)}
-                        >
-                          ↓
-                        </button>
-                      </div>
-                    )}
-                  </li>
-                ),
-              )}
-            </ol>
-            <footer className="presentation-deck__footer">
-              <button type="button" onClick={() => close()}>
-                {labels.close}
-              </button>
-              <button
-                type="button"
-                className="presentation-deck__primary"
-                disabled={!ordered.length || busy}
-                onClick={async () => {
-                  setBusy(true);
-                  try {
-                    await bridge.presentationDeck?.(project, ids);
-                    setQuickLook(false);
-                    setCompareMode("single");
-                    setIndex(0);
-                  } catch (e) {
-                    setError(String(e));
-                  } finally {
-                    setBusy(false);
-                  }
-                }}
-              >
-                {labels.play}
-              </button>
-            </footer>
-          </>
+        {!activeSlide || index === null ? (
+          children
         ) : (
           <>
+            {playing && showTitlebar && (
+              <header className="presentation-deck__window-title">
+                <span title={activeSlide.name}>{activeSlide.name}</span>
+              </header>
+            )}
             <main
               className="presentation-deck__stage"
-              data-compare={effectiveCompare}
+              tabIndex={pane ? 0 : undefined}
             >
-              {effectiveCompare === "curtain" && pairLeft && pairRight ? (
-                <CurtainImageCompare
-                  key={pairLeft.id + ":" + pairRight.id + ":" + refreshEpoch}
-                  onSourcePreview={onSourcePreview}
-                  left={pairLeft}
-                  right={pairRight}
-                  project={project}
-                  bridge={bridge}
-                  original={original}
-                />
-              ) : effectiveCompare === "split" && pairLeft && pairRight ? (
-                <div className="presentation-deck__split">
-                  <section className="presentation-deck__split-pane">
-                    <span
-                      className="presentation-deck__pane-label"
-                      title={pairLeft.name}
-                    >
-                      {pairLeft.name}
-                    </span>
-                    <SlideContent
-                      images={images}
-                      key={pairLeft.id + ":" + refreshEpoch}
-                      slide={pairLeft}
-                      onSourcePreview={onSourcePreview}
-                      project={project}
-                      bridge={bridge}
-                      original={original}
-                      onExit={close}
-                      onNavigate={step}
-                    />
-                  </section>
-                  <section className="presentation-deck__split-pane">
-                    <span
-                      className="presentation-deck__pane-label"
-                      title={pairRight.name}
-                    >
-                      {pairRight.name}
-                    </span>
-                    <SlideContent
-                      images={images}
-                      key={pairRight.id + ":" + refreshEpoch}
-                      slide={pairRight}
-                      onSourcePreview={onSourcePreview}
-                      project={project}
-                      bridge={bridge}
-                      original={original}
-                      onExit={close}
-                      onNavigate={step}
-                    />
-                  </section>
-                </div>
-              ) : (
-                <SlideContent
-                  images={images}
-                  key={activeSlide.id + ":" + refreshEpoch}
-                  slide={activeSlide}
-                  onSourcePreview={onSourcePreview}
-                  project={project}
-                  bridge={bridge}
-                  original={original}
-                  onSnapshot={
-                    onSnapshot
-                      ? (bitmap) => onSnapshot(activeSlide, bitmap)
-                      : undefined
-                  }
-                  onStageControls={
-                    activeSlide.kind === "html" ? setHtmlStage : undefined
-                  }
-                  onExit={close}
-                  onNavigate={step}
-                />
-              )}
+              <SlideContent
+                images={images}
+                key={activeSlide.id + ":" + refreshEpoch}
+                retry={() => refresh((n) => n + 1)}
+                onSourceChanged={onSourceChanged}
+                hidden={!!pane?.hidden}
+                slide={activeSlide}
+                onSourcePreview={onSourcePreview}
+                project={project}
+                bridge={bridge}
+                original={original}
+                onSnapshot={
+                  onSnapshot
+                    ? (bitmap) => onSnapshot(activeSlide, bitmap)
+                    : undefined
+                }
+                onStageControls={
+                  activeSlide.kind === "html" ? setHtmlStage : undefined
+                }
+                onExit={close}
+                onNavigate={step}
+              />
             </main>
-            <PresentationToolbar
-              bridge={bridge}
-              autoHide={
-                effectiveCompare === "single" &&
-                activeSlide.kind === "html" &&
-                pendingUpdate !== "prompt"
-              }
-            >
-              {pendingUpdate && (
-                <div className="presentation-deck__dock-group">
-                  {pendingUpdate === "prompt" && (
-                    <span className="presentation-deck__dock-status">
-                      {copy.linked.sourceUpdated}
-                    </span>
-                  )}
-                  <DockButton
-                    label={copy.linked.refresh}
-                    icon={refreshIcon}
-                    onClick={() => refresh((n) => n + 1)}
-                  />
-                  {pendingUpdate === "prompt" && (
-                    <DockButton
-                      label={copy.linked.later}
-                      icon={recentProjectIcon}
-                      onClick={() => setPendingUpdate("later")}
-                    />
-                  )}
-                </div>
-              )}
-              {effectiveCompare === "single" && (
-                <div
-                  className="presentation-deck__dock-group"
-                  data-navigation={canSplit}
-                >
-                  {canSplit && (
-                    <DockButton
-                      label={labels.prev}
-                      icon={browsePreviousIcon}
-                      aria-keyshortcuts="ArrowLeft"
-                      disabled={!index}
-                      onClick={() => step(-1)}
-                    />
-                  )}
+            {playing && (
+              <PresentationToolbar
+                bridge={bridge}
+                autoHide={
+                  activeSlide.kind === "html" &&
+                  !problem &&
+                  pendingUpdate !== "prompt"
+                }
+              >
+                {problem && (
                   <span
-                    className="presentation-deck__dock-title"
-                    title={activeSlide.name}
+                    className="presentation-deck__dock-status"
+                    role="status"
                   >
-                    {activeSlide.name}
+                    {problem}
                   </span>
-                  {canSplit && (
-                    <>
-                      <span className="presentation-deck__dock-counter">
-                        {index + 1} / {ordered.length}
-                      </span>
-                      <DockButton
-                        label={labels.next}
-                        icon={browseNextIcon}
-                        aria-keyshortcuts="ArrowRight"
-                        disabled={index + 1 >= ordered.length}
-                        onClick={() => step(1)}
-                      />
-                    </>
-                  )}
-                </div>
-              )}
-              {canSplit && (
-                <div className="presentation-deck__dock-group">
-                  <DockButton
-                    label={labels.single}
-                    aria-keyshortcuts="1"
-                    icon={toolRectangleIcon}
-                    aria-pressed={effectiveCompare === "single"}
-                    onClick={() => setCompareMode("single")}
-                  />
-                  <DockButton
-                    label={labels.splitCompare}
-                    aria-keyshortcuts="2"
-                    icon={compareSideBySideIcon}
-                    aria-pressed={effectiveCompare === "split"}
-                    onClick={() => setCompareMode("split")}
-                  />
-                  {canCurtain && (
-                    <DockButton
-                      label={labels.curtainCompare}
-                      aria-keyshortcuts="3"
-                      icon={compareCurtainIcon}
-                      aria-pressed={effectiveCompare === "curtain"}
-                      onClick={() => setCompareMode("curtain")}
-                    />
-                  )}
-                </div>
-              )}
-              {effectiveCompare === "single" &&
-                activeSlide.kind === "html" &&
-                htmlStage &&
-                (htmlStage.capture || htmlStage.popout) && (
+                )}
+                {pendingUpdate && !problem && (
                   <div className="presentation-deck__dock-group">
-                    {htmlStage.capture && (
-                      <DockButton
-                        label={
-                          htmlStage.snapshotState === "capturing"
-                            ? copy.htmlPresentation.snapshotting
-                            : htmlStage.snapshotState === "saved"
-                            ? copy.htmlPresentation.snapshotted
-                            : copy.htmlPresentation.snapshot
-                        }
-                        icon={
-                          htmlStage.snapshotState === "saved"
-                            ? checkIcon
-                            : snapshotIcon
-                        }
-                        data-snapshot-state={htmlStage.snapshotState}
-                        disabled={htmlStage.snapshotState === "capturing"}
-                        busy={htmlStage.snapshotState === "capturing"}
-                        onClick={(e) => {
-                          e.currentTarget.blur();
-                          htmlStage.capture?.();
-                        }}
-                      />
+                    {pendingUpdate === "prompt" && (
+                      <span className="presentation-deck__dock-status">
+                        {copy.linked.sourceUpdated}
+                      </span>
                     )}
-                    {htmlStage.popout && (
+                    <DockButton
+                      label={copy.linked.refresh}
+                      icon={refreshIcon}
+                      onClick={() => refresh((n) => n + 1)}
+                    />
+                    {pendingUpdate === "prompt" && (
                       <DockButton
-                        label={copy.htmlPresentation.popout}
-                        icon={popoutIcon}
-                        onClick={(e) => {
-                          e.currentTarget.blur();
-                          htmlStage.popout?.();
-                        }}
+                        label={copy.linked.later}
+                        icon={recentProjectIcon}
+                        onClick={() => setPendingUpdate("later")}
                       />
                     )}
                   </div>
                 )}
-              <div className="presentation-deck__dock-group">
-                {fromDirectory && directoryActions && visibleSources && (
-                  <AddPreviewToCanvas
-                    key={visibleSources}
-                    ids={visibleSources.split(",")}
-                    actions={directoryActions}
-                  />
+                {(hasSequence || !showTitlebar) && (
+                  <div
+                    className="presentation-deck__dock-group"
+                    data-navigation={hasSequence}
+                  >
+                    {hasSequence && (
+                      <DockButton
+                        label={labels.prev}
+                        icon={browsePreviousIcon}
+                        aria-keyshortcuts="ArrowLeft"
+                        disabled={!index}
+                        onClick={() => step(-1)}
+                      />
+                    )}
+                    {!showTitlebar && (
+                      <span
+                        className="presentation-deck__dock-title"
+                        title={activeSlide.name}
+                      >
+                        {activeSlide.name}
+                      </span>
+                    )}
+                    {hasSequence && (
+                      <>
+                        <span className="presentation-deck__dock-counter">
+                          {index + 1} / {ordered.length}
+                        </span>
+                        <DockButton
+                          label={labels.next}
+                          icon={browseNextIcon}
+                          aria-keyshortcuts="ArrowRight"
+                          disabled={index + 1 >= ordered.length}
+                          onClick={() => step(1)}
+                        />
+                      </>
+                    )}
+                  </div>
                 )}
-                {quickLook && (
+
+                {activeSlide.kind === "html" &&
+                  htmlStage &&
+                  (htmlStage.capture || htmlStage.popout) && (
+                    <div className="presentation-deck__dock-group">
+                      {htmlStage.capture && (
+                        <DockButton
+                          label={
+                            htmlStage.snapshotState === "capturing"
+                              ? copy.htmlPresentation.snapshotting
+                              : htmlStage.snapshotState === "saved"
+                              ? copy.htmlPresentation.snapshotted
+                              : copy.htmlPresentation.snapshot
+                          }
+                          icon={
+                            htmlStage.snapshotState === "saved"
+                              ? checkIcon
+                              : snapshotIcon
+                          }
+                          data-snapshot-state={htmlStage.snapshotState}
+                          disabled={htmlStage.snapshotState === "capturing"}
+                          busy={htmlStage.snapshotState === "capturing"}
+                          onClick={(e) => {
+                            e.currentTarget.blur();
+                            htmlStage.capture?.();
+                          }}
+                        />
+                      )}
+                      {htmlStage.popout && (
+                        <DockButton
+                          label={copy.htmlPresentation.popout}
+                          icon={popoutIcon}
+                          onClick={(e) => {
+                            e.currentTarget.blur();
+                            htmlStage.popout?.();
+                          }}
+                        />
+                      )}
+                    </div>
+                  )}
+
+                <div className="presentation-deck__dock-group">
+                  {add}
+                  {!pane && workspace && (
+                    <DockButton
+                      label={copy.workspace.add}
+                      icon={openAlongsideIcon}
+                      onClick={() => {
+                        closePreview();
+                        workspace.dispatch({
+                          type: "open",
+                          files: ordered,
+                          ids: [activeSlide.id],
+                        });
+                      }}
+                    />
+                  )}
+                  {arrange && (
+                    <DockButton
+                      label={labels.arrange}
+                      icon={arrangeSlidesIcon}
+                      onClick={() => void arrange()}
+                    />
+                  )}
                   <DockButton
-                    label={labels.arrange}
-                    icon={arrangeSlidesIcon}
-                    onClick={() => void openArrange()}
+                    label={labels.exit}
+                    aria-keyshortcuts="Escape"
+                    icon={closeIcon}
+                    onClick={() => close()}
                   />
-                )}
-                <DockButton
-                  label={labels.exit}
-                  aria-keyshortcuts="Escape"
-                  icon={closeIcon}
-                  onClick={() => close()}
-                />
-              </div>
-            </PresentationToolbar>
+                </div>
+              </PresentationToolbar>
+            )}
           </>
         )}
       </dialog>
-    </>
+    </WorkspacePanel>
   );
 }

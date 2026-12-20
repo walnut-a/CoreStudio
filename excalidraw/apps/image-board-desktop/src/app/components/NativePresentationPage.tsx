@@ -73,24 +73,27 @@ export function NativePresentationPage({
       covered = false,
       // Let the guest paint its new viewport before caching the first frame.
       nextCover = win.performance.now() + 300;
-    const toolbar = node
-      .closest(".presentation-deck")
-      ?.querySelector(".presentation-deck__dock");
+    // A running view moves between a pane and the modal without reloading.
+    // Observe the persistent host, since the floating toolbar only exists in the modal.
+    const deck = node.closest<HTMLElement>(".presentation-deck");
+    const rail = node.closest<HTMLElement>(".workspace-rail");
+    let toolbar = deck?.querySelector(".presentation-deck__dock");
     let dockChanged = false;
     const invalidateDock = () => {
+      toolbar = deck?.querySelector(".presentation-deck__dock");
       dockChanged = true;
     };
-    const observer = toolbar && new win.MutationObserver(invalidateDock);
-    if (toolbar && observer) {
-      observer.observe(toolbar, {
+    const observer = deck && new win.MutationObserver(invalidateDock);
+    if (deck && observer) {
+      observer.observe(deck, {
         attributes: true,
         childList: true,
         characterData: true,
         subtree: true,
       });
-      toolbar.addEventListener("transitionend", invalidateDock);
-      toolbar.addEventListener("focusin", invalidateDock);
-      toolbar.addEventListener("focusout", invalidateDock);
+      deck.addEventListener("transitionend", invalidateDock);
+      deck.addEventListener("focusin", invalidateDock);
+      deck.addEventListener("focusout", invalidateDock);
     }
     const wakePreview = (now: number) => {
       stableFrames = 0;
@@ -104,18 +107,23 @@ export function NativePresentationPage({
         y = Math.round(rect.top),
         width = Math.max(1, Math.round(rect.width)),
         height = Math.max(1, Math.round(rect.height));
+      const embedded = deck?.dataset.embedded === "true";
+      const area = embedded ? rail?.getBoundingClientRect() : undefined;
+      const left = Math.max(0, x, Math.ceil(area?.left ?? 0)),
+        top = Math.max(0, y, Math.ceil(area?.top ?? 0)),
+        right = Math.min(
+          win.innerWidth,
+          x + width,
+          Math.floor(area?.right ?? win.innerWidth),
+        ),
+        bottom = Math.min(
+          win.innerHeight,
+          y + height,
+          Math.floor(area?.bottom ?? win.innerHeight),
+        );
       const onScreen =
-        rect.width > 1 &&
-        rect.height > 1 &&
-        rect.left + rect.width > 0 &&
-        rect.top + rect.height > 0 &&
-        rect.left < win.innerWidth &&
-        rect.top < win.innerHeight;
+        right - left > 1 && bottom - top > 1 && !node.closest("[inert]");
       const visible = onScreen && !node.ownerDocument.hidden;
-      const left = Math.max(0, x),
-        top = Math.max(0, y),
-        right = Math.min(win.innerWidth, x + width),
-        bottom = Math.min(win.innerHeight, y + height);
       const clip = {
         x: left,
         y: top,
@@ -126,7 +134,16 @@ export function NativePresentationPage({
       // Inset corner probes past the card's border-radius arc so rounded full-bleed
       // cards still attach cleanly while detecting real occlusion by panels/dialogs.
       let canAttach = false;
-      if (visible && state.current.interacting) {
+      if (
+        visible &&
+        state.current.interacting &&
+        !(
+          embedded &&
+          node.ownerDocument.querySelector(
+            '.workspace-list, dialog[open], [aria-modal="true"]',
+          )
+        )
+      ) {
         const insetX = Math.min(
           18,
           Math.max(2, Math.floor((right - left) / 6)),
@@ -277,9 +294,9 @@ export function NativePresentationPage({
     return () => {
       live = false;
       observer?.disconnect();
-      toolbar?.removeEventListener("transitionend", invalidateDock);
-      toolbar?.removeEventListener("focusin", invalidateDock);
-      toolbar?.removeEventListener("focusout", invalidateDock);
+      deck?.removeEventListener("transitionend", invalidateDock);
+      deck?.removeEventListener("focusin", invalidateDock);
+      deck?.removeEventListener("focusout", invalidateDock);
       win.cancelAnimationFrame(raf);
     };
   }, [asset, project, url, control, onError, mode]);

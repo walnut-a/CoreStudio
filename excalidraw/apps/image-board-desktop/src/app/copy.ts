@@ -26,6 +26,17 @@ export const formatFileSize = (bytes: number) => {
 };
 
 const zhCnCopy = {
+  workspace: {
+    canvas: "画布",
+    assets: "素材网格",
+    add: "在旁边打开",
+    pair: "并排打开",
+    recent: "最近查看",
+    size: "调整面板宽度",
+    minimize: (name: string) => "收起 " + name,
+    restore: (name: string) => "恢复 " + name,
+    close: (name: string) => "关闭 " + name,
+  },
   linked: {
     directories: "目录",
     addDirectory: "添加文件夹",
@@ -248,10 +259,6 @@ const zhCnCopy = {
       next: "下一项",
       exit: "退出",
       arrange: "编排顺序",
-      single: "单页",
-      splitCompare: "并排对比",
-      curtainCompare: "拉帘对比",
-      curtainSlider: "拖动对比滑块",
       shortcutHint: "← / → 切换 · Esc 退出",
     },
     images: "画布图片授权",

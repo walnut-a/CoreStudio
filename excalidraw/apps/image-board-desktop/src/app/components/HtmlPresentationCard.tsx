@@ -60,6 +60,7 @@ export function HtmlPresentationCard({
   onOpenFullscreen,
   onStageControls,
   onPlaybackReady,
+  onSourceChanged,
   onExit,
   onNavigate,
   onInspect,
@@ -71,6 +72,7 @@ export function HtmlPresentationCard({
   onOpenFullscreen?: () => void;
   onStageControls?: (controls: HtmlStageControls | null) => void;
   onPlaybackReady?: () => void;
+  onSourceChanged?: () => void;
   onExit?: (exitTo?: "popout") => void;
   onNavigate?: (delta: -1 | 1) => void;
   onInspect?: () => void;
@@ -148,14 +150,13 @@ export function HtmlPresentationCard({
         return;
       }
       setUrl(nextUrl);
-      onPlaybackReady?.();
     } catch (err) {
       if (id === requestId.current)
         setError(err instanceof Error ? err.message : String(err));
     } finally {
       if (id === requestId.current) setPending(false);
     }
-  }, [open, projectPath, asset, permissions, onPlaybackReady]);
+  }, [open, projectPath, asset, permissions]);
 
   // Independent floating window: either promotes a running fullscreen surface
   // (and closes fullscreen cleanly) or opens directly from a canvas card.
@@ -208,6 +209,10 @@ export function HtmlPresentationCard({
   useEffect(
     () =>
       permissions?.onHtmlPresentationEvent?.((event) => {
+        if (event.type === "ready") {
+          if (event.url === playback.current) onPlaybackReady?.();
+          return;
+        }
         if (event.type === "viewport") {
           if (event.url === playback.current) setSuggested(event.mode);
           return;
@@ -224,10 +229,15 @@ export function HtmlPresentationCard({
           return;
         }
         if (event.type === "changed" || event.type === "access") {
-          if (event.asset === asset) setSource(null);
-          if (event.type === "changed" && autoRun && sourceIdFromAsset(asset))
+          if (event.asset !== asset) return;
+          setSource(null);
+          // A live presentation keeps its revision until the viewer refreshes it.
+          // An explicit permission change must still take effect immediately.
+          if (event.type === "changed" && onSourceChanged) {
+            onSourceChanged();
             return;
-          if (event.asset !== asset || !wantsPlayback.current || !open) return;
+          }
+          if (!wantsPlayback.current || !open) return;
           playback.current = "";
           setUrl("");
           void start();
@@ -251,7 +261,16 @@ export function HtmlPresentationCard({
             : [...previous, event],
         );
       }),
-    [permissions, asset, open, start, onExit, onNavigate, autoRun],
+    [
+      permissions,
+      asset,
+      open,
+      start,
+      onExit,
+      onNavigate,
+      onSourceChanged,
+      onPlaybackReady,
+    ],
   );
 
   // Fullscreen stage (inside PresentationDeck) runs automatically on mount.
@@ -638,6 +657,7 @@ export function HtmlPresentationCard({
             <iframe
               title={name}
               src={url}
+              onLoad={onPlaybackReady}
               sandbox={PRESENTATION_SANDBOX}
               tabIndex={0}
               referrerPolicy="no-referrer"

@@ -202,6 +202,7 @@ export const serveHtmlPresentation = async (
         "Content-Type": "text/html; charset=utf-8",
         "Cache-Control": "no-store",
         "Referrer-Policy": "no-referrer",
+        "Permissions-Policy": "fullscreen=()",
         "Content-Security-Policy": presentationPolicy(access),
       },
     },

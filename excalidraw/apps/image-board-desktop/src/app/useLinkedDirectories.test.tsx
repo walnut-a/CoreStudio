@@ -5,6 +5,8 @@ import {
   act,
   waitFor,
 } from "@testing-library/react";
+import { WorkspaceProvider } from "./components/Workspace";
+import { createWorkspace } from "./workspace";
 import { ImageBrowseView } from "./components/ImageBrowseView";
 import { createImageAssetThumbnailStore } from "./imageAssetThumbnailStore";
 import { useState } from "react";
@@ -201,7 +203,6 @@ it("browses before placement, previews on Space and cycles the placements from t
   expect(preview).toHaveBeenCalledWith(
     [expect.objectContaining({ id: file.id, name: "封面.jpg" })],
     file.id,
-    false,
   );
   expect(add).not.toHaveBeenCalled();
   fireEvent.click(view.getByRole("button", { name: /已在画布.*2/ }));
@@ -211,6 +212,62 @@ it("browses before placement, previews on Space and cycles the placements from t
   fireEvent.click(view.getByRole("button", { name: /网格浏览/ }));
   expect(openGrid).toHaveBeenCalled();
   expect(elements).toHaveLength(2);
+});
+it("opens the chosen files in list order without placing them, and limits Space to the pair", async () => {
+  const { hook } = setup();
+  await waitFor(() =>
+    expect(hook.result.current.snapshot.files).toHaveLength(1),
+  );
+  const linked = hook.result.current;
+  const preview = vi.fn(),
+    add = vi.fn(),
+    dispatch = vi.fn();
+  linked.preview.current = preview;
+  const files = [
+    file,
+    { ...file, id: "two", relative: "B.jpg" },
+    { ...file, id: "three", relative: "C.jpg" },
+  ];
+  const view = render(
+    <WorkspaceProvider
+      roots={snapshot.roots}
+      workspace={{ state: createWorkspace(), dispatch }}
+    >
+      <LinkedDirectoryBrowser
+        onManage={vi.fn()}
+        linked={{ ...linked, add, snapshot: { ...snapshot, files } }}
+      />
+    </WorkspaceProvider>,
+  );
+  const rows = Array.from(
+    view.container.querySelectorAll<HTMLElement>(
+      '[data-source-row][data-folder="false"]',
+    ),
+  );
+  expect(rows).toHaveLength(3);
+  const ids = rows.map((row) => row.dataset.sourceRow);
+  fireEvent.click(rows[1].querySelector(".workspace-open")!);
+  expect(dispatch).toHaveBeenCalledWith(
+    expect.objectContaining({ type: "open", ids: [ids[1]] }),
+  );
+  fireEvent.click(rows[2]);
+  fireEvent.click(rows[0], { metaKey: true });
+  fireEvent.keyDown(rows[0], { key: " ", code: "Space" });
+  expect(preview).toHaveBeenCalledWith(
+    [
+      expect.objectContaining({ id: ids[0] }),
+      expect.objectContaining({ id: ids[2] }),
+    ],
+    ids[0],
+  );
+  fireEvent.click(view.getByRole("button", { name: "并排打开" }));
+  expect(dispatch).toHaveBeenLastCalledWith({
+    type: "open",
+    files: ids.map((id) => expect.objectContaining({ id })),
+    ids: [ids[0], ids[2]],
+    replace: "canvas",
+  });
+  expect(add).not.toHaveBeenCalled();
 });
 it("retains a cached image with its missing-source notice and does not leak data into the web renderer", async () => {
   const { hook } = setup();

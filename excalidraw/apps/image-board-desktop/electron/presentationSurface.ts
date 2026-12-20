@@ -354,7 +354,9 @@ export async function controlSurface(
     });
     void contents.loadURL(url).then(
       async () => {
+        if (surfaces.get(url) !== s || owner.isDestroyed()) return;
         s.ready = true;
+        owner.send(IPC_CHANNELS.htmlPresentationEvent, { type: "ready", url });
         const meta = await contents
           .executeJavaScriptInIsolatedWorld(1001, [
             {

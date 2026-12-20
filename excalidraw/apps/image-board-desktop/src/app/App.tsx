@@ -5,12 +5,18 @@ import {
 } from "../shared/projectDocumentAsset";
 import { ProjectFileCard, SvgSource } from "./components/ProjectFileCard";
 import { NavigationToggle } from "./components/ProjectNavigation";
+import {
+  WorkspacePanel,
+  WorkspaceProvider,
+  WorkspaceRail,
+  OpenAlongside,
+} from "./components/Workspace";
 import { WorkbenchTopbar } from "./components/WorkbenchTopbar";
 import {
   HtmlPresentationCard,
   PresentationInspectorHost,
 } from "./components/HtmlPresentationCard";
-import { buildProjectAssetList } from "./projectAssetList";
+import { assetSlides, buildProjectAssetList } from "./projectAssetList";
 import { usePresentationLibrary } from "./usePresentationLibrary";
 import { routeProjectFileDrop } from "./projectFileDrop";
 import { dropHtmlPresentations } from "./htmlPresentationDrop";
@@ -166,10 +172,7 @@ import { createProjectImageAssetPersistenceRendererActions } from "./projectImag
 import { createProjectImageImportRendererActions } from "./projectImageImportController";
 import { createProjectClipboardRendererActions } from "./projectClipboardController";
 import { createProjectImageStateResetRendererActions } from "./projectImageStateResetRendererActions";
-import {
-  createImageRecordLocatorRendererActions,
-  runCanvasElementsLocateAction,
-} from "./imageRecordLocator";
+import { createImageRecordLocatorRendererActions } from "./imageRecordLocator";
 import { IMAGE_HIGH_RES_LOAD_DEBOUNCE_MS } from "./imageRenditions";
 import { createVisibleImageRenditionLoadRendererActions } from "./imageRenditionLoadPlan";
 import { createViewportChangeRendererActions } from "./viewportChangeRendererController";
@@ -191,7 +194,7 @@ import {
   PresentationDeck,
   PresentationDeckTrigger,
   deckSlides,
-  type SelectedComparePair,
+  sortSpatially,
 } from "./components/PresentationDeck";
 import {
   CanvasFileHudOverlay,
@@ -209,6 +212,7 @@ import {
   sourceIdFromLink,
   sourceName,
 } from "../shared/linkedDirectories";
+import { linkedFileLabel } from "./linkedBrowserModel";
 import { useLinkedDirectories } from "./useLinkedDirectories";
 import { LinkedDirectoryBrowser } from "./components/LinkedDirectoryBrowser";
 import { LinkedDirectorySettings } from "./components/LinkedDirectorySettings";
@@ -426,9 +430,11 @@ const App = ({
   const canvasUIOptions = useMemo(
     () => ({
       ...CANVAS_UI_OPTIONS,
+      // A narrow pane still uses the desktop toolbar and inspector.
+      getFormFactor: desktopProjectPath ? () => "desktop" as const : undefined,
       helpDialogHeader: <CoreStudioHelpHeader locale={locale} />,
     }),
-    [locale],
+    [locale, desktopProjectPath],
   );
   const {
     isAgentBrowserRoute,
@@ -556,14 +562,12 @@ const App = ({
   );
   const openPresentationDeckRef = useRef<(() => void) | null>(null);
   const openQuickLookByIdRef = useRef<((id: string) => void) | null>(null);
-  const selectedComparePairKeyRef = useRef("");
-  const [selectedComparePair, setSelectedComparePair] =
-    useState<SelectedComparePair | null>(null);
   const canvasHudSigRef = useRef("");
   const [canvasHudState, setCanvasHudState] = useState<{
     items: CanvasFileOverlayItem[];
     viewport: CanvasViewportSnapshot | null;
     selectedIds: string[];
+    selectionAction?: "pair" | "image";
   }>({ items: [], viewport: null, selectedIds: [] });
   const [currentProject, setCurrentProject] =
     useState<DesktopProjectBundle | null>(null);
@@ -609,8 +613,12 @@ const App = ({
       setSelectedTask,
     });
   const [sceneImageFileIds, setSceneImageFileIds] = useState<string[]>([]);
-  const { browsing, changeMode, locateImage, locateElement } =
-    useImageBrowseMode(currentProject?.projectPath ?? null, excalidrawAPIRef);
+  const { browsing, split, changeMode, locateImage, locateElement, workspace } =
+    useImageBrowseMode(
+      currentProject?.projectPath ?? null,
+      excalidrawAPIRef,
+      isDesktopProjectRenderer ? canvasContainerRef : undefined,
+    );
   const imageBrowseScrollPositionsRef = useRef(new Map<string, number>());
   const wasBrowsingRef = useRef(false);
   useEffect(() => {
@@ -858,6 +866,11 @@ const App = ({
   const [isEditorInitializing, setIsEditorInitializing] = useState(false);
   const [projectRenderNonce, setProjectRenderNonce] = useState(0);
   const [inspectorDockOpen, setInspectorDockOpen] = useState(false);
+  useEffect(() => {
+    // A min-width pane can move without resizing when a dock opens.
+    if (split && !browsing) excalidrawAPIRef.current?.refresh();
+  }, [split, browsing, inspectorDockOpen, contentDrawerOpen]);
+
   useEffect(
     () =>
       desktopBridge.onGenerationEnabledChanged?.((enabled) => {
@@ -1984,26 +1997,20 @@ const App = ({
     onRefresh: presentations.refresh,
     returnCanvas: () => changeMode(false),
     getOffsets: () => ({
-      left: 36 + (inspectorDockRef.current?.getBoundingClientRect().width ?? 0),
+      left:
+        36 +
+        (split || browsing
+          ? 0
+          : inspectorDockRef.current?.getBoundingClientRect().width ?? 0),
       right:
-        36 + (imageAssetDockRef.current?.getBoundingClientRect().width ?? 0),
+        36 +
+        (split || browsing
+          ? 0
+          : imageAssetDockRef.current?.getBoundingClientRect().width ?? 0),
       top: 48,
       bottom: 88,
     }),
-    onLocate: (id) => {
-      if (browsing) {
-        locateElement(id);
-        return;
-      }
-      const api = excalidrawAPIRef.current;
-      const element = api?.getSceneElements().find((el) => el.id === id);
-      if (api && element)
-        runCanvasElementsLocateAction({
-          elements: [element],
-          updateScene: api.updateScene,
-          setViewport: api.setViewport,
-        });
-    },
+    onLocate: locateElement,
     hydrate: async (id) => {
       const project = currentProjectRef.current;
       return (
@@ -2454,27 +2461,6 @@ const App = ({
         const selectedIds = Object.keys(appState.selectedElementIds ?? {}).filter(
           (id) => appState.selectedElementIds[id],
         );
-        let nextPair: SelectedComparePair | null = null;
-        if (selectedIds.length === 2) {
-          const picked = deckSlides(
-            elements.filter((el) => selectedIds.includes(el.id)),
-            (id) => id,
-          );
-          if (picked.length === 2) {
-            nextPair = {
-              ids: [picked[0].id, picked[1].id],
-              bothImages:
-                picked[0].kind === "image" && picked[1].kind === "image",
-            };
-          }
-        }
-        const nextKey = nextPair
-          ? `${nextPair.ids[0]}|${nextPair.ids[1]}|${nextPair.bothImages}`
-          : "";
-        if (nextKey !== selectedComparePairKeyRef.current) {
-          selectedComparePairKeyRef.current = nextKey;
-          setSelectedComparePair(nextPair);
-        }
         const items = extractCanvasFileOverlayItems(elements);
         const viewport: CanvasViewportSnapshot = {
           scrollX: appState.scrollX,
@@ -2507,7 +2493,22 @@ const App = ({
         ].join("#");
         if (hudSig !== canvasHudSigRef.current) {
           canvasHudSigRef.current = hudSig;
-          setCanvasHudState({ items, viewport, selectedIds });
+          const picked =
+            selectedIds.length > 0 && selectedIds.length <= 2
+              ? deckSlides(
+                  elements.filter((el) => selectedIds.includes(el.id)),
+                  (id) => id,
+                )
+              : [];
+          const selectionAction =
+            picked.length === 2
+              ? "pair"
+              : selectedIds.length === 1 &&
+                picked[0]?.kind === "image" &&
+                !items.some((item) => item.id === selectedIds[0])
+              ? "image"
+              : undefined;
+          setCanvasHudState({ items, viewport, selectedIds, selectionAction });
         }
       }
       const getNavigationSnapshot = () => ({
@@ -3436,7 +3437,11 @@ const App = ({
     navigationCollapsed ? "image-board-app--nav-collapsed" : "",
     browsing ? "image-board-app--browsing" : "",
     isAgentBrowserRoute ? "image-board-app--agent-board" : "",
-    (isDesktopProjectRenderer ? inspectorDockOpen : contentDrawerOpen)
+    (
+      isDesktopProjectRenderer
+        ? inspectorDockOpen && !browsing
+        : contentDrawerOpen
+    )
       ? "image-board-app--left-dock-open"
       : "",
     (isDesktopProjectRenderer ? contentDrawerOpen : inspectorDockOpen)
@@ -3522,6 +3527,28 @@ const App = ({
     });
   };
 
+  const getBoardSlides = () =>
+    deckSlides(
+      excalidrawAPIRef.current?.getSceneElements() ?? [],
+      (id) =>
+        currentProject.imageRecords[id]?.displayName ??
+        currentProject.imageRecords[id]?.sourceFileName ??
+        id,
+      (id) => {
+        const file = linked.files.get(id);
+        return file
+          ? linkedFileLabel(file, linked.roots.get(file.rootId))
+          : undefined;
+      },
+    );
+  const openBoardFiles = (ids: string[]) =>
+    workspace.dispatch({
+      type: "open",
+      files: sortSpatially(getBoardSlides()),
+      ids,
+      replace: ids.length === 2 ? "canvas" : undefined,
+    });
+
   const renderBrowse = (
     items: readonly ImageBrowseItem[],
     collection?: BrowseCollection,
@@ -3564,18 +3591,199 @@ const App = ({
       }
     />
   );
+  const panels = (
+    <>
+      {isDesktopProjectRenderer && (
+        <PresentationDeck
+          images={presentationImageOptions}
+          key={currentProject.projectPath}
+          project={currentProject.projectPath}
+          bridge={desktopBridge}
+          disabled={browsing}
+          hideTrigger
+          registerOpen={(fn) => {
+            openPresentationDeckRef.current = fn;
+          }}
+          registerLinkedPreview={(fn) => {
+            linked.preview.current = fn;
+          }}
+          onSourcePreview={linked.markPreviewed}
+          directoryActions={{
+            files: linked.files,
+            manage: openDirectorySettings,
+            add: linked.addFromPreview,
+            placements: linked.placements,
+          }}
+          registerQuickLook={(fn) => {
+            openQuickLookByIdRef.current = fn;
+          }}
+          onSnapshot={(slide, bitmap) => {
+            const anchor = excalidrawAPIRef.current
+              ?.getSceneElements()
+              .find((el) => el.id === slide.id && !el.isDeleted);
+            return insertCardSnapshot(slide.name || "HTML", bitmap, anchor);
+          }}
+          getSelectedIds={() => {
+            const selected =
+              excalidrawAPIRef.current?.getAppState().selectedElementIds ?? {};
+            return Object.keys(selected).filter((id) => selected[id]);
+          }}
+          getSlides={getBoardSlides}
+          original={readImageOriginal}
+        />
+      )}
+      {isDesktopProjectRenderer
+        ? workspace.state.panes.map(
+            (pane) =>
+              pane.kind === "grid" && (
+                <WorkspacePanel pane={pane} key={pane.id}>
+                  {pane.view ? (
+                    <LinkedDirectoryBrowser
+                      pane={pane}
+                      linked={linked}
+                      onManage={openDirectorySettings}
+                      renderGrid={renderBrowse}
+                    />
+                  ) : (
+                    renderBrowse(browseItems)
+                  )}
+                </WorkspacePanel>
+              ),
+          )
+        : browsing && renderBrowse(browseItems)}
+    </>
+  );
+  const assetSidebar = (
+    <ImageAssetSidebar
+      presentationBridge={desktopBridge}
+      deck={
+        isDesktopProjectRenderer && (
+          <PresentationDeckTrigger
+            onClick={() => openPresentationDeckRef.current?.()}
+          />
+        )
+      }
+      hideToggle={isDesktopProjectRenderer}
+      contentDrawer={
+        isDesktopProjectRenderer
+          ? {
+              tab:
+                contentTab === "generate" && !generationEnabled
+                  ? "assets"
+                  : contentTab,
+              unread: linked.counts.total,
+              directories: desktopBridge.linkedDirectories ? (
+                <LinkedDirectoryBrowser
+                  linked={linked}
+                  onManage={openDirectorySettings}
+                  onGrid={
+                    canBrowseGrid
+                      ? () => {
+                          setContentDrawerOpen(false);
+                          changeMode(true, linked.view);
+                        }
+                      : undefined
+                  }
+                />
+              ) : undefined,
+              onTabChange: setContentTab,
+              generation: generationEnabled ? generationPanel : null,
+            }
+          : undefined
+      }
+      rootRef={imageAssetDockRef}
+      open={contentDrawerOpen}
+      onOpenChange={setContentDrawerOpen}
+      onBrowse={
+        canBrowseGrid
+          ? () => {
+              setContentDrawerOpen(false);
+              changeMode(true);
+            }
+          : undefined
+      }
+      records={projectAssetItems}
+      onOpenAlongside={
+        isDesktopProjectRenderer
+          ? (record, items) => {
+              const files = assetSlides(items, getBoardSlides());
+              const target = files.find(
+                (file) =>
+                  file.id === record.id ||
+                  ("elementIds" in record &&
+                    record.elementIds.includes(file.id)),
+              );
+              if (target)
+                workspace.dispatch({ type: "open", files, ids: [target.id] });
+            }
+          : undefined
+      }
+      selectedFileId={
+        presentations.selected
+          ? selectedPresentation?.id
+          : selectedRecord?.fileId
+      }
+      onSelectPresentation={(item) => {
+        const api = excalidrawAPIRef.current;
+        if (!api) return;
+        const element = api
+          .getSceneElements()
+          .find((el) => item.elementIds.includes(el.id));
+        if (!element) {
+          projectNoticeRendererActions.show(copy.workbench.offCanvas);
+          return;
+        }
+        locateElement(element.id);
+      }}
+      onVisibleFileIdsChange={loadVisibleImageAssetThumbnails}
+      thumbnailProjectPath={currentProject.projectPath}
+      thumbnailStore={imageAssetThumbnailStore}
+      onSelectRecord={(fileId) => {
+        const record = currentProject.imageRecords[fileId];
+        if (isDesktopProjectRenderer) {
+          if (browsing) return locateImage(fileId);
+          if (split) workspace.dispatch({ type: "restore", id: "canvas" });
+          void imageRecordLocatorRendererActions.locateImageRecord(fileId);
+          return;
+        }
+        if (record) {
+          setSelectedRecord(record);
+          setSelectedTask(null);
+          setInspectorDockOpen(true);
+        }
+        const item = imageAssetItems.find(
+          (candidate) => candidate.fileId === fileId,
+        );
+        if (
+          item?.statusLabels.some(
+            (label) =>
+              label === copy.agentUi.imageAsset.onBoard ||
+              label === copy.agentUi.imageAsset.reference,
+          )
+        ) {
+          void imageRecordLocatorRendererActions.locateImageRecord(fileId);
+        }
+      }}
+    />
+  );
   const workbench = (
     <div
       ref={appRootRef}
       className={appClassName}
       onDragOverCapture={(event) => {
-        if (browsing) {
+        if (
+          browsing &&
+          !(event.target as Element).closest?.(".linked-browser")
+        ) {
           event.preventDefault();
           event.stopPropagation();
         }
       }}
       onDropCapture={(event) => {
-        if (browsing) {
+        if (
+          browsing &&
+          !(event.target as Element).closest?.(".linked-browser")
+        ) {
           event.preventDefault();
           event.stopPropagation();
         }
@@ -3586,7 +3794,11 @@ const App = ({
           projectName={currentProject.project.name}
           navigationToggle={restoreNavigation}
           browsing={browsing}
-          onBackToCanvas={() => changeMode(false)}
+          onBackToCanvas={
+            workspace.state.panes.some((p) => p.kind === "grid" && !p.hidden)
+              ? () => changeMode(false)
+              : undefined
+          }
           inspectorOpen={inspectorDockOpen}
           onToggleInspector={() => setInspectorDockOpen((open) => !open)}
           contentOpen={contentDrawerOpen}
@@ -3645,7 +3857,10 @@ const App = ({
         onError={projectRenderBoundaryRendererActions.reportRenderError}
         onReset={projectRenderBoundaryRendererActions.resetProjectView}
       >
-        <div className="image-board-shell">
+        <WorkspaceRail
+          panels={panels}
+          onCanvasMove={() => excalidrawAPIRef.current?.refresh()}
+        >
           <div
             ref={canvasContainerRef}
             onDoubleClickCapture={(event) => {
@@ -3992,7 +4207,7 @@ const App = ({
                 onPaste={projectImageImportRendererActions.pasteClipboardImage}
                 onChange={handleCanvasSceneChange}
                 UIOptions={canvasUIOptions}
-                detectScroll={false}
+                detectScroll={split}
                 handleKeyboardGlobally={!browsing}
                 autoFocus={true}
                 renderSelectedShapeActions={({
@@ -4172,7 +4387,29 @@ const App = ({
             ) : null}
             {isDesktopProjectRenderer ? (
               <>
+                {canvasHudState.selectionAction && !browsing && (
+                  <div className="presentation-deck__selection-bar">
+                    {canvasHudState.selectionAction === "pair" ? (
+                      <button
+                        type="button"
+                        className="presentation-deck__selection-action"
+                        onClick={() =>
+                          openBoardFiles(canvasHudState.selectedIds)
+                        }
+                      >
+                        {copy.workspace.pair}
+                      </button>
+                    ) : (
+                      <OpenAlongside
+                        onOpen={() =>
+                          openBoardFiles(canvasHudState.selectedIds)
+                        }
+                      />
+                    )}
+                  </div>
+                )}
                 <CanvasFileHudOverlay
+                  onOpenAlongside={(id) => openBoardFiles([id])}
                   onInspectSource={inspectCard}
                   items={canvasHudState.items.map((item) => {
                     const file =
@@ -4188,178 +4425,26 @@ const App = ({
                 />
               </>
             ) : null}
-            <ImageAssetSidebar
-              presentationBridge={desktopBridge}
-              deck={
-                isDesktopProjectRenderer && (
-                  <PresentationDeckTrigger
-                    onClick={() => openPresentationDeckRef.current?.()}
-                  />
-                )
-              }
-              hideToggle={isDesktopProjectRenderer}
-              contentDrawer={
-                isDesktopProjectRenderer
-                  ? {
-                      tab:
-                        contentTab === "generate" && !generationEnabled
-                          ? "assets"
-                          : contentTab,
-                      unread: linked.counts.total,
-                      directories: desktopBridge.linkedDirectories ? (
-                        <LinkedDirectoryBrowser
-                          linked={linked}
-                          onManage={openDirectorySettings}
-                          onGrid={
-                            canBrowseGrid
-                              ? () => {
-                                  setContentDrawerOpen(false);
-                                  changeMode(true);
-                                }
-                              : undefined
-                          }
-                        />
-                      ) : undefined,
-                      onTabChange: setContentTab,
-                      generation: generationEnabled ? generationPanel : null,
-                    }
-                  : undefined
-              }
-              rootRef={imageAssetDockRef}
-              open={contentDrawerOpen}
-              onOpenChange={setContentDrawerOpen}
-              onBrowse={
-                canBrowseGrid
-                  ? () => {
-                      setContentDrawerOpen(false);
-                      changeMode(true);
-                    }
-                  : undefined
-              }
-              records={projectAssetItems}
-              selectedFileId={
-                presentations.selected
-                  ? selectedPresentation?.id
-                  : selectedRecord?.fileId
-              }
-              onSelectPresentation={(item) => {
-                const api = excalidrawAPIRef.current;
-                if (!api) return;
-                const element = api
-                  .getSceneElements()
-                  .find((el) => item.elementIds.includes(el.id));
-                if (!element) {
-                  projectNoticeRendererActions.show(copy.workbench.offCanvas);
-                  return;
-                }
-                runCanvasElementsLocateAction({
-                  elements: [element],
-                  updateScene: api.updateScene,
-                  setViewport: api.setViewport,
-                });
-              }}
-              onVisibleFileIdsChange={loadVisibleImageAssetThumbnails}
-              thumbnailProjectPath={currentProject.projectPath}
-              thumbnailStore={imageAssetThumbnailStore}
-              onSelectRecord={(fileId) => {
-                const record = currentProject.imageRecords[fileId];
-                if (isDesktopProjectRenderer) {
-                  void imageRecordLocatorRendererActions.locateImageRecord(
-                    fileId,
-                  );
-                  return;
-                }
-                if (record) {
-                  setSelectedRecord(record);
-                  setSelectedTask(null);
-                  setInspectorDockOpen(true);
-                }
-                const item = imageAssetItems.find(
-                  (candidate) => candidate.fileId === fileId,
-                );
-                if (
-                  item?.statusLabels.some(
-                    (label) =>
-                      label === copy.agentUi.imageAsset.onBoard ||
-                      label === copy.agentUi.imageAsset.reference,
-                  )
-                ) {
-                  void imageRecordLocatorRendererActions.locateImageRecord(
-                    fileId,
-                  );
-                }
-              }}
-            />
+            {!isDesktopProjectRenderer && assetSidebar}
           </div>
-          {isDesktopProjectRenderer && (
-            <PresentationDeck
-              images={presentationImageOptions}
-              key={currentProject.projectPath}
-              project={currentProject.projectPath}
-              bridge={desktopBridge}
-              disabled={browsing}
-              selectedComparePair={selectedComparePair}
-              hideTrigger
-              registerOpen={(fn) => {
-                openPresentationDeckRef.current = fn;
-              }}
-              registerLinkedPreview={(fn) => {
-                linked.preview.current = fn;
-              }}
-              onSourcePreview={linked.markPreviewed}
-              directoryActions={{
-                add: linked.addFromPreview,
-                placements: linked.placements,
-              }}
-              registerQuickLook={(fn) => {
-                openQuickLookByIdRef.current = fn;
-              }}
-              onSnapshot={(slide, bitmap) => {
-                const anchor = excalidrawAPIRef.current
-                  ?.getSceneElements()
-                  .find((el) => el.id === slide.id && !el.isDeleted);
-                return insertCardSnapshot(slide.name || "HTML", bitmap, anchor);
-              }}
-              getSelectedIds={() => {
-                const selected =
-                  excalidrawAPIRef.current?.getAppState().selectedElementIds ??
-                  {};
-                return Object.keys(selected).filter((id) => selected[id]);
-              }}
-              getSlides={() =>
-                deckSlides(
-                  excalidrawAPIRef.current?.getSceneElements() ?? [],
-                  (id) =>
-                    currentProject.imageRecords[id]?.displayName ??
-                    currentProject.imageRecords[id]?.sourceFileName ??
-                    id,
-                  (id) => {
-                    const file = linked.files.get(id);
-                    return file ? sourceName(file) : undefined;
-                  },
-                )
-              }
-              original={readImageOriginal}
-            />
-          )}
-          {browsing &&
-            (contentTab === "directories" && isDesktopProjectRenderer ? (
-              <LinkedDirectoryBrowser
-                linked={linked}
-                onManage={openDirectorySettings}
-                renderGrid={renderBrowse}
-              />
-            ) : (
-              renderBrowse(browseItems)
-            ))}
-        </div>
+        </WorkspaceRail>
+        {isDesktopProjectRenderer && assetSidebar}
       </ProjectRenderBoundary>
     </div>
   );
   return (
     <PresentationInspectorHost.Provider value={inspectorTarget}>
       <LinkedSources.Provider value={linkedContext}>
-        {workbench}
+        {isDesktopProjectRenderer ? (
+          <WorkspaceProvider
+            workspace={workspace}
+            roots={linked.snapshot.roots}
+          >
+            {workbench}
+          </WorkspaceProvider>
+        ) : (
+          workbench
+        )}
       </LinkedSources.Provider>
     </PresentationInspectorHost.Provider>
   );

@@ -73,6 +73,7 @@ export type PresentationSurfaceAction =
       zoom: number;
       interactive: boolean;
       clip?: { x: number; y: number; width: number; height: number };
+      dock?: { x: number; y: number; width: number; height: number };
     }
   | { type: "preview" | "cover" | "capture" | "stop" };
 export interface PresentationBitmap {

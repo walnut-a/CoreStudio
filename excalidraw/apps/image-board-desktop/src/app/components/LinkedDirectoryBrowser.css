@@ -292,8 +292,7 @@
   min-width: 0;
   flex: 1;
 }
-.linked-name > *,
-.linked-settings strong {
+.linked-name > * {
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
@@ -433,48 +432,6 @@
 .linked-preview[data-card="true"] .linked-preview__notice {
   font-size: 16px;
 }
-.linked-wrap {
-  flex-wrap: wrap;
-}
-.linked-settings {
-  position: absolute;
-  top: calc(100% - 4px);
-  left: 8px;
-  right: 8px;
-  z-index: 4;
-  padding: 14px;
-  max-height: min(65vh, 580px);
-  overflow: auto;
-  display: flex;
-  flex-direction: column;
-  gap: 10px;
-  border-radius: var(--border-radius-lg, 10px);
-  border: 1px solid var(--linked-line);
-  background: var(--island-bg-color);
-  box-shadow: var(--shadow-island, 0 8px 26px #0002);
-}
-.linked-browser--grid .linked-settings {
-  width: 340px;
-  left: 24px;
-}
-.linked-settings > .linked-line:first-child,
-.linked-settings > .linked-line:last-child {
-  justify-content: space-between;
-}
-.linked-settings label {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-}
-.linked-settings input[type="checkbox"] {
-  height: auto;
-  width: auto;
-  accent-color: var(--color-primary);
-}
-.linked-settings > * {
-  flex: none;
-}
-.linked-path,
 .linked-inspector__path {
   user-select: text;
   overflow-wrap: anywhere;

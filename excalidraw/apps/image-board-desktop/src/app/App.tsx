@@ -211,6 +211,7 @@ import {
 } from "../shared/linkedDirectories";
 import { useLinkedDirectories } from "./useLinkedDirectories";
 import { LinkedDirectoryBrowser } from "./components/LinkedDirectoryBrowser";
+import { LinkedDirectorySettings } from "./components/LinkedDirectorySettings";
 import {
   LinkedSources,
   LinkedFileCard,
@@ -844,6 +845,12 @@ const App = ({
   const [appSettingsOpen, setAppSettingsOpen] = useState(false);
   const [appSettingsCategory, setAppSettingsCategory] =
     useState<ApplicationSettingsCategory>("general");
+  const [settingsRootId, setSettingsRootId] = useState<string>();
+  const openDirectorySettings = (rootId?: string) => {
+    setSettingsRootId(rootId);
+    setAppSettingsCategory("linked-directories");
+    setAppSettingsOpen(true);
+  };
   const [appSettingsDirty, setAppSettingsDirty] = useState(false);
   const [appSettingsDiscardToken, setAppSettingsDiscardToken] = useState(0);
   const appUpdate = useAppUpdate(desktopBridge);
@@ -2985,6 +2992,7 @@ const App = ({
         dirty: appSettingsDirty,
         updateAvailable: Boolean(appUpdate.availability?.hasUnreviewedUpdate),
         onCategoryChange: (category) => {
+          setSettingsRootId(undefined);
           setAppSettingsCategory(category);
         },
         onDiscardChanges: () => {
@@ -3017,6 +3025,18 @@ const App = ({
             }}
           />
         ),
+        linkedDirectoriesContent:
+          linked.project &&
+          currentProject &&
+          desktopBridge.linkedDirectories ? (
+            <LinkedDirectorySettings
+              key={linked.project}
+              linked={linked}
+              projectName={currentProject.project.name}
+              initialRootId={settingsRootId}
+              onDirtyChange={setAppSettingsDirty}
+            />
+          ) : undefined,
         imageGenerationContent: (
           <ImageGenerationSettings
             configuration={
@@ -4189,6 +4209,7 @@ const App = ({
                       directories: desktopBridge.linkedDirectories ? (
                         <LinkedDirectoryBrowser
                           linked={linked}
+                          onManage={openDirectorySettings}
                           onGrid={
                             canBrowseGrid
                               ? () => {
@@ -4325,6 +4346,7 @@ const App = ({
             (contentTab === "directories" && isDesktopProjectRenderer ? (
               <LinkedDirectoryBrowser
                 linked={linked}
+                onManage={openDirectorySettings}
                 renderGrid={renderBrowse}
               />
             ) : (

@@ -12,6 +12,7 @@ type LayoutSnapshot = {
   clipY: number;
   clipWidth: number;
   clipHeight: number;
+  dock?: { x: number; y: number; width: number; height: number };
 };
 
 function sameLayout(a: LayoutSnapshot | null, b: LayoutSnapshot) {
@@ -26,7 +27,11 @@ function sameLayout(a: LayoutSnapshot | null, b: LayoutSnapshot) {
     a.clipX === b.clipX &&
     a.clipY === b.clipY &&
     a.clipWidth === b.clipWidth &&
-    a.clipHeight === b.clipHeight
+    a.clipHeight === b.clipHeight &&
+    a.dock?.x === b.dock?.x &&
+    a.dock?.y === b.dock?.y &&
+    a.dock?.width === b.dock?.width &&
+    a.dock?.height === b.dock?.height
   );
 }
 
@@ -68,6 +73,25 @@ export function NativePresentationPage({
       covered = false,
       // Let the guest paint its new viewport before caching the first frame.
       nextCover = win.performance.now() + 300;
+    const toolbar = node
+      .closest(".presentation-deck")
+      ?.querySelector(".presentation-deck__dock");
+    let dockChanged = false;
+    const invalidateDock = () => {
+      dockChanged = true;
+    };
+    const observer = toolbar && new win.MutationObserver(invalidateDock);
+    if (toolbar && observer) {
+      observer.observe(toolbar, {
+        attributes: true,
+        childList: true,
+        characterData: true,
+        subtree: true,
+      });
+      toolbar.addEventListener("transitionend", invalidateDock);
+      toolbar.addEventListener("focusin", invalidateDock);
+      toolbar.addEventListener("focusout", invalidateDock);
+    }
     const wakePreview = (now: number) => {
       stableFrames = 0;
       nextPreview = now;
@@ -103,10 +127,19 @@ export function NativePresentationPage({
       // cards still attach cleanly while detecting real occlusion by panels/dialogs.
       let canAttach = false;
       if (visible && state.current.interacting) {
-        const insetX = Math.min(18, Math.max(2, Math.floor((right - left) / 6)));
-        const insetY = Math.min(18, Math.max(2, Math.floor((bottom - top) / 6)));
-        const hit = (px: number, py: number) =>
-          node.contains(node.ownerDocument.elementFromPoint(px, py));
+        const insetX = Math.min(
+          18,
+          Math.max(2, Math.floor((right - left) / 6)),
+        );
+        const insetY = Math.min(
+          18,
+          Math.max(2, Math.floor((bottom - top) / 6)),
+        );
+        const hit = (px: number, py: number) => {
+          const target = node.ownerDocument.elementFromPoint(px, py);
+          // The native dock is composited separately, above both live panes.
+          return node.contains(target) || toolbar?.contains(target);
+        };
         canAttach = [
           [left + insetX, top + insetY],
           [right - insetX, top + insetY],
@@ -121,6 +154,22 @@ export function NativePresentationPage({
       }
       wasInteracting = state.current.interacting;
       const zoom = w && rect.width ? Number((rect.width / w).toFixed(4)) : 1;
+      const bar = canAttach && toolbar?.getBoundingClientRect();
+      const dock =
+        bar &&
+        bar.width &&
+        bar.height &&
+        bar.left < right &&
+        bar.right > left &&
+        bar.top < bottom &&
+        bar.bottom > top
+          ? {
+              x: Math.round(bar.left),
+              y: Math.round(bar.top),
+              width: Math.round(bar.width),
+              height: Math.round(bar.height),
+            }
+          : undefined;
       const snapshot: LayoutSnapshot = {
         x,
         y,
@@ -132,6 +181,7 @@ export function NativePresentationPage({
         clipY: clip.y,
         clipWidth: clip.width,
         clipHeight: clip.height,
+        dock,
       };
       const layout = {
         type: "layout" as const,
@@ -142,10 +192,13 @@ export function NativePresentationPage({
         zoom,
         interactive: canAttach,
         clip,
+        dock,
       };
       if (
         onScreen &&
-        (previous === "hidden" || !sameLayout(previous, snapshot))
+        (previous === "hidden" ||
+          !sameLayout(previous, snapshot) ||
+          (dock && dockChanged))
       ) {
         const sizeChanged =
           previous === null ||
@@ -153,6 +206,7 @@ export function NativePresentationPage({
           previous.width !== snapshot.width ||
           previous.height !== snapshot.height ||
           previous.zoom !== snapshot.zoom;
+        dockChanged = false;
         previous = snapshot;
         if (sizeChanged) wakePreview(now + 120);
         void control(project, url, layout).catch((e) => {
@@ -167,10 +221,7 @@ export function NativePresentationPage({
       const wantCover =
         visible && state.current.allowCover && !covered && now >= nextCover;
       const wantPreview =
-        visible &&
-        !canAttach &&
-        stableFrames < 4 &&
-        now >= nextPreview;
+        visible && !canAttach && stableFrames < 4 && now >= nextPreview;
       if (visible && !busy && (wantCover || wantPreview)) {
         busy = true;
         if (wantCover) {
@@ -192,9 +243,7 @@ export function NativePresentationPage({
             } else {
               stableFrames++;
             }
-            const backoff = [500, 1100, 2400, 5000][
-              Math.min(stableFrames, 3)
-            ];
+            const backoff = [500, 1100, 2400, 5000][Math.min(stableFrames, 3)];
             nextPreview = win.performance.now() + backoff;
           })
           .catch(() => {
@@ -211,6 +260,10 @@ export function NativePresentationPage({
     raf = win.requestAnimationFrame(tick);
     return () => {
       live = false;
+      observer?.disconnect();
+      toolbar?.removeEventListener("transitionend", invalidateDock);
+      toolbar?.removeEventListener("focusin", invalidateDock);
+      toolbar?.removeEventListener("focusout", invalidateDock);
       win.cancelAnimationFrame(raf);
     };
   }, [asset, project, url, control, onError, mode]);

@@ -4,6 +4,7 @@ import {
   useMemo,
   useRef,
   useState,
+  type DragEvent,
   type RefObject,
 } from "react";
 import { CaptureUpdateAction } from "@excalidraw/element";
@@ -44,6 +45,26 @@ const createBrowseMemory = () => ({
   sidebar: { key: "", top: 0 },
   grid: { key: "", top: 0 },
 });
+
+export function useLinkedFolderDrop(link: (folders: File[]) => Promise<void>) {
+  const [over, setOver] = useState(false);
+  return {
+    "data-drop": over,
+    onDragOver: (event: DragEvent) => {
+      if (!event.dataTransfer.types.includes("Files")) return;
+      event.preventDefault();
+      event.stopPropagation();
+      setOver(true);
+    },
+    onDragLeave: () => setOver(false),
+    onDrop: (event: DragEvent) => {
+      event.preventDefault();
+      event.stopPropagation();
+      setOver(false);
+      void link(Array.from(event.dataTransfer.files));
+    },
+  };
+}
 
 export function useLinkedDirectories({
   project,
@@ -108,7 +129,7 @@ export function useLinkedDirectories({
   const first = selection[0];
   const selectedFile = files.get(first?.sourceId ?? "");
   const command = useCallback(
-    async (action: LinkedDirectoryAction, folder?: File) => {
+    async (action: LinkedDirectoryAction, folder?: File, report = notify) => {
       if (!project || !bridge.linkedDirectories || current.current !== project)
         return;
       try {
@@ -124,7 +145,7 @@ export function useLinkedDirectories({
         return result;
       } catch (error) {
         if (current.current === project)
-          notify(projectErrorMessage(error, copy.linked.refreshError));
+          report(projectErrorMessage(error, copy.linked.refreshError));
       }
     },
     [bridge, project, notify],
@@ -249,7 +270,7 @@ export function useLinkedDirectories({
     void place(hit.batch, point);
     return true;
   };
-  const collect = async (all: boolean) => {
+  const collect = async (all: boolean, report = notify) => {
     const api = apiRef.current;
     if (!api || !project || !bridge.collectLinkedFile || busy) return;
     const existing = api.getSceneElementsIncludingDeleted();
@@ -270,7 +291,7 @@ export function useLinkedDirectories({
       }),
     );
     if (!targets.size) {
-      notify(copy.linked.placementError);
+      report(copy.linked.placementError);
       return;
     }
     const updates = new Map<string, SourceReplacement>();
@@ -312,7 +333,7 @@ export function useLinkedDirectories({
         });
         onRefresh();
       }
-      notify(
+      report(
         [
           count ? copy.linked.copySuccess + " × " + count : "",
           network ? copy.linked.network : "",

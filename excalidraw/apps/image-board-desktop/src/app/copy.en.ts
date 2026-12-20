@@ -17,10 +17,10 @@ const formatFileSize = (bytes: number) => {
 export const enCopy: DesktopCopy = {
   linked: {
     directories: "Folders",
-    addDirectory: "Link folder",
+    addDirectory: "Add folder",
     empty: "Keep your folders here",
     emptyBody:
-      "Choose or drop a folder, then drag files onto the canvas. Originals stay where they are.",
+      "Link folders in Settings or drop them here. Originals stay in place.",
     all: "All folders",
     recent: "Recent changes",
     markAll: "Mark all read",
@@ -36,8 +36,19 @@ export const enCopy: DesktopCopy = {
     name: "Name",
     type: "Type",
     allTypes: "All types",
-    controls: "Manage folder",
-    settings: "Folder settings",
+    controls: "Manage folders",
+    settings: "Linked folders",
+    openProject: "Open a project to manage its linked folders.",
+    scope: (name: string) =>
+      `Only for “${name}”. Originals stay in place. Add files to the canvas as needed.`,
+    dropFolders: "Drop one or more folders here",
+    folderList: "Back to linked folders",
+    watching: "Watching",
+    rescanAll: "Rescan all",
+    scanned: "Scan complete",
+    collectHint:
+      "Copy external files used on the canvas into this project. Copies will no longer follow changes to the originals.",
+    confirmRemove: "Confirm unlink",
     rescan: "Rescan",
     pause: "Pause updates",
     resume: "Resume updates",

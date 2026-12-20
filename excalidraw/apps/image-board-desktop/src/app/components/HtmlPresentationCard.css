@@ -999,6 +999,7 @@
 
 .presentation-deck__stage {
   position: relative;
+  isolation: isolate;
   flex: 1;
   min-height: 0;
   overflow: auto;
@@ -1034,30 +1035,35 @@
   line-height: 1.7;
 }
 
-/* Dedicated non-overlapping footer bar so native WebContentsView never occludes controls */
 .presentation-deck__stage-footer[data-collapsed="true"] {
   display: none;
 }
 
 .presentation-deck__stage-footer {
-  flex: none;
+  position: absolute;
+  inset-inline: 16px;
+  bottom: 28px;
+  z-index: 1;
   display: flex;
-  align-items: center;
   justify-content: center;
-  padding: 10px 16px 14px;
-  background: var(--color-surface-lowest, var(--island-bg-color));
-  border-top: 1px solid
-    color-mix(in srgb, var(--text-primary-color) 8%, transparent);
+  pointer-events: none;
+}
+
+.presentation-deck__stage:has(.presentation-deck__video)
+  + .presentation-deck__stage-footer {
+  bottom: 72px;
 }
 
 .presentation-deck__dock {
+  box-sizing: border-box;
+  pointer-events: auto;
   display: inline-flex;
   flex-wrap: wrap;
   justify-content: center;
   align-items: center;
-  gap: 6px;
-  max-width: calc(100vw - 32px);
-  padding: 4px 8px;
+  gap: var(--ui-space-xs, 4px);
+  max-width: 100%;
+  padding: 4px;
   border-radius: var(--ui-radius-pill, 999px);
   border: 1px solid
     color-mix(in srgb, var(--text-primary-color) 14%, transparent);
@@ -1073,13 +1079,46 @@
 }
 
 .presentation-deck__dock button {
-  height: 28px;
+  box-sizing: border-box;
+  min-width: var(--ui-control-size-md, 32px);
+  height: var(--ui-control-size-md, 32px);
+  gap: 2px;
+  padding: 0 5px;
   white-space: nowrap;
-  padding: 0 10px;
   border-radius: var(--ui-radius-pill, 999px);
   border-color: transparent;
   background: transparent;
   font-size: 0.75rem;
+}
+
+.presentation-deck__dock button svg {
+  width: 20px;
+  height: 20px;
+  pointer-events: none;
+}
+
+.presentation-deck__dock .presentation-deck__add-preview span {
+  padding-right: 3px;
+  font-size: 11px;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+}
+
+.presentation-deck__dock button:focus-visible {
+  outline: 2px solid var(--color-primary);
+  outline-offset: -2px;
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .presentation-deck__dock button[aria-busy="true"] svg {
+    animation: presentation-deck-spin 1s linear infinite;
+  }
+}
+
+@keyframes presentation-deck-spin {
+  to {
+    transform: rotate(360deg);
+  }
 }
 
 .presentation-deck__dock button:is(:hover, [data-pointer-hover]):not(:disabled) {
@@ -1091,7 +1130,7 @@
 }
 
 .presentation-deck__dock-title {
-  max-width: 240px;
+  max-width: min(200px, 32vw);
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
@@ -1101,6 +1140,7 @@
   color: var(--text-primary-color);
 }
 
+.presentation-deck__dock-status,
 .presentation-deck__dock-counter {
   padding: 0 4px;
   color: var(--corestudio-secondary-text-color);
@@ -1109,23 +1149,49 @@
   white-space: nowrap;
 }
 
-.presentation-deck__dock-divider {
+.presentation-deck__dock-group {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--ui-space-xs, 4px);
+}
+
+.presentation-deck__dock-group + .presentation-deck__dock-group::before {
+  content: "";
   width: 1px;
   height: 16px;
+  margin-inline: 2px;
   background: color-mix(in srgb, var(--text-primary-color) 12%, transparent);
 }
 
-.presentation-deck__dock button.presentation-deck__dock-active {
+@media (max-width: 480px) {
+  .presentation-deck__stage-footer {
+    inset-inline: 8px;
+  }
+
+  .presentation-deck__dock {
+    column-gap: 6px;
+  }
+
+  .presentation-deck__dock-group + .presentation-deck__dock-group::before {
+    display: none;
+  }
+
+  .presentation-deck__dock-title {
+    display: none;
+  }
+}
+
+.presentation-deck__dock button[aria-pressed="true"] {
   background: color-mix(in srgb, var(--color-primary) 14%, transparent);
   color: var(--color-primary);
   font-weight: 600;
 }
 
-.presentation-deck__dock button.presentation-deck__dock-active:is(:hover, [data-pointer-hover]):not(:disabled) {
+.presentation-deck__dock button[aria-pressed="true"]:is(:hover, [data-pointer-hover]):not(:disabled) {
   background: color-mix(in srgb, var(--color-primary) 20%, transparent);
 }
 
-.presentation-deck__dock button.presentation-deck__dock-snapshot[data-snapshot-state="saved"] {
+.presentation-deck__dock button[data-snapshot-state="saved"] {
   background: color-mix(in srgb, #189578 14%, var(--island-bg-color, white));
   color: color-mix(in srgb, #189578 86%, var(--text-primary-color));
   font-weight: 600;

@@ -44,7 +44,7 @@ vi.mock("electron", async () => {
     setBounds() {}
   }
   class Guest {
-    webContents = {
+    webContents = Object.assign(new EventEmitter(), {
       destroyed: false,
       isDestroyed() {
         return this.destroyed;
@@ -56,13 +56,15 @@ vi.mock("electron", async () => {
       loadURL: load,
       capturePage: capture,
       isFocused: () => false,
-      on() {},
+      insertCSS: vi.fn(async () => "key"),
+      removeInsertedCSS: vi.fn(async () => {}),
       executeJavaScriptInIsolatedWorld: async () => "",
       setZoomFactor() {},
       focus() {},
-    };
+    });
     setBackgroundColor() {}
-    setBounds() {}
+    setBorderRadius() {}
+    setBounds = vi.fn();
     setVisible() {}
   }
   return { BaseWindow: Window, WebContentsView: Guest, View };
@@ -70,10 +72,21 @@ vi.mock("electron", async () => {
 
 const asset = "demo-00000000-0000-0000-0000-000000000001.html";
 let project: string, profile: string, owner: WebContents;
+const parent = {
+  children: [] as View[],
+  addChildView: vi.fn((child: View, index?: number) => {
+    parent.children = parent.children.filter((view) => view !== child);
+    parent.children.splice(index ?? parent.children.length, 0, child);
+  }),
+  removeChildView: vi.fn((child: View) => {
+    parent.children = parent.children.filter((view) => view !== child);
+  }),
+};
 const open = () =>
   controlSurface(owner, project, profile, "ticket", { type: "popout", asset });
 beforeEach(async () => {
   vi.clearAllMocks();
+  parent.children = [];
   project = await fs.mkdtemp(path.join(os.tmpdir(), "popout-"));
   profile = path.join(project, "profile");
   await fs.mkdir(path.join(project, "assets"));
@@ -84,10 +97,7 @@ beforeEach(async () => {
     send: vi.fn(),
     focus: vi.fn(),
   }) as unknown as WebContents;
-  registerPresentationParent(owner, {
-    addChildView() {},
-    removeChildView() {},
-  } as unknown as View);
+  registerPresentationParent(owner, parent as unknown as View);
 });
 afterEach(async () => {
   owner.emit("destroyed");
@@ -169,3 +179,62 @@ it.each([true, false])(
     );
   },
 );
+
+it("floats one project dock above a pair of native HTML panes and removes it on exit", async () => {
+  const dock = { x: 230, y: 528, width: 340, height: 44 };
+  const bitmap = {
+    isEmpty: () => false,
+    toDataURL: () => "data:image/png;base64,abc",
+  };
+  const relay = vi.fn();
+  const readDock = vi.fn(async () => bitmap);
+  Object.assign(owner, {
+    capturePage: readDock,
+    sendInputEvent: relay,
+  });
+  const layout = {
+    type: "layout" as const,
+    y: 0,
+    width: 400,
+    height: 600,
+    zoom: 0.5,
+    interactive: true,
+  };
+  for (const [url, x] of [
+    ["left", 0],
+    ["right", 400],
+  ] as const) {
+    await controlSurface(owner, project, profile, url, {
+      type: "start",
+      asset,
+    });
+    await controlSurface(owner, project, profile, url, { ...layout, x, dock });
+  }
+  await vi.waitFor(() => expect(readDock).toHaveBeenCalledWith(dock));
+  await vi.waitFor(() => expect(parent.children).toHaveLength(3));
+  const layer = parent.children.at(-1)! as Electron.WebContentsView;
+  expect(layer.setBounds).toHaveBeenCalledWith(dock);
+  expect(layer.webContents.insertCSS).toHaveBeenCalled();
+  (layer.webContents as EventEmitter).emit(
+    "before-mouse-event",
+    { preventDefault: vi.fn() },
+    { type: "mouseDown", x: 18, y: 12, button: "left" },
+  );
+  expect(relay).toHaveBeenCalledWith(
+    expect.objectContaining({ type: "mouseDown", x: 248, y: 540 }),
+  );
+  // A native snapshot temporarily sends the pane behind the project.
+  capture.mockResolvedValueOnce({
+    ...bitmap,
+    getSize: () => ({ width: 800, height: 1200 }),
+  });
+  await controlSurface(owner, project, profile, "right", { type: "capture" });
+  expect(capture).toHaveBeenCalledOnce();
+  expect(parent.children.at(-1)).toBe(layer);
+  await controlSurface(owner, project, profile, "left", { type: "stop" });
+  expect(layer.webContents.isDestroyed()).toBe(false);
+  await controlSurface(owner, project, profile, "right", { ...layout, x: 400 });
+  expect(parent.removeChildView).toHaveBeenCalledWith(layer);
+  await controlSurface(owner, project, profile, "right", { type: "stop" });
+  expect(layer.webContents.isDestroyed()).toBe(true);
+});

@@ -7,6 +7,9 @@ import {
 } from "@testing-library/react";
 import { ImageBrowseView } from "./components/ImageBrowseView";
 import { createImageAssetThumbnailStore } from "./imageAssetThumbnailStore";
+import { useState } from "react";
+import { LinkedDirectorySettings } from "./components/LinkedDirectorySettings";
+import { ApplicationSettingsDialog } from "./components/ApplicationSettingsDialog";
 import { LinkedDirectoryBrowser } from "./components/LinkedDirectoryBrowser";
 import { LinkedFileCard, LinkedSources } from "./components/LinkedFileCard";
 import { copy } from "./copy";
@@ -185,6 +188,7 @@ it("browses before placement, previews on Space and cycles the placements from t
   linked.preview.current = preview;
   const view = render(
     <LinkedDirectoryBrowser
+      onManage={vi.fn()}
       linked={{ ...linked, add, locate }}
       onGrid={openGrid}
     />,
@@ -294,20 +298,71 @@ it("keeps the actionable failure and omits Electron IPC details from copy notice
   );
 });
 
-it("closes directory settings with Escape inside a field without toggling the canvas", async () => {
+it("opens the project settings rather than an inline directory editor in either browser", async () => {
   const { hook } = setup();
   await waitFor(() =>
-    expect(hook.result.current.snapshot.files).toHaveLength(1),
+    expect(hook.result.current.snapshot.roots).toHaveLength(1),
   );
   const linked = hook.result.current;
+  const manage = vi.fn();
   const view = render(
     <LinkedDirectoryBrowser
       linked={{ ...linked, view: { ...linked.view, scope: dir } }}
+      onManage={manage}
     />,
   );
   fireEvent.click(view.getByRole("button", { name: "管理目录" }));
-  fireEvent.keyDown(view.getByLabelText("显示名称"), { key: "Escape" });
+  expect(manage).toHaveBeenCalledWith(dir);
   expect(view.queryByLabelText("显示名称")).toBeNull();
+  expect(view.queryByRole("button", { name: "添加文件夹" })).toBeNull();
+  view.rerender(
+    <LinkedDirectoryBrowser
+      linked={linked}
+      onManage={manage}
+      renderGrid={(_, collection) => collection.toolbar}
+    />,
+  );
+  fireEvent.click(view.getByRole("button", { name: "管理目录" }));
+  expect(manage).toHaveBeenLastCalledWith(undefined);
+  view.rerender(
+    <LinkedDirectoryBrowser
+      linked={{ ...linked, snapshot: { roots: [], files: [], folders: [] } }}
+      onManage={manage}
+    />,
+  );
+  fireEvent.click(view.getByRole("button", { name: "管理目录" }));
+  expect(manage).toHaveBeenCalledTimes(3);
+  expect(view.queryByText("收集外部资源")).toBeNull();
+});
+
+it("shows a project-scoped linked folders category and explains how to use it from Home", () => {
+  const onCategoryChange = vi.fn();
+  const props = {
+    open: true,
+    dirty: false,
+    onCategoryChange,
+    onDiscardChanges: vi.fn(),
+    onClose: vi.fn(),
+    generalContent: null,
+    imageGenerationContent: null,
+    agentIntegrationContent: null,
+    aboutContent: null,
+  };
+  const view = render(
+    <ApplicationSettingsDialog {...props} activeCategory="general" />,
+  );
+  fireEvent.click(view.getByRole("tab", { name: "关联目录" }));
+  expect(onCategoryChange).toHaveBeenCalledWith("linked-directories");
+  view.rerender(
+    <ApplicationSettingsDialog
+      {...props}
+      activeCategory="linked-directories"
+    />,
+  );
+  expect(view.getByRole("tabpanel", { name: "关联目录" })).toHaveTextContent(
+    /先打开项目/,
+  );
+  expect(view.queryByRole("button", { name: "添加文件夹" })).toBeNull();
 });
 it("allows all folders in a multi-drop to be associated explicitly", async () => {
   const { hook } = setup();
@@ -317,7 +372,10 @@ it("allows all folders in a multi-drop to be associated explicitly", async () =>
   const linked = hook.result.current,
     command = vi.fn(async () => snapshot);
   const view = render(
-    <LinkedDirectoryBrowser linked={{ ...linked, command }} />,
+    <LinkedDirectoryBrowser
+      onManage={vi.fn()}
+      linked={{ ...linked, command }}
+    />,
   );
   const folders = [new File([], "素材"), new File([], "评审")];
   fireEvent.drop(view.container.querySelector(".linked-browser")!, {
@@ -361,6 +419,192 @@ it("keeps the grid in place while adding from preview and does not add the same 
   expect(api.updateScene).toHaveBeenCalledTimes(1);
   expect(bridge.linkedDirectories).toHaveBeenCalledTimes(2);
 });
+function SettingsHarness({
+  linked,
+  initialRootId,
+}: {
+  linked: ReturnType<typeof useLinkedDirectories>;
+  initialRootId?: string;
+}) {
+  const [dirty, setDirty] = useState(false);
+  const [open, setOpen] = useState(true);
+  return (
+    <ApplicationSettingsDialog
+      open={open}
+      activeCategory="linked-directories"
+      dirty={dirty}
+      onCategoryChange={vi.fn()}
+      onDiscardChanges={() => setDirty(false)}
+      onClose={() => setOpen(false)}
+      generalContent={null}
+      imageGenerationContent={null}
+      agentIntegrationContent={null}
+      aboutContent={null}
+      linkedDirectoriesContent={
+        <LinkedDirectorySettings
+          linked={linked}
+          initialRootId={initialRootId}
+          projectName="支架项目"
+          onDirtyChange={setDirty}
+        />
+      }
+    />
+  );
+}
+
+it("lists only linked folders, guards unsaved rules and saves to the selected project and folder", async () => {
+  const { hook, change, bridge } = setup();
+  await waitFor(() =>
+    expect(hook.result.current.snapshot.roots).toHaveLength(1),
+  );
+  const second = {
+    ...snapshot.roots[0],
+    id: "b",
+    name: "打样",
+    path: "/data/打样",
+  };
+  act(() =>
+    change({
+      ...snapshot,
+      roots: [
+        ...snapshot.roots,
+        second,
+        { ...second, id: "c", name: "已移除", linked: false },
+      ],
+    }),
+  );
+  const view = render(<SettingsHarness linked={hook.result.current} />);
+  expect(view.getByText(/支架项目/)).toBeTruthy();
+  expect(view.getByText("设计")).toBeTruthy();
+  expect(view.getByText("/data/打样")).toBeTruthy();
+  expect(view.queryByText("已移除")).toBeNull();
+  fireEvent.click(view.getByText("打样"));
+  const name = view.getByLabelText("显示名称");
+  fireEvent.change(name, { target: { value: "样品" } });
+  fireEvent.change(view.getByLabelText("包含类型"), {
+    target: { value: "png, jpg" },
+  });
+  fireEvent.click(view.getByLabelText("包含子目录"));
+  fireEvent.keyDown(name, { key: "Escape" });
+  expect(view.getByRole("alertdialog")).toBeTruthy();
+  fireEvent.click(view.getByText(copy.applicationSettings.continueEditing));
+  expect(name).toHaveValue("样品");
+  fireEvent.click(view.getByRole("button", { name: "保存" }));
+  await waitFor(() => expect(view.queryByLabelText("显示名称")).toBeNull());
+  expect(bridge.linkedDirectories).toHaveBeenCalledWith(
+    "/p",
+    {
+      type: "configure",
+      rootId: "b",
+      options: {
+        name: "样品",
+        rules: {
+          ...defaultDirectoryRules,
+          includeTypes: "png, jpg",
+          recursive: false,
+        },
+      },
+    },
+    undefined,
+  );
+  fireEvent.keyDown(view.getByRole("dialog"), { key: "Escape" });
+  expect(view.queryByRole("dialog")).toBeNull();
+});
+
+it("keeps management errors visible, preserves drafts and requires confirmation before unlinking", async () => {
+  const { hook, bridge } = setup();
+  await waitFor(() =>
+    expect(hook.result.current.snapshot.roots).toHaveLength(1),
+  );
+  const view = render(
+    <SettingsHarness linked={hook.result.current} initialRootId={dir} />,
+  );
+  fireEvent.change(view.getByLabelText("显示名称"), {
+    target: { value: "新名称" },
+  });
+  vi.mocked(bridge.linkedDirectories!).mockRejectedValueOnce(
+    new Error("目录不可用"),
+  );
+  fireEvent.click(view.getByRole("button", { name: "保存" }));
+  expect(await view.findByText("目录不可用")).toBeTruthy();
+  expect(view.getByLabelText("显示名称")).toHaveValue("新名称");
+  fireEvent.click(view.getByText("返回目录列表"));
+  fireEvent.click(view.getByText(copy.applicationSettings.discardChanges));
+  fireEvent.click(view.getByText("设计"));
+  expect(view.getByLabelText("显示名称")).toHaveValue("设计");
+  fireEvent.click(view.getByRole("button", { name: "解除关联" }));
+  expect(bridge.linkedDirectories).not.toHaveBeenCalledWith(
+    "/p",
+    { type: "unlink", rootId: dir },
+    undefined,
+  );
+  fireEvent.click(view.getByRole("button", { name: "确认解除关联" }));
+  await waitFor(() =>
+    expect(bridge.linkedDirectories).toHaveBeenCalledWith(
+      "/p",
+      { type: "unlink", rootId: dir },
+      undefined,
+    ),
+  );
+});
+
+it("accepts folders from Settings even before the first association and offers collection for remaining references", async () => {
+  const { hook, change, bridge } = setup();
+  await waitFor(() =>
+    expect(hook.result.current.snapshot.roots).toHaveLength(1),
+  );
+  act(() => change({ roots: [], files: [], folders: [] }));
+  const view = render(<SettingsHarness linked={hook.result.current} />);
+  expect(view.getByRole("button", { name: "收集外部资源" })).toBeEnabled();
+  fireEvent.click(view.getByRole("button", { name: "添加文件夹" }));
+  await waitFor(() =>
+    expect(bridge.linkedDirectories).toHaveBeenCalledWith(
+      "/p",
+      { type: "link" },
+      undefined,
+    ),
+  );
+  const folders = [new File([], "素材"), new File([], "输出")];
+  fireEvent.drop(view.getByText(copy.linked.dropFolders), {
+    dataTransfer: { files: folders },
+  });
+  await waitFor(() =>
+    expect(bridge.linkedDirectories).toHaveBeenLastCalledWith(
+      "/p",
+      { type: "link" },
+      folders[1],
+    ),
+  );
+  expect(bridge.linkedDirectories).toHaveBeenCalledWith(
+    "/p",
+    { type: "link" },
+    folders[0],
+  );
+});
+
+it("keeps the editor read-only during unlink confirmation and does not reapply filters on a rename", async () => {
+  const { hook, bridge } = setup();
+  await waitFor(() =>
+    expect(hook.result.current.snapshot.roots).toHaveLength(1),
+  );
+  const view = render(
+    <SettingsHarness linked={hook.result.current} initialRootId={dir} />,
+  );
+  fireEvent.click(view.getByRole("button", { name: "解除关联" }));
+  expect(view.getByLabelText("显示名称")).toBeDisabled();
+  fireEvent.click(view.getByRole("button", { name: "取消" }));
+  fireEvent.change(view.getByLabelText("显示名称"), {
+    target: { value: "支架" },
+  });
+  fireEvent.click(view.getByRole("button", { name: "保存" }));
+  await waitFor(() => expect(view.queryByLabelText("显示名称")).toBeNull());
+  expect(bridge.linkedDirectories).toHaveBeenCalledWith(
+    "/p",
+    { type: "configure", rootId: dir, options: { name: "支架" } },
+    undefined,
+  );
+});
+
 it("only clears updates from the directory selected in settings", async () => {
   const { hook, change, bridge } = setup();
   await waitFor(() =>
@@ -377,13 +621,9 @@ it("only clears updates from the directory selected in settings", async () => {
       ],
     }),
   );
-  const linked = hook.result.current;
   const view = render(
-    <LinkedDirectoryBrowser
-      linked={{ ...linked, view: { ...linked.view, scope: dir } }}
-    />,
+    <SettingsHarness linked={hook.result.current} initialRootId={dir} />,
   );
-  fireEvent.click(view.getByRole("button", { name: "管理目录" }));
   fireEvent.click(view.getByRole("button", { name: "全部标为已读" }));
   await waitFor(() =>
     expect(bridge.linkedDirectories).toHaveBeenCalledWith(
@@ -408,7 +648,9 @@ it("only mounts nearby directory rows, keeps off-screen selections and restores 
   const linked = hook.result.current,
     add = vi.fn();
   const renderList = () =>
-    render(<LinkedDirectoryBrowser linked={{ ...linked, add }} />);
+    render(
+      <LinkedDirectoryBrowser onManage={vi.fn()} linked={{ ...linked, add }} />,
+    );
   const view = renderList();
   const list = view.getByRole("listbox");
   expect(list.querySelectorAll("[data-source-row]").length).toBeLessThan(45);
@@ -451,6 +693,7 @@ it("shows the containing folder for identically named matches inside one root", 
   const linked = hook.result.current;
   const view = render(
     <LinkedDirectoryBrowser
+      onManage={vi.fn()}
       linked={{
         ...linked,
         view: { ...linked.view, scope: dir, query: "封面" },
@@ -475,6 +718,7 @@ it("keeps the two-column thumbnail list bounded when selecting all files", async
     add = vi.fn();
   const view = render(
     <LinkedDirectoryBrowser
+      onManage={vi.fn()}
       linked={{ ...linked, view: { ...linked.view, thumbnails: true }, add }}
     />,
   );
@@ -503,6 +747,7 @@ it("returns to the same grid position and starts a filtered view at the top", as
   const store = createImageAssetThumbnailStore();
   const grid = (query = "") => (
     <LinkedDirectoryBrowser
+      onManage={vi.fn()}
       linked={{ ...linked, view: { ...linked.view, query } }}
       renderGrid={(items, collection) => (
         <ImageBrowseView

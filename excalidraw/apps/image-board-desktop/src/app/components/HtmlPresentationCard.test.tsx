@@ -216,7 +216,10 @@ it("exposes snapshot and popout in PresentationDeck dock for live HTML slides an
     ),
   );
   await waitFor(() =>
-    expect(view.getByRole("button", { name: "✓ 已定格" })).toBeTruthy(),
+    expect(view.getByRole("button", { name: "已定格" })).toHaveAttribute(
+      "title",
+      "已定格",
+    ),
   );
 
   const canvas = document.createElement("div");

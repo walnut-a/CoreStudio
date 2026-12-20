@@ -254,6 +254,54 @@ export const browseDownIcon = (
   </LineIcon>
 );
 
+export const compareSideBySideIcon = (
+  <LineIcon>
+    <rect x="3" y="5" width="7.25" height="14" rx="1.75" />
+    <rect x="13.75" y="5" width="7.25" height="14" rx="1.75" />
+  </LineIcon>
+);
+
+export const compareCurtainIcon = (
+  <LineIcon>
+    <path d="M12 3v18" />
+    <path d="M9 5H5a2 2 0 0 0-2 2v10a2 2 0 0 0 2 2h4M15 5h4a2 2 0 0 1 2 2v10a2 2 0 0 1-2 2h-4" />
+    <path d="m8.5 10-2 2 2 2m7-4 2 2-2 2" />
+  </LineIcon>
+);
+
+export const addToCanvasIcon = (
+  <LineIcon>
+    <path d="M11 19H5.5A2.5 2.5 0 0 1 3 16.5v-9A2.5 2.5 0 0 1 5.5 5h13A2.5 2.5 0 0 1 21 7.5V11" />
+    <path d="M17.5 13.5v7M14 17h7" />
+  </LineIcon>
+);
+
+export const snapshotIcon = (
+  <LineIcon>
+    <path d="M5 7h2.75l1.5-2.5h5.5l1.5 2.5H19a2 2 0 0 1 2 2v8.5a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V9a2 2 0 0 1 2-2Z" />
+    <circle cx="12" cy="13" r="3.25" />
+  </LineIcon>
+);
+
+export const popoutIcon = (
+  <LineIcon>
+    <path d="M10 18.5H5.5a2.5 2.5 0 0 1-2.5-2.5V7a2.5 2.5 0 0 1 2.5-2.5h12A2.5 2.5 0 0 1 20 7v2" />
+    <rect x="12.5" y="12" width="9" height="7.5" rx="1.5" />
+  </LineIcon>
+);
+
+export const refreshIcon = (
+  <LineIcon>
+    <path d="M19.5 10a7.75 7.75 0 1 0-.75 6M19.5 5v5h-5" />
+  </LineIcon>
+);
+
+export const arrangeSlidesIcon = (
+  <LineIcon>
+    <path d="M4 6h9M4 12h7M4 18h9M18 5v14m-3-3 3 3 3-3M15 8l3-3 3 3" />
+  </LineIcon>
+);
+
 export const locateImageIcon = (
   <LineIcon size={20}>
     <circle cx="12" cy="12" r="3.25" />

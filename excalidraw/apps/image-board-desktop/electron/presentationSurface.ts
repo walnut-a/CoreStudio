@@ -14,6 +14,7 @@ import {
   isPresentationTicket,
 } from "./htmlPresentationProtocol";
 import { guardDesktopNavigation } from "./desktopNavigation";
+import { PresentationDock } from "./presentationDock";
 import { sourceIdFromAsset } from "../src/shared/linkedDirectories";
 import { resolvePlaybackEntry } from "./project/htmlPresentations";
 import {
@@ -112,6 +113,7 @@ interface Surface {
   capturing?: Promise<void>;
   bounds: Electron.Rectangle;
   crop: Electron.Rectangle;
+  dock?: Electron.Rectangle;
   logicalSize: { width: number; height: number };
   zoom: number;
   interactive: boolean;
@@ -177,8 +179,30 @@ export function registerPresentationParent(owner: WebContents, parent: View) {
     }
   });
 }
+
+const docks = new WeakMap<WebContents, PresentationDock>();
+function syncDock({ owner, parent, dock: next }: Surface) {
+  let dock = docks.get(owner);
+  if (!next && !dock) return;
+  const panes = [...surfaces.values()].filter(
+    (s) => s.owner === owner && s.interactive,
+  );
+  const rect = panes.find((s) => s.dock)?.dock;
+  if (!panes.length || owner.isDestroyed()) {
+    dock?.destroy();
+    docks.delete(owner);
+    return;
+  }
+  if (!dock && rect) {
+    dock = new PresentationDock(owner, parent);
+    docks.set(owner, dock);
+  }
+  dock?.update(rect);
+}
+
 function stop(url: string, s: Surface) {
   surfaces.delete(url);
+  syncDock(s);
   const hadFocus =
     !s.view.webContents.isDestroyed() && s.view.webContents.isFocused();
   const shouldRefocusOwner = hadFocus || s.foreground;
@@ -207,8 +231,10 @@ function stop(url: string, s: Surface) {
 // Behind the opaque project view the guest can paint without receiving input.
 function positionPage(s: Surface, foreground: boolean, size: Electron.Size) {
   if (s.foreground !== foreground) {
-    if (foreground) s.parent.addChildView(s.clip);
-    else {
+    if (foreground) {
+      s.parent.addChildView(s.clip);
+      docks.get(s.owner)?.raise();
+    } else {
       const hadFocus =
         !s.view.webContents.isDestroyed() && s.view.webContents.isFocused();
       s.parent.addChildView(s.clip, 0);
@@ -382,6 +408,7 @@ export async function controlSurface(
     if (s && s.owner === owner) {
       // Detach live surface so closing fullscreen will not destroy the floating window.
       surfaces.delete(url);
+      syncDock(s);
       if (!s.owner.isDestroyed()) s.parent.removeChildView(s.clip);
       s.clip.removeChildView(s.view);
       view = s.view;
@@ -534,8 +561,22 @@ export async function controlSurface(
         s.bounds.height / s.logicalSize.height,
       ),
     );
+    const dock = action.dock;
+    if (
+      dock &&
+      (![dock.x, dock.y, dock.width, dock.height].every(Number.isInteger) ||
+        dock.x < 0 ||
+        dock.y < 0 ||
+        dock.width <= 0 ||
+        dock.height <= 0 ||
+        dock.width > 8192 ||
+        dock.height > 1024)
+    )
+      throw new Error("无效的演示工具栏");
+    s.dock = dock;
     s.interactive = action.interactive === true;
     place(s);
+    syncDock(s);
     return;
   }
   if (!s.ready) return;

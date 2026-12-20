@@ -9,7 +9,6 @@ import {
 import {
   linkedAsset,
   sourceName,
-  type LinkedRoot,
   type SourceKind,
 } from "../../shared/linkedDirectories";
 import { copy, formatFileSize } from "../copy";
@@ -21,7 +20,10 @@ import {
   type DirectoryRow,
   type DirectoryView,
 } from "../linkedBrowserModel";
-import type { LinkedController } from "../useLinkedDirectories";
+import {
+  useLinkedFolderDrop,
+  type LinkedController,
+} from "../useLinkedDirectories";
 import type { ImageBrowseItem } from "../imageBrowseModel";
 import type { BrowseCollection } from "./ImageBrowseView";
 import type { Slide } from "./PresentationDeck";
@@ -31,7 +33,6 @@ import {
   browseDownIcon,
   closeIcon,
   gridViewIcon,
-  plusIcon,
   projectFolderIcon,
   settingsSlidersIcon,
 } from "./CoreStudioIcons";
@@ -39,182 +40,14 @@ import { LinkedDirectoryList } from "./LinkedDirectoryList";
 import { SourcePreview } from "./LinkedFileCard";
 import "./LinkedDirectoryBrowser.css";
 
-function DirectorySettings({
-  linked,
-  root,
-  close,
-}: {
-  linked: LinkedController;
-  root?: LinkedRoot;
-  close: () => void;
-}) {
-  const { command, counts, busy, placements } = linked;
-  const labels = copy.linked;
-  const [rules, setRules] = useState(root?.rules);
-  const [name, setName] = useState(root?.name ?? "");
-  const [confirm, setConfirm] = useState(false);
-  return (
-    <div className="linked-settings">
-      <div className="linked-line">
-        <strong>{root?.name ?? labels.controls}</strong>
-        <button type="button" aria-label={labels.dismiss} onClick={close}>
-          {closeIcon}
-        </button>
-      </div>
-      <div className="linked-line linked-wrap">
-        <button
-          type="button"
-          onClick={() => void command({ type: "rescan", rootId: root?.id })}
-        >
-          {labels.rescan}
-        </button>
-        <button
-          type="button"
-          disabled={root ? !counts.byRoot.has(root.id) : !counts.total}
-          onClick={() =>
-            void command({
-              type: "read",
-              ids: root
-                ? linked.snapshot.files
-                    .filter((f) => f.rootId === root.id && f.change)
-                    .map((f) => f.id)
-                : undefined,
-            })
-          }
-        >
-          {labels.markAll}
-        </button>
-        <button
-          type="button"
-          disabled={busy || !placements.size}
-          onClick={() => void linked.collect(true)}
-        >
-          {busy ? labels.busy : labels.collect}
-        </button>
-      </div>
-      {root && rules && (
-        <>
-          <small className="linked-path">
-            {root.path ?? labels.sourceUnbound}
-          </small>
-          <div className="linked-line linked-wrap">
-            <button
-              type="button"
-              onClick={() =>
-                void command({
-                  type: "configure",
-                  rootId: root.id,
-                  options: { paused: !root.paused },
-                })
-              }
-            >
-              {root.paused ? labels.resume : labels.pause}
-            </button>
-            <button
-              type="button"
-              onClick={() =>
-                void command({ type: "relocate", rootId: root.id })
-              }
-            >
-              {labels.relocate}
-            </button>
-            <button type="button" onClick={() => setConfirm(true)}>
-              {labels.remove}
-            </button>
-          </div>
-          {confirm && (
-            <div className="linked-line linked-wrap">
-              <small>{labels.removeHint}</small>
-              <button type="button" onClick={() => setConfirm(false)}>
-                {labels.cancel}
-              </button>
-              <button
-                type="button"
-                data-primary
-                onClick={async () => {
-                  if (await command({ type: "unlink", rootId: root.id }))
-                    close();
-                }}
-              >
-                {labels.remove}
-              </button>
-            </div>
-          )}
-          <label>
-            {labels.sourceTitle}
-            <input
-              maxLength={120}
-              value={name}
-              onChange={(e) => setName(e.target.value)}
-            />
-          </label>
-          <div className="linked-line linked-wrap">
-            {(["recursive", "all"] as const).map((key) => (
-              <label key={key}>
-                <input
-                  type="checkbox"
-                  checked={rules[key]}
-                  onChange={(e) =>
-                    setRules({ ...rules, [key]: e.target.checked })
-                  }
-                />
-                {key === "all" ? labels.showAll : labels.recursive}
-              </label>
-            ))}
-          </div>
-          {(
-            [
-              "includeTypes",
-              "excludeTypes",
-              "includePaths",
-              "excludePaths",
-            ] as const
-          ).map((key) => (
-            <label key={key}>
-              {labels[key]}
-              <input
-                value={rules[key]}
-                placeholder={
-                  key.endsWith("Types") ? "png, jpg, html" : "**/*.tmp"
-                }
-                onChange={(e) => setRules({ ...rules, [key]: e.target.value })}
-              />
-            </label>
-          ))}
-          <small>{labels.rulesHint}</small>
-          <div className="linked-line">
-            <button type="button" onClick={close}>
-              {labels.cancel}
-            </button>
-            <button
-              type="button"
-              data-primary
-              onClick={async () => {
-                if (
-                  await command({
-                    type: "configure",
-                    rootId: root.id,
-                    options: { name, rules },
-                  })
-                )
-                  close();
-              }}
-            >
-              {labels.save}
-            </button>
-          </div>
-        </>
-      )}
-    </div>
-  );
-}
-
 export function LinkedDirectoryBrowser({
   linked,
+  onManage,
   onGrid,
   renderGrid,
 }: {
   linked: LinkedController;
+  onManage: (rootId?: string) => void;
   onGrid?: () => void;
   renderGrid?: (
     items: ImageBrowseItem[],
@@ -225,13 +58,11 @@ export function LinkedDirectoryBrowser({
   const { view, changeView, snapshot, counts, command, placements } = linked;
   const grid = !!renderGrid;
   const recent = view.scope === "recent";
-  const [settings, setSettings] = useState(false);
   const [chosen, setChosen] = useState<string[]>([]);
   const [toggled, setToggled] = useState(
     () => linked.browserMemory.current.toggled,
   );
   const lastClicked = useRef<string | null>(null);
-  const [over, setOver] = useState(false);
   const roots = snapshot.roots.filter((r) => r.linked);
   const active = roots.find((r) => r.id === view.scope);
   const mode = grid
@@ -299,7 +130,6 @@ export function LinkedDirectoryBrowser({
   };
   const scope = (id: string, relative = "") => {
     update({ scope: id, relative, query: "", kind: "" });
-    setSettings(false);
   };
   const choose = (
     row: DirectoryRow,
@@ -484,16 +314,17 @@ export function LinkedDirectoryBrowser({
       </div>
     );
   };
-  const addButton = (
+  const manageButton = (
     <button
       type="button"
-      aria-label={labels.addDirectory}
-      title={labels.addDirectory}
+      aria-label={labels.controls}
+      title={labels.controls}
+      aria-haspopup="dialog"
       data-primary={!roots.length || undefined}
-      onClick={() => void command({ type: "link" })}
+      onClick={() => onManage(active?.id)}
     >
-      {plusIcon}
-      {!roots.length && labels.addDirectory}
+      {settingsSlidersIcon}
+      {!roots.length && labels.controls}
     </button>
   );
   const tools = (
@@ -520,16 +351,7 @@ export function LinkedDirectoryBrowser({
             </option>
           ))}
         </select>
-        {addButton}
-        <button
-          type="button"
-          title={labels.controls}
-          aria-label={labels.controls}
-          aria-expanded={settings}
-          onClick={() => setSettings(!settings)}
-        >
-          {settingsSlidersIcon}
-        </button>
+        {manageButton}
         {onGrid && (
           <button
             type="button"
@@ -623,14 +445,6 @@ export function LinkedDirectoryBrowser({
           {[active.name, view.relative].filter(Boolean).join(" / ")}
         </button>
       )}
-      {settings && (
-        <DirectorySettings
-          linked={linked}
-          root={active}
-          key={view.scope}
-          close={() => setSettings(false)}
-        />
-      )}
     </>
   );
   const actions = (
@@ -677,40 +491,18 @@ export function LinkedDirectoryBrowser({
       {grid && actions}
     </div>
   );
-  const handleDrop = !grid
-    ? {
-        onDragOver: (e: React.DragEvent) => {
-          if (!e.dataTransfer.types.includes("Files")) return;
-          e.preventDefault();
-          e.stopPropagation();
-          setOver(true);
-        },
-        onDragLeave: () => setOver(false),
-        onDrop: async (e: React.DragEvent) => {
-          e.preventDefault();
-          e.stopPropagation();
-          setOver(false);
-          const folders = Array.from(e.dataTransfer.files);
-          for (const folder of folders) await command({ type: "link" }, folder);
-          if (folders.length > 1) scope("all");
-        },
-      }
-    : undefined;
+  const handleDrop = useLinkedFolderDrop(async (folders) => {
+    for (const folder of folders) await command({ type: "link" }, folder);
+    if (folders.length > 1) scope("all");
+  });
   return (
     <section
       className={
         grid ? "linked-browser linked-browser--grid" : "linked-browser"
       }
-      data-drop={over}
-      {...handleDrop}
+      {...(!grid && handleDrop)}
       onKeyDown={(e) => e.stopPropagation()}
       onKeyDownCapture={(e) => {
-        if (e.key === "Escape" && settings) {
-          e.stopPropagation();
-          e.preventDefault();
-          setSettings(false);
-          return;
-        }
         const node = e.target as HTMLElement;
         if (node.closest("input,button,select,textarea")) return;
         if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === "a") {
@@ -725,16 +517,7 @@ export function LinkedDirectoryBrowser({
           {projectFolderIcon}
           <strong>{labels.empty}</strong>
           <p>{labels.emptyBody}</p>
-          {addButton}
-          {!!placements.size && (
-            <button
-              type="button"
-              disabled={linked.busy}
-              onClick={() => void linked.collect(true)}
-            >
-              {labels.collect}
-            </button>
-          )}
+          {manageButton}
         </div>
       ) : renderGrid ? (
         renderGrid(gridItems, {

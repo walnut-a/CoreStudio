@@ -28,9 +28,9 @@ export const formatFileSize = (bytes: number) => {
 const zhCnCopy = {
   linked: {
     directories: "目录",
-    addDirectory: "关联目录",
+    addDirectory: "添加文件夹",
     empty: "把常用的文件夹放在这里",
-    emptyBody: "选择或拖入文件夹，挑选要放到画布上的文件。原件保留在原处。",
+    emptyBody: "在设置中关联文件夹，或直接拖到这里。原文件保留在原处。",
     all: "全部目录",
     recent: "最近更新",
     markAll: "全部标为已读",
@@ -47,7 +47,18 @@ const zhCnCopy = {
     type: "类型",
     allTypes: "全部类型",
     controls: "管理目录",
-    settings: "目录设置",
+    settings: "关联目录",
+    openProject: "关联目录按项目保存，请先打开项目。",
+    scope: (name: string) =>
+      `仅用于「${name}」。原文件保留在原处，按需添加到画布。`,
+    dropFolders: "可以把一个或多个文件夹拖到这里",
+    folderList: "返回目录列表",
+    watching: "监听中",
+    rescanAll: "重新扫描全部",
+    scanned: "已完成扫描",
+    collectHint:
+      "将画布上引用的外部文件复制到当前项目，副本将不再跟随原件更新。",
+    confirmRemove: "确认解除关联",
     rescan: "重新扫描",
     pause: "暂停监听",
     resume: "恢复监听",

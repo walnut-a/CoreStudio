@@ -14,7 +14,9 @@
 .dialog-backdrop {
   position: fixed;
   inset: 0;
-  z-index: 40;
+  /* The desktop shell can open settings before Excalidraw loads its tokens. */
+  z-index: var(--zIndex-modal, 1000);
+  -webkit-app-region: no-drag;
   display: grid;
   place-items: center;
   padding: 24px;

@@ -83,9 +83,14 @@ it("marks only previewed results read, defers source changes during a live demon
   expect(open).toHaveBeenCalledTimes(1);
   const footer = dialog.querySelector(".presentation-deck__stage-footer")!;
   expect(footer.getAttribute("data-collapsed")).toBe("false");
+  for (const button of footer.querySelectorAll("button")) {
+    expect(button.querySelector('svg[aria-hidden="true"]')).toBeTruthy();
+    expect(button.getAttribute("aria-label")).toBe(button.title);
+    expect(button.textContent).toBe("");
+  }
   fireEvent.click(view.getByRole("button", { name: "稍后" }));
   expect(footer.getAttribute("data-collapsed")).toBe("true");
-  expect(view.queryByText("稍后")).toBeNull();
+  expect(view.queryByRole("button", { name: "稍后" })).toBeNull();
   expect(open).toHaveBeenCalledTimes(1);
   act(() =>
     listeners.forEach((fn) => fn({ type: "changed", asset: linkedAsset(a) })),
@@ -235,4 +240,54 @@ it("does not clear unread files when a preview fails or when the user skips a lo
     await loading;
   });
   expect(read).toHaveBeenCalledExactlyOnceWith([c]);
+});
+
+it("shows named icons, the active comparison mode and the pending canvas count", async () => {
+  const ids = [crypto.randomUUID(), crypto.randomUUID()];
+  const slides = ids.map((id) => ({
+    id,
+    name: id + ".png",
+    kind: "image" as const,
+    asset: linkedAsset(id),
+  }));
+  const add = vi.fn(async () => false);
+  let preview!: OpenLinkedPreview;
+  const view = render(
+    <PresentationDeck
+      bridge={
+        {
+          linkedPreview: async () => "data:image/png;base64,AA==",
+        } as unknown as DesktopBridgeApi
+      }
+      project="/p"
+      disabled
+      registerLinkedPreview={(fn) => {
+        if (fn) preview = fn;
+      }}
+      directoryActions={{ add, placements: new Map() }}
+      getSlides={() => []}
+      original={async () => undefined}
+    />,
+  );
+  const dialog = view.container.querySelector("dialog")!;
+  dialog.showModal = () => dialog.setAttribute("open", "");
+  await act(async () => preview(slides, ids[0], true));
+  const button = (name: string) => view.getByRole("button", { name });
+  const names = ["单页", "并排对比", "拉帘对比", "添加到画布 × 2", "退出"];
+  for (const name of names) {
+    const action = button(name);
+    expect(action).toHaveAttribute("title", name);
+    expect(action.querySelector('svg[aria-hidden="true"]')).toBeTruthy();
+    expect(action.textContent).toBe(name === names[3] ? "×2" : "");
+  }
+  expect(button("并排对比")).toHaveAttribute("aria-pressed", "true");
+  fireEvent.click(button("拉帘对比"));
+  expect(button("拉帘对比")).toHaveAttribute("aria-pressed", "true");
+  expect(button("并排对比")).toHaveAttribute("aria-pressed", "false");
+  fireEvent.click(button("添加到画布 × 2"));
+  expect(add).toHaveBeenCalledWith(ids);
+  const retry = await view.findByRole("button", { name: "未能添加，重试" });
+  expect(retry).toHaveAttribute("title", "未能添加，重试");
+  expect(retry.querySelector("svg")).toBeTruthy();
+  expect(retry.textContent).toBe("");
 });

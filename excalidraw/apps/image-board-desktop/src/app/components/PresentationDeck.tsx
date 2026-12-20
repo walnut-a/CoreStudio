@@ -1,4 +1,12 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import {
+  type ButtonHTMLAttributes,
+  type ReactNode,
+  useCallback,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+} from "react";
 import type { ExcalidrawElement } from "@excalidraw/element/types";
 import type {
   DesktopBridgeApi,
@@ -19,6 +27,21 @@ import {
   type HtmlStageControls,
 } from "./HtmlPresentationCard";
 import { copy } from "../copy";
+import {
+  addToCanvasIcon,
+  arrangeSlidesIcon,
+  browseNextIcon,
+  browsePreviousIcon,
+  checkIcon,
+  closeIcon,
+  compareCurtainIcon,
+  compareSideBySideIcon,
+  popoutIcon,
+  recentProjectIcon,
+  refreshIcon,
+  snapshotIcon,
+  toolRectangleIcon,
+} from "./CoreStudioIcons";
 import {
   linkedAsset,
   sourceIdFromAsset,
@@ -454,6 +477,31 @@ export interface SelectedComparePair {
   bothImages: boolean;
 }
 
+function DockButton({
+  label,
+  icon,
+  busy,
+  children,
+  ...props
+}: ButtonHTMLAttributes<HTMLButtonElement> & {
+  label: string;
+  icon: ReactNode;
+  busy?: boolean;
+}) {
+  return (
+    <button
+      type="button"
+      aria-label={label}
+      title={label}
+      aria-busy={busy}
+      {...props}
+    >
+      {busy ? refreshIcon : icon}
+      {children}
+    </button>
+  );
+}
+
 function AddPreviewToCanvas({
   ids,
   actions,
@@ -466,10 +514,20 @@ function AddPreviewToCanvas({
   const wanted = ids.filter((id) => !actions.placements.get(id)?.length);
   const done = !wanted.length;
   const labels = copy.linked;
+  const multiple = wanted.length > 1;
+  const label = done
+    ? labels.onCanvas
+    : adding
+    ? labels.busy
+    : failed
+    ? labels.retryPlace
+    : labels.place + (multiple ? " × " + wanted.length : "");
   return (
-    <button
-      type="button"
+    <DockButton
+      label={label}
+      icon={done ? checkIcon : failed ? refreshIcon : addToCanvasIcon}
       className="presentation-deck__add-preview"
+      busy={adding}
       disabled={adding || done}
       onClick={async () => {
         setFailed(false);
@@ -483,14 +541,10 @@ function AddPreviewToCanvas({
         }
       }}
     >
-      {done
-        ? labels.onCanvas
-        : adding
-        ? labels.busy
-        : failed
-        ? labels.retryPlace
-        : labels.place + (wanted.length > 1 ? " × " + wanted.length : "")}
-    </button>
+      {multiple && !adding && !failed && (
+        <span aria-hidden="true">×{wanted.length}</span>
+      )}
+    </DockButton>
   );
 }
 
@@ -1124,32 +1178,34 @@ export function PresentationDeck({
             >
               <div ref={dock} className="presentation-deck__dock">
                 {pendingUpdate && (
-                  <>
+                  <div className="presentation-deck__dock-group">
                     {pendingUpdate === "prompt" && (
-                      <span>{copy.linked.sourceUpdated}</span>
+                      <span className="presentation-deck__dock-status">
+                        {copy.linked.sourceUpdated}
+                      </span>
                     )}
-                    <button type="button" onClick={() => refresh((n) => n + 1)}>
-                      {copy.linked.refresh}
-                    </button>
+                    <DockButton
+                      label={copy.linked.refresh}
+                      icon={refreshIcon}
+                      onClick={() => refresh((n) => n + 1)}
+                    />
                     {pendingUpdate === "prompt" && (
-                      <button
-                        type="button"
+                      <DockButton
+                        label={copy.linked.later}
+                        icon={recentProjectIcon}
                         onClick={() => setPendingUpdate("later")}
-                      >
-                        {copy.linked.later}
-                      </button>
+                      />
                     )}
-                  </>
+                  </div>
                 )}
                 {effectiveCompare === "single" && (
-                  <>
-                    <button
-                      type="button"
+                  <div className="presentation-deck__dock-group">
+                    <DockButton
+                      label={labels.prev}
+                      icon={browsePreviousIcon}
                       disabled={!index}
                       onClick={() => step(-1)}
-                    >
-                      {labels.prev}
-                    </button>
+                    />
                     <span
                       className="presentation-deck__dock-title"
                       title={activeSlide.name}
@@ -1159,122 +1215,99 @@ export function PresentationDeck({
                     <span className="presentation-deck__dock-counter">
                       {index + 1} / {ordered.length}
                     </span>
-                    <button
-                      type="button"
+                    <DockButton
+                      label={labels.next}
+                      icon={browseNextIcon}
                       disabled={index + 1 >= ordered.length}
                       onClick={() => step(1)}
-                    >
-                      {labels.next}
-                    </button>
-                  </>
+                    />
+                  </div>
                 )}
                 {canSplit && (
-                  <>
-                    {effectiveCompare === "single" && (
-                      <span
-                        className="presentation-deck__dock-divider"
-                        aria-hidden="true"
+                  <div className="presentation-deck__dock-group">
+                    <DockButton
+                      label={labels.single}
+                      icon={toolRectangleIcon}
+                      aria-pressed={effectiveCompare === "single"}
+                      onClick={() => setCompareMode("single")}
+                    />
+                    <DockButton
+                      label={labels.splitCompare}
+                      icon={compareSideBySideIcon}
+                      aria-pressed={effectiveCompare === "split"}
+                      onClick={() => setCompareMode("split")}
+                    />
+                    {canCurtain && (
+                      <DockButton
+                        label={labels.curtainCompare}
+                        icon={compareCurtainIcon}
+                        aria-pressed={effectiveCompare === "curtain"}
+                        onClick={() => setCompareMode("curtain")}
                       />
                     )}
-                    <button
-                      type="button"
-                      aria-pressed={effectiveCompare === "single"}
-                      className={
-                        effectiveCompare === "single"
-                          ? "presentation-deck__dock-active"
-                          : undefined
-                      }
-                      onClick={() => setCompareMode("single")}
-                    >
-                      {labels.single}
-                    </button>
-                    <button
-                      type="button"
-                      aria-pressed={effectiveCompare === "split"}
-                      className={
-                        effectiveCompare === "split"
-                          ? "presentation-deck__dock-active"
-                          : undefined
-                      }
-                      onClick={() => setCompareMode("split")}
-                    >
-                      {labels.splitCompare}
-                    </button>
-                    {canCurtain && (
-                      <button
-                        type="button"
-                        aria-pressed={effectiveCompare === "curtain"}
-                        className={
-                          effectiveCompare === "curtain"
-                            ? "presentation-deck__dock-active"
-                            : undefined
-                        }
-                        onClick={() => setCompareMode("curtain")}
-                      >
-                        {labels.curtainCompare}
-                      </button>
-                    )}
-                  </>
+                  </div>
                 )}
                 {effectiveCompare === "single" &&
                   activeSlide.kind === "html" &&
                   htmlStage &&
                   (htmlStage.capture || htmlStage.popout) && (
-                    <>
-                      <span
-                        className="presentation-deck__dock-divider"
-                        aria-hidden="true"
-                      />
+                    <div className="presentation-deck__dock-group">
                       {htmlStage.capture && (
-                        <button
-                          type="button"
-                          className="presentation-deck__dock-snapshot"
+                        <DockButton
+                          label={
+                            htmlStage.snapshotState === "capturing"
+                              ? copy.htmlPresentation.snapshotting
+                              : htmlStage.snapshotState === "saved"
+                              ? copy.htmlPresentation.snapshotted
+                              : copy.htmlPresentation.snapshot
+                          }
+                          icon={
+                            htmlStage.snapshotState === "saved"
+                              ? checkIcon
+                              : snapshotIcon
+                          }
                           data-snapshot-state={htmlStage.snapshotState}
                           disabled={htmlStage.snapshotState === "capturing"}
+                          busy={htmlStage.snapshotState === "capturing"}
                           onClick={(e) => {
                             e.currentTarget.blur();
                             htmlStage.capture?.();
                           }}
-                        >
-                          {htmlStage.snapshotState === "capturing"
-                            ? copy.htmlPresentation.snapshotting
-                            : htmlStage.snapshotState === "saved"
-                            ? `✓ ${copy.htmlPresentation.snapshotted}`
-                            : copy.htmlPresentation.snapshot}
-                        </button>
+                        />
                       )}
                       {htmlStage.popout && (
-                        <button
-                          type="button"
+                        <DockButton
+                          label={copy.htmlPresentation.popout}
+                          icon={popoutIcon}
                           onClick={(e) => {
                             e.currentTarget.blur();
                             htmlStage.popout?.();
                           }}
-                        >
-                          {copy.htmlPresentation.popout}
-                        </button>
+                        />
                       )}
-                    </>
+                    </div>
                   )}
-                <span
-                  className="presentation-deck__dock-divider"
-                  aria-hidden="true"
-                />
-                {fromDirectory && directoryActions && visibleSources && (
-                  <AddPreviewToCanvas
-                    key={visibleSources}
-                    ids={visibleSources.split(",")}
-                    actions={directoryActions}
+                <div className="presentation-deck__dock-group">
+                  {fromDirectory && directoryActions && visibleSources && (
+                    <AddPreviewToCanvas
+                      key={visibleSources}
+                      ids={visibleSources.split(",")}
+                      actions={directoryActions}
+                    />
+                  )}
+                  {quickLook && (
+                    <DockButton
+                      label={labels.arrange}
+                      icon={arrangeSlidesIcon}
+                      onClick={() => void openArrange()}
+                    />
+                  )}
+                  <DockButton
+                    label={labels.exit}
+                    icon={closeIcon}
+                    onClick={() => close()}
                   />
-                )}
-                {quickLook && (
-                  <button type="button" onClick={() => void openArrange()}>
-                    {labels.arrange}
-                  </button>
-                )}
-                <button type="button" onClick={() => close()}>
-                  {labels.exit}
-                </button>
+                </div>
               </div>
             </footer>
           </>

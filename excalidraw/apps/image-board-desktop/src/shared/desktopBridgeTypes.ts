@@ -119,6 +119,7 @@ export const IPC_CHANNELS = {
   saveNavigationCollapsed: "image-board:save-navigation-collapsed",
   openAppSettings: "image-board:open-app-settings",
   projectSettingsVisibility: "image-board:project-settings-visibility",
+  projectViewLeft: "image-board:project-view-left",
   saveTrackpadZoomSpeed: "image-board:save-trackpad-zoom-speed",
   saveCanvasPreferences: "image-board:save-canvas-preferences",
   canvasInteractionSettingsChanged:

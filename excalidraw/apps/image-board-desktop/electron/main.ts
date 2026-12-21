@@ -11,6 +11,7 @@ import { readLinkedText } from "./project/linkedAccess";
 import { getLinkedStore } from "./project/linkedDirectories";
 import { sourceIdFromAsset } from "../src/shared/linkedDirectories";
 import { openProjectMediaUrl } from "./projectMediaProtocol";
+import { trackProjectTitlebar } from "./projectTitlebar";
 import {
   navigationWidth,
   projectNavigationBounds,
@@ -3770,6 +3771,9 @@ const createProjectViewRegistryForWindow = (targetWindow: BrowserWindow) =>
       registerPresentationParent(view.webContents, projectLayer);
       const projectWebContents = view.webContents;
       const projectWebContentsId = projectWebContents.id;
+      if (process.platform === "darwin") {
+        trackProjectTitlebar(projectLayer, projectWebContents);
+      }
       // Only this project's main frame may expand its layer. A reload also
       // discards the React modal, even if its cleanup never ran.
       const showSettings = (open: boolean) => {
@@ -3795,12 +3799,6 @@ const createProjectViewRegistryForWindow = (targetWindow: BrowserWindow) =>
           projectViewRegistry?.markCrashed(webContentsId);
         },
       });
-      // A full document navigation replaces the renderer without destroying
-      // its WebContents. Release the old document's sessions once per view.
-      projectWebContents.on("did-navigate", () => {
-        projectRendererLifecycle.release();
-        showSettings(false);
-      });
       guardDesktopNavigation(projectWebContents);
       configureProjectRendererPermissions(projectWebContents);
       void watchPresentationFiles(
@@ -3814,6 +3812,13 @@ const createProjectViewRegistryForWindow = (targetWindow: BrowserWindow) =>
           projectViewRegistry?.setBounds(getProjectViewBounds(targetWindow));
         }
       };
+      // The old document's cleanup may not run on reload. Release both
+      // full-width overlays before revealing the next project's top bar.
+      projectWebContents.on("did-navigate", () => {
+        projectRendererLifecycle.release();
+        showSettings(false);
+        leavePresentation();
+      });
       projectWebContents.on("render-process-gone", leavePresentation);
       projectWebContents.once("destroyed", leavePresentation);
       registerDesktopEditShortcuts(projectWebContents);

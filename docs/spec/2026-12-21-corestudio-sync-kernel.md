@@ -1,6 +1,6 @@
 # CoreStudio 独立同步内核（Sync Kernel）架构规格
 
-2026-12-21 · 阶段 1–2 实施中 · [产品定位](../doc/corestudio-product-positioning.md) · [内嵌画布自动投递](2026-12-20-corestudio-agent-delivery.md)
+2026-12-21 · 阶段 1–3 核心已实施 · [产品定位](../doc/corestudio-product-positioning.md) · [内嵌画布自动投递](2026-12-20-corestudio-agent-delivery.md)
 
 **把项目房间、资产写入与 Agent 协作从 Electron GUI 中彻底剥离，形成独立的无头同步内核（CoreStudio Sync Kernel）。** 桌面客户端和对话内嵌画布页都只是内核的普通视图消费者；GUI 崩溃、重载、关闭或未打开，均不影响 Agent 与项目数据之间的读写、排布和落盘。
 

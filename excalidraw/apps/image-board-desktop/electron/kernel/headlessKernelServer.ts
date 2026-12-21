@@ -1,0 +1,191 @@
+import { randomUUID } from "node:crypto";
+import fs from "node:fs/promises";
+import path from "node:path";
+import { createSyncKernel } from "./syncKernel";
+import { createLocalBridgeServer } from "../agent/localBridgeServer";
+import { createTaskGrantStore } from "../agent/taskGrants";
+import { createReadAgentProjectCommand } from "../agent/readAgentProjectCommand";
+import { createPrepareAgentWriterCommand } from "../agent/prepareAgentWriterCommand";
+import { createStableBoardSessionClaimStore } from "../room/stableBoardSessionClaimStore";
+import { createProjectProcessLeaseRegistry } from "../room/projectProcessLease";
+import { executeProjectRoomAgentWriterCommand } from "../room/projectRoomAgentWriter";
+import { writeTextAtomic } from "../project/atomicProjectFile";
+import {
+  ensureProjectStableBoardId,
+  persistImageAssets,
+  readProjectBundle,
+  readProjectManifestSnapshot,
+  writeProjectScene,
+} from "../projectFs";
+
+export interface HeadlessKernelServerOptions {
+  settingsDirectory: string;
+  sessionPath: string;
+  preferredPort?: number;
+  projectPaths?: string[];
+  appName?: string;
+}
+
+export async function startHeadlessKernelServer(
+  options: HeadlessKernelServerOptions,
+) {
+  const settingsDirectory = path.resolve(options.settingsDirectory);
+  const sessionPath = path.resolve(options.sessionPath);
+  await fs.mkdir(settingsDirectory, { recursive: true });
+  await fs.mkdir(path.dirname(sessionPath), { recursive: true });
+
+  const registeredProjects = new Map<
+    string,
+    {
+      projectPath: string;
+      name: string;
+      agentAccess: {
+        token: string;
+        enabled: boolean;
+        stableBoardId: string;
+      };
+    }
+  >();
+
+  const registerProject = async (projectPath: string) => {
+    const resolvedPath = await fs.realpath(projectPath);
+    const { project, stableBoardId } = await ensureProjectStableBoardId(
+      resolvedPath,
+    );
+    const record = {
+      projectPath: resolvedPath,
+      name: project.name,
+      agentAccess: {
+        token: project.agentAccess.token,
+        enabled: project.agentAccess.enabled,
+        stableBoardId,
+      },
+    };
+    registeredProjects.set(stableBoardId, record);
+    return record;
+  };
+
+  for (const projectPath of options.projectPaths ?? []) {
+    await registerProject(projectPath);
+  }
+
+  const claims = createStableBoardSessionClaimStore();
+  const leaseRegistry = createProjectProcessLeaseRegistry({
+    appName: options.appName ?? "CoreStudio Kernel",
+    pid: process.pid,
+    processNonce: randomUUID(),
+  });
+
+  let bridgeHandle: Awaited<ReturnType<typeof createLocalBridgeServer>> | null =
+    null;
+
+  const kernel = createSyncKernel({
+    room: {
+      readProjectBundle,
+      writeProjectScene,
+      projectProcessLeaseRegistry: leaseRegistry,
+    },
+    getProjectByStableBoardId: async (id) => registeredProjects.get(id) ?? null,
+    readProject: readProjectManifestSnapshot,
+    claimPage: (input) => claims.claim(input),
+    onActorRevoked: (actorId) => claims.revokeActor(actorId),
+    disconnectAgentFromRoom: (roomId, actorId) => {
+      bridgeHandle?.disconnectAgent(roomId, actorId);
+    },
+  });
+
+  kernel.lifecycle.start();
+  const participantIssuerToken = randomUUID();
+
+  bridgeHandle = await createLocalBridgeServer({
+    preferredPort: options.preferredPort ?? 0,
+    isAgentAccessEnabled: () => true,
+    getCurrentProject: () => [...registeredProjects.values()][0] ?? null,
+    participantIssuerToken,
+    grants: createTaskGrantStore(),
+    issueAgentSession: (input) => kernel.sessionStore.issue(input),
+    resolveAgentSession: (ref) => kernel.sessionStore.resolve(ref),
+    getProjectRoomParticipantState: async ({ project, actorId, threadId }) =>
+      (
+        await kernel.roomService.findOpenRoom(project.projectPath)
+      )?.getParticipantSelectionByActor(actorId ?? `codex:${threadId}`) ?? null,
+    isAgentBoardLive: (actorId, roomId) =>
+      kernel.lifecycle.isBoardLive(actorId, roomId),
+    resolveAgentProject: (identity) =>
+      kernel.lifecycle.resolveTarget(identity.actorId!),
+    claimStableBoardSession: (input) =>
+      kernel.lifecycle.claim({
+        ...input,
+        actorId: input.actorId!,
+        sessionRef: input.threadId,
+      }),
+    renderer: {
+      request: async () => {
+        throw new Error(
+          "Headless SyncKernel does not attach a desktop renderer.",
+        );
+      },
+    },
+    readAgentProjectCommand: createReadAgentProjectCommand({
+      readProjectBundle,
+      inspectProjectHealth: async () => ({}),
+      getRoomScene: async (projectPath) =>
+        (await kernel.roomService.openProject(projectPath)).getSnapshot().scene,
+    }),
+    prepareAgentWriterCommand: createPrepareAgentWriterCommand({
+      readProjectBundle,
+    }),
+    withAgentWriterCommand: async (
+      { project, actorId, displayLabel, request, dryRun },
+      prepare,
+    ) => {
+      const room = await kernel.roomService.openProject(project.projectPath);
+      return executeProjectRoomAgentWriterCommand({
+        room,
+        settingsDirectory,
+        actorId: actorId!,
+        displayLabel,
+        prepare,
+        request,
+        dryRun,
+        persistAssets: (files) =>
+          persistImageAssets({ projectPath: project.projectPath, files }),
+      });
+    },
+  });
+
+  await writeTextAtomic(
+    sessionPath,
+    JSON.stringify(
+      {
+        bridge: { baseUrl: bridgeHandle.baseUrl },
+        projectToken: "",
+        participantIssuerToken,
+        pid: process.pid,
+        mode: "headless-kernel",
+      },
+      null,
+      2,
+    ),
+    0o600,
+  );
+
+  let stopped = false;
+  const stop = async () => {
+    if (stopped) return;
+    stopped = true;
+    kernel.lifecycle.stop();
+    await bridgeHandle?.close();
+    await kernel.closeAllRooms("app-closed");
+    await fs.rm(sessionPath, { force: true }).catch(() => {});
+  };
+
+  return {
+    baseUrl: bridgeHandle.baseUrl,
+    sessionPath,
+    participantIssuerToken,
+    kernel,
+    registerProject,
+    stop,
+  };
+}

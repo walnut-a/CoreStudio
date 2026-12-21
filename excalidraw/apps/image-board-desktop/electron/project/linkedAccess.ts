@@ -80,18 +80,26 @@ export async function linkedPreview(
   return value;
 }
 
+export type CopiedLinkedImage =
+  | string
+  | { fileId: string; width?: number; height?: number };
+
 export async function collectLinkedFile(
   store: LinkedDirectoryStore,
   id: string,
   deps: {
-    copyImage: (path: string) => Promise<string>;
+    copyImage: (path: string) => Promise<CopiedLinkedImage>;
     confirmLarge: (name: string, size: number) => Promise<boolean>;
   },
 ): Promise<CollectedFile> {
   const { file } = store.get(id);
   const target = await store.resolve(id);
-  if (file.kind === "image")
-    return { kind: "image", fileId: await deps.copyImage(target) };
+  if (file.kind === "image") {
+    const copied = await deps.copyImage(target);
+    return typeof copied === "string"
+      ? { kind: "image", fileId: copied }
+      : { kind: "image", ...copied };
+  }
   if (file.kind === "html") return collectPresentation(store, linkedAsset(id));
   const asset = await importDocument(store.project, target, deps.confirmLarge);
   if (!asset) throw new Error("已取消复制");

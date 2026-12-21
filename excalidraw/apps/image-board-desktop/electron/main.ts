@@ -3260,7 +3260,11 @@ const registerIpcHandlers = () => {
         intakeDecoder.decode,
       );
       await publishProjectImageRecords(project, imageRecords);
-      return record.fileId;
+      return {
+        fileId: record.fileId,
+        width: record.width,
+        height: record.height,
+      };
     },
   });
   ipcMain.handle(IPC_CHANNELS.importDocument, async (event, project, source) =>

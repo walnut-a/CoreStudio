@@ -58,7 +58,10 @@ export function registerLinkedDirectoryIpc(deps: {
   profile: string;
   openRoom: (project: string) => Promise<ProjectRoom>;
   projectForDocument: (event: IpcMainInvokeEvent, project: string) => string;
-  copyImage: (project: string, target: string) => Promise<string>;
+  copyImage: (
+    project: string,
+    target: string,
+  ) => Promise<string | { fileId: string; width?: number; height?: number }>;
   confirmLarge: (name: string, bytes: number) => Promise<boolean>;
   decode: (
     bytes: Buffer,

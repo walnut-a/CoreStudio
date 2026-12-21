@@ -114,7 +114,28 @@ export function buildLinkedBatch(
   }
   return result;
 }
-const cardSize = (file: LinkedFile) => {
+const fitImageDimensions = (width: number, height: number): [number, number] => {
+  const maxEdge = 360;
+  const scale = Math.min(1, maxEdge / Math.max(width, height));
+  return [
+    Math.max(48, Math.round(width * scale)),
+    Math.max(48, Math.round(height * scale)),
+  ];
+};
+const cardSize = (
+  file: LinkedFile,
+  collected?: ReadonlyMap<string, CollectedFile>,
+): [number, number] => {
+  const copied = collected?.get(file.id);
+  if (
+    copied?.kind === "image" &&
+    copied.width &&
+    copied.height &&
+    copied.width > 0 &&
+    copied.height > 0
+  ) {
+    return fitImageDimensions(copied.width, copied.height);
+  }
   switch (file.kind) {
     case "image":
       return [336, 252];
@@ -131,10 +152,17 @@ const cardSize = (file: LinkedFile) => {
       return [360, 238];
   }
 };
-function layoutGroup(group: BatchGroup) {
+function layoutGroup(
+  group: BatchGroup,
+  collected?: ReadonlyMap<string, CollectedFile>,
+) {
   return {
     ...group,
-    ...arrangeGalleryFiles(group.files, cardSize, group.name ? 30 : 0),
+    ...arrangeGalleryFiles(
+      group.files,
+      (file) => cardSize(file, collected),
+      group.name ? 30 : 0,
+    ),
   };
 }
 
@@ -146,7 +174,7 @@ export function placeLinkedBatch(
   atPointer = false,
   collected?: ReadonlyMap<string, CollectedFile>,
 ) {
-  const blocks = batch.map(layoutGroup);
+  const blocks = batch.map((group) => layoutGroup(group, collected));
   if (!blocks.length) return [...existing];
   // Native frames cannot be nested. Place each generation in its own column,
   // and keep the parent frame id for hierarchy without fighting canvas edits.

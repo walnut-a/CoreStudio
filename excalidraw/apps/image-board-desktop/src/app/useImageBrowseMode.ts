@@ -153,7 +153,15 @@ export const useImageBrowseMode = (
           },
           captureUpdate: CaptureUpdateAction.NEVER,
         });
-        api.setViewport({ target, fit: "scale-down", animation: false });
+        const reduceMotion =
+          canvasRef?.current?.ownerDocument.defaultView?.matchMedia?.(
+            "(prefers-reduced-motion: reduce)",
+          )?.matches ?? false;
+        api.setViewport({
+          target,
+          fit: "scale-down",
+          animation: reduceMotion ? false : { duration: 280 },
+        });
         return;
       }
       const ids = new Set(elements.map((element) => element.id));
@@ -214,7 +222,37 @@ export const useImageBrowseMode = (
           : el.type === "image" && el.fileId === target.locateFileId,
       );
     if (!api || !element) return;
-    if (split) dispatch({ type: "restore", id: "canvas" });
+    const canvasPanel =
+      canvasRef?.current?.closest<HTMLElement>(".workspace-panel");
+    const rail = canvasPanel?.parentElement;
+    if (canvasPanel && rail && rail.scrollWidth > rail.clientWidth) {
+      const box = canvasPanel.getBoundingClientRect();
+      const bounds = rail.getBoundingClientRect();
+      const visibleWidth =
+        Math.min(box.right, bounds.right) - Math.max(box.left, bounds.left);
+      if (visibleWidth < 160) {
+        const nextLeft =
+          box.left < bounds.left
+            ? rail.scrollLeft + box.left - bounds.left
+            : box.right > bounds.right
+            ? rail.scrollLeft + box.right - bounds.right
+            : rail.scrollLeft;
+        if (nextLeft !== rail.scrollLeft) {
+          const reduceMotion =
+            rail.ownerDocument.defaultView?.matchMedia?.(
+              "(prefers-reduced-motion: reduce)",
+            )?.matches ?? false;
+          if (typeof rail.scrollTo === "function") {
+            rail.scrollTo({
+              left: nextLeft,
+              behavior: reduceMotion ? "auto" : "smooth",
+            });
+          } else {
+            rail.scrollLeft = nextLeft;
+          }
+        }
+      }
+    }
     runCanvasElementsLocateAction({
       elements: [element],
       updateScene: api.updateScene,

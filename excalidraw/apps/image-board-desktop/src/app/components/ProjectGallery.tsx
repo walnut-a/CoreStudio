@@ -103,9 +103,24 @@ export function ProjectGallery({
   ) => ReactNode;
   notify: (message: string) => void;
 }) {
+  const onBoardItems = useMemo(
+    () =>
+      items.filter((item) =>
+        "fileId" in item
+          ? onCanvas.has(item.fileId)
+          : item.elementIds.length > 0,
+      ),
+    [items, onCanvas],
+  );
   const filtered = useMemo(
-    () => filterProjectAssets(items, view.filter, view.query, view.imageSource),
-    [items, view],
+    () =>
+      filterProjectAssets(
+        onBoardItems,
+        view.filter,
+        view.query,
+        view.imageSource,
+      ),
+    [onBoardItems, view],
   );
   const byId = useMemo(
     () => new Map(filtered.map((item) => [item.id, item])),
@@ -167,7 +182,7 @@ export function ProjectGallery({
       initialTop: 0,
       remember: () => {},
     },
-    empty: !items.length ? (
+    empty: !onBoardItems.length ? (
       copy.browse.emptyLibrary
     ) : (
       <>

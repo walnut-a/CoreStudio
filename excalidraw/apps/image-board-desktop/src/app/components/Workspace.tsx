@@ -466,8 +466,8 @@ export function WorkspacePanel({
     if (!rail || rail.scrollWidth <= rail.clientWidth) return;
     const box = node.getBoundingClientRect(),
       bounds = rail.getBoundingClientRect();
-    if (box.left < bounds.left) rail.scrollLeft += box.left - bounds.left;
-    else if (box.right > bounds.right)
+    if (box.left < bounds.left - 1) rail.scrollLeft += box.left - bounds.left;
+    else if (box.right > bounds.right + 1)
       rail.scrollLeft += box.right - bounds.right;
   }, [focused, pane?.hidden, workspace?.state.order]);
   if (!workspace) return <>{children}</>;

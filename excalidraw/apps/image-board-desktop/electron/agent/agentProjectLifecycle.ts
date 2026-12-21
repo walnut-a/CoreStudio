@@ -107,7 +107,7 @@ export const createAgentProjectLifecycle = (input: {
         room.identity.sessionEpoch === binding.sessionEpoch &&
         room.lifecycle !== "closed" &&
         room.lifecycle !== "closing" &&
-        room.hasLiveBoard(actorId)
+        (binding.direct === true || room.hasLiveBoard(actorId))
       );
     },
     async resolveTarget(actorId: string) {
@@ -169,6 +169,46 @@ export const createAgentProjectLifecycle = (input: {
       } finally {
         if (pendingClaims.get(claimInput.actorId) === claim)
           pendingClaims.delete(claimInput.actorId);
+      }
+    },
+    async bindDirect(bindInput: {
+      actorId: string;
+      sessionRef: string;
+      displayLabel: string;
+      stableBoardId: string;
+      project: Omit<AgentBoundProject, "projectId">;
+    }) {
+      const claim = Symbol();
+      if (active) pendingClaims.set(bindInput.actorId, claim);
+      try {
+        assertCurrent(bindInput.actorId, claim);
+        const room = await input.openRoom(bindInput.project.projectPath);
+        assertCurrent(bindInput.actorId, claim);
+        if (room.lifecycle === "closed" || room.lifecycle === "closing")
+          throw Object.assign(
+            new Error("The target project room has closed."),
+            { code: "ROOM_CLOSED" },
+          );
+        const bound = bindings.bind({
+          actorId: bindInput.actorId,
+          sessionRef: bindInput.sessionRef,
+          displayLabel: bindInput.displayLabel,
+          stableBoardId: bindInput.stableBoardId,
+          direct: true,
+          project: {
+            ...bindInput.project,
+            projectPath: room.identity.canonicalProjectPath,
+            projectId: room.identity.projectId,
+          },
+          roomId: room.identity.roomId,
+          sessionEpoch: room.identity.sessionEpoch,
+        });
+        observeRoom(room);
+        input.onChanged();
+        return bound;
+      } finally {
+        if (pendingClaims.get(bindInput.actorId) === claim)
+          pendingClaims.delete(bindInput.actorId);
       }
     },
   };

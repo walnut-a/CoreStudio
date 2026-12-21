@@ -144,6 +144,12 @@
   gap: var(--ui-space-xs);
 }
 
+.agent-board-selection-bar--delivery-raised {
+  bottom: calc(
+    var(--canvas-footer-edge-offset) + var(--canvas-footer-button-size) + 10px
+  );
+}
+
 /* A pending result is a more specific destination than the generic recenter
    control. Dismissing the notice restores the canvas's own control. */
 .image-board-canvas:has(> .agent-board-selection-bar--delivery)
@@ -156,6 +162,14 @@
   bottom: calc(
     3 * var(--canvas-footer-button-size) + var(--canvas-footer-edge-offset) +
       env(safe-area-inset-bottom, 0px)
+  );
+}
+
+.image-board-canvas:has(.excalidraw--mobile)
+  > .agent-board-selection-bar--delivery-raised {
+  bottom: calc(
+    4 * var(--canvas-footer-button-size) + var(--canvas-footer-edge-offset) +
+      10px + env(safe-area-inset-bottom, 0px)
   );
 }
 

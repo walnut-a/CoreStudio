@@ -35,6 +35,7 @@ async function main() {
       ok: true,
       mode: "headless-kernel",
       baseUrl: server.baseUrl,
+      mcpUrl: server.mcpUrl,
       sessionPath: server.sessionPath,
       pid: process.pid,
     }) + "\n",

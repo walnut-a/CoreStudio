@@ -3,6 +3,12 @@ import fs from "node:fs/promises";
 import path from "node:path";
 import { createSyncKernel } from "./syncKernel";
 import { autoLinkDeliveryDirectory } from "./autoLinkDeliveryDirectory";
+import {
+  resolveProjectBindingTarget,
+  type AgentAvailableProject,
+} from "./projectDiscovery";
+import { LinkedDirectoryStore } from "../project/linkedDirectories";
+import { findLinkedDirectoryRuntime } from "../project/linkedDirectoryRuntime";
 import { createLocalBridgeServer } from "../agent/localBridgeServer";
 import { createTaskGrantStore } from "../agent/taskGrants";
 import { createReadAgentProjectCommand } from "../agent/readAgentProjectCommand";
@@ -132,6 +138,128 @@ export async function startHeadlessKernelServer(
         profileDirectory: settingsDirectory,
         sourcePath,
       }),
+    getProjectLinkedDirectories: async (projectPath) => {
+      const realProject = await fs.realpath(projectPath).catch(() => projectPath);
+      const runtime = findLinkedDirectoryRuntime(realProject);
+      const snapshot =
+        runtime && !runtime.isClosed
+          ? runtime.store.snapshot()
+          : (await LinkedDirectoryStore.open(realProject, settingsDirectory)).snapshot();
+      return snapshot.roots
+        .filter((root) => root.linked)
+        .map((root) => ({
+          id: root.id,
+          name: root.name,
+          ...(root.path ? { path: root.path } : {}),
+          status: root.status,
+          fileCount: snapshot.files.filter(
+            (f) => f.rootId === root.id && f.listed,
+          ).length,
+        }));
+    },
+    listAvailableProjects: async () => {
+      const openPaths = new Set(
+        kernel
+          .listOpenRooms()
+          .map((room) => room.identity.canonicalProjectPath),
+      );
+      const byPath = new Map<string, AgentAvailableProject>();
+      for (const room of kernel.listOpenRooms()) {
+        const p = room.identity.canonicalProjectPath;
+        const manifest = await readProjectManifestSnapshot(p).catch(() => null);
+        byPath.set(p, {
+          projectId: room.identity.projectId,
+          name: manifest?.name ?? path.basename(p),
+          projectPath: p,
+          ...(manifest?.stableBoardId
+            ? { stableBoardId: manifest.stableBoardId }
+            : {}),
+          open: true,
+          active: false,
+        });
+      }
+      for (const [stableId, rec] of registeredProjects) {
+        if (byPath.has(rec.projectPath)) {
+          byPath.get(rec.projectPath)!.stableBoardId = stableId;
+          continue;
+        }
+        const manifest = await readProjectManifestSnapshot(
+          rec.projectPath,
+        ).catch(() => null);
+        byPath.set(rec.projectPath, {
+          projectId: manifest?.projectId ?? null,
+          name: manifest?.name ?? rec.name,
+          projectPath: rec.projectPath,
+          stableBoardId: stableId,
+          open: openPaths.has(rec.projectPath),
+          active: false,
+        });
+      }
+      return [...byPath.values()];
+    },
+    bindAgentProject: async ({
+      actorId,
+      sessionRef,
+      displayLabel,
+      project,
+      projectPath,
+      projectId,
+      stableBoardId,
+    }) => {
+      const openPaths = new Set(
+        kernel
+          .listOpenRooms()
+          .map((room) => room.identity.canonicalProjectPath),
+      );
+      const candidates: AgentAvailableProject[] = [];
+      for (const [stableId, rec] of registeredProjects) {
+        const manifest = await readProjectManifestSnapshot(
+          rec.projectPath,
+        ).catch(() => null);
+        candidates.push({
+          projectId: manifest?.projectId ?? null,
+          name: manifest?.name ?? rec.name,
+          projectPath: rec.projectPath,
+          stableBoardId: stableId,
+          open: openPaths.has(rec.projectPath),
+          active: false,
+        });
+      }
+      const target = resolveProjectBindingTarget(
+        { project, projectPath, projectId, stableBoardId },
+        candidates,
+      );
+      const registered = await registerProject(target.projectPath).catch(() => {
+        throw Object.assign(
+          new Error(
+            `目标目录不是有效的 CoreStudio 项目（缺少 project.json）：${target.projectPath}`,
+          ),
+          { code: "BAD_REQUEST", details: { projectPath: target.projectPath } },
+        );
+      });
+      const bound = await kernel.lifecycle.bindDirect({
+        actorId,
+        sessionRef,
+        displayLabel,
+        stableBoardId: registered.agentAccess.stableBoardId,
+        project: {
+          projectPath: registered.projectPath,
+          name: registered.name,
+          agentAccess: registered.agentAccess,
+        },
+      });
+      return {
+        bound: true as const,
+        project: {
+          projectId: bound.project.projectId,
+          name: bound.project.name,
+          projectPath: bound.project.projectPath,
+          stableBoardId: bound.stableBoardId,
+        },
+        roomId: bound.roomId,
+        autoDelivery: { active: true },
+      };
+    },
     resolveAgentProject: (identity) =>
       kernel.lifecycle.resolveTarget(identity.actorId!),
     claimStableBoardSession: (input) =>
@@ -179,7 +307,7 @@ export async function startHeadlessKernelServer(
     sessionPath,
     JSON.stringify(
       {
-        bridge: { baseUrl: bridgeHandle.baseUrl },
+        bridge: { baseUrl: bridgeHandle.baseUrl, mcpUrl: bridgeHandle.mcpUrl },
         projectToken: "",
         participantIssuerToken,
         pid: process.pid,
@@ -203,6 +331,7 @@ export async function startHeadlessKernelServer(
 
   return {
     baseUrl: bridgeHandle.baseUrl,
+    mcpUrl: bridgeHandle.mcpUrl,
     sessionPath,
     participantIssuerToken,
     kernel,

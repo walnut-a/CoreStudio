@@ -137,3 +137,33 @@ it("aggregates multiple offscreen artifacts and frames their shared task box on 
   );
   expect(dismiss).toHaveBeenCalledOnce();
 });
+
+it("stacks above the selection bar when raised is true", () => {
+  const item = { x: 1870, y: 150, width: 240, height: 240, isDeleted: false };
+  const api = {
+    getAppState: () => ({
+      scrollX: 0,
+      scrollY: 0,
+      width: 800,
+      height: 600,
+      zoom: { value: 0.5 },
+    }),
+    getSceneElementsMapIncludingDeleted: () => new Map([["item", item]]),
+    onChange: () => vi.fn(),
+    setViewport: vi.fn(),
+  };
+  const view = render(
+    <AgentDeliveryNotice
+      api={api as unknown as ExcalidrawImperativeAPI}
+      elementId="item"
+      onDismiss={vi.fn()}
+      hidden={false}
+      raised
+    />,
+  );
+  const notice = view.container.querySelector(".agent-board-selection-bar--delivery");
+  expect(notice).not.toBeNull();
+  expect(notice?.classList.contains("agent-board-selection-bar--delivery-raised")).toBe(
+    true,
+  );
+});

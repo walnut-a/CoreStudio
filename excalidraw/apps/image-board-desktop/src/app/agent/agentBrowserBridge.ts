@@ -3,8 +3,10 @@ import {
   AGENT_HTTP_ROUTES,
   type AgentDesktopBridgeMethod,
   type AgentEnvelope,
+  type RoomCollectedLinkedFile,
   type StableBoardIntegrationStatus,
 } from "../../shared/agentBridgeTypes";
+import type { LinkedDirectorySnapshot } from "../../shared/linkedDirectories";
 
 import type {
   CleanProjectCacheResult,
@@ -67,6 +69,9 @@ export const AGENT_BOARD_ROOM_SESSION_EXPIRED_EVENT =
 const AGENT_BOARD_ROOM_SESSION_ROUTES = new Set<string>([
   AGENT_HTTP_ROUTES.roomAssets,
   AGENT_HTTP_ROUTES.roomPersistAssets,
+  AGENT_HTTP_ROUTES.roomPresentationOpen,
+  AGENT_HTTP_ROUTES.roomLinkedDirectories,
+  AGENT_HTTP_ROUTES.roomLinkedFileCollect,
 ]);
 
 const AGENT_BOARD_ROOM_SESSION_ERROR_CODES = new Set([
@@ -474,6 +479,56 @@ export const maybeCreateAgentBrowserDesktopBridge =
           );
         }
         return rejectUnavailableAgentBoardCapability("项目资产写入");
+      },
+      openHtmlPresentation: async ({ asset }) => {
+        const resumeToken = getAgentBrowserRoomResumeToken();
+        if (!config.token && resumeToken) {
+          const result = await requestAgentBridge<{ url: string }>(
+            {
+              bridge: config.bridge,
+              token: resumeToken,
+            },
+            AGENT_HTTP_ROUTES.roomPresentationOpen,
+            {
+              method: "POST",
+              body: JSON.stringify({ asset }),
+            },
+          );
+          return result.url.startsWith("/")
+            ? `${config.bridge}${result.url}`
+            : result.url;
+        }
+        return rejectUnavailableAgentBoardCapability("HTML 卡片运行");
+      },
+      readRoomLinkedDirectories: () => {
+        const resumeToken = getAgentBrowserRoomResumeToken();
+        if (!config.token && resumeToken) {
+          return requestAgentBridge<LinkedDirectorySnapshot>(
+            {
+              bridge: config.bridge,
+              token: resumeToken,
+            },
+            AGENT_HTTP_ROUTES.roomLinkedDirectories,
+          );
+        }
+        return rejectUnavailableAgentBoardCapability("关联目录浏览");
+      },
+      collectRoomLinkedFile: (sourceId) => {
+        const resumeToken = getAgentBrowserRoomResumeToken();
+        if (!config.token && resumeToken) {
+          return requestAgentBridge<RoomCollectedLinkedFile>(
+            {
+              bridge: config.bridge,
+              token: resumeToken,
+            },
+            AGENT_HTTP_ROUTES.roomLinkedFileCollect,
+            {
+              method: "POST",
+              body: JSON.stringify({ sourceId }),
+            },
+          );
+        }
+        return rejectUnavailableAgentBoardCapability("关联目录素材上画布");
       },
       beginImageWriteback: () =>
         rejectUnavailableAgentBoardCapability("旧图片写回事务"),

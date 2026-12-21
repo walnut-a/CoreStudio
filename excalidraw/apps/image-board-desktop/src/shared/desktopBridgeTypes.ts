@@ -610,6 +610,12 @@ export interface DesktopBridgeApi {
     projectPath: string,
     id: string,
   ): Promise<import("./linkedDirectories").CollectedFile>;
+  readRoomLinkedDirectories?(): Promise<
+    import("./linkedDirectories").LinkedDirectorySnapshot
+  >;
+  collectRoomLinkedFile?(
+    sourceId: string,
+  ): Promise<import("./agentBridgeTypes").RoomCollectedLinkedFile>;
   importDocument?(projectPath: string, file: File): Promise<string | null>;
   accessDocument?(
     projectPath: string,

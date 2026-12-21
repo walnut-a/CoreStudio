@@ -3,6 +3,7 @@ import os from "node:os";
 import path from "node:path";
 import { randomUUID } from "node:crypto";
 import { Client } from "@modelcontextprotocol/sdk/client/index.js";
+import { StreamableHTTPClientTransport } from "@modelcontextprotocol/sdk/client/streamableHttp.js";
 import { InMemoryTransport } from "@modelcontextprotocol/sdk/inMemory.js";
 import { afterEach, beforeEach, expect, it } from "vitest";
 import { createAgentMcpServer } from "./mcpServer";
@@ -78,7 +79,7 @@ it("supports auto-connect board_claim, one-shot read_workspace, batch deliver_ar
     });
     expect(beforeClaim.reply.ok).toBe(false);
     expect(beforeClaim.reply.error?.code).toBe("AGENT_TARGET_REQUIRED");
-    expect(beforeClaim.reply.error?.recoveryHint).toContain("board_claim");
+    expect(beforeClaim.reply.error?.recoveryHint).toContain("bind_project");
 
     // 2) board_claim auto-connects without needing a prior agent_connect call
     const claimed = await call("board_claim", {
@@ -171,5 +172,196 @@ it("supports auto-connect board_claim, one-shot read_workspace, batch deliver_ar
   } finally {
     await client.close();
     await server.close();
+  }
+});
+
+it("connects directly to SyncKernel native Streamable HTTP /mcp endpoint without stdio CLI", async () => {
+  const kernel = await startHeadlessKernelServer({
+    settingsDirectory: settingsDir,
+    sessionPath,
+    projectPaths: [projectPath],
+  });
+  stopServer = kernel.stop;
+  const projectRecord = await kernel.registerProject(projectPath);
+
+  const client = new Client({ name: "http-mcp-client", version: "1" });
+  const transport = new StreamableHTTPClientTransport(new URL(kernel.mcpUrl));
+  await client.connect(transport);
+
+  try {
+    const tools = await client.listTools();
+    expect(tools.tools.map((t) => t.name)).toEqual(
+      expect.arrayContaining([
+        "board_claim",
+        "read_workspace",
+        "deliver_artifacts",
+        "write_html",
+        "locate_canvas",
+      ]),
+    );
+
+    const claimRes = await client.callTool({
+      name: "board_claim",
+      arguments: {
+        stableBoardId: projectRecord.agentAccess.stableBoardId,
+        pageNonce: randomUUID(),
+        label: "Streamable HTTP MCP",
+      },
+    });
+    const claimJson = JSON.parse(
+      (claimRes.content as Array<{ text: string }>)[0].text,
+    );
+    expect(claimJson.ok).toBe(true);
+
+    const outDir = path.join(root, "http-mcp-out");
+    await fs.mkdir(outDir, { recursive: true });
+    const deck = path.join(outDir, "deck.html");
+    await fs.writeFile(deck, "<!doctype html><html><body>HTTP MCP</body></html>");
+
+    const deliveredRes = await client.callTool({
+      name: "deliver_artifacts",
+      arguments: {
+        files: [deck],
+        task: "直连 HTTP MCP 交付",
+      },
+    });
+    const deliveredJson = JSON.parse(
+      (deliveredRes.content as Array<{ text: string }>)[0].text,
+    );
+    expect(deliveredJson.ok).toBe(true);
+    expect(deliveredJson.data).toMatchObject({
+      total: 1,
+      delivered: 1,
+      failed: 0,
+      linkedDirectories: [outDir],
+    });
+  } finally {
+    await client.close();
+  }
+});
+
+it("lists available projects and binds closed or unregistered projects directly without pageNonce", async () => {
+  const coffee = await createProjectStructure(root, "咖啡机外观探索");
+  const lamp = await createProjectStructure(root, "台灯结构方案");
+  const unindexed = await createProjectStructure(root, "未打开的独立项目");
+
+  // Note: start with ONLY coffee & lamp registered (neither room opened yet!)
+  const kernel = await startHeadlessKernelServer({
+    settingsDirectory: settingsDir,
+    sessionPath,
+    projectPaths: [coffee.projectPath, lamp.projectPath],
+    allowHeadlessDelivery: false, // Prove bindDirect enables delivery even without allowHeadlessDelivery!
+  });
+  stopServer = kernel.stop;
+
+  const client = new Client({ name: "direct-bind-mcp", version: "1" });
+  const transport = new StreamableHTTPClientTransport(new URL(kernel.mcpUrl));
+  await client.connect(transport);
+
+  const callJson = async (name: string, args: Record<string, unknown> = {}) => {
+    const res = await client.callTool({ name, arguments: args });
+    return JSON.parse((res.content as Array<{ text: string }>)[0].text) as {
+      ok: boolean;
+      data?: Record<string, unknown>;
+      error?: {
+        code?: string;
+        details?: { candidates?: Array<{ name: string }> };
+      };
+    };
+  };
+
+  try {
+    // 1) list_projects returns both closed projects without opening any GUI
+    const listed = await callJson("list_projects");
+    expect(listed.ok).toBe(true);
+    const names = (listed.data?.projects as Array<{ name: string; open: boolean }>).map(
+      (p) => ({ name: p.name, open: p.open }),
+    );
+    expect(names).toEqual(
+      expect.arrayContaining([
+        { name: "咖啡机外观探索", open: false },
+        { name: "台灯结构方案", open: false },
+      ]),
+    );
+
+    // 2) Zero-arg bind_project refuses to guess when 2 projects exist
+    const ambiguous = await callJson("bind_project");
+    expect(ambiguous.ok).toBe(false);
+    expect(ambiguous.error?.code).toBe("PROJECT_REQUIRED");
+    expect(ambiguous.error?.details?.candidates).toHaveLength(2);
+
+    // 3) Bind a CLOSED project by partial name — auto-connects & lazily opens room
+    const boundByName = await callJson("bind_project", { project: "咖啡机" });
+    expect(boundByName.ok).toBe(true);
+    expect(boundByName.data).toMatchObject({
+      bound: true,
+      project: { name: "咖啡机外观探索", projectPath: coffee.projectPath },
+      autoDelivery: { active: true },
+    });
+
+    // Deliver immediately into the lazily opened closed project
+    const outDir = path.join(root, "coffee-deliverables");
+    await fs.mkdir(outDir, { recursive: true });
+    const note = path.join(outDir, "brief.md");
+    await fs.writeFile(note, "# 咖啡机方案\n\n未开窗口也能直接投递。");
+    const delivered = await callJson("deliver_artifact", {
+      file: note,
+      task: "直绑投递",
+    });
+    expect(delivered.ok).toBe(true);
+    expect(delivered.data?.persisted).toBe(true);
+
+    // Verify read_workspace now exposes the auto-linked directory
+    const ws = await callJson("read_workspace");
+    expect(ws.ok).toBe(true);
+    expect(
+      (ws.data?.linkedDirectories as Array<{ path?: string }>).map(
+        (d) => d.path,
+      ),
+    ).toContain(outDir);
+
+    // Verify write_image places a standalone reference PNG cleanly via MCP
+    const refPng = path.join(outDir, "ref-sketch.png");
+    await fs.writeFile(refPng, TINY_PNG);
+    const writtenImg = await callJson("write_image", {
+      files: [refPng],
+      sourceType: "imported",
+    });
+    expect(writtenImg.ok).toBe(true);
+    expect(writtenImg.data?.persisted).toBe(true);
+
+    // Verify relative path is rejected upfront with BAD_REQUEST
+    const relErr = await callJson("deliver_artifact", {
+      file: "relative-only.md",
+      task: "直绑投递",
+    });
+    expect(relErr.ok).toBe(false);
+    expect(relErr.error?.code).toBe("BAD_REQUEST");
+
+    // Verify non-CoreStudio plain folder returns clean BAD_REQUEST without polluting it
+    const plainDir = path.join(root, "not-a-project");
+    await fs.mkdir(plainDir, { recursive: true });
+    const badBind = await callJson("bind_project", { project: plainDir });
+    expect(badBind.ok).toBe(false);
+    expect(badBind.error?.code).toBe("BAD_REQUEST");
+    expect(await fs.readdir(plainDir)).toEqual([]);
+
+    // 4) Bind an UNINDEXED closed project by absolute path
+    const boundByPath = await callJson("bind_project", {
+      project: unindexed.projectPath,
+    });
+    expect(boundByPath.ok).toBe(true);
+    expect(boundByPath.data).toMatchObject({
+      bound: true,
+      project: { name: "未打开的独立项目", projectPath: unindexed.projectPath },
+    });
+
+    await kernel.stop();
+    stopServer = null;
+
+    const coffeeBundle = await readProjectBundle(coffee.projectPath);
+    expect(coffeeBundle.sceneJson).toContain("未开窗口也能直接投递");
+  } finally {
+    await client.close();
   }
 });

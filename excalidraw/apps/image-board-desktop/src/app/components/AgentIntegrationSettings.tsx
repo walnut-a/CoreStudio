@@ -115,7 +115,18 @@ export const AgentIntegrationSettings = ({
   )?.executablePath;
   const skillPath = status?.skillPath ?? "";
   const connectionInfo = cliPath
-    ? JSON.stringify({ command: cliPath, args: ["mcp"] }, null, 2)
+    ? JSON.stringify(
+        {
+          mcpServers: {
+            corestudio: {
+              command: cliPath,
+              args: ["mcp"],
+            },
+          },
+        },
+        null,
+        2,
+      )
     : "";
   const labels = copy.applicationSettings.agentPage;
   const [copyError, setCopyError] = useState("");

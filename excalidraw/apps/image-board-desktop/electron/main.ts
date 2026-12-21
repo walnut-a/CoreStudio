@@ -8,8 +8,14 @@ import {
 } from "./project/documentAssets";
 import { mediaCover, registerLinkedDirectoryIpc } from "./linkedDirectoryIpc";
 import { readLinkedText } from "./project/linkedAccess";
+import { collectPresentation } from "./project/linkedPresentation";
 import { getLinkedStore } from "./project/linkedDirectories";
-import { sourceIdFromAsset } from "../src/shared/linkedDirectories";
+import {
+  linkedAsset,
+  sourceIdFromAsset,
+  sourceName,
+} from "../src/shared/linkedDirectories";
+import { isPresentationAsset } from "../src/shared/htmlPresentation";
 import { openProjectMediaUrl } from "./projectMediaProtocol";
 import { trackProjectTitlebar } from "./projectTitlebar";
 import { onDocumentReset } from "./projectViewLifecycle";
@@ -29,6 +35,7 @@ import { copyDroppedImage } from "./project/projectImageWriteback";
 import {
   importHtmlPresentation,
   resolvePlaybackEntry,
+  resolvePresentationAsset,
   listHtmlPresentations,
 } from "./project/htmlPresentations";
 import { execFile } from "node:child_process";
@@ -177,6 +184,12 @@ import {
 import { createAgentImageGenerationService } from "./agent/agentImageGenerationService";
 import { createSyncKernel } from "./kernel/syncKernel";
 import { autoLinkDeliveryDirectory } from "./kernel/autoLinkDeliveryDirectory";
+import {
+  resolveProjectBindingTarget,
+  type AgentAvailableProject,
+} from "./kernel/projectDiscovery";
+import { LinkedDirectoryStore } from "./project/linkedDirectories";
+import { findLinkedDirectoryRuntime } from "./project/linkedDirectoryRuntime";
 import { createPrepareAgentWriterCommand } from "./agent/prepareAgentWriterCommand";
 import { createAgentDiagramRenderer } from "./agent/agentDiagramRenderer";
 import { buildDesktopAgentActiveProjects } from "./agent/agentActiveProjects";
@@ -1511,6 +1524,83 @@ const createMainRendererCommandBridge = () => {
   });
 };
 
+const listDesktopAvailableProjects = async (): Promise<
+  AgentAvailableProject[]
+> => {
+  const canonicalize = (target: string) =>
+    fs.realpath(target).catch(() => path.resolve(target));
+  const activePath = currentProject?.projectPath
+    ? await canonicalize(currentProject.projectPath)
+    : null;
+  const openRooms = syncKernel.listOpenRooms();
+  const byPath = new Map<string, AgentAvailableProject>();
+
+  for (const room of openRooms) {
+    const p = await canonicalize(room.identity.canonicalProjectPath);
+    const manifest = await readProjectManifestSnapshot(p).catch(() => null);
+    byPath.set(p, {
+      projectId: room.identity.projectId,
+      name: manifest?.name ?? path.basename(p),
+      projectPath: p,
+      ...(manifest?.stableBoardId
+        ? { stableBoardId: manifest.stableBoardId }
+        : {}),
+      open: true,
+      active: p === activePath,
+    });
+  }
+
+  for (const view of projectViewRegistry?.snapshot().projects ?? []) {
+    const p = await canonicalize(view.projectPath);
+    const existing = byPath.get(p);
+    if (existing) {
+      existing.open = true;
+      if (p === activePath) existing.active = true;
+      continue;
+    }
+    const manifest = await readProjectManifestSnapshot(p).catch(() => null);
+    byPath.set(p, {
+      projectId: manifest?.projectId ?? null,
+      name: manifest?.name ?? view.name ?? path.basename(p),
+      projectPath: p,
+      ...(manifest?.stableBoardId
+        ? { stableBoardId: manifest.stableBoardId }
+        : {}),
+      open: true,
+      active: p === activePath,
+    });
+  }
+
+  const recent = await loadRecentProjects().catch(() => []);
+  for (const entry of recent) {
+    const p = await canonicalize(entry.projectPath);
+    const existing = byPath.get(p);
+    if (existing) {
+      existing.lastOpenedAt = entry.lastOpenedAt;
+      continue;
+    }
+    const manifest = await readProjectManifestSnapshot(p).catch(() => null);
+    if (!manifest) continue;
+    byPath.set(p, {
+      projectId: manifest.projectId ?? entry.projectId ?? null,
+      name: manifest.name || entry.name || path.basename(p),
+      projectPath: p,
+      ...(manifest.stableBoardId
+        ? { stableBoardId: manifest.stableBoardId }
+        : {}),
+      open: false,
+      active: p === activePath,
+      lastOpenedAt: entry.lastOpenedAt,
+    });
+  }
+
+  return [...byPath.values()].sort((a, b) => {
+    if (a.active !== b.active) return a.active ? -1 : 1;
+    if (a.open !== b.open) return a.open ? -1 : 1;
+    return (b.lastOpenedAt ?? "").localeCompare(a.lastOpenedAt ?? "");
+  });
+};
+
 const startLocalBridge = async () => {
   if (localBridgeHandle) {
     return;
@@ -1593,6 +1683,78 @@ const startLocalBridge = async () => {
           profileDirectory: desktopRuntime.settingsDirectory,
           sourcePath,
         }),
+      getProjectLinkedDirectories: async (projectPath) => {
+        const realProject = await fs.realpath(projectPath).catch(() => projectPath);
+        const runtime = findLinkedDirectoryRuntime(realProject);
+        const snapshot =
+          runtime && !runtime.isClosed
+            ? runtime.store.snapshot()
+            : (
+                await LinkedDirectoryStore.open(
+                  realProject,
+                  desktopRuntime.settingsDirectory,
+                )
+              ).snapshot();
+        return snapshot.roots
+          .filter((root) => root.linked)
+          .map((root) => ({
+            id: root.id,
+            name: root.name,
+            ...(root.path ? { path: root.path } : {}),
+            status: root.status,
+            fileCount: snapshot.files.filter(
+              (f) => f.rootId === root.id && f.listed,
+            ).length,
+          }));
+      },
+      listAvailableProjects: async () => listDesktopAvailableProjects(),
+      bindAgentProject: async ({
+        actorId,
+        sessionRef,
+        displayLabel,
+        project,
+        projectPath,
+        projectId,
+        stableBoardId,
+      }) => {
+        const candidates = await listDesktopAvailableProjects();
+        const target = resolveProjectBindingTarget(
+          { project, projectPath, projectId, stableBoardId },
+          candidates,
+        );
+        const ensured = await ensureProjectStableBoardId(
+          target.projectPath,
+        ).catch(() => {
+          throw Object.assign(
+            new Error(
+              `目标目录不是有效的 CoreStudio 项目（缺少 project.json）：${target.projectPath}`,
+            ),
+            { code: "BAD_REQUEST", details: { projectPath: target.projectPath } },
+          );
+        });
+        const bound = await agentProjectLifecycle.bindDirect({
+          actorId: resolveAgentActorId({ actorId, threadId: sessionRef }),
+          sessionRef,
+          displayLabel,
+          stableBoardId: ensured.stableBoardId,
+          project: {
+            projectPath: target.projectPath,
+            name: ensured.project.name,
+            agentAccess: ensured.project.agentAccess,
+          },
+        });
+        return {
+          bound: true as const,
+          project: {
+            projectId: bound.project.projectId,
+            name: bound.project.name,
+            projectPath: bound.project.projectPath,
+            stableBoardId: bound.stableBoardId,
+          },
+          roomId: bound.roomId,
+          autoDelivery: { active: true },
+        };
+      },
       resolveAgentProject: async (identity) => {
         return agentProjectLifecycle.resolveTarget(
           resolveAgentActorId({
@@ -1876,6 +2038,158 @@ const startLocalBridge = async () => {
         return payloads.filter(
           (payload): payload is NonNullable<typeof payloads[number]> =>
             payload !== null,
+        );
+      },
+      resolveProjectRoomPresentation: async ({ resumeToken, asset }) => {
+        const grantedIdentity = projectRoomTicketStore.getGrantedIdentity({
+          launchTicket: null,
+          resumeToken,
+        });
+        const room = projectRoomService.manager.get(grantedIdentity.projectId);
+        if (!room) {
+          throw new ProjectRoomError(
+            "ROOM_CLOSED",
+            "The project room is no longer active.",
+          );
+        }
+        projectRoomTicketStore.authorizeResumeToken(resumeToken, room.identity);
+        if (!isPresentationAsset(asset)) {
+          throw Object.assign(new Error("无效的 HTML 素材。"), {
+            code: "BAD_REQUEST",
+          });
+        }
+        const targetPath = await resolvePresentationAsset(
+          room.identity.canonicalProjectPath,
+          asset,
+        );
+        const stats = await fs.stat(targetPath).catch(() => null);
+        if (!stats?.isFile()) {
+          throw Object.assign(new Error("找不到对应的 HTML 卡片文件。"), {
+            code: "NOT_FOUND",
+          });
+        }
+        return {
+          projectPath: room.identity.canonicalProjectPath,
+          asset,
+        };
+      },
+      readProjectRoomLinkedDirectories: async (resumeToken) => {
+        const grantedIdentity = projectRoomTicketStore.getGrantedIdentity({
+          launchTicket: null,
+          resumeToken,
+        });
+        const room = projectRoomService.manager.get(grantedIdentity.projectId);
+        if (!room) {
+          throw new ProjectRoomError(
+            "ROOM_CLOSED",
+            "The project room is no longer active.",
+          );
+        }
+        projectRoomTicketStore.authorizeResumeToken(resumeToken, room.identity);
+        const realProject = await fs
+          .realpath(room.identity.canonicalProjectPath)
+          .catch(() => room.identity.canonicalProjectPath);
+        const runtime = findLinkedDirectoryRuntime(realProject);
+        let snapshot;
+        if (runtime && !runtime.isClosed) {
+          snapshot = runtime.store.snapshot();
+        } else {
+          const store = await LinkedDirectoryStore.open(
+            realProject,
+            desktopRuntime.settingsDirectory,
+          );
+          await store.scan().catch(() => undefined);
+          snapshot = store.snapshot();
+        }
+        // Strip absolute host directory paths before exposing to browser page.
+        return {
+          roots: snapshot.roots.map(({ path: _hostPath, ...rest }) => rest),
+          files: snapshot.files,
+          folders: snapshot.folders,
+        };
+      },
+      collectProjectRoomLinkedFile: async ({ resumeToken, sourceId }) => {
+        const grantedIdentity = projectRoomTicketStore.getGrantedIdentity({
+          launchTicket: null,
+          resumeToken,
+        });
+        const room = projectRoomService.manager.get(grantedIdentity.projectId);
+        if (!room) {
+          throw new ProjectRoomError(
+            "ROOM_CLOSED",
+            "The project room is no longer active.",
+          );
+        }
+        projectRoomTicketStore.authorizeResumeToken(resumeToken, room.identity);
+        const realProject = await fs
+          .realpath(room.identity.canonicalProjectPath)
+          .catch(() => room.identity.canonicalProjectPath);
+        const runtime = findLinkedDirectoryRuntime(realProject);
+        const store =
+          runtime && !runtime.isClosed
+            ? runtime.store
+            : await LinkedDirectoryStore.open(
+                realProject,
+                desktopRuntime.settingsDirectory,
+              );
+        const { file } = store.get(sourceId);
+        const name = sourceName(file);
+        if (file.kind === "image") {
+          const target = await store.resolve(sourceId);
+          const ext = path.extname(target).slice(1).toLowerCase();
+          const mime =
+            IMAGE_MIME_TYPE_BY_EXTENSION[
+              ext as keyof typeof IMAGE_MIME_TYPE_BY_EXTENSION
+            ];
+          if (!mime) {
+            throw Object.assign(new Error("不支持此图片格式。"), {
+              code: "BAD_REQUEST",
+            });
+          }
+          const { record, imageRecords } = await copyDroppedImage(
+            realProject,
+            target,
+            mime,
+            intakeDecoder.decode,
+          );
+          await publishProjectImageRecords(realProject, imageRecords);
+          return {
+            kind: "image" as const,
+            fileId: record.fileId,
+            width: record.width,
+            height: record.height,
+            name,
+            imageRecords,
+          };
+        }
+        if (file.kind === "html") {
+          const collected = await collectPresentation(
+            store,
+            linkedAsset(sourceId),
+          );
+          const copiedPath = await resolvePresentationAsset(
+            realProject,
+            collected.asset,
+          );
+          const size = (await fs.stat(copiedPath).catch(() => null))?.size ?? 0;
+          return {
+            kind: "html" as const,
+            asset: collected.asset,
+            name,
+            size,
+          };
+        }
+        if (file.kind === "markdown" || file.kind === "text") {
+          const text = await readLinkedText(store, sourceId, 16 * 1024 * 1024);
+          return {
+            kind: "markdown" as const,
+            name,
+            text,
+          };
+        }
+        throw Object.assign(
+          new Error("Agent Board 暂不支持直接放置此类文件，请在桌面端打开。"),
+          { code: "BAD_REQUEST" },
         );
       },
       openProjectCapability: AGENT_OPEN_PROJECT_CAPABILITY,

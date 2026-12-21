@@ -2,8 +2,12 @@
   "schemaVersion": 3,
   "integrationVersion": "3.2.0",
   "bridgeProtocolVersion": 7,
-  "skillVersion": 30,
+  "skillVersion": 31,
   "cliWrapperVersion": 3,
   "skillDirectory": ".agents/skills/corestudio",
-  "mcp": { "args": ["mcp"], "transport": "stdio" }
+  "mcp": {
+    "args": ["mcp"],
+    "transport": "stdio",
+    "httpEndpoint": "/mcp"
+  }
 }

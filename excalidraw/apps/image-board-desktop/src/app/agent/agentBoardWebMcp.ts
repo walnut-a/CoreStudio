@@ -3,6 +3,11 @@ import type { AppState } from "@excalidraw/excalidraw/types";
 
 import type { StableBoardIntegrationStatus } from "../../shared/agentBridgeTypes";
 import type { DesktopProjectBundle } from "../../shared/desktopBridgeTypes";
+import { presentationAssetFromLink } from "../../shared/htmlPresentation";
+import {
+  documentAssetFromLink,
+  noteLink,
+} from "../../shared/projectDocumentAsset";
 
 export interface AgentBoardWebMcpState {
   isAgentBoardRoute: boolean;
@@ -89,13 +94,39 @@ const getSelectedElements = (state: AgentBoardWebMcpState) => {
 };
 
 const countElements = (elements: readonly ExcalidrawElement[]) => {
-  const images = elements.filter((element) => element.type === "image").length;
-  const text = elements.filter((element) => element.type === "text").length;
+  let images = 0;
+  let text = 0;
+  let htmlPresentations = 0;
+  let markdownCards = 0;
+  let documents = 0;
+  let frames = 0;
+  let shapes = 0;
+  for (const element of elements) {
+    if (element.type === "image") {
+      images += 1;
+    } else if (element.type === "text") {
+      text += 1;
+    } else if (element.type === "frame") {
+      frames += 1;
+    } else if (presentationAssetFromLink(element.link)) {
+      htmlPresentations += 1;
+    } else if (element.link === noteLink) {
+      markdownCards += 1;
+    } else if (documentAssetFromLink(element.link)) {
+      documents += 1;
+    } else {
+      shapes += 1;
+    }
+  }
   return {
     elements: elements.length,
     images,
     text,
-    shapes: Math.max(0, elements.length - images - text),
+    htmlPresentations,
+    markdownCards,
+    documents,
+    frames,
+    shapes,
   };
 };
 
@@ -185,6 +216,10 @@ const buildCanvasSummary = (state: AgentBoardWebMcpState) => {
       total: liveCounts.elements,
       images: liveCounts.images,
       text: liveCounts.text,
+      htmlPresentations: liveCounts.htmlPresentations,
+      markdownCards: liveCounts.markdownCards,
+      documents: liveCounts.documents,
+      frames: liveCounts.frames,
       shapes: liveCounts.shapes,
     },
     selection: selectedCounts,

@@ -10,6 +10,7 @@ interface AgentDeliveryNoticeProps {
   elementId: string;
   elementIds?: readonly string[];
   hidden: boolean;
+  raised?: boolean;
   onDismiss: () => void;
 }
 
@@ -19,6 +20,7 @@ export function AgentDeliveryNotice({
   elementIds,
   onDismiss,
   hidden,
+  raised = false,
 }: AgentDeliveryNoticeProps) {
   const ids = useMemo(
     () => (elementIds && elementIds.length > 0 ? elementIds : [elementId]),
@@ -86,7 +88,11 @@ export function AgentDeliveryNotice({
 
   return (
     <div
-      className="agent-board-selection-bar agent-board-selection-bar--delivery"
+      className={
+        raised
+          ? "agent-board-selection-bar agent-board-selection-bar--delivery agent-board-selection-bar--delivery-raised"
+          : "agent-board-selection-bar agent-board-selection-bar--delivery"
+      }
       onPointerDown={(event) => event.stopPropagation()}
       onKeyDown={(event) => {
         if (event.key === "Escape") {

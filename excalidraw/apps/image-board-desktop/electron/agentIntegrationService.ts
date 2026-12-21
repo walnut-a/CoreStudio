@@ -120,6 +120,17 @@ async function migrateAliases(
   }
   return warnings;
 }
+export const buildMcpClientConfig = (
+  cliPath: string,
+  options: { mcpUrl?: string } = {},
+) => ({
+  mcpServers: {
+    corestudio: options.mcpUrl
+      ? { url: options.mcpUrl }
+      : { command: cliPath, args: [...contract.mcp.args] },
+  },
+});
+
 export async function inspectAgentIntegration(
   context: Context,
 ): Promise<AgentIntegrationStatus> {

@@ -1,8 +1,11 @@
 import {
+  defaultCardSizeForAsset,
   documentAssetFromLink,
   markdownTitle,
   noteLink,
 } from "../shared/projectDocumentAsset";
+import { AgentBoardMaterialsDrawer } from "./components/AgentBoardMaterialsDrawer";
+import type { LinkedFile } from "../shared/linkedDirectories";
 import { ProjectFileCard, SvgSource } from "./components/ProjectFileCard";
 import { NavigationToggle } from "./components/ProjectNavigation";
 import { WorkspaceProvider, WorkspaceRail } from "./components/Workspace";
@@ -23,6 +26,7 @@ import { routeProjectFileDrop } from "./projectFileDrop";
 import { dropHtmlPresentations } from "./htmlPresentationDrop";
 import {
   isHtmlFile,
+  PRESENTATION_LINK_PREFIX,
   presentationAssetFromLink,
 } from "../shared/htmlPresentation";
 import { useStableCallback } from "@excalidraw/excalidraw/hooks/useStableCallback";
@@ -38,10 +42,12 @@ import {
   useState,
 } from "react";
 
-import type { ExcalidrawElement } from "@excalidraw/element/types";
+import type { ExcalidrawElement, FileId } from "@excalidraw/element/types";
 import {
   CaptureUpdateAction,
   newElementWith,
+  newEmbeddableElement,
+  newImageElement,
   normalizeSVG,
 } from "@excalidraw/element";
 
@@ -1040,7 +1046,7 @@ const App = ({
   );
   const projectAssetItems = useMemo(
     () =>
-      isDesktopProjectRenderer
+      isDesktopProjectRenderer || isAgentBrowserRoute
         ? buildProjectAssetList(
             imageAssetItems,
             presentations.cards,
@@ -1052,6 +1058,7 @@ const App = ({
       presentations.cards,
       presentations.files,
       isDesktopProjectRenderer,
+      isAgentBrowserRoute,
     ],
   );
 
@@ -3573,7 +3580,7 @@ const App = ({
   );
   const panels = (
     <>
-      {isDesktopProjectRenderer && (
+      {(isDesktopProjectRenderer || isAgentBrowserRoute) && (
         <PresentationDeck
           images={presentationImageOptions}
           key={currentProject.projectPath}
@@ -3583,13 +3590,17 @@ const App = ({
           registerLinkedPreview={(fn) => {
             linked.preview.current = fn;
           }}
-          directoryActions={{
-            files: linked.files,
-            manage: openDirectorySettings,
-            locate: linked.locate,
-            add: linked.addFromPreview,
-            placements: linked.placements,
-          }}
+          directoryActions={
+            isDesktopProjectRenderer
+              ? {
+                  files: linked.files,
+                  manage: openDirectorySettings,
+                  locate: linked.locate,
+                  add: linked.addFromPreview,
+                  placements: linked.placements,
+                }
+              : undefined
+          }
           registerQuickLook={(fn) => {
             openQuickLookRef.current = fn;
           }}
@@ -3658,6 +3669,138 @@ const App = ({
             ),
         )}
     </>
+  );
+  const placeRoomLinkedFile = async (file: LinkedFile) => {
+    const collect = desktopBridge.collectRoomLinkedFile;
+    const api = excalidrawAPIRef.current;
+    const active = currentProjectRef.current;
+    if (!collect || !api || !active) {
+      throw new Error(copy.workbench.fileUnavailable);
+    }
+    const collected = await collect(file.id);
+    const appState = api.getAppState();
+    const zoom = appState.zoom.value || 1;
+    const centerX = -appState.scrollX + appState.width / (2 * zoom);
+    const centerY = -appState.scrollY + appState.height / (2 * zoom);
+    let nextElement: ExcalidrawElement;
+    if (collected.kind === "image") {
+      const latest = currentProjectRef.current;
+      const mergedProject =
+        latest && latest.projectPath === active.projectPath
+          ? {
+              ...latest,
+              imageRecords: {
+                ...latest.imageRecords,
+                ...collected.imageRecords,
+              },
+            }
+          : null;
+      if (mergedProject) {
+        updateCurrentProject(mergedProject);
+      }
+      const maxEdge = 480;
+      const rawW = collected.width || 360;
+      const rawH = collected.height || 360;
+      const scale = Math.min(1, maxEdge / Math.max(rawW, rawH));
+      const width = Math.max(80, Math.round(rawW * scale));
+      const height = Math.max(80, Math.round(rawH * scale));
+      nextElement = newImageElement({
+        type: "image",
+        fileId: collected.fileId as FileId,
+        status: "saved",
+        scale: [1, 1],
+        x: Math.round(centerX - width / 2),
+        y: Math.round(centerY - height / 2),
+        width,
+        height,
+      });
+      if (mergedProject) {
+        await hydrateImageRecords(mergedProject, [collected.fileId]).catch(
+          () => undefined,
+        );
+      }
+    } else if (collected.kind === "html") {
+      const { width, height } = defaultCardSizeForAsset(
+        collected.asset,
+        collected.name,
+      );
+      nextElement = newEmbeddableElement({
+        type: "embeddable",
+        x: Math.round(centerX - width / 2),
+        y: Math.round(centerY - height / 2),
+        width,
+        height,
+        strokeColor: "transparent",
+        roughness: 0,
+        link: PRESENTATION_LINK_PREFIX + encodeURIComponent(collected.asset),
+        customData: {
+          presentationName: collected.name,
+          size: collected.size,
+        },
+      });
+    } else {
+      const width = 420;
+      const height = 320;
+      nextElement = newEmbeddableElement({
+        type: "embeddable",
+        x: Math.round(centerX - width / 2),
+        y: Math.round(centerY - height / 2),
+        width,
+        height,
+        strokeColor: "transparent",
+        roughness: 0,
+        link: noteLink,
+        customData: {
+          markdown: collected.text,
+        },
+      });
+    }
+    api.updateScene({
+      elements: appendElementsWithSyncedIndices(
+        api.getSceneElementsIncludingDeleted(),
+        [nextElement],
+      ),
+      appState: {
+        selectedElementIds: { [nextElement.id]: true },
+      },
+      captureUpdate: CaptureUpdateAction.IMMEDIATELY,
+    });
+    projectNoticeRendererActions.show(
+      copy.agentBoard.materials.placedNotice(collected.name),
+    );
+  };
+  const agentBoardMaterialsDrawer = (
+    <AgentBoardMaterialsDrawer
+      rootRef={imageAssetDockRef}
+      open={assetDockOpen}
+      onOpenChange={setAssetDockOpen}
+      items={projectAssetItems}
+      onBoardImageFileIds={onCanvasImages}
+      selectedFileId={selectedRecord?.fileId}
+      selectedElementIds={
+        excalidrawAPIRef.current?.getAppState().selectedElementIds
+      }
+      thumbnailProjectPath={currentProject.projectPath}
+      thumbnailStore={imageAssetThumbnailStore}
+      onVisibleFileIdsChange={loadVisibleImageAssetThumbnails}
+      onLocateItem={(item) => {
+        if ("fileId" in item) {
+          const record = currentProject.imageRecords[item.fileId];
+          if (record) {
+            setSelectedRecord(record);
+            setSelectedTask(null);
+          }
+          void imageRecordLocatorRendererActions.locateImageRecord(item.fileId);
+        } else if (item.elementIds[0]) {
+          locateElement(item.elementIds[0]);
+        }
+      }}
+      readLinkedDirectories={desktopBridge.readRoomLinkedDirectories}
+      onPlaceLinkedFile={
+        desktopBridge.collectRoomLinkedFile ? placeRoomLinkedFile : undefined
+      }
+      refreshKey={deliveredIds.length}
+    />
   );
   const assetSidebar = (
     <ImageAssetSidebar
@@ -3798,7 +3941,7 @@ const App = ({
             ref={canvasContainerRef}
             onDoubleClickCapture={(event) => {
               if (
-                !isDesktopProjectRenderer ||
+                !(isDesktopProjectRenderer || isAgentBrowserRoute) ||
                 !(
                   event.target instanceof
                   event.currentTarget.ownerDocument.defaultView!
@@ -3958,7 +4101,10 @@ const App = ({
                             : undefined)
                         }
                         inline={inline}
-                        editable={isDesktopProjectRenderer}
+                        editable={
+                          isDesktopProjectRenderer ||
+                          (!doc && element.link === noteLink)
+                        }
                         externalHud={isDesktopProjectRenderer}
                         bridge={desktopBridge}
                         onSnapshot={(bitmap) =>
@@ -4304,7 +4450,11 @@ const App = ({
                   api={excalidrawAPIRef.current}
                   elementId={deliveredIds[deliveredIds.length - 1]}
                   elementIds={deliveredIds}
-                  hidden={!!agentBoardSelectionReference}
+                  hidden={false}
+                  raised={
+                    isAgentBrowserRoute &&
+                    Boolean(agentBoardSelectionReference)
+                  }
                   onDismiss={dismissDelivery}
                 />
               )}
@@ -4336,7 +4486,11 @@ const App = ({
                 onQuickLook={(ids) => openQuickLookRef.current?.(ids)}
               />
             ) : null}
-            {isDesktopProjectRenderer ? generationPanel : assetSidebar}
+            {isDesktopProjectRenderer
+              ? generationPanel
+              : isAgentBrowserRoute
+              ? agentBoardMaterialsDrawer
+              : assetSidebar}
           </div>
         </WorkspaceRail>
       </ProjectRenderBoundary>

@@ -1,6 +1,5 @@
 import { randomBytes } from "node:crypto";
-import { constants } from "node:fs";
-import fs from "node:fs/promises";
+import type fs from "node:fs/promises";
 import http from "node:http";
 import type { AddressInfo } from "node:net";
 import path from "node:path";
@@ -9,6 +8,8 @@ import { previewMimeForFile } from "../src/shared/projectDocumentAsset";
 import { resolveDocument } from "./project/documentAssets";
 import { sourceIdFromAsset } from "../src/shared/linkedDirectories";
 import { getLinkedStore } from "./project/linkedDirectories";
+import { safeOpenRegularFile } from "./project/safeFileAccess";
+import { onViewDestroyed } from "./projectViewLifecycle";
 
 const resolveMedia = (project: string, asset: string) => {
   const id = sourceIdFromAsset(asset);
@@ -100,13 +101,9 @@ function ensureMediaServer() {
       let streaming = false;
       try {
         const target = await resolveMedia(entry.projectPath, entry.asset);
-        handle = await fs.open(
-          target,
-          constants.O_RDONLY | constants.O_NOFOLLOW | constants.O_NONBLOCK,
-        );
-        const info = await handle.stat();
-        if (!info.isFile()) throw new Error("Not a regular file");
-        const total = info.size;
+        const opened = await safeOpenRegularFile(target);
+        handle = opened.handle;
+        const total = Number(opened.stat.size);
         const baseHeaders: Record<string, string> = {
           ...corsHeaders,
           "Content-Type": entry.mime,
@@ -221,7 +218,7 @@ export async function openProjectMediaUrl(
   if (!cleanupBound.has(owner)) {
     cleanupBound.add(owner);
     const ownerId = owner.id;
-    owner.once("destroyed", () => {
+    onViewDestroyed(owner, () => {
       for (const [key, item] of entriesByToken) {
         if (item.contentsId === ownerId) entriesByToken.delete(key);
       }

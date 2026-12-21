@@ -14,6 +14,7 @@ import {
   sourceName,
   sourceIdFromLink,
   linkedDragType,
+  type CollectedFile,
   type LinkedDirectoryAction,
   type LinkedDirectorySnapshot,
   type LinkedFolder,
@@ -179,19 +180,51 @@ export function useLinkedDirectories({
       notify(copy.linked.emptySource);
       return false;
     }
-    if (!(await command({ type: "pin", ids })) || apiRef.current !== api)
+    if (!bridge.collectLinkedFile) {
+      notify(copy.linked.placementError);
       return false;
-    const before = api.getSceneElementsIncludingDeleted();
-    if (fromPreview) {
-      const present = linkedPlacements(before);
-      batch = batch
-        .map((g) => ({
-          ...g,
-          files: g.files.filter((f) => !present.has(f.id)),
-        }))
-        .filter((g) => g.files.length > 0);
-      if (!batch.length) return true;
     }
+    const collected = new Map<string, CollectedFile>();
+    const errors: string[] = [];
+    let network = false;
+    setBusy(true);
+    try {
+      for (const id of ids) {
+        if (apiRef.current !== api || current.current !== project) return false;
+        try {
+          const result = await bridge.collectLinkedFile(project, id);
+          if (apiRef.current !== api || current.current !== project)
+            return false;
+          if (result.kind === "image") {
+            if (!(await hydrate(result.fileId)))
+              throw new Error(copy.workbench.fileUnavailable);
+          } else if (result.needsNetwork) network = true;
+          collected.set(id, result);
+        } catch (error) {
+          errors.push(
+            (files.has(id)
+              ? sourceName(files.get(id)!)
+              : copy.linked.external) +
+              " · " +
+              projectErrorMessage(error, copy.linked.refreshError),
+          );
+        }
+      }
+    } finally {
+      if (current.current === project) setBusy(false);
+    }
+    if (apiRef.current !== api || current.current !== project) return false;
+    const copiedBatch = batch
+      .map((g) => ({
+        ...g,
+        files: g.files.filter((f) => collected.has(f.id)),
+      }))
+      .filter((g) => g.files.length > 0);
+    if (!copiedBatch.length) {
+      if (errors.length) notify(copy.linked.copyFailure + " · " + errors.join(" · "));
+      return false;
+    }
+    const before = api.getSceneElementsIncludingDeleted();
     const state = api.getAppState();
     const at = point ?? {
       x: state.width / 2 / state.zoom.value - state.scrollX - 170,
@@ -209,7 +242,14 @@ export function useLinkedDirectories({
           height: (state.height - offsets.top - offsets.bottom) / zoom,
         }
       : undefined;
-    const elements = placeLinkedBatch(before, batch, at, visible, !!point);
+    const elements = placeLinkedBatch(
+      before,
+      copiedBatch,
+      at,
+      visible,
+      !!point,
+      collected,
+    );
     const inserted = elements.slice(before.length);
     if (!inserted.length) return false;
     if (!fromPreview && !point) returnCanvas();
@@ -217,13 +257,26 @@ export function useLinkedDirectories({
       elements,
       captureUpdate: CaptureUpdateAction.IMMEDIATELY,
     });
-    if (!fromPreview && (!point || batch.some((group) => !!group.name)))
+    onRefresh();
+    if (!fromPreview && (!point || copiedBatch.some((group) => !!group.name)))
       api.setViewport({
         target: inserted,
         fit: "scale-down",
         offsets: getOffsets?.(),
         animation: false,
       });
+    if (network || errors.length) {
+      notify(
+        [
+          network ? copy.linked.network : "",
+          errors.length
+            ? copy.linked.copyFailure + " · " + errors.join(" · ")
+            : "",
+        ]
+          .filter(Boolean)
+          .join(" · "),
+      );
+    }
     return true;
   }
   const addFromPreview = async (
@@ -232,14 +285,12 @@ export function useLinkedDirectories({
   ) => {
     const api = apiRef.current;
     if (!api || !project) return false;
-    const placed = linkedPlacements(api.getSceneElementsIncludingDeleted());
-    const missing = ids.filter((id) => !placed.has(id));
-    if (!missing.length && !folders.length) return true;
-    const batch = buildLinkedBatch(snapshot, missing, folders);
+    if (!ids.length && !folders.length) return true;
+    const batch = buildLinkedBatch(snapshot, ids, folders);
     const available = new Set(
       batch.flatMap((group) => group.files.map((f) => f.id)),
     );
-    if (missing.some((id) => !available.has(id))) return false;
+    if (ids.some((id) => !available.has(id))) return false;
     return place(batch, undefined, true);
   };
   const startDrag = (

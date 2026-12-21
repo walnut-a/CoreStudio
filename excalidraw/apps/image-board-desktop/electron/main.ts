@@ -12,6 +12,7 @@ import { getLinkedStore } from "./project/linkedDirectories";
 import { sourceIdFromAsset } from "../src/shared/linkedDirectories";
 import { openProjectMediaUrl } from "./projectMediaProtocol";
 import { trackProjectTitlebar } from "./projectTitlebar";
+import { onDocumentReset } from "./projectViewLifecycle";
 import {
   navigationWidth,
   projectNavigationBounds,
@@ -3820,10 +3821,8 @@ const createProjectViewRegistryForWindow = (targetWindow: BrowserWindow) =>
       // full-width overlays before revealing the next project's top bar.
       projectWebContents.on("did-navigate", () => {
         projectRendererLifecycle.release();
-        releaseOverlays();
       });
-      projectWebContents.on("render-process-gone", releaseOverlays);
-      projectWebContents.once("destroyed", leavePresentation);
+      onDocumentReset(projectWebContents, releaseOverlays);
       registerDesktopEditShortcuts(projectWebContents);
       projectLayer.setVisible(false);
       setProjectBounds(getProjectViewBounds(targetWindow));

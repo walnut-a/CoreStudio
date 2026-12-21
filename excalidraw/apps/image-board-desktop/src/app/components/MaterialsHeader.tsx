@@ -156,27 +156,52 @@ export function MaterialsHeader({
       </button>
       {menu === "source" && (
         <div role="menu" className="materials-popup">
-          {sources.map(({ id, label, path }) => (
-            <button
-              type="button"
-              key={id}
-              title={path || label}
-              role="menuitemradio"
-              aria-checked={id === source}
-              onClick={() => {
-                choose(id);
-                dismiss();
-              }}
-            >
-              {id === "project"
-                ? projectBoardIcon()
-                : id === "recent"
-                ? recentProjectIcon
-                : projectFolderIcon}
-              <span>{label}</span>
-              {id === source && checkIcon}
-            </button>
-          ))}
+          {sources
+            .filter(({ id }) => id === "project")
+            .map(({ id, label, path }) => (
+              <button
+                type="button"
+                key={id}
+                title={path || label}
+                role="menuitemradio"
+                aria-checked={id === source}
+                onClick={() => {
+                  choose(id);
+                  dismiss();
+                }}
+              >
+                {projectBoardIcon()}
+                <span>{label}</span>
+                {id === source && checkIcon}
+              </button>
+            ))}
+          {sources.some(({ id }) => id !== "project") && (
+            <>
+              <hr />
+              <div className="materials-group-label" role="presentation">
+                {copy.linked.settings}
+              </div>
+              {sources
+                .filter(({ id }) => id !== "project")
+                .map(({ id, label, path }) => (
+                  <button
+                    type="button"
+                    key={id}
+                    title={path || label}
+                    role="menuitemradio"
+                    aria-checked={id === source}
+                    onClick={() => {
+                      choose(id);
+                      dismiss();
+                    }}
+                  >
+                    {id === "recent" ? recentProjectIcon : projectFolderIcon}
+                    <span>{label}</span>
+                    {id === source && checkIcon}
+                  </button>
+                ))}
+            </>
+          )}
           {manage && (
             <>
               <hr />

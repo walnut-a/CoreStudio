@@ -144,6 +144,7 @@ export function placeLinkedBatch(
   point: { x: number; y: number },
   preferredBounds?: SceneBounds,
   atPointer = false,
+  collected?: ReadonlyMap<string, CollectedFile>,
 ) {
   const blocks = batch.map(layoutGroup);
   if (!blocks.length) return [...existing];
@@ -201,20 +202,37 @@ export function placeLinkedBatch(
       : undefined;
     if (frame && group.key) frameIds.set(group.key, frame.id);
     for (const { file, x, y, width, height } of group.items) {
-      appended.push(
-        newEmbeddableElement({
-          type: "embeddable",
-          x: position.x + x,
-          y: position.y + y,
-          width,
-          height,
-          frameId: frame?.id ?? null,
-          strokeColor: "transparent",
-          roughness: 0,
-          link: sourceLink(file.id),
-          customData: { presentationName: sourceName(file), size: file.size },
-        }),
-      );
+      const copied = collected?.get(file.id);
+      const base = newEmbeddableElement({
+        type: "embeddable",
+        x: position.x + x,
+        y: position.y + y,
+        width,
+        height,
+        frameId: frame?.id ?? null,
+        strokeColor: "transparent",
+        roughness: 0,
+        link: copied
+          ? copied.kind === "image"
+            ? null
+            : copied.kind === "html"
+            ? PRESENTATION_LINK_PREFIX + encodeURIComponent(copied.asset)
+            : documentLink(copied.asset)
+          : sourceLink(file.id),
+        customData: { presentationName: sourceName(file), size: file.size },
+      });
+      if (copied?.kind === "image") {
+        appended.push({
+          ...base,
+          type: "image",
+          fileId: copied.fileId as FileId,
+          status: "saved",
+          scale: [1, 1],
+          crop: null,
+        });
+      } else {
+        appended.push(base);
+      }
     }
     if (frame) appended.push(frame);
   }

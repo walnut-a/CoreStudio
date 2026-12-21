@@ -15,6 +15,7 @@ import {
 } from "./htmlPresentationProtocol";
 import { guardDesktopNavigation } from "./desktopNavigation";
 import { PresentationDock } from "./presentationDock";
+import { onDocumentReset, onViewDestroyed } from "./projectViewLifecycle";
 import { sourceIdFromAsset } from "../src/shared/linkedDirectories";
 import { resolvePlaybackEntry } from "./project/htmlPresentations";
 import {
@@ -171,12 +172,8 @@ export function registerPresentationParent(owner: WebContents, parent: View) {
   const stopSurfaces = () => {
     for (const [url, s] of [...surfaces]) if (s.owner === owner) stop(url, s);
   };
-  owner.on("did-navigate", stopSurfaces);
-  owner.on("render-process-gone", stopSurfaces);
-  owner.once("destroyed", () => {
-    owner.off("did-navigate", stopSurfaces);
-    owner.off("render-process-gone", stopSurfaces);
-    stopSurfaces();
+  onDocumentReset(owner, stopSurfaces);
+  onViewDestroyed(owner, () => {
     for (const [key, entry] of [...popouts]) {
       if (entry.owner === owner) {
         popouts.delete(key);

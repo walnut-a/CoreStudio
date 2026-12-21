@@ -12,6 +12,7 @@ import {
   resourceMime,
   presentationRevision,
 } from "./presentationPermissions";
+import { safeOpenRegularFile } from "./safeFileAccess";
 
 // Follow literal local references, without running third-party code or
 // recursively importing a source tree. Unrelated siblings stay outside.
@@ -149,16 +150,13 @@ export async function collectPresentation(
           const target = path.join(bundle, relative);
           await fs.mkdir(path.dirname(target), { recursive: true });
           const local = await checkedSource(base, relative);
-          const srcHandle = await fs.open(
+          const { handle: srcHandle, stat: st } = await safeOpenRegularFile(
             local,
-            constants.O_RDONLY | constants.O_NOFOLLOW | constants.O_NONBLOCK,
           );
           try {
-            const st = await srcHandle.stat({ bigint: true });
             if (
-              !st.isFile() ||
               [st.dev, st.ino, st.size, st.ctimeNs].join("-") !==
-                dependency.revision
+              dependency.revision
             )
               throw new Error("配套文件已更新，请重新复制");
             const dstHandle = await fs.open(

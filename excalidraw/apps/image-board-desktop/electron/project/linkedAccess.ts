@@ -89,12 +89,11 @@ export async function collectLinkedFile(
   },
 ): Promise<CollectedFile> {
   const { file } = store.get(id);
-  if (!file.pinned) throw new Error("只能收集画布引用的文件");
   const target = await store.resolve(id);
   if (file.kind === "image")
     return { kind: "image", fileId: await deps.copyImage(target) };
   if (file.kind === "html") return collectPresentation(store, linkedAsset(id));
   const asset = await importDocument(store.project, target, deps.confirmLarge);
-  if (!asset) throw new Error("已取消复制，保留外部引用");
+  if (!asset) throw new Error("已取消复制");
   return { kind: "document", asset };
 }

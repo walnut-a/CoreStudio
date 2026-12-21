@@ -99,6 +99,12 @@
   border-top: 1px solid var(--corestudio-chrome-border);
   margin: 4px;
 }
+.materials-group-label {
+  padding: 4px 8px 2px;
+  font-size: var(--ui-text-size-xs);
+  font-weight: 500;
+  color: var(--corestudio-secondary-text-color);
+}
 .workspace-heading .materials-popup button,
 .materials-popup label {
   box-sizing: border-box;

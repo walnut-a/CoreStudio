@@ -12,6 +12,7 @@ import type {
   PresentationChange,
 } from "../../src/shared/htmlPresentation";
 import { writeJsonAtomic } from "./atomicProjectFile";
+import { safeWalkDirectory } from "./safeFileAccess";
 import { withProjectWritebackLock } from "./projectImageWriteback";
 import {
   projectAssetsDirectory,
@@ -62,61 +63,21 @@ export function resourceMime(file: string) {
 type BundleManifest = Record<string, string>;
 async function bundleManifest(root: string, external = false) {
   const result: BundleManifest = Object.create(null);
-  let resources = 0;
-  async function visit(dir: string, depth: number) {
-    let entries;
-    try {
-      entries = await fs.readdir(dir, { withFileTypes: true });
-    } catch (error) {
-      if (
-        external &&
-        depth > 0 &&
-        ["EACCES", "EPERM", "ENOENT", "ELOOP"].includes(
-          (error as NodeJS.ErrnoException).code ?? "",
-        )
-      )
-        return;
-      throw error;
-    }
-    for (const entry of entries) {
-      if (
-        entry.name.startsWith(".") ||
-        (external && ["node_modules", "__MACOSX"].includes(entry.name))
-      )
-        continue;
-      const file = path.join(dir, entry.name);
-      if (entry.isDirectory()) {
-        if (depth + 1 > 16)
-          throw new Error("文件夹层级过深，请选择更具体的演示目录");
-        await visit(file, depth + 1);
-      } else if (entry.isFile() && resourceMime(entry.name)) {
-        let st;
-        try {
-          st = await fs.lstat(file, { bigint: true });
-        } catch (error) {
-          if (
-            external &&
-            ["EACCES", "EPERM", "ENOENT", "ELOOP"].includes(
-              (error as NodeJS.ErrnoException).code ?? "",
-            )
-          )
-            continue;
-          throw error;
-        }
-        if (!st.isFile()) continue;
-        resources++;
-        if (resources > 2000)
-          throw new Error("文件夹内资源文件过多，请选择更具体的演示目录");
-        result[path.relative(root, file).replaceAll(path.sep, "/")] = [
-          st.dev,
-          st.ino,
-          st.size,
-          st.ctimeNs,
-        ].join("-");
-      }
-    }
-  }
-  await visit(root, 0);
+  await safeWalkDirectory(
+    root,
+    {
+      maxDepth: 16,
+      maxFiles: 2000,
+      ignoreExternalDirs: external,
+      tolerateEntryErrors: external,
+      shouldIncludeFile: (name) => !!resourceMime(name),
+    },
+    ({ relative, stat }) => {
+      result[relative] = [stat.dev, stat.ino, stat.size, stat.ctimeNs].join(
+        "-",
+      );
+    },
+  );
   return result;
 }
 async function bundleUnchanged(

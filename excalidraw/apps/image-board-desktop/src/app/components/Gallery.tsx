@@ -31,7 +31,7 @@ export interface BrowseCollection {
   startDrag: (transfer: DataTransfer, ids: string[]) => void;
   cancelDrag: () => void;
   add: (ids: string[]) => Promise<boolean>;
-  locate: (id: string) => void;
+  locate?: (id: string) => void;
   renderPreview: (item: ImageBrowseItem) => ReactNode;
   readImage?: (id: string) => Promise<string | undefined>;
 }
@@ -126,7 +126,7 @@ export function useGallery(
     }
     setChosen(new Set());
     if (e.detail > 1) return;
-    if (list && item.onBoard) collection?.locate(id);
+    if (list && item.onBoard) collection?.locate?.(id);
     else if (!list && item.kind === "image" && !item.unavailable)
       open(item, true);
   }
@@ -170,7 +170,7 @@ export function useGallery(
         batch.length === 1
           ? () => {
               onLocate?.();
-              collection.locate(batch[0].fileId);
+              collection.locate?.(batch[0].fileId);
             }
           : undefined,
     };

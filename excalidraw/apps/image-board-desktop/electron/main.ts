@@ -175,8 +175,7 @@ import {
   updateAgentAccessSettings,
 } from "./agent/agentAccessStore";
 import { createAgentImageGenerationService } from "./agent/agentImageGenerationService";
-import { createLocalAgentSessionStore } from "./agent/localAgentSessionStore";
-import { createAgentProjectLifecycle } from "./agent/agentProjectLifecycle";
+import { createSyncKernel } from "./kernel/syncKernel";
 import { createPrepareAgentWriterCommand } from "./agent/prepareAgentWriterCommand";
 import { createAgentDiagramRenderer } from "./agent/agentDiagramRenderer";
 import { buildDesktopAgentActiveProjects } from "./agent/agentActiveProjects";
@@ -231,7 +230,6 @@ import { createCanvasInteractionSettingsController } from "./canvasInteractionSe
 import { createAppUpdateService } from "./appUpdateService";
 import type { DesktopCanvasInteractionSettings } from "../src/shared/canvasInteractionSettings";
 import type { DesktopAppUpdateAvailability } from "../src/shared/appUpdate";
-import { createProjectRoomService } from "./room/projectRoomService";
 import { createProjectProcessLeaseRegistry } from "./room/projectProcessLease";
 import { executeProjectRoomAgentWriterCommand } from "./room/projectRoomAgentWriter";
 import { createProjectRoomIpcController } from "./room/projectRoomIpcController";
@@ -341,7 +339,6 @@ protocol.registerSchemesAsPrivileged([
 ]);
 
 const participantIssuerToken = randomUUID();
-const localAgentSessionStore = createLocalAgentSessionStore();
 const projectRoomTicketStore = createProjectRoomTicketStore();
 const stableBoardSessionClaimStore = createStableBoardSessionClaimStore();
 let stableBoardActorResumeTokenService: StableBoardActorResumeTokenService | null =
@@ -389,51 +386,69 @@ const imageIntakeRuntime = createExternalImageIntakeRuntime({
 const projectLayoutRuntime = createProjectLayoutRuntime((room) =>
   projectRoomService.reconcileProjectPath(room),
 );
-const projectRoomService = createProjectRoomService({
-  onProjectRelocated: (room, previousPath) => {
-    projectViewRegistry?.relocate(
-      previousPath,
-      room.identity.canonicalProjectPath,
-    );
-    void readProjectBundle(room.identity.canonicalProjectPath)
-      .then((bundle) =>
-        rememberRecentProject(
-          room.identity.canonicalProjectPath,
-          bundle.project.name,
-        ),
-      )
-      .catch((error) => console.warn("[project-relocation]", error));
-    void imageIntakeRuntime
-      .stop(room)
-      .then(() => {
-        if (room.lifecycle === "active" || room.lifecycle === "storage-error")
-          imageIntakeRuntime.attach(room);
-      })
-      .catch((error) => console.warn("[project-relocation]", error));
-  },
-  prepareProject: async (projectPath) => {
-    try {
-      await migrateProjectDocument(projectPath);
-      await synchronizeProjectLayout(projectPath);
-    } catch (error) {
-      console.warn(
-        "[project-prepare]",
-        error instanceof Error ? error.message : error,
+const syncKernel = createSyncKernel({
+  room: {
+    onProjectRelocated: (room, previousPath) => {
+      projectViewRegistry?.relocate(
+        previousPath,
+        room.identity.canonicalProjectPath,
       );
-    }
+      void readProjectBundle(room.identity.canonicalProjectPath)
+        .then((bundle) =>
+          rememberRecentProject(
+            room.identity.canonicalProjectPath,
+            bundle.project.name,
+          ),
+        )
+        .catch((error) => console.warn("[project-relocation]", error));
+      void imageIntakeRuntime
+        .stop(room)
+        .then(() => {
+          if (room.lifecycle === "active" || room.lifecycle === "storage-error")
+            imageIntakeRuntime.attach(room);
+        })
+        .catch((error) => console.warn("[project-relocation]", error));
+    },
+    prepareProject: async (projectPath) => {
+      try {
+        await migrateProjectDocument(projectPath);
+        await synchronizeProjectLayout(projectPath);
+      } catch (error) {
+        console.warn(
+          "[project-prepare]",
+          error instanceof Error ? error.message : error,
+        );
+      }
+    },
+    onRoomOpened: (room) => {
+      imageIntakeRuntime.attach(room);
+      projectLayoutRuntime.attach(room);
+    },
+    beforeRoomClosed: async (room) => {
+      await projectLayoutRuntime.stop(room);
+      await imageIntakeRuntime.stop(room);
+    },
+    readProjectBundle,
+    writeProjectScene,
+    projectProcessLeaseRegistry,
   },
-  onRoomOpened: (room) => {
-    imageIntakeRuntime.attach(room);
-    projectLayoutRuntime.attach(room);
+  getProjectByStableBoardId: (id) => getAgentProjectByStableBoardId(id),
+  readProject: readProjectManifestSnapshot,
+  claimPage: (input) => stableBoardSessionClaimStore.claim(input),
+  onLifecycleChanged: () => publishAgentActiveProjects(),
+  onActorRevoked: (actorId) => {
+    stableBoardSessionClaimStore.revokeActor(actorId);
+    projectRoomTicketStore.revokeActor(actorId);
   },
-  beforeRoomClosed: async (room) => {
-    await projectLayoutRuntime.stop(room);
-    await imageIntakeRuntime.stop(room);
+  disconnectAgentFromRoom: (roomId, actorId) => {
+    localBridgeHandle?.disconnectAgent(roomId, actorId);
   },
-  readProjectBundle,
-  writeProjectScene,
-  projectProcessLeaseRegistry,
 });
+const {
+  roomService: projectRoomService,
+  sessionStore: localAgentSessionStore,
+  lifecycle: agentProjectLifecycle,
+} = syncKernel;
 const diagramRenderer = createAgentDiagramRenderer({
   createWindow: () =>
     new BrowserWindow({
@@ -995,14 +1010,6 @@ const publishAgentActiveProjects = () => {
   }
 };
 
-const agentProjectLifecycle = createAgentProjectLifecycle({
-  getProjectByStableBoardId: (id) => getAgentProjectByStableBoardId(id),
-  openRoom: (projectPath) => projectRoomService.openProject(projectPath),
-  getRoom: (projectId) => projectRoomService.manager.get(projectId),
-  readProject: readProjectManifestSnapshot,
-  claimPage: (input) => stableBoardSessionClaimStore.claim(input),
-  onChanged: publishAgentActiveProjects,
-});
 const observeAgentProjectRoom = agentProjectLifecycle.observeRoom;
 
 let lastNavigationCollapsed = false;
@@ -2636,22 +2643,7 @@ const registerIpcHandlers = () => {
       requireShellSender(event.sender);
       if (typeof actorId !== "string" || !actorId.trim())
         throw new Error("An Agent identity is required.");
-      const binding = agentProjectLifecycle
-        .listBindings()
-        .find((candidate) => candidate.actorId === actorId);
-      if (!binding) return getAgentActiveProjects();
-      agentProjectLifecycle.end(actorId);
-      localAgentSessionStore.revokeActor(actorId);
-      stableBoardSessionClaimStore.revokeActor(actorId);
-      projectRoomTicketStore.revokeActor(actorId);
-      for (const room of projectRoomService.manager.list()) {
-        localBridgeHandle?.disconnectAgent(room.identity.roomId, actorId);
-        for (const participant of room.getSnapshot().participants) {
-          if (participant.actorId === actorId)
-            room.leave(participant.sessionId);
-        }
-      }
-      publishAgentActiveProjects();
+      syncKernel.endActor(actorId);
       return getAgentActiveProjects();
     },
   );

@@ -10,9 +10,14 @@ type Runtime = Omit<CliRuntimeOptions, "stdout" | "stderr">;
 const session = z
   .string()
   .min(1)
-  .describe("Session returned by agent_connect for this task.");
+  .optional()
+  .describe(
+    "Session returned by agent_connect for this task. Optional if agent_connect was already called in this MCP session.",
+  );
 const id = z.string().min(1);
+const MAX_HTML_SOURCE_BYTES = 2 * 1024 * 1024;
 export function createAgentMcpServer(runtime: Runtime = {}) {
+  let activeSessionRef: string | undefined;
   const server = new McpServer(
     {
       name: "corestudio",
@@ -33,7 +38,8 @@ export function createAgentMcpServer(runtime: Runtime = {}) {
     } = {},
   ): Promise<CallToolResult> {
     let output = "";
-    if (options.sessionRef) args.push("--agent-session", options.sessionRef);
+    const resolvedSessionRef = options.sessionRef ?? activeSessionRef;
+    if (resolvedSessionRef) args.push("--agent-session", resolvedSessionRef);
     await runCli([...args, "--json"], {
       ...runtime,
       markdownSource: options.markdownSource,
@@ -50,6 +56,15 @@ export function createAgentMcpServer(runtime: Runtime = {}) {
       },
     });
     const result = JSON.parse(output);
+    if (
+      result.ok &&
+      args[0] === "agent" &&
+      args[1] === "connect" &&
+      typeof result.data?.sessionRef === "string" &&
+      result.data.sessionRef
+    ) {
+      activeSessionRef = result.data.sessionRef;
+    }
     const response: CallToolResult = {
       content: [{ type: "text", text: JSON.stringify(result) }],
       isError: !result.ok,
@@ -194,7 +209,7 @@ export function createAgentMcpServer(runtime: Runtime = {}) {
         "Create a local HTML presentation or update its card using the version returned by the previous write.",
       inputSchema: {
         sessionRef: session,
-        source: z.string().min(1).max(262144),
+        source: z.string().min(1).max(MAX_HTML_SOURCE_BYTES),
         name: z.string().optional(),
         requestId: id,
         elementId: id.optional(),

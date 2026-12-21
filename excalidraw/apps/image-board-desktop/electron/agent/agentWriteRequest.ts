@@ -80,7 +80,8 @@ export const parseArtifactWriteRequest = (
     (format !== "image" && format !== "markdown" && format !== "html") ||
     (format !== "image" &&
       (typeof body.text !== "string" ||
-        Buffer.byteLength(body.text) > 256 * 1024)) ||
+        Buffer.byteLength(body.text) >
+          (format === "html" ? 2 * 1024 * 1024 : 256 * 1024))) ||
     body.files !== undefined ||
     body.elementId !== undefined ||
     body.expectedVersion !== undefined ||

@@ -1423,6 +1423,9 @@ const prepareRequestBody = async (
         : command.markdownSourcePath
         ? "Markdown"
         : "Diagram";
+    const isHtmlSource = type === "HTML";
+    const maxBytes = isHtmlSource ? 2 * 1024 * 1024 : 256 * 1024;
+    const maxLabel = isHtmlSource ? "2 MiB" : "256 KiB";
     let source: string;
     try {
       if (command.markdownSourcePath && options.markdownSource !== undefined)
@@ -1433,9 +1436,9 @@ const prepareRequestBody = async (
         source = await options.readFile(sourcePath, "utf8");
       else {
         const bytes = await fsReadFile(sourcePath);
-        if (bytes.length > 256 * 1024)
+        if (bytes.length > maxBytes)
           return badRequestEnvelope(
-            `${type} source file exceeds the 256 KiB limit.`,
+            `${type} source file exceeds the ${maxLabel} limit.`,
           );
         try {
           source = new TextDecoder("utf-8", { fatal: true }).decode(bytes);
@@ -1457,9 +1460,9 @@ const prepareRequestBody = async (
     if (!source.trim()) {
       return badRequestEnvelope(`${type} source file must not be empty.`);
     }
-    if (Buffer.byteLength(source, "utf8") > 256 * 1024) {
+    if (Buffer.byteLength(source, "utf8") > maxBytes) {
       return badRequestEnvelope(
-        `${type} source file exceeds the 256 KiB limit.`,
+        `${type} source file exceeds the ${maxLabel} limit.`,
       );
     }
     return {

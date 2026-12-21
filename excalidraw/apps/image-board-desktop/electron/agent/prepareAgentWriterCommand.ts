@@ -30,9 +30,9 @@ export const createPrepareAgentWriterCommand =
       if (
         typeof payload.text !== "string" ||
         !payload.text.trim() ||
-        Buffer.byteLength(payload.text) > 256 * 1024
+        Buffer.byteLength(payload.text) > 2 * 1024 * 1024
       )
-        throw new Error("HTML 源码无效或超过 256 KiB");
+        throw new Error("HTML 源码无效或超过 2 MiB");
       const existing = context.scene
         .elements as unknown as readonly ExcalidrawElement[];
       const update = payload.elementId !== undefined;

@@ -2098,6 +2098,7 @@ const App = ({
           captureUpdate: CaptureUpdateAction.NEVER,
         });
       },
+      onArtifactDelivered: setDeliveredId,
       onImageRecords: (imageRecords) => {
         const project = currentProjectRef.current;
         if (!project || project.projectPath !== projectPath) {
@@ -4290,7 +4291,7 @@ const App = ({
                 <ExcalidrawThemeTokenBridge targetRef={appRootRef} />
               </LazyExcalidraw>
             </Suspense>
-            {isAgentBrowserRoute &&
+            {(isAgentBrowserRoute || isDesktopProjectRenderer) &&
               projectRoomReady &&
               deliveredId &&
               excalidrawAPIRef.current && (

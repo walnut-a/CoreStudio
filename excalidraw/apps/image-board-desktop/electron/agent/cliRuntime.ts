@@ -1755,9 +1755,9 @@ export const runCli = async (
     const sessionRef = effectiveSessionRef;
     const inactive = createAgentError(
       "AGENT_TARGET_REQUIRED",
-      "当前对话没有在线的内嵌画布，自动投递已停止。",
+      "当前对话尚未绑定项目，请先绑定项目后再投递。",
       {
-        hint: "请确认已调用 agent_connect 与 board_claim（或传入 --agent-session / 设置 CORESTUDIO_AGENT_SESSION），并保持画布在线。",
+        hint: "请先通过 MCP 调用 bind_project（或 board_claim），或传入 --agent-session / 设置 CORESTUDIO_AGENT_SESSION。",
       },
     );
     if (!sessionRef)

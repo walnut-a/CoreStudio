@@ -144,16 +144,34 @@
   line-height: 1.4;
 }
 
+.agent-board-materials__row-wrap {
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  border: 1px solid transparent;
+  border-radius: var(--border-radius-md);
+}
+
+.agent-board-materials__row-wrap:hover {
+  background: color-mix(in srgb, var(--text-primary-color) 5%, transparent);
+}
+
+.agent-board-materials__row-wrap--selected {
+  background: color-mix(in srgb, var(--color-primary) 12%, transparent);
+  border-color: color-mix(in srgb, var(--color-primary) 32%, transparent);
+}
+
 .agent-board-materials__row {
   display: grid;
-  grid-template-columns: 36px minmax(0, 1fr) auto;
+  grid-template-columns: 36px minmax(0, 1fr);
   align-items: center;
   gap: 8px;
-  width: 100%;
+  flex: 1 1 auto;
+  min-width: 0;
   box-sizing: border-box;
   min-height: 48px;
   padding: 5px 6px;
-  border: 1px solid transparent;
+  border: 0;
   border-radius: var(--border-radius-md);
   background: transparent;
   color: var(--text-primary-color);
@@ -162,13 +180,37 @@
   cursor: pointer;
 }
 
-.agent-board-materials__row:hover {
-  background: color-mix(in srgb, var(--text-primary-color) 5%, transparent);
+.agent-board-materials__quicklook {
+  display: grid;
+  place-items: center;
+  flex: 0 0 auto;
+  width: 26px;
+  height: 26px;
+  margin-right: 4px;
+  padding: 0;
+  border: 0;
+  border-radius: var(--border-radius-sm, 6px);
+  background: transparent;
+  color: var(--corestudio-secondary-text-color, var(--color-gray-70));
+  opacity: 0;
+  cursor: pointer;
+  transition: opacity 0.12s ease, background-color 0.12s ease, color 0.12s ease;
 }
 
-.agent-board-materials__row--selected {
-  background: color-mix(in srgb, var(--color-primary) 12%, transparent);
-  border-color: color-mix(in srgb, var(--color-primary) 32%, transparent);
+.agent-board-materials__row-wrap:hover .agent-board-materials__quicklook,
+.agent-board-materials__row-wrap--selected .agent-board-materials__quicklook,
+.agent-board-materials__quicklook:focus-visible {
+  opacity: 1;
+}
+
+.agent-board-materials__quicklook:hover {
+  background: color-mix(in srgb, var(--text-primary-color) 8%, transparent);
+  color: var(--text-primary-color);
+}
+
+.agent-board-materials__quicklook svg {
+  width: 14px;
+  height: 14px;
 }
 
 .agent-board-materials__thumb {

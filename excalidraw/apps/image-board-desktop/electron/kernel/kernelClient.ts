@@ -1,5 +1,5 @@
 import { createHash, randomUUID } from "node:crypto";
-import { readFile as fsReadFile } from "node:fs/promises";
+import { readFile as fsReadFile, stat as fsStat } from "node:fs/promises";
 import path from "node:path";
 import {
   AGENT_HTTP_ROUTES,
@@ -110,7 +110,24 @@ const bridgeUnavailable = (details?: unknown): AgentErrorEnvelope =>
   );
 
 export class KernelClient {
+  private cachedSessionFile: {
+    sessionPath: string;
+    mtimeMs: number;
+    connection: KernelBridgeConnection;
+  } | null = null;
+  private deliverySessionCache = new Map<
+    string,
+    { roomId: string; localFileTransfer: boolean }
+  >();
+  private localFileTransferSupported: boolean | null = null;
+
   constructor(private readonly options: KernelClientOptions = {}) {}
+
+  private invalidateCaches() {
+    this.cachedSessionFile = null;
+    this.deliverySessionCache.clear();
+    this.localFileTransferSupported = null;
+  }
 
   private async resolveConnection(): Promise<KernelBridgeConnection | null> {
     if (this.options.connection) {
@@ -141,11 +158,24 @@ export class KernelClient {
       platform: this.options.platform,
       homeDir: this.options.homeDir,
     });
+    const useCustomReader = Boolean(this.options.readFile);
     const readText =
       this.options.readFile ??
       ((filePath: string, encoding: "utf8") =>
         fsReadFile(filePath, { encoding }));
     try {
+      let mtimeMs = -1;
+      if (!useCustomReader) {
+        const info = await fsStat(sessionPath);
+        mtimeMs = info.mtimeMs;
+        if (
+          this.cachedSessionFile &&
+          this.cachedSessionFile.sessionPath === sessionPath &&
+          this.cachedSessionFile.mtimeMs === mtimeMs
+        ) {
+          return this.cachedSessionFile.connection;
+        }
+      }
       const contents = await readText(sessionPath, "utf8");
       const descriptor = JSON.parse(contents) as {
         bridge?: { baseUrl?: unknown };
@@ -158,14 +188,19 @@ export class KernelClient {
       ) {
         return null;
       }
-      return {
+      const connection: KernelBridgeConnection = {
         baseUrl: normalizeBaseUrl(descriptor.bridge.baseUrl),
         projectToken: descriptor.projectToken,
         ...(typeof descriptor.participantIssuerToken === "string"
           ? { participantIssuerToken: descriptor.participantIssuerToken }
           : {}),
       };
+      if (!useCustomReader && mtimeMs >= 0) {
+        this.cachedSessionFile = { sessionPath, mtimeMs, connection };
+      }
+      return connection;
     } catch {
+      this.cachedSessionFile = null;
       return null;
     }
   }
@@ -213,6 +248,7 @@ export class KernelClient {
     try {
       response = await fetchImpl(`${bridge.baseUrl}${route}`, init);
     } catch (error) {
+      this.invalidateCaches();
       return bridgeUnavailable({
         baseUrl: bridge.baseUrl,
         sessionDiscovered: true,
@@ -266,14 +302,14 @@ export class KernelClient {
     }>("GET", AGENT_HTTP_ROUTES.agentProjects, { sessionRef });
   }
 
-  public bindProject(input: {
+  public async bindProject(input: {
     project?: string;
     projectPath?: string;
     projectId?: string;
     stableBoardId?: string;
     sessionRef: string;
   }) {
-    return this.request<{
+    const res = await this.request<{
       bound: true;
       project: {
         projectId: string;
@@ -292,6 +328,16 @@ export class KernelClient {
       },
       sessionRef: input.sessionRef,
     });
+    if (res.ok && res.data.roomId && res.data.autoDelivery?.active) {
+      this.localFileTransferSupported = true;
+      this.deliverySessionCache.set(input.sessionRef, {
+        roomId: res.data.roomId,
+        localFileTransfer: true,
+      });
+    } else {
+      this.deliverySessionCache.delete(input.sessionRef);
+    }
+    return res;
   }
 
   public readBoardUrl(project?: string, sessionRef?: string) {
@@ -305,11 +351,12 @@ export class KernelClient {
     );
   }
 
-  public claimBoard(input: {
+  public async claimBoard(input: {
     stableBoardId: string;
     pageNonce: string;
     sessionRef: string;
   }) {
+    this.deliverySessionCache.delete(input.sessionRef);
     return this.request<Record<string, unknown>>(
       "POST",
       AGENT_HTTP_ROUTES.stableBoardSessionClaim,
@@ -532,6 +579,38 @@ export class KernelClient {
     );
   }
 
+  private async resolveDeliverySession(
+    sessionRef: string,
+    { forceRefresh = false }: { forceRefresh?: boolean } = {},
+  ): Promise<
+    | { ok: true; roomId: string; localFileTransfer: boolean }
+    | AgentErrorEnvelope
+  > {
+    if (!forceRefresh) {
+      const cached = this.deliverySessionCache.get(sessionRef);
+      if (cached) {
+        return { ok: true, ...cached };
+      }
+    }
+    const status = await this.readStatus(sessionRef);
+    if (!status.ok) return status;
+    const localFileTransfer = status.data.localFileTransfer === true;
+    this.localFileTransferSupported = localFileTransfer;
+    const roomId = status.data.currentProject?.agentRoomId;
+    if (status.data.autoDelivery?.active !== true || !roomId) {
+      this.deliverySessionCache.delete(sessionRef);
+      return enrichError(
+        createAgentError(
+          "AGENT_TARGET_REQUIRED",
+          "当前对话尚未绑定项目，请先调用 bind_project()（或 list_projects() 查看可用项目）后再投递。",
+        ),
+      );
+    }
+    const entry = { roomId, localFileTransfer };
+    this.deliverySessionCache.set(sessionRef, entry);
+    return { ok: true, ...entry };
+  }
+
   public async deliverArtifact(input: {
     file: string;
     task: string;
@@ -542,22 +621,35 @@ export class KernelClient {
     referenceElementIds?: string[];
     sessionRef?: string;
   }): Promise<AgentEnvelope<Record<string, unknown>>> {
-    const inactive = enrichError(
-      createAgentError(
-        "AGENT_TARGET_REQUIRED",
-        "当前对话没有在线的内嵌画布，自动投递已停止。",
-      ),
-    );
-    if (!input.sessionRef) return inactive;
-    const status = await this.readStatus(input.sessionRef);
-    if (!status.ok) return status;
-    const roomId = status.data.currentProject?.agentRoomId;
-    if (status.data.autoDelivery?.active !== true || !roomId) return inactive;
-    return this.deliverSingleWithRoom(
+    if (!input.sessionRef) {
+      return enrichError(
+        createAgentError(
+          "AGENT_TARGET_REQUIRED",
+          "当前对话尚未绑定项目，请先调用 bind_project()（或 list_projects() 查看可用项目）后再投递。",
+        ),
+      );
+    }
+    const hadCached = this.deliverySessionCache.has(input.sessionRef);
+    const resolved = await this.resolveDeliverySession(input.sessionRef);
+    if (!resolved.ok) return resolved;
+    const first = await this.deliverSingleWithRoom(
       { ...input, sessionRef: input.sessionRef },
-      roomId,
-      status.data.localFileTransfer === true,
+      resolved.roomId,
+      resolved.localFileTransfer,
     );
+    if (!first.ok && hadCached && first.error.code === "AGENT_TARGET_REQUIRED") {
+      // Cached roomId may be stale (e.g. project switched or reopened); refresh once.
+      const refreshed = await this.resolveDeliverySession(input.sessionRef, {
+        forceRefresh: true,
+      });
+      if (!refreshed.ok) return refreshed;
+      return this.deliverSingleWithRoom(
+        { ...input, sessionRef: input.sessionRef },
+        refreshed.roomId,
+        refreshed.localFileTransfer,
+      );
+    }
+    return first;
   }
 
   public async deliverArtifacts(input: {
@@ -567,25 +659,30 @@ export class KernelClient {
     referenceFileIds?: string[];
     referenceElementIds?: string[];
     sessionRef?: string;
+    onProgress?: (
+      completed: number,
+      total: number,
+      file: string,
+    ) => void | Promise<void>;
   }): Promise<AgentEnvelope<Record<string, unknown>>> {
     if (!input.files.length || input.files.length > 32) {
       return enrichError(
         createAgentError("BAD_REQUEST", "批量投递支持 1–32 个文件。"),
       );
     }
-    const inactive = enrichError(
-      createAgentError(
-        "AGENT_TARGET_REQUIRED",
-        "当前对话没有在线的内嵌画布，自动投递已停止。",
-      ),
-    );
-    if (!input.sessionRef) return inactive;
-    // Check status ONCE for the whole batch!
-    const status = await this.readStatus(input.sessionRef);
-    if (!status.ok) return status;
-    const roomId = status.data.currentProject?.agentRoomId;
-    if (status.data.autoDelivery?.active !== true || !roomId) return inactive;
-    const localFileTransfer = status.data.localFileTransfer === true;
+    if (!input.sessionRef) {
+      return enrichError(
+        createAgentError(
+          "AGENT_TARGET_REQUIRED",
+          "当前对话尚未绑定项目，请先调用 bind_project()（或 list_projects() 查看可用项目）后再投递。",
+        ),
+      );
+    }
+    const resolved = await this.resolveDeliverySession(input.sessionRef, {
+      forceRefresh: true,
+    });
+    if (!resolved.ok) return resolved;
+    const { roomId, localFileTransfer } = resolved;
 
     const results: Array<{
       file: string;
@@ -599,7 +696,8 @@ export class KernelClient {
     let frameId: string | undefined;
     const linkedDirectories = new Set<string>();
 
-    for (const file of input.files) {
+    for (let index = 0; index < input.files.length; index += 1) {
+      const file = input.files[index];
       const res = await this.deliverSingleWithRoom(
         {
           file,
@@ -623,6 +721,11 @@ export class KernelClient {
       } else {
         failed += 1;
         results.push({ file, ok: false, error: res.error });
+      }
+      if (input.onProgress) {
+        await Promise.resolve(
+          input.onProgress(index + 1, input.files.length, file),
+        ).catch(() => {});
       }
     }
 
@@ -799,27 +902,20 @@ export class KernelClient {
         createAgentError("BAD_REQUEST", "write_image 支持 1–16 张本地图片。"),
       );
     }
-    const payloads = [];
+    const resolvedPaths: string[] = [];
     for (const file of input.files) {
       if (!path.isAbsolute(file)) {
         return enrichError(
           createAgentError("BAD_REQUEST", `图片路径必须是绝对路径：${file}`),
         );
       }
-      try {
-        payloads.push(
-          await readLocalImagePayload(path.resolve(file), {
-            inspectImage: inspectImageDimensions,
-          }),
-        );
-      } catch (error) {
-        return enrichError(
-          createAgentError(
-            "BAD_REQUEST",
-            error instanceof Error ? error.message : String(error),
-          ),
-        );
-      }
+      resolvedPaths.push(path.resolve(file));
+    }
+    let useLocalTransfer = this.localFileTransferSupported;
+    if (useLocalTransfer === null) {
+      const status = await this.readStatus(input.sessionRef);
+      useLocalTransfer = status.ok && status.data.localFileTransfer === true;
+      this.localFileTransferSupported = useLocalTransfer;
     }
     const baseBody: Record<string, unknown> = {
       sourceType: input.sourceType,
@@ -840,10 +936,40 @@ export class KernelClient {
               input.requestId ?? (this.options.randomId ?? randomUUID)(),
           }),
     };
-    const body =
-      payloads.length === 1
-        ? { ...payloads[0], ...baseBody }
-        : { ...baseBody, files: payloads };
+    let body: Record<string, unknown>;
+    if (useLocalTransfer) {
+      // Zero-copy fast path: pass local absolute sourcePath(s) to SyncKernel
+      // so images never undergo Base64 inflation over HTTP JSON.
+      body =
+        resolvedPaths.length === 1
+          ? { sourcePath: resolvedPaths[0], ...baseBody }
+          : {
+              ...baseBody,
+              files: resolvedPaths.map((sourcePath) => ({ sourcePath })),
+            };
+    } else {
+      const payloads = [];
+      for (const resolvedFile of resolvedPaths) {
+        try {
+          payloads.push(
+            await readLocalImagePayload(resolvedFile, {
+              inspectImage: inspectImageDimensions,
+            }),
+          );
+        } catch (error) {
+          return enrichError(
+            createAgentError(
+              "BAD_REQUEST",
+              error instanceof Error ? error.message : String(error),
+            ),
+          );
+        }
+      }
+      body =
+        payloads.length === 1
+          ? { ...payloads[0], ...baseBody }
+          : { ...baseBody, files: payloads };
+    }
     return this.request<Record<string, unknown>>(
       "POST",
       AGENT_HTTP_ROUTES.sceneAddImage,

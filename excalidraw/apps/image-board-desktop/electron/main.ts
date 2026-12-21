@@ -8,14 +8,8 @@ import {
 } from "./project/documentAssets";
 import { mediaCover, registerLinkedDirectoryIpc } from "./linkedDirectoryIpc";
 import { readLinkedText } from "./project/linkedAccess";
-import { collectPresentation } from "./project/linkedPresentation";
 import { getLinkedStore } from "./project/linkedDirectories";
-import {
-  linkedAsset,
-  sourceIdFromAsset,
-  sourceName,
-} from "../src/shared/linkedDirectories";
-import { isPresentationAsset } from "../src/shared/htmlPresentation";
+import { sourceIdFromAsset } from "../src/shared/linkedDirectories";
 import { openProjectMediaUrl } from "./projectMediaProtocol";
 import { trackProjectTitlebar } from "./projectTitlebar";
 import { onDocumentReset } from "./projectViewLifecycle";
@@ -35,7 +29,6 @@ import { copyDroppedImage } from "./project/projectImageWriteback";
 import {
   importHtmlPresentation,
   resolvePlaybackEntry,
-  resolvePresentationAsset,
   listHtmlPresentations,
 } from "./project/htmlPresentations";
 import { execFile } from "node:child_process";
@@ -183,13 +176,8 @@ import {
 } from "./agent/agentAccessStore";
 import { createAgentImageGenerationService } from "./agent/agentImageGenerationService";
 import { createSyncKernel } from "./kernel/syncKernel";
-import { autoLinkDeliveryDirectory } from "./kernel/autoLinkDeliveryDirectory";
-import {
-  resolveProjectBindingTarget,
-  type AgentAvailableProject,
-} from "./kernel/projectDiscovery";
-import { LinkedDirectoryStore } from "./project/linkedDirectories";
-import { findLinkedDirectoryRuntime } from "./project/linkedDirectoryRuntime";
+import { createSyncKernelBridgeBindings } from "./kernel/kernelBridgeBindings";
+import type { AgentAvailableProject } from "./kernel/projectDiscovery";
 import { createPrepareAgentWriterCommand } from "./agent/prepareAgentWriterCommand";
 import { createAgentDiagramRenderer } from "./agent/agentDiagramRenderer";
 import { buildDesktopAgentActiveProjects } from "./agent/agentActiveProjects";
@@ -400,6 +388,9 @@ const imageIntakeRuntime = createExternalImageIntakeRuntime({
 const projectLayoutRuntime = createProjectLayoutRuntime((room) =>
   projectRoomService.reconcileProjectPath(room),
 );
+let activeKernelBridgeBindings: ReturnType<
+  typeof createSyncKernelBridgeBindings
+> | null = null;
 const syncKernel = createSyncKernel({
   room: {
     onProjectRelocated: (room, previousPath) => {
@@ -439,6 +430,12 @@ const syncKernel = createSyncKernel({
       projectLayoutRuntime.attach(room);
     },
     beforeRoomClosed: async (room) => {
+      localBridgeHandle?.revokePresentationTickets(
+        room.identity.canonicalProjectPath,
+      );
+      await activeKernelBridgeBindings?.evictProjectCache(
+        room.identity.canonicalProjectPath,
+      );
       await projectLayoutRuntime.stop(room);
       await imageIntakeRuntime.stop(room);
     },
@@ -1027,75 +1024,12 @@ const publishAgentActiveProjects = () => {
 const observeAgentProjectRoom = agentProjectLifecycle.observeRoom;
 
 let lastNavigationCollapsed = false;
-let navigationBoundsAnimationTimer: ReturnType<typeof setInterval> | null =
-  null;
-let currentAnimatedNavigationWidth: number | null = null;
-const NAVIGATION_TRANSITION_MS = 200;
 
-const cancelNavigationBoundsAnimation = () => {
-  if (navigationBoundsAnimationTimer) {
-    clearInterval(navigationBoundsAnimationTimer);
-    navigationBoundsAnimationTimer = null;
-  }
-  currentAnimatedNavigationWidth = null;
-};
-
-const animateProjectViewNavigationBounds = (
-  targetWindow: BrowserWindow,
-  collapsed: boolean,
-) => {
-  if (
-    isPackagedSmoke ||
-    !targetWindow.isVisible() ||
-    hasFullscreenPresentation(targetWindow) ||
-    !projectViewRegistry?.snapshot().activeProjectPath
-  ) {
-    cancelNavigationBoundsAnimation();
-    projectViewRegistry?.setBounds(getProjectViewBounds(targetWindow));
+const applyProjectViewNavigationBounds = (targetWindow: BrowserWindow) => {
+  if (targetWindow.isDestroyed() || hasFullscreenPresentation(targetWindow)) {
     return;
   }
-  const expandedWidth = navigationWidth(targetWindow.getContentBounds().width);
-  const fromWidth =
-    currentAnimatedNavigationWidth ??
-    (lastNavigationCollapsed ? 0 : expandedWidth);
-  const toWidth = collapsed ? 0 : expandedWidth;
-  if (fromWidth === toWidth) {
-    cancelNavigationBoundsAnimation();
-    projectViewRegistry?.setBounds(getProjectViewBounds(targetWindow));
-    return;
-  }
-  cancelNavigationBoundsAnimation();
-  const startedAt = Date.now();
-  const applyInterpolatedBounds = (navWidth: number) => {
-    if (targetWindow.isDestroyed() || hasFullscreenPresentation(targetWindow)) {
-      cancelNavigationBoundsAnimation();
-      return;
-    }
-    const { width, height } = targetWindow.getContentBounds();
-    const clampedX = Math.max(0, Math.min(width, Math.round(navWidth)));
-    currentAnimatedNavigationWidth = clampedX;
-    projectViewRegistry?.setBounds({
-      x: clampedX,
-      y: 0,
-      width: Math.max(0, width - clampedX),
-      height: Math.max(0, height),
-    });
-  };
-  navigationBoundsAnimationTimer = setInterval(() => {
-    const progress = Math.min(
-      1,
-      (Date.now() - startedAt) / NAVIGATION_TRANSITION_MS,
-    );
-    const eased = 1 - Math.pow(1 - progress, 3);
-    if (progress >= 1) {
-      cancelNavigationBoundsAnimation();
-      if (!targetWindow.isDestroyed()) {
-        projectViewRegistry?.setBounds(getProjectViewBounds(targetWindow));
-      }
-      return;
-    }
-    applyInterpolatedBounds(fromWidth + (toWidth - fromWidth) * eased);
-  }, 16);
+  projectViewRegistry?.setBounds(getProjectViewBounds(targetWindow));
 };
 
 const forEachDesktopRenderer = (visit: (target: WebContents) => void) => {
@@ -1126,7 +1060,7 @@ const publishCanvasInteractionSettings = (
     target.send(IPC_CHANNELS.canvasInteractionSettingsChanged, settings);
   });
   if (navigationChanged && mainWindow && !mainWindow.isDestroyed()) {
-    animateProjectViewNavigationBounds(mainWindow, collapsed);
+    applyProjectViewNavigationBounds(mainWindow);
     if (mainWindow.isFocused()) {
       const state = projectViewRegistry?.snapshot();
       const active = state?.projects.find(
@@ -1609,6 +1543,41 @@ const startLocalBridge = async () => {
   rendererCommandBridge = createMainRendererCommandBridge();
   agentProjectLifecycle.start();
   let bridge: LocalBridgeServerHandle | null = null;
+  const kernelBridgeBindings = createSyncKernelBridgeBindings({
+    kernel: syncKernel,
+    settingsDirectory: desktopRuntime.settingsDirectory,
+    listAvailableProjects: listDesktopAvailableProjects,
+    ensureProjectForBinding: async (projectPath) => {
+      const ensured = await ensureProjectStableBoardId(projectPath);
+      return {
+        projectPath,
+        name: ensured.project.name,
+        stableBoardId: ensured.stableBoardId,
+        agentAccess: ensured.project.agentAccess,
+      };
+    },
+    resolveActorId: ({ actorId, sessionRef }) =>
+      resolveAgentActorId({ actorId, threadId: sessionRef }),
+    ticketStore: projectRoomTicketStore,
+    readProjectAssetPayloads: (assetInput) =>
+      readProjectAssetPayloads(assetInput, { createIntakeThumbnail }),
+    copyLinkedImage: async (projectPath, targetPath, mimeType) => {
+      const { record, imageRecords } = await copyDroppedImage(
+        projectPath,
+        targetPath,
+        mimeType,
+        intakeDecoder.decode,
+      );
+      await publishProjectImageRecords(projectPath, imageRecords);
+      return {
+        fileId: record.fileId,
+        width: record.width,
+        height: record.height,
+        imageRecords,
+      };
+    },
+  });
+  activeKernelBridgeBindings = kernelBridgeBindings;
   try {
     bridge = await createLocalBridgeServer({
       preferredPort: desktopRuntime.bridgePort,
@@ -1677,84 +1646,11 @@ const startLocalBridge = async () => {
       resolveAgentSession: (sessionRef) =>
         localAgentSessionStore.resolve(sessionRef),
       isAgentBoardLive: agentProjectLifecycle.isBoardLive,
-      onArtifactDelivered: ({ project, sourcePath }) =>
-        autoLinkDeliveryDirectory({
-          projectPath: project.projectPath,
-          profileDirectory: desktopRuntime.settingsDirectory,
-          sourcePath,
-        }),
-      getProjectLinkedDirectories: async (projectPath) => {
-        const realProject = await fs.realpath(projectPath).catch(() => projectPath);
-        const runtime = findLinkedDirectoryRuntime(realProject);
-        const snapshot =
-          runtime && !runtime.isClosed
-            ? runtime.store.snapshot()
-            : (
-                await LinkedDirectoryStore.open(
-                  realProject,
-                  desktopRuntime.settingsDirectory,
-                )
-              ).snapshot();
-        return snapshot.roots
-          .filter((root) => root.linked)
-          .map((root) => ({
-            id: root.id,
-            name: root.name,
-            ...(root.path ? { path: root.path } : {}),
-            status: root.status,
-            fileCount: snapshot.files.filter(
-              (f) => f.rootId === root.id && f.listed,
-            ).length,
-          }));
-      },
-      listAvailableProjects: async () => listDesktopAvailableProjects(),
-      bindAgentProject: async ({
-        actorId,
-        sessionRef,
-        displayLabel,
-        project,
-        projectPath,
-        projectId,
-        stableBoardId,
-      }) => {
-        const candidates = await listDesktopAvailableProjects();
-        const target = resolveProjectBindingTarget(
-          { project, projectPath, projectId, stableBoardId },
-          candidates,
-        );
-        const ensured = await ensureProjectStableBoardId(
-          target.projectPath,
-        ).catch(() => {
-          throw Object.assign(
-            new Error(
-              `目标目录不是有效的 CoreStudio 项目（缺少 project.json）：${target.projectPath}`,
-            ),
-            { code: "BAD_REQUEST", details: { projectPath: target.projectPath } },
-          );
-        });
-        const bound = await agentProjectLifecycle.bindDirect({
-          actorId: resolveAgentActorId({ actorId, threadId: sessionRef }),
-          sessionRef,
-          displayLabel,
-          stableBoardId: ensured.stableBoardId,
-          project: {
-            projectPath: target.projectPath,
-            name: ensured.project.name,
-            agentAccess: ensured.project.agentAccess,
-          },
-        });
-        return {
-          bound: true as const,
-          project: {
-            projectId: bound.project.projectId,
-            name: bound.project.name,
-            projectPath: bound.project.projectPath,
-            stableBoardId: bound.stableBoardId,
-          },
-          roomId: bound.roomId,
-          autoDelivery: { active: true },
-        };
-      },
+      onArtifactDelivered: kernelBridgeBindings.onArtifactDelivered,
+      getProjectLinkedDirectories:
+        kernelBridgeBindings.getProjectLinkedDirectories,
+      listAvailableProjects: kernelBridgeBindings.listAvailableProjects,
+      bindAgentProject: kernelBridgeBindings.bindAgentProject,
       resolveAgentProject: async (identity) => {
         return agentProjectLifecycle.resolveTarget(
           resolveAgentActorId({
@@ -2017,181 +1913,13 @@ const startLocalBridge = async () => {
           },
         };
       },
-      readProjectRoomAssets: async ({ resumeToken, fileIds, rendition }) => {
-        const grantedIdentity = projectRoomTicketStore.getGrantedIdentity({
-          launchTicket: null,
-          resumeToken,
-        });
-        const room = projectRoomService.manager.get(grantedIdentity.projectId);
-        if (!room) {
-          throw new ProjectRoomError(
-            "ROOM_CLOSED",
-            "The project room is no longer active.",
-          );
-        }
-        projectRoomTicketStore.authorizeResumeToken(resumeToken, room.identity);
-        const payloads = await readProjectAssetPayloads({
-          projectPath: room.identity.canonicalProjectPath,
-          fileIds,
-          rendition,
-        });
-        return payloads.filter(
-          (payload): payload is NonNullable<typeof payloads[number]> =>
-            payload !== null,
-        );
-      },
-      resolveProjectRoomPresentation: async ({ resumeToken, asset }) => {
-        const grantedIdentity = projectRoomTicketStore.getGrantedIdentity({
-          launchTicket: null,
-          resumeToken,
-        });
-        const room = projectRoomService.manager.get(grantedIdentity.projectId);
-        if (!room) {
-          throw new ProjectRoomError(
-            "ROOM_CLOSED",
-            "The project room is no longer active.",
-          );
-        }
-        projectRoomTicketStore.authorizeResumeToken(resumeToken, room.identity);
-        if (!isPresentationAsset(asset)) {
-          throw Object.assign(new Error("无效的 HTML 素材。"), {
-            code: "BAD_REQUEST",
-          });
-        }
-        const targetPath = await resolvePresentationAsset(
-          room.identity.canonicalProjectPath,
-          asset,
-        );
-        const stats = await fs.stat(targetPath).catch(() => null);
-        if (!stats?.isFile()) {
-          throw Object.assign(new Error("找不到对应的 HTML 卡片文件。"), {
-            code: "NOT_FOUND",
-          });
-        }
-        return {
-          projectPath: room.identity.canonicalProjectPath,
-          asset,
-        };
-      },
-      readProjectRoomLinkedDirectories: async (resumeToken) => {
-        const grantedIdentity = projectRoomTicketStore.getGrantedIdentity({
-          launchTicket: null,
-          resumeToken,
-        });
-        const room = projectRoomService.manager.get(grantedIdentity.projectId);
-        if (!room) {
-          throw new ProjectRoomError(
-            "ROOM_CLOSED",
-            "The project room is no longer active.",
-          );
-        }
-        projectRoomTicketStore.authorizeResumeToken(resumeToken, room.identity);
-        const realProject = await fs
-          .realpath(room.identity.canonicalProjectPath)
-          .catch(() => room.identity.canonicalProjectPath);
-        const runtime = findLinkedDirectoryRuntime(realProject);
-        let snapshot;
-        if (runtime && !runtime.isClosed) {
-          snapshot = runtime.store.snapshot();
-        } else {
-          const store = await LinkedDirectoryStore.open(
-            realProject,
-            desktopRuntime.settingsDirectory,
-          );
-          await store.scan().catch(() => undefined);
-          snapshot = store.snapshot();
-        }
-        // Strip absolute host directory paths before exposing to browser page.
-        return {
-          roots: snapshot.roots.map(({ path: _hostPath, ...rest }) => rest),
-          files: snapshot.files,
-          folders: snapshot.folders,
-        };
-      },
-      collectProjectRoomLinkedFile: async ({ resumeToken, sourceId }) => {
-        const grantedIdentity = projectRoomTicketStore.getGrantedIdentity({
-          launchTicket: null,
-          resumeToken,
-        });
-        const room = projectRoomService.manager.get(grantedIdentity.projectId);
-        if (!room) {
-          throw new ProjectRoomError(
-            "ROOM_CLOSED",
-            "The project room is no longer active.",
-          );
-        }
-        projectRoomTicketStore.authorizeResumeToken(resumeToken, room.identity);
-        const realProject = await fs
-          .realpath(room.identity.canonicalProjectPath)
-          .catch(() => room.identity.canonicalProjectPath);
-        const runtime = findLinkedDirectoryRuntime(realProject);
-        const store =
-          runtime && !runtime.isClosed
-            ? runtime.store
-            : await LinkedDirectoryStore.open(
-                realProject,
-                desktopRuntime.settingsDirectory,
-              );
-        const { file } = store.get(sourceId);
-        const name = sourceName(file);
-        if (file.kind === "image") {
-          const target = await store.resolve(sourceId);
-          const ext = path.extname(target).slice(1).toLowerCase();
-          const mime =
-            IMAGE_MIME_TYPE_BY_EXTENSION[
-              ext as keyof typeof IMAGE_MIME_TYPE_BY_EXTENSION
-            ];
-          if (!mime) {
-            throw Object.assign(new Error("不支持此图片格式。"), {
-              code: "BAD_REQUEST",
-            });
-          }
-          const { record, imageRecords } = await copyDroppedImage(
-            realProject,
-            target,
-            mime,
-            intakeDecoder.decode,
-          );
-          await publishProjectImageRecords(realProject, imageRecords);
-          return {
-            kind: "image" as const,
-            fileId: record.fileId,
-            width: record.width,
-            height: record.height,
-            name,
-            imageRecords,
-          };
-        }
-        if (file.kind === "html") {
-          const collected = await collectPresentation(
-            store,
-            linkedAsset(sourceId),
-          );
-          const copiedPath = await resolvePresentationAsset(
-            realProject,
-            collected.asset,
-          );
-          const size = (await fs.stat(copiedPath).catch(() => null))?.size ?? 0;
-          return {
-            kind: "html" as const,
-            asset: collected.asset,
-            name,
-            size,
-          };
-        }
-        if (file.kind === "markdown" || file.kind === "text") {
-          const text = await readLinkedText(store, sourceId, 16 * 1024 * 1024);
-          return {
-            kind: "markdown" as const,
-            name,
-            text,
-          };
-        }
-        throw Object.assign(
-          new Error("Agent Board 暂不支持直接放置此类文件，请在桌面端打开。"),
-          { code: "BAD_REQUEST" },
-        );
-      },
+      readProjectRoomAssets: kernelBridgeBindings.readProjectRoomAssets,
+      resolveProjectRoomPresentation:
+        kernelBridgeBindings.resolveProjectRoomPresentation,
+      readProjectRoomLinkedDirectories:
+        kernelBridgeBindings.readProjectRoomLinkedDirectories,
+      collectProjectRoomLinkedFile:
+        kernelBridgeBindings.collectProjectRoomLinkedFile,
       openProjectCapability: AGENT_OPEN_PROJECT_CAPABILITY,
       getProjectRoomStatus: async (projectPath) => {
         const room = await projectRoomService.findOpenRoom(projectPath);
@@ -3332,7 +3060,7 @@ const registerIpcHandlers = () => {
         event.sender,
         input.projectPath,
       ).projectPath;
-      return readProjectAssetPayloads(input);
+      return readProjectAssetPayloads(input, { createIntakeThumbnail });
     },
   );
 
@@ -4355,7 +4083,6 @@ const createWindow = async () => {
     if (!mainWindow || mainWindow.isDestroyed()) {
       return;
     }
-    cancelNavigationBoundsAnimation();
     projectViewRegistry?.setBounds(getProjectViewBounds(mainWindow));
   });
   mainWindow.on("page-title-updated", (event) => {

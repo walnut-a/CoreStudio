@@ -31,7 +31,6 @@ import {
 } from "../shared/htmlPresentation";
 import { useStableCallback } from "@excalidraw/excalidraw/hooks/useStableCallback";
 import { createImageRenditionRuntime } from "./imageRenditionScheduler";
-import { predecodeImageRenditionAssets } from "./imageRenditionPredecode";
 import {
   Suspense,
   lazy,
@@ -525,6 +524,10 @@ const App = ({
   );
   const removedSelectionReferenceSignatureRef = useRef<string | null>(null);
   const agentBoardSelectionSignatureRef = useRef<string | null>(null);
+  const agentBoardSelectedIdsSignatureRef = useRef<string>("");
+  const [agentBoardSelectedIds, setAgentBoardSelectedIds] = useState<
+    Readonly<Record<string, boolean>>
+  >({});
   const generationTaskByElementIdRef = useRef<
     Map<string, GenerationTaskRecord>
   >(new Map());
@@ -986,12 +989,12 @@ const App = ({
         loadingImageAssetThumbnailKeysRef.current.add(key),
       );
       try {
-        const assets = await desktopBridge.readProjectAssetPayloads({
-          projectPath,
-          fileIds: fileIdsToLoad,
-          rendition: "thumbnail",
-          thumbnailMode: "read-through",
-        });
+        const assets = await readProjectImageAssets(
+          project,
+          fileIdsToLoad,
+          "thumbnail",
+          "read-through",
+        );
         applyImageAssetThumbnailPayloads(projectPath, assets);
       } catch (error) {
         console.warn("[image-assets:thumbnail-load-failed]", error);
@@ -1001,7 +1004,11 @@ const App = ({
         );
       }
     },
-    [applyImageAssetThumbnailPayloads, desktopBridge, imageAssetThumbnailStore],
+    [
+      applyImageAssetThumbnailPayloads,
+      imageAssetThumbnailStore,
+      readProjectImageAssets,
+    ],
   );
 
   const generationTrackingRendererActions =
@@ -1408,7 +1415,6 @@ const App = ({
     () =>
       createVisibleImageRenditionLoadRendererActions({
         runtime: imageRenditionRuntime,
-        prepareAssets: predecodeImageRenditionAssets,
         delayMs: IMAGE_HIGH_RES_LOAD_DEBOUNCE_MS,
         getProject: () => currentProjectRef.current,
         getSceneReader: () => excalidrawAPIRef.current,
@@ -1442,9 +1448,20 @@ const App = ({
         },
         readAssets: ({ project, rendition, fileIds }) =>
           readProjectImageAssets(project, fileIds, rendition),
-        applyAssetsToScene: projectAssetSceneApplyRendererAction,
+        applyAssetsToScene: (project, assets) => {
+          const thumbnails = assets.filter(
+            (asset) =>
+              asset.rendition === "thumbnail" ||
+              asset.rendition === "placeholder",
+          );
+          if (thumbnails.length > 0) {
+            applyImageAssetThumbnailPayloads(project.projectPath, thumbnails);
+          }
+          return projectAssetSceneApplyRendererAction(project, assets);
+        },
       }),
     [
+      applyImageAssetThumbnailPayloads,
       imageRenditionRuntime,
       readProjectImageAssets,
       projectAssetSceneApplyRendererAction,
@@ -1944,6 +1961,17 @@ const App = ({
       setLatestScene: (scene) => {
         latestSceneRef.current = scene;
         presentations.update(scene.elements, scene.appState.selectedElementIds);
+        if (isAgentBrowserRoute) {
+          const nextIds = scene.appState.selectedElementIds ?? {};
+          const sig = Object.keys(nextIds)
+            .filter((key) => nextIds[key])
+            .sort()
+            .join(",");
+          if (sig !== agentBoardSelectedIdsSignatureRef.current) {
+            agentBoardSelectedIdsSignatureRef.current = sig;
+            setAgentBoardSelectedIds({ ...nextIds });
+          }
+        }
       },
       updateSceneImageFileIds: sceneImageFileIdsRendererActions.update,
       scheduleVisibleImageRenditionLoad:
@@ -1993,8 +2021,15 @@ const App = ({
     const assets = await readProjectImageAssets(
       project,
       missingFileIds,
-      "preview",
+      missingFileIds.length <= 4 ? "preview" : "thumbnail",
     );
+    const thumbnails = assets.filter(
+      (asset) =>
+        asset.rendition === "thumbnail" || asset.rendition === "placeholder",
+    );
+    if (thumbnails.length > 0) {
+      applyImageAssetThumbnailPayloads(project.projectPath, thumbnails);
+    }
     const applied = projectAssetSceneApplyRendererAction(project, assets);
     if (!applied) {
       return fileIds.filter((fileId) => !missingFileIds.includes(fileId));
@@ -2715,7 +2750,9 @@ const App = ({
       return;
     }
     agentBoardSelectionSignatureRef.current = null;
+    agentBoardSelectedIdsSignatureRef.current = "";
     setAgentBoardSelectionReference(null);
+    setAgentBoardSelectedIds({});
   }, [currentProject?.projectPath, isAgentBrowserRoute]);
 
   const clearAgentBoardSelection = () => {
@@ -3777,9 +3814,7 @@ const App = ({
       items={projectAssetItems}
       onBoardImageFileIds={onCanvasImages}
       selectedFileId={selectedRecord?.fileId}
-      selectedElementIds={
-        excalidrawAPIRef.current?.getAppState().selectedElementIds
-      }
+      selectedElementIds={agentBoardSelectedIds}
       thumbnailProjectPath={currentProject.projectPath}
       thumbnailStore={imageAssetThumbnailStore}
       onVisibleFileIdsChange={loadVisibleImageAssetThumbnails}
@@ -3793,6 +3828,21 @@ const App = ({
           void imageRecordLocatorRendererActions.locateImageRecord(item.fileId);
         } else if (item.elementIds[0]) {
           locateElement(item.elementIds[0]);
+        }
+      }}
+      onQuickLookItem={(item) => {
+        if ("fileId" in item) {
+          const liveImage = excalidrawAPIRef.current
+            ?.getSceneElements()
+            .find(
+              (el) =>
+                !el.isDeleted && el.type === "image" && el.fileId === item.fileId,
+            );
+          if (liveImage) {
+            openQuickLookRef.current?.([liveImage.id]);
+          }
+        } else if (item.elementIds[0]) {
+          openQuickLookRef.current?.([item.elementIds[0]]);
         }
       }}
       readLinkedDirectories={desktopBridge.readRoomLinkedDirectories}

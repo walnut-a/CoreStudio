@@ -2,7 +2,7 @@
   "schemaVersion": 3,
   "integrationVersion": "3.2.0",
   "bridgeProtocolVersion": 7,
-  "skillVersion": 31,
+  "skillVersion": 32,
   "cliWrapperVersion": 3,
   "skillDirectory": ".agents/skills/corestudio",
   "mcp": {

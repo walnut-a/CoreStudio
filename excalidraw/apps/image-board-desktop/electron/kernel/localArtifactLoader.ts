@@ -298,3 +298,48 @@ export async function hydrateLocalArtifactBody(
 
   return body;
 }
+
+// Hydrate single or batched `/v1/scene/add-image` requests that pass local
+// `sourcePath` references instead of Base64 payloads (zero-copy fast path).
+export async function hydrateLocalImageBatchBody(
+  body: Record<string, unknown>,
+): Promise<Record<string, unknown>> {
+  if (typeof body.sourcePath === "string" && body.sourcePath.trim()) {
+    const hydrated = await hydrateLocalArtifactBody({
+      ...body,
+      format: "image",
+    });
+    const { format: _fmt, ...rest } = hydrated;
+    return rest;
+  }
+  if (Array.isArray(body.files) && body.files.length > 0) {
+    let changed = false;
+    const nextFiles = await Promise.all(
+      body.files.map(async (item) => {
+        if (
+          item &&
+          typeof item === "object" &&
+          !Array.isArray(item) &&
+          typeof (item as Record<string, unknown>).sourcePath === "string" &&
+          ((item as Record<string, unknown>).sourcePath as string).trim()
+        ) {
+          changed = true;
+          const hydrated = await hydrateLocalArtifactBody({
+            ...(item as Record<string, unknown>),
+            format: "image",
+          });
+          const { format: _fmt, localArtifact: _la, ...rest } = hydrated;
+          return rest;
+        }
+        return item;
+      }),
+    );
+    if (changed) {
+      return {
+        ...body,
+        files: nextFiles,
+      };
+    }
+  }
+  return body;
+}

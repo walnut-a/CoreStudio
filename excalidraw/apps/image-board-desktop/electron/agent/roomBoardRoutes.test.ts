@@ -142,18 +142,24 @@ describe("room HTTP routes for Agent Board parity", () => {
       );
       expect(openBody.data.url).not.toContain(validResumeToken);
 
-      // 3. Serve presentation HTML with strict sandbox CSP
+      // 3. Serve presentation HTML via O(1) stream with Content-Length & strict sandbox CSP
       const serveRes = await fetch(`${baseUrl}${openBody.data.url}`);
       expect(serveRes.status).toBe(200);
       expect(serveRes.headers.get("content-type")).toBe(
         "text/html; charset=utf-8",
       );
+      expect(Number(serveRes.headers.get("content-length"))).toBeGreaterThan(0);
       expect(serveRes.headers.get("cache-control")).toBe("no-store");
       expect(serveRes.headers.get("x-content-type-options")).toBe("nosniff");
       expect(serveRes.headers.get("content-security-policy")).toContain(
         "sandbox allow-scripts",
       );
       expect(await serveRes.text()).toContain("<h1>Demo</h1>");
+
+      // 3b. Revoking tickets on room close invalidates previously issued tickets immediately
+      server.revokePresentationTickets(projectDir);
+      const revokedRes = await fetch(`${baseUrl}${openBody.data.url}`);
+      expect(revokedRes.status).toBe(403);
 
       // 4. Invalid ticket rejected
       const badTicket = await fetch(

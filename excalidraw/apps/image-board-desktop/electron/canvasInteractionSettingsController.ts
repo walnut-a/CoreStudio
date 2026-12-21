@@ -41,8 +41,22 @@ export const createCanvasInteractionSettingsController = ({
   return {
     initialize: async () => apply(await store.load()),
     getSettings: () => settings,
-    saveNavigationCollapsed: async (collapsed: boolean) =>
-      apply(await store.saveNavigationCollapsed(collapsed)),
+    saveNavigationCollapsed: async (collapsed: boolean) => {
+      const previous = settings;
+      const optimistic: DesktopCanvasInteractionSettings = {
+        ...settings,
+        navigationCollapsed: collapsed,
+      };
+      apply(optimistic);
+      try {
+        const persisted = await store.saveNavigationCollapsed(collapsed);
+        settings = persisted;
+        return persisted;
+      } catch (error) {
+        apply(previous);
+        throw error;
+      }
+    },
     saveTrackpadZoomSpeed: async (trackpadZoomSpeed: TrackpadZoomSpeed) =>
       apply(await store.save(trackpadZoomSpeed)),
     savePreferences: async (preferences: Partial<DesktopCanvasPreferences>) =>

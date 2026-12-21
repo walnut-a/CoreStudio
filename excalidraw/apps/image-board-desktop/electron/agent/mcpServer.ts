@@ -1,4 +1,5 @@
 import { readFile } from "node:fs/promises";
+import path from "node:path";
 import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { StdioServerTransport } from "@modelcontextprotocol/sdk/server/stdio.js";
 import type { CallToolResult } from "@modelcontextprotocol/sdk/types.js";
@@ -19,12 +20,34 @@ const session = z
   .min(1)
   .optional()
   .describe(
-    "Session returned by agent_connect for this task. Optional once connected in this MCP session.",
+    "Session handle from bind_project or board_claim. Optional once bound in this MCP session.",
   );
 const id = z.string().min(1);
 
+const READ_ONLY_ANNOTATIONS = {
+  readOnlyHint: true,
+  destructiveHint: false,
+  idempotentHint: true,
+  openWorldHint: false,
+} as const;
+
+const LOCAL_WRITE_ANNOTATIONS = {
+  readOnlyHint: false,
+  destructiveHint: false,
+  idempotentHint: true,
+  openWorldHint: false,
+} as const;
+
+const toStructured = (
+  envelope: AgentEnvelope<unknown>,
+): Record<string, unknown> =>
+  envelope.ok
+    ? { ok: true, data: envelope.data }
+    : { ok: false, error: envelope.error };
+
 const toToolResult = (envelope: AgentEnvelope<unknown>): CallToolResult => ({
   content: [{ type: "text", text: JSON.stringify(envelope) }],
+  structuredContent: toStructured(envelope),
   isError: !envelope.ok,
 });
 
@@ -34,6 +57,19 @@ export function createAgentMcpServer(options: KernelClientOptions = {}) {
 
   const resolveSession = (explicit?: string) => explicit ?? activeSessionRef;
 
+  const ensureSession = async (explicit?: string, label?: string) => {
+    const existing = resolveSession(explicit);
+    if (existing) {
+      return { ok: true as const, sessionRef: existing };
+    }
+    const connected = await client.connect(label);
+    if (!connected.ok) {
+      return { ok: false as const, error: connected };
+    }
+    activeSessionRef = connected.data.sessionRef;
+    return { ok: true as const, sessionRef: activeSessionRef };
+  };
+
   const server = new McpServer(
     {
       name: "corestudio",
@@ -41,16 +77,68 @@ export function createAgentMcpServer(options: KernelClientOptions = {}) {
     },
     {
       instructions:
-        "CoreStudio MCP (first-class SyncKernel interface). Workflow: 1) Call bind_project() (zero args when 1 project is open, or pass project=<name/path/id> for any open or closed project; call list_projects() first if multiple projects exist). Auto-connects automatically—no browser tab or copy-paste required! Only use board_claim(stableBoardId, pageNonce) when pairing with an embedded browser Board page. 2) Call read_workspace() once for status, project context, selection, and selected images. 3) Deliver finished user-facing artifacts via deliver_artifact (single) or deliver_artifacts (batch, up to 32 files) using local file paths for zero-copy transfer (HTML up to 128 MiB, Markdown 16 MiB, Images 64 MiB) and automatic source-directory linking. 4) Use locate_canvas to focus the designer's canvas on an element and read_preview to visually inspect diagrams.",
+        "CoreStudio MCP (SyncKernel direct interface). Workflow: 1) Call bind_project() (zero args when 1 project is open, or pass project=<name/path/id> for any open or closed project; call list_projects() first if multiple projects exist). Only use board_claim(stableBoardId, pageNonce) when pairing with an embedded browser Board page. 2) Call read_workspace() once for status, project context, selection, selected images, and linked directories. 3) Deliver finished user-facing artifacts via deliver(task=..., file=... or files=[...]) using absolute local paths for zero-copy transfer (HTML up to 128 MiB, Markdown 16 MiB, Images 64 MiB) and automatic source-directory linking. 4) Use write_diagram / write_html / write_markdown / write_image for direct canvas authoring, read_preview to visually inspect rendered PNGs inline, and locate_canvas to focus the designer's viewport.",
     },
   );
+
+  // ── Read-only MCP Resources ───────────────────────────────────────────────
+
+  server.registerResource(
+    "projects",
+    "corestudio://projects",
+    {
+      title: "Available CoreStudio Projects",
+      description:
+        "All open and recent CoreStudio projects currently discoverable via SyncKernel.",
+      mimeType: "application/json",
+    },
+    async (uri) => {
+      const res = await client.listProjects(resolveSession());
+      return {
+        contents: [
+          {
+            uri: uri.href,
+            mimeType: "application/json",
+            text: JSON.stringify(res, null, 2),
+          },
+        ],
+      };
+    },
+  );
+
+  server.registerResource(
+    "workspace",
+    "corestudio://workspace",
+    {
+      title: "Current Bound CoreStudio Workspace",
+      description:
+        "Live status, project context, selection, selected image paths, and linked directories for the bound CoreStudio project.",
+      mimeType: "application/json",
+    },
+    async (uri) => {
+      const res = await client.readWorkspace(resolveSession());
+      return {
+        contents: [
+          {
+            uri: uri.href,
+            mimeType: "application/json",
+            text: JSON.stringify(res, null, 2),
+          },
+        ],
+      };
+    },
+  );
+
+  // ── 1. Project Discovery & Binding ────────────────────────────────────────
 
   server.registerTool(
     "list_projects",
     {
+      title: "List CoreStudio Projects",
       description:
         "List all available CoreStudio projects (both currently open rooms and closed recent projects) directly from SyncKernel. Use this before bind_project when multiple projects exist.",
       inputSchema: { sessionRef: session },
+      annotations: READ_ONLY_ANNOTATIONS,
     },
     async ({ sessionRef }) =>
       toToolResult(await client.listProjects(resolveSession(sessionRef))),
@@ -59,8 +147,9 @@ export function createAgentMcpServer(options: KernelClientOptions = {}) {
   server.registerTool(
     "bind_project",
     {
+      title: "Bind CoreStudio Project",
       description:
-        "Bind this conversation directly to a CoreStudio project without opening a browser page or copying tokens (auto-connects if needed). Works for both open and closed projects (SyncKernel opens closed projects lazily). Omit `project` when only one project is open; otherwise pass a project name, absolute directory path, projectId, or stableBoardId.",
+        "Bind this conversation directly to a CoreStudio project without opening a browser page or copying tokens. Works for both open and closed projects (SyncKernel opens closed projects lazily). Omit `project` when only one project is open; otherwise pass a project name, absolute directory path, projectId, or stableBoardId.",
       inputSchema: {
         sessionRef: session,
         project: z
@@ -76,6 +165,7 @@ export function createAgentMcpServer(options: KernelClientOptions = {}) {
         stableBoardId: id.optional(),
         label: z.string().trim().min(1).optional(),
       },
+      annotations: LOCAL_WRITE_ANNOTATIONS,
     },
     async ({
       sessionRef,
@@ -85,26 +175,21 @@ export function createAgentMcpServer(options: KernelClientOptions = {}) {
       stableBoardId,
       label,
     }) => {
-      let resolvedSession = resolveSession(sessionRef);
-      if (!resolvedSession) {
-        const connected = await client.connect(label);
-        if (!connected.ok) return toToolResult(connected);
-        activeSessionRef = connected.data.sessionRef;
-        resolvedSession = activeSessionRef;
-      }
+      const resolved = await ensureSession(sessionRef, label);
+      if (!resolved.ok) return toToolResult(resolved.error);
       const bound = await client.bindProject({
         project,
         projectPath,
         projectId,
         stableBoardId,
-        sessionRef: resolvedSession,
+        sessionRef: resolved.sessionRef,
       });
       if (bound.ok) {
         return toToolResult({
           ok: true,
           data: {
             ...bound.data,
-            sessionRef: resolvedSession,
+            sessionRef: resolved.sessionRef,
           },
         });
       }
@@ -113,68 +198,33 @@ export function createAgentMcpServer(options: KernelClientOptions = {}) {
   );
 
   server.registerTool(
-    "agent_connect",
-    {
-      description:
-        "Start a session for this conversation. Stored automatically for subsequent MCP calls in this session.",
-      inputSchema: { label: z.string().trim().min(1).optional() },
-    },
-    async ({ label }) => {
-      const res = await client.connect(label);
-      if (res.ok && res.data.sessionRef) {
-        activeSessionRef = res.data.sessionRef;
-      }
-      return toToolResult(res);
-    },
-  );
-
-  server.registerTool(
-    "read_board_url",
-    {
-      description:
-        "Get the local Board URL. Open it to select a project and obtain the stable Board ID and page nonce.",
-      inputSchema: {
-        sessionRef: session,
-        project: z.string().optional(),
-      },
-    },
-    async ({ sessionRef, project }) =>
-      toToolResult(
-        await client.readBoardUrl(project, resolveSession(sessionRef)),
-      ),
-  );
-
-  server.registerTool(
     "board_claim",
     {
+      title: "Claim Embedded Agent Board",
       description:
-        "Bind this conversation to the selected Board (auto-connects if agent_connect has not been called yet). Once connected, use deliver_artifact or deliver_artifacts while autoDelivery.active is true.",
+        "Pair this conversation with an embedded browser Agent Board page using its stableBoardId and pageNonce. Not needed when using bind_project directly.",
       inputSchema: {
         sessionRef: session,
         stableBoardId: id,
         pageNonce: id,
         label: z.string().trim().min(1).optional(),
       },
+      annotations: LOCAL_WRITE_ANNOTATIONS,
     },
     async ({ sessionRef, stableBoardId, pageNonce, label }) => {
-      let resolvedSession = resolveSession(sessionRef);
-      if (!resolvedSession) {
-        const connected = await client.connect(label);
-        if (!connected.ok) return toToolResult(connected);
-        activeSessionRef = connected.data.sessionRef;
-        resolvedSession = activeSessionRef;
-      }
+      const resolved = await ensureSession(sessionRef, label);
+      if (!resolved.ok) return toToolResult(resolved.error);
       const claimed = await client.claimBoard({
         stableBoardId,
         pageNonce,
-        sessionRef: resolvedSession,
+        sessionRef: resolved.sessionRef,
       });
       if (claimed.ok) {
         return toToolResult({
           ok: true,
           data: {
             ...claimed.data,
-            sessionRef: resolvedSession,
+            sessionRef: resolved.sessionRef,
           },
         });
       }
@@ -182,210 +232,180 @@ export function createAgentMcpServer(options: KernelClientOptions = {}) {
     },
   );
 
+  // ── 2. Workspace Inspection & Visual Preview ──────────────────────────────
+
   server.registerTool(
     "read_workspace",
     {
+      title: "Read CoreStudio Workspace",
       description:
-        "One-shot workspace briefing: fetches status, project context, current selection, and selected image paths in a single call.",
+        "Read live status, project context, canvas selection, selected image local paths, and linked directories for the bound project in a single call.",
       inputSchema: { sessionRef: session },
+      annotations: READ_ONLY_ANNOTATIONS,
     },
     async ({ sessionRef }) =>
       toToolResult(await client.readWorkspace(resolveSession(sessionRef))),
   );
 
   server.registerTool(
-    "read_context",
+    "read_preview",
     {
+      title: "Read Visual Canvas Preview",
       description:
-        "Read the bound project's context, current selection, status or capabilities.",
+        "Render a PNG preview of a diagram (by `diagramId`) or the designer's current selection and return the PNG image directly inline alongside its saved path.",
       inputSchema: {
         sessionRef: session,
-        view: z
-          .enum([
-            "context",
-            "project",
-            "selection",
-            "board",
-            "capabilities",
-            "status",
-          ])
-          .default("context"),
+        diagramId: id
+          .optional()
+          .describe(
+            "Diagram ID to preview; omit to preview the current canvas selection.",
+          ),
+        maxDimension: z.number().int().min(128).max(4096).optional(),
       },
+      annotations: READ_ONLY_ANNOTATIONS,
     },
-    async ({ sessionRef, view }) =>
-      toToolResult(await client.readView(view, resolveSession(sessionRef))),
+    async (input) => {
+      const res = await client.readPreview({
+        ...input,
+        sessionRef: resolveSession(input.sessionRef),
+      });
+      if (!res.ok) {
+        return toToolResult(res);
+      }
+      const content: CallToolResult["content"] = [
+        { type: "text", text: JSON.stringify(res) },
+      ];
+      if (typeof res.data.path === "string" && res.data.path) {
+        try {
+          const bytes = await readFile(res.data.path);
+          content.push({
+            type: "image",
+            data: bytes.toString("base64"),
+            mimeType: "image/png",
+          });
+        } catch {
+          // If the preview file cannot be read back, still return the structured metadata cleanly.
+        }
+      }
+      return {
+        content,
+        structuredContent: toStructured(res),
+        isError: false,
+      };
+    },
   );
 
-  server.registerTool(
-    "read_image_paths",
-    {
-      description:
-        "Get image paths and file IDs for the current selection or specified elements. Pass visible=true to export cropped/transformed visible renditions.",
-      inputSchema: {
-        sessionRef: session,
-        visible: z.boolean().optional(),
-        elementIds: z.array(id).optional(),
-      },
-    },
-    async ({ sessionRef, visible, elementIds }) =>
-      toToolResult(
-        await client.readImagePaths({
-          sessionRef: resolveSession(sessionRef),
-          selection: !elementIds?.length,
-          visible,
-          elementIds,
-        }),
-      ),
-  );
+  // ── 3. Unified Artifact Delivery ──────────────────────────────────────────
 
   server.registerTool(
-    "deliver_artifact",
+    "deliver",
     {
+      title: "Deliver Artifacts to Canvas",
       description:
-        "Deliver one finished user-facing image, Markdown or HTML file via zero-copy local transfer (HTML up to 128 MiB) and automatically link its source directory to the project. Keep the task title constant for the group; reuse the path or artifactId for revisions.",
+        "Deliver 1–32 finished user-facing artifacts (images up to 64 MiB, Markdown up to 16 MiB, HTML up to 128 MiB) into a task frame on the bound canvas using zero-copy local transfer and automatic source-directory linking. Pass `file` for a single artifact (supports in-place update via `artifactId`) or `files` for a batch.",
       inputSchema: {
         sessionRef: session,
-        file: id.describe("Absolute local path of one completed artifact."),
+        file: id
+          .optional()
+          .describe("Absolute local path of a single completed artifact."),
+        files: z
+          .array(id)
+          .min(1)
+          .max(32)
+          .optional()
+          .describe(
+            "Absolute local paths of 1–32 completed artifacts to deliver into one shared task frame.",
+          ),
         task: z
           .string()
           .trim()
           .min(1)
           .max(80)
           .describe("Short task title shown on the frame."),
-        artifactId: id.optional(),
-        requestId: id.optional(),
-        prompt: id.optional(),
-        referenceFileIds: z.array(id).optional(),
-        referenceElementIds: z.array(id).optional(),
-      },
-    },
-    async (input) =>
-      toToolResult(
-        await client.deliverArtifact({
-          ...input,
-          sessionRef: resolveSession(input.sessionRef),
-        }),
-      ),
-  );
-
-  server.registerTool(
-    "deliver_artifacts",
-    {
-      description:
-        "Deliver a batch of 1–32 finished user-facing artifacts (images, Markdown, HTML) into the same task frame in one call, using zero-copy local transfer and automatically linking their source directories.",
-      inputSchema: {
-        sessionRef: session,
-        files: z
-          .array(id)
-          .min(1)
-          .max(32)
-          .describe("Absolute local paths of completed artifacts to deliver."),
-        task: z
-          .string()
-          .trim()
-          .min(1)
-          .max(80)
-          .describe("Short task title shown on the shared task frame."),
-        prompt: id.optional(),
-        referenceFileIds: z.array(id).optional(),
-        referenceElementIds: z.array(id).optional(),
-      },
-    },
-    async (input) =>
-      toToolResult(
-        await client.deliverArtifacts({
-          ...input,
-          sessionRef: resolveSession(input.sessionRef),
-        }),
-      ),
-  );
-
-  server.registerTool(
-    "write_html",
-    {
-      description:
-        "Create or update a local HTML presentation card. Prefer passing `file` (absolute local path) for zero-token, zero-copy transfer up to 128 MiB; `source` inline text is also supported. `requestId` is auto-generated if omitted.",
-      inputSchema: {
-        sessionRef: session,
-        file: id
+        artifactId: id
           .optional()
-          .describe("Absolute local path to an HTML file (preferred)."),
-        source: z.string().min(1).max(MAX_HTML_ARTIFACT_BYTES).optional(),
-        name: z.string().optional(),
+          .describe(
+            "Stable artifact ID for in-place updates (single-file mode).",
+          ),
         requestId: id.optional(),
-        elementId: id.optional(),
-        expectedVersion: z
-          .string()
-          .regex(/^[0-9a-f]{64}$/)
-          .optional(),
-        dryRun: z.boolean().optional(),
-      },
-    },
-    async (input) =>
-      toToolResult(
-        await client.writeHtml({
-          ...input,
-          sessionRef: resolveSession(input.sessionRef),
-        }),
-      ),
-  );
-
-  server.registerTool(
-    "write_markdown",
-    {
-      description:
-        "Add an editable Markdown note to the claimed project. Accepts either `file` (absolute local path) or inline `source`. `requestId` is auto-generated if omitted.",
-      inputSchema: {
-        sessionRef: session,
-        file: id.optional().describe("Absolute local path to a Markdown file."),
-        source: z.string().min(1).max(MAX_MARKDOWN_ARTIFACT_BYTES).optional(),
-        requestId: id.optional(),
-        dryRun: z.boolean().optional(),
-      },
-    },
-    async (input) =>
-      toToolResult(
-        await client.writeMarkdown({
-          ...input,
-          sessionRef: resolveSession(input.sessionRef),
-        }),
-      ),
-  );
-
-  server.registerTool(
-    "write_image",
-    {
-      description:
-        "Place 1–16 local image files directly onto the bound project's canvas (for imported reference images or standalone generated batches outside a delivery task frame). `requestId` is auto-generated if omitted.",
-      inputSchema: {
-        sessionRef: session,
-        files: z
-          .array(id)
-          .min(1)
-          .max(16)
-          .describe("Absolute local paths to image files."),
-        sourceType: z.enum(["imported", "generated"]).default("imported"),
         prompt: id.optional(),
         referenceFileIds: z.array(id).optional(),
         referenceElementIds: z.array(id).optional(),
-        requestId: id.optional(),
-        dryRun: z.boolean().optional(),
       },
+      annotations: LOCAL_WRITE_ANNOTATIONS,
     },
-    async (input) =>
-      toToolResult(
-        await client.writeImage({
-          ...input,
-          sessionRef: resolveSession(input.sessionRef),
+    async (input, extra) => {
+      const resolvedSession = resolveSession(input.sessionRef);
+      if (!input.file && !input.files?.length) {
+        return toToolResult({
+          ok: false,
+          error: {
+            code: "BAD_REQUEST",
+            message: "deliver requires either `file` or `files`.",
+          },
+        });
+      }
+      if (input.file && input.files?.length) {
+        return toToolResult({
+          ok: false,
+          error: {
+            code: "BAD_REQUEST",
+            message: "Pass either `file` (single) or `files` (batch), not both.",
+          },
+        });
+      }
+      if (input.file) {
+        return toToolResult(
+          await client.deliverArtifact({
+            file: input.file,
+            task: input.task,
+            artifactId: input.artifactId,
+            requestId: input.requestId,
+            prompt: input.prompt,
+            referenceFileIds: input.referenceFileIds,
+            referenceElementIds: input.referenceElementIds,
+            sessionRef: resolvedSession,
+          }),
+        );
+      }
+      const progressToken = extra._meta?.progressToken;
+      return toToolResult(
+        await client.deliverArtifacts({
+          files: input.files!,
+          task: input.task,
+          prompt: input.prompt,
+          referenceFileIds: input.referenceFileIds,
+          referenceElementIds: input.referenceElementIds,
+          sessionRef: resolvedSession,
+          onProgress:
+            progressToken !== undefined
+              ? async (completed, total, file) => {
+                  await extra
+                    .sendNotification({
+                      method: "notifications/progress",
+                      params: {
+                        progressToken,
+                        progress: completed,
+                        total,
+                        message: `Delivered ${completed}/${total}: ${path.basename(file)}`,
+                      },
+                    })
+                    .catch(() => {});
+                }
+              : undefined,
         }),
-      ),
+      );
+    },
   );
+
+  // ── 4. Direct Canvas Authoring ────────────────────────────────────────────
 
   server.registerTool(
     "write_diagram",
     {
+      title: "Write Native Canvas Diagram",
       description:
-        "Write native diagram elements (via `elements` skeleton array or `mermaid` source string) or replace an existing diagram by ID. `requestId` is auto-generated if omitted.",
+        "Write native diagram elements (via `elements` skeleton array or `mermaid` source string) or replace an existing diagram by `replaceDiagramId`.",
       inputSchema: {
         sessionRef: session,
         elements: z
@@ -399,6 +419,7 @@ export function createAgentMcpServer(options: KernelClientOptions = {}) {
         anchor: z.enum(["auto", "viewport", "selection"]).optional(),
         dryRun: z.boolean().optional(),
       },
+      annotations: LOCAL_WRITE_ANNOTATIONS,
     },
     async (input) => {
       if (!input.elements?.length && !input.mermaid) {
@@ -420,15 +441,106 @@ export function createAgentMcpServer(options: KernelClientOptions = {}) {
   );
 
   server.registerTool(
+    "write_html",
+    {
+      title: "Write HTML Presentation Card",
+      description:
+        "Create or update a standalone HTML presentation card. Prefer passing `file` (absolute local path) for zero-token, zero-copy transfer up to 128 MiB; inline `source` is also supported.",
+      inputSchema: {
+        sessionRef: session,
+        file: id
+          .optional()
+          .describe("Absolute local path to an HTML file (preferred)."),
+        source: z.string().min(1).max(MAX_HTML_ARTIFACT_BYTES).optional(),
+        name: z.string().optional(),
+        requestId: id.optional(),
+        elementId: id.optional(),
+        expectedVersion: z
+          .string()
+          .regex(/^[0-9a-f]{64}$/)
+          .optional(),
+        dryRun: z.boolean().optional(),
+      },
+      annotations: LOCAL_WRITE_ANNOTATIONS,
+    },
+    async (input) =>
+      toToolResult(
+        await client.writeHtml({
+          ...input,
+          sessionRef: resolveSession(input.sessionRef),
+        }),
+      ),
+  );
+
+  server.registerTool(
+    "write_markdown",
+    {
+      title: "Write Markdown Note Card",
+      description:
+        "Add an editable Markdown note card to the bound project. Accepts either `file` (absolute local path) or inline `source`.",
+      inputSchema: {
+        sessionRef: session,
+        file: id.optional().describe("Absolute local path to a Markdown file."),
+        source: z.string().min(1).max(MAX_MARKDOWN_ARTIFACT_BYTES).optional(),
+        requestId: id.optional(),
+        dryRun: z.boolean().optional(),
+      },
+      annotations: LOCAL_WRITE_ANNOTATIONS,
+    },
+    async (input) =>
+      toToolResult(
+        await client.writeMarkdown({
+          ...input,
+          sessionRef: resolveSession(input.sessionRef),
+        }),
+      ),
+  );
+
+  server.registerTool(
+    "write_image",
+    {
+      title: "Write Images to Canvas",
+      description:
+        "Place 1–16 local image files directly onto the bound project's canvas via zero-copy local transfer (for reference images or standalone batches outside a task frame).",
+      inputSchema: {
+        sessionRef: session,
+        files: z
+          .array(id)
+          .min(1)
+          .max(16)
+          .describe("Absolute local paths to image files."),
+        sourceType: z.enum(["imported", "generated"]).default("imported"),
+        prompt: id.optional(),
+        referenceFileIds: z.array(id).optional(),
+        referenceElementIds: z.array(id).optional(),
+        requestId: id.optional(),
+        dryRun: z.boolean().optional(),
+      },
+      annotations: LOCAL_WRITE_ANNOTATIONS,
+    },
+    async (input) =>
+      toToolResult(
+        await client.writeImage({
+          ...input,
+          sessionRef: resolveSession(input.sessionRef),
+        }),
+      ),
+  );
+
+  // ── 5. Viewport Navigation ────────────────────────────────────────────────
+
+  server.registerTool(
     "locate_canvas",
     {
+      title: "Focus Canvas on Element",
       description:
-        "Smoothly focus the designer's canvas viewport on a specific element or image asset currently being discussed.",
+        "Focus the designer's canvas viewport on a specific element (`elementId`) or image asset (`fileId`).",
       inputSchema: {
         sessionRef: session,
         elementId: id.optional(),
         fileId: id.optional(),
       },
+      annotations: LOCAL_WRITE_ANNOTATIONS,
     },
     async (input) =>
       toToolResult(
@@ -439,38 +551,19 @@ export function createAgentMcpServer(options: KernelClientOptions = {}) {
       ),
   );
 
-  server.registerTool(
-    "read_preview",
-    {
-      description: "Preview a diagram by ID or the current selection as a PNG.",
-      inputSchema: {
-        sessionRef: session,
-        diagramId: id.optional(),
-        maxDimension: z.number().int().positive().optional(),
-      },
-    },
-    async ({ sessionRef, diagramId, maxDimension }) => {
-      const res = await client.readPreview({
-        diagramId,
-        maxDimension,
-        sessionRef: resolveSession(sessionRef),
-      });
-      const result = toToolResult(res);
-      if (res.ok && res.data.path) {
-        const bytes = await readFile(res.data.path);
-        result.content.push({
-          type: "image",
-          mimeType: "image/png",
-          data: bytes.toString("base64"),
-        });
-      }
-      return result;
-    },
-  );
-
   return server;
 }
 
-export async function serveStdio() {
-  await createAgentMcpServer().connect(new StdioServerTransport());
+export async function runAgentMcpServer(options: KernelClientOptions = {}) {
+  const server = createAgentMcpServer(options);
+  await server.connect(new StdioServerTransport());
+}
+
+if (require.main === module) {
+  void runAgentMcpServer().catch((error) => {
+    process.stderr.write(
+      `${error instanceof Error ? error.message : String(error)}\n`,
+    );
+    process.exit(1);
+  });
 }

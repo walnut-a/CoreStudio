@@ -9,6 +9,7 @@ import { afterEach, beforeEach, expect, it } from "vitest";
 import { createAgentMcpServer } from "./mcpServer";
 import { runCli } from "./cliRuntime";
 import { startHeadlessKernelServer } from "../kernel/headlessKernelServer";
+import { KernelClient } from "../kernel/kernelClient";
 import { LinkedDirectoryStore } from "../project/linkedDirectories";
 import { createProjectStructure, readProjectBundle } from "../projectFs";
 
@@ -41,7 +42,7 @@ afterEach(async () => {
   await fs.rm(root, { recursive: true, force: true });
 });
 
-it("supports auto-connect board_claim, one-shot read_workspace, batch deliver_artifacts, file-based write_html, env session and recoveryHint", async () => {
+it("supports auto-connect board_claim, one-shot read_workspace, unified deliver, file-based write_html, env session and recoveryHint", async () => {
   const kernel = await startHeadlessKernelServer({
     settingsDirectory: settingsDir,
     sessionPath,
@@ -72,8 +73,8 @@ it("supports auto-connect board_claim, one-shot read_workspace, batch deliver_ar
   };
 
   try {
-    // 1) Error includes actionable recoveryHint when calling deliver before claim
-    const beforeClaim = await call("deliver_artifact", {
+    // 1) Error includes actionable recoveryHint when calling deliver before bind/claim
+    const beforeClaim = await call("deliver", {
       file: path.join(root, "missing.md"),
       task: "测试",
     });
@@ -81,7 +82,7 @@ it("supports auto-connect board_claim, one-shot read_workspace, batch deliver_ar
     expect(beforeClaim.reply.error?.code).toBe("AGENT_TARGET_REQUIRED");
     expect(beforeClaim.reply.error?.recoveryHint).toContain("bind_project");
 
-    // 2) board_claim auto-connects without needing a prior agent_connect call
+    // 2) board_claim auto-connects without needing a separate connect call
     const claimed = await call("board_claim", {
       stableBoardId: projectRecord.agentAccess.stableBoardId,
       pageNonce: randomUUID(),
@@ -101,7 +102,7 @@ it("supports auto-connect board_claim, one-shot read_workspace, batch deliver_ar
         ?.localFileTransfer,
     ).toBe(true);
 
-    // 4) deliver_artifacts delivers 3 mixed files into one shared task frame & auto-links directory
+    // 4) deliver (batch mode) delivers 3 mixed files into one shared task frame & auto-links directory
     const outDir = path.join(root, "concept-pack");
     await fs.mkdir(outDir, { recursive: true });
     const htmlFile = path.join(outDir, "prototype.html");
@@ -111,11 +112,37 @@ it("supports auto-connect board_claim, one-shot read_workspace, batch deliver_ar
     await fs.writeFile(mdFile, "# 设计说明\n\n批量交付测试。");
     await fs.writeFile(pngFile, TINY_PNG);
 
-    const batch = await call("deliver_artifacts", {
-      files: [htmlFile, mdFile, pngFile],
-      task: "概念方案包",
-    });
+    const progressEvents: Array<{ progress: number; total?: number }> = [];
+    const batchRes = await client.callTool(
+      {
+        name: "deliver",
+        arguments: {
+          files: [htmlFile, mdFile, pngFile],
+          task: "概念方案包",
+        },
+      },
+      undefined,
+      {
+        onprogress: (p) => {
+          progressEvents.push({ progress: p.progress, total: p.total });
+        },
+      },
+    );
+    const batch = {
+      isError: batchRes.isError,
+      reply: JSON.parse(
+        (batchRes.content as Array<{ text: string }>)[0].text,
+      ) as {
+        ok: boolean;
+        data?: Record<string, unknown>;
+      },
+    };
     expect(batch.reply.ok).toBe(true);
+    expect(progressEvents).toEqual([
+      { progress: 1, total: 3 },
+      { progress: 2, total: 3 },
+      { progress: 3, total: 3 },
+    ]);
     expect(batch.reply.data).toMatchObject({
       total: 3,
       delivered: 3,
@@ -190,15 +217,42 @@ it("connects directly to SyncKernel native Streamable HTTP /mcp endpoint without
 
   try {
     const tools = await client.listTools();
-    expect(tools.tools.map((t) => t.name)).toEqual(
+    const toolNames = tools.tools.map((t) => t.name).sort();
+    expect(toolNames).toEqual([
+      "bind_project",
+      "board_claim",
+      "deliver",
+      "list_projects",
+      "locate_canvas",
+      "read_preview",
+      "read_workspace",
+      "write_diagram",
+      "write_html",
+      "write_image",
+      "write_markdown",
+    ]);
+    const listProjectsTool = tools.tools.find((t) => t.name === "list_projects");
+    expect(listProjectsTool?.annotations).toMatchObject({
+      readOnlyHint: true,
+      destructiveHint: false,
+      idempotentHint: true,
+      openWorldHint: false,
+    });
+    const resources = await client.listResources();
+    expect(resources.resources.map((r) => r.uri)).toEqual(
       expect.arrayContaining([
-        "board_claim",
-        "read_workspace",
-        "deliver_artifacts",
-        "write_html",
-        "locate_canvas",
+        "corestudio://projects",
+        "corestudio://workspace",
       ]),
     );
+    const projectsResource = await client.readResource({
+      uri: "corestudio://projects",
+    });
+    expect(
+      JSON.parse(
+        (projectsResource.contents[0] as { text: string }).text,
+      ).ok,
+    ).toBe(true);
 
     const claimRes = await client.callTool({
       name: "board_claim",
@@ -208,6 +262,7 @@ it("connects directly to SyncKernel native Streamable HTTP /mcp endpoint without
         label: "Streamable HTTP MCP",
       },
     });
+    expect(claimRes.structuredContent).toMatchObject({ ok: true });
     const claimJson = JSON.parse(
       (claimRes.content as Array<{ text: string }>)[0].text,
     );
@@ -219,7 +274,7 @@ it("connects directly to SyncKernel native Streamable HTTP /mcp endpoint without
     await fs.writeFile(deck, "<!doctype html><html><body>HTTP MCP</body></html>");
 
     const deliveredRes = await client.callTool({
-      name: "deliver_artifacts",
+      name: "deliver",
       arguments: {
         files: [deck],
         task: "直连 HTTP MCP 交付",
@@ -304,7 +359,7 @@ it("lists available projects and binds closed or unregistered projects directly 
     await fs.mkdir(outDir, { recursive: true });
     const note = path.join(outDir, "brief.md");
     await fs.writeFile(note, "# 咖啡机方案\n\n未开窗口也能直接投递。");
-    const delivered = await callJson("deliver_artifact", {
+    const delivered = await callJson("deliver", {
       file: note,
       task: "直绑投递",
     });
@@ -320,7 +375,7 @@ it("lists available projects and binds closed or unregistered projects directly 
       ),
     ).toContain(outDir);
 
-    // Verify write_image places a standalone reference PNG cleanly via MCP
+    // Verify write_image places a standalone reference PNG cleanly via zero-copy sourcePath
     const refPng = path.join(outDir, "ref-sketch.png");
     await fs.writeFile(refPng, TINY_PNG);
     const writtenImg = await callJson("write_image", {
@@ -329,9 +384,36 @@ it("lists available projects and binds closed or unregistered projects directly 
     });
     expect(writtenImg.ok).toBe(true);
     expect(writtenImg.data?.persisted).toBe(true);
+    // Verify KernelClient.writeImage sends sourcePath with zero Base64 payload when localFileTransfer is active
+    const capturedBodies: Array<Record<string, unknown>> = [];
+    const spyClient = new KernelClient({
+      connection: { baseUrl: kernel.baseUrl, projectToken: "" },
+      fetch: async (url, init) => {
+        if (url.endsWith("/v1/status")) {
+          return {
+            json: async () => ({
+              ok: true,
+              data: { ready: true, localFileTransfer: true },
+            }),
+          };
+        }
+        if (init?.body) {
+          capturedBodies.push(JSON.parse(init.body));
+        }
+        return { json: async () => ({ ok: true, data: { persisted: true } }) };
+      },
+    });
+    const zeroCopyRes = await spyClient.writeImage({
+      files: [refPng],
+      sourceType: "imported",
+    });
+    expect(zeroCopyRes.ok).toBe(true);
+    expect(capturedBodies).toHaveLength(1);
+    expect(capturedBodies[0].sourcePath).toBe(refPng);
+    expect(capturedBodies[0].dataBase64).toBeUndefined();
 
     // Verify relative path is rejected upfront with BAD_REQUEST
-    const relErr = await callJson("deliver_artifact", {
+    const relErr = await callJson("deliver", {
       file: "relative-only.md",
       task: "直绑投递",
     });

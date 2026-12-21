@@ -63,6 +63,53 @@ export const assertProjectAssetFile = async (
   return resolved;
 };
 
+const VERIFIED_ASSET_STAT_CACHE_LIMIT = 2048;
+const verifiedAssetStatCache = new Map<string, string>();
+
+const cacheVerifiedAssetStat = (key: string, signature: string) => {
+  verifiedAssetStatCache.delete(key);
+  verifiedAssetStatCache.set(key, signature);
+  while (verifiedAssetStatCache.size > VERIFIED_ASSET_STAT_CACHE_LIMIT) {
+    const oldest = verifiedAssetStatCache.keys().next().value;
+    if (!oldest) break;
+    verifiedAssetStatCache.delete(oldest);
+  }
+};
+
+// Fast stat-cached verification for cached thumbnail/preview reads:
+// verifies the original asset has not changed on disk without re-reading and
+// re-hashing multi-MB originals on every cache hit.
+export const verifyRegisteredProjectAssetFast = async (
+  projectPath: string,
+  record: ImageRecord,
+): Promise<Buffer | undefined> => {
+  if (!record.contentHash) {
+    return undefined;
+  }
+  const filePath = await assertProjectAssetFile(projectPath, record.assetPath);
+  const cacheKey = `${filePath}\0${record.contentHash}`;
+  const cachedSig = verifiedAssetStatCache.get(cacheKey);
+  if (cachedSig) {
+    const stat = await fs.lstat(filePath);
+    if (!stat.isSymbolicLink() && stat.isFile()) {
+      const currentSig = `${stat.dev}:${stat.ino}:${stat.size}:${stat.mtimeMs}:${stat.ctimeMs}`;
+      if (currentSig === cachedSig) {
+        return undefined;
+      }
+    }
+    verifiedAssetStatCache.delete(cacheKey);
+  }
+  const buffer = await readRegisteredProjectAsset(projectPath, record);
+  const stat = await fs.lstat(filePath).catch(() => null);
+  if (stat && !stat.isSymbolicLink() && stat.isFile()) {
+    cacheVerifiedAssetStat(
+      cacheKey,
+      `${stat.dev}:${stat.ino}:${stat.size}:${stat.mtimeMs}:${stat.ctimeMs}`,
+    );
+  }
+  return buffer;
+};
+
 export const readRegisteredProjectAsset = async (
   projectPath: string,
   record: ImageRecord,

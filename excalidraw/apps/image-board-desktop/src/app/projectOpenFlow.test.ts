@@ -334,4 +334,100 @@ describe("项目打开与切换", () => {
     );
     expect(h.latestSceneRef.current?.elements[0]).toMatchObject({ crop });
   });
+
+  it("大图集项目打开时首屏只阻塞加载视口附近缩略图，离屏缩略图交由挂载后的调度器补齐", async () => {
+    const h = setup();
+    const elements = Array.from({ length: 60 }, (_, index) =>
+      API.createElement({
+        type: "image",
+        fileId: `img-${index}`,
+        x: index * 600,
+        y: 0,
+        width: 300,
+        height: 300,
+      }),
+    );
+    const saved = project("large-board");
+    saved.imageRecords = Object.fromEntries(
+      elements.map((_, index) => [
+        `img-${index}`,
+        {
+          fileId: `img-${index}`,
+          assetPath: `assets/img-${index}.png`,
+          sourceType: "imported" as const,
+          mimeType: "image/png",
+          width: 1200,
+          height: 1200,
+          createdAt: saved.project.createdAt,
+        },
+      ]),
+    );
+    saved.sceneJson = serializeSceneForProject({
+      elements,
+      appState: {
+        ...getDefaultAppState(),
+        scrollX: 0,
+        scrollY: 0,
+        width: 1440,
+        height: 900,
+        zoom: { value: 1 },
+      } as AppState,
+    });
+    const scheduleVisibleImageRenditionLoad = vi.fn();
+    const bundleOpen = createCurrentProjectBundleOpenRendererActions({
+      beginProjectOpen: h.beginProjectOpen,
+      isCurrentProjectOpen: h.isCurrentProjectOpen,
+      flushProjectRoom: h.flushProjectRoom,
+      getDevicePixelRatio: () => 2,
+      getFallbackCreatedAt: () => 1_700_000_000_000,
+      readProjectAssets: h.readProjectAssets,
+      setLoadingProject: h.setLoadingProject,
+      setProjectError: h.setProjectError,
+      clearProjectNotice: h.clearProjectNotice,
+      formatSaveBeforeOpenError: h.formatSaveBeforeOpenError,
+      formatOpenError: h.formatOpenError,
+      resetImageRenditionState: vi.fn(),
+      setThumbnailMaintenance: vi.fn(),
+      markImageAssetRenditionsLoaded: vi.fn(),
+      projectRenderNonceRef: h.projectRenderNonceRef,
+      editorApiRef: h.editorApiRef,
+      updateEditorInitializing: h.updateEditorInitializing,
+      updateCurrentProject: h.updateCurrentProject,
+      setInitialData: h.setInitialData,
+      setProjectRenderNonce: vi.fn(),
+      latestSceneRef: h.latestSceneRef,
+      updateSceneImageFileIds: vi.fn(),
+      scheduleVisibleImageRenditionLoad,
+      lastCanvasPointerRef: { current: null },
+      setSelectedRecord: vi.fn(),
+      setSelectedTask: vi.fn(),
+      lastBatchBoundsRef: { current: null },
+      resetGenerationTrackingState: vi.fn(),
+      safeModeOpenedMessage: "safe",
+      showProjectNotice: vi.fn(),
+      rebuildMissingThumbnails: vi.fn(),
+      loadRecentProjectsState: vi.fn(),
+    });
+    h.readProjectAssets.mockImplementation(async ({ fileIds, rendition }) =>
+      fileIds.map((fileId) => ({
+        fileId,
+        rendition,
+        mimeType: "image/png",
+        dataBase64: `${rendition}:${fileId}`,
+        width: rendition === "thumbnail" ? 320 : 1200,
+        height: rendition === "thumbnail" ? 320 : 1200,
+        createdAt: saved.project.createdAt,
+      })),
+    );
+    await bundleOpen.open(saved);
+    // Initial blocking thumbnail call only loads the nearest 24 images, NOT all 60.
+    const firstThumbCall = h.readProjectAssets.mock.calls.find(
+      ([input]) => input.rendition === "thumbnail",
+    );
+    expect(firstThumbCall?.[0].fileIds).toHaveLength(24);
+    expect(firstThumbCall?.[0].fileIds).toContain("img-0");
+    expect(firstThumbCall?.[0].fileIds).toContain("img-1");
+    expect(firstThumbCall?.[0].fileIds).not.toContain("img-59");
+    expect(scheduleVisibleImageRenditionLoad).toHaveBeenCalledOnce();
+  });
 });

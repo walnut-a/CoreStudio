@@ -102,15 +102,18 @@ const linkedSnapshot: LinkedDirectorySnapshot = {
 };
 
 describe("AgentBoardMaterialsDrawer", () => {
-  it("lists strictly live on-canvas items (1:1) and locates on click", () => {
+  it("lists strictly live on-canvas items (1:1), tracks selectedElementIds, locates and triggers Quick Look", () => {
     const onLocateItem = vi.fn();
+    const onQuickLookItem = vi.fn();
     render(
       <AgentBoardMaterialsDrawer
         open={true}
         onOpenChange={vi.fn()}
         items={makeCanvasItems()}
         onBoardImageFileIds={new Set(["img-on-board"])}
+        selectedElementIds={{ "el-html-1": true }}
         onLocateItem={onLocateItem}
+        onQuickLookItem={onQuickLookItem}
       />,
     );
 
@@ -120,13 +123,25 @@ describe("AgentBoardMaterialsDrawer", () => {
     // Removed / off-board images must NOT appear in the canvas list.
     expect(screen.queryByText("removed-render.png")).toBeNull();
 
+    const htmlButton = screen
+      .getByText("interactive-demo.html")
+      .closest("button");
+    expect(htmlButton?.getAttribute("aria-current")).toBe("true");
+
     fireEvent.click(screen.getByText("interactive-demo.html"));
     expect(onLocateItem).toHaveBeenCalledWith(
       expect.objectContaining({ id: "html:presentation-1.html" }),
     );
+
+    fireEvent.click(
+      screen.getByRole("button", { name: /全屏预览: interactive-demo.html/ }),
+    );
+    expect(onQuickLookItem).toHaveBeenCalledWith(
+      expect.objectContaining({ id: "html:presentation-1.html" }),
+    );
   });
 
-  it("loads linked directories and places a file onto the canvas as an independent copy", async () => {
+  it("loads linked directories, refreshes on window focus, and places a file onto the canvas", async () => {
     const readLinkedDirectories = vi.fn().mockResolvedValue(linkedSnapshot);
     const onPlaceLinkedFile = vi.fn().mockResolvedValue(undefined);
 
@@ -147,6 +162,14 @@ describe("AgentBoardMaterialsDrawer", () => {
     await waitFor(() => {
       expect(screen.getByText("Agent Deliverables")).toBeTruthy();
       expect(screen.getByText("concept-v2.html")).toBeTruthy();
+    });
+
+    const callsBeforeFocus = readLinkedDirectories.mock.calls.length;
+    fireEvent(window, new Event("focus"));
+    await waitFor(() => {
+      expect(readLinkedDirectories.mock.calls.length).toBeGreaterThan(
+        callsBeforeFocus,
+      );
     });
 
     fireEvent.click(screen.getByRole("button", { name: "放上画布" }));

@@ -70,7 +70,10 @@ import {
   parseAgentWriteRequest,
   parseArtifactWriteRequest,
 } from "./agentWriteRequest";
-import { hydrateLocalArtifactBody } from "../kernel/localArtifactLoader";
+import {
+  hydrateLocalArtifactBody,
+  hydrateLocalImageBatchBody,
+} from "../kernel/localArtifactLoader";
 import type {
   AgentAvailableProject,
   ProjectBindingQuery,
@@ -363,6 +366,7 @@ const responseContexts = new WeakMap<http.ServerResponse, ResponseContext>();
 
 export interface LocalBridgeServerHandle {
   disconnectAgent(roomId: string, actorId: string): void;
+  revokePresentationTickets(projectPath: string): void;
   host: "127.0.0.1";
   port: number;
   baseUrl: string;
@@ -1403,6 +1407,16 @@ const handleWriteCommand = async (
             null,
           );
         }
+      } else if (config.command === "scene.addImage") {
+        effectiveBody = await hydrateLocalImageBatchBody(body);
+        if (effectiveBody !== body) {
+          effectivePayload = createRendererPayload(
+            effectiveBody,
+            currentProject.projectPath,
+            body.dryRun === true,
+            runtimeState ? buildAgentBoardCommandContext(runtimeState) : null,
+          );
+        }
       }
       result = await options.withAgentWriterCommand(
         {
@@ -1551,6 +1565,7 @@ export const createLocalBridgeServer = async (
             targetPath,
             fsConstants.O_RDONLY | fsConstants.O_NOFOLLOW,
           );
+          let streamOpened = false;
           try {
             const stats = await handle.stat();
             if (!stats.isFile()) {
@@ -1558,26 +1573,44 @@ export const createLocalBridgeServer = async (
                 code: "NOT_FOUND",
               });
             }
-            const bytes = await handle.readFile();
-            sendResponse(
-              response,
-              200,
-              {
-                "Content-Type": "text/html; charset=utf-8",
-                "Cache-Control": "no-store",
-                "Referrer-Policy": "no-referrer",
-                "X-Content-Type-Options": "nosniff",
-                "Permissions-Policy": "fullscreen=()",
-                "Content-Security-Policy": presentationPolicy({
-                  local: false,
-                  network: false,
-                  wasm: false,
-                }),
-              },
-              bytes,
-            );
+            response.writeHead(200, {
+              "Content-Type": "text/html; charset=utf-8",
+              "Content-Length": String(stats.size),
+              "Cache-Control": "no-store",
+              "Referrer-Policy": "no-referrer",
+              "X-Content-Type-Options": "nosniff",
+              "Permissions-Policy": "fullscreen=()",
+              "Content-Security-Policy": presentationPolicy({
+                local: false,
+                network: false,
+                wasm: false,
+              }),
+            });
+            const stream = handle.createReadStream();
+            streamOpened = true;
+            let handleClosed = false;
+            const closeHandle = () => {
+              if (handleClosed) return;
+              handleClosed = true;
+              void handle.close().catch(() => {});
+            };
+            stream.on("end", closeHandle);
+            stream.on("error", (err) => {
+              reportRequestError(response, err, "response-stream");
+              closeHandle();
+              if (!response.destroyed) {
+                response.destroy();
+              }
+            });
+            response.on("close", () => {
+              stream.destroy();
+              closeHandle();
+            });
+            stream.pipe(response);
           } finally {
-            await handle.close();
+            if (!streamOpened) {
+              await handle.close().catch(() => {});
+            }
           }
         } catch (error) {
           sendRendererError(response, error);
@@ -2978,6 +3011,13 @@ export const createLocalBridgeServer = async (
   return {
     disconnectAgent: (roomId, actorId) =>
       projectRoomWebSocket?.disconnectActor(roomId, actorId),
+    revokePresentationTickets: (projectPath) => {
+      for (const [ticket, entry] of presentationTickets) {
+        if (entry.projectPath === projectPath) {
+          presentationTickets.delete(ticket);
+        }
+      }
+    },
     host: "127.0.0.1",
     port: address.port,
     baseUrl: bridgeBaseUrl,

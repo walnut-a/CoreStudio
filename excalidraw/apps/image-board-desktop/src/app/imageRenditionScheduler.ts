@@ -87,14 +87,19 @@ export const loadAdaptiveImageRenditions = <TProject extends Project>(
         options.getLatestScene()?.files ??
         scene.files,
     });
-    const plan = () =>
-      planImageRenditions({
-        ...snapshot(),
+    const readLiveFiles = () => options.getSceneReader()?.getFiles?.();
+    const plan = () => {
+      const currentSnap = snapshot();
+      return planImageRenditions({
+        elements: currentSnap.elements,
+        appState: currentSnap.appState,
+        files: readLiveFiles(),
         imageRecords: options.getProject()!.imageRecords,
         loadedPreviewFileIds: options.getLoadedPreviewFileIds(),
         loadedOriginalFileIds: options.getLoadedOriginalFileIds(),
         devicePixelRatio: options.getDevicePixelRatio(),
       });
+    };
     let count = 0;
     let discarded = false;
     options.setLatestScene(snapshot());
@@ -113,22 +118,27 @@ export const loadAdaptiveImageRenditions = <TProject extends Project>(
             runtime.unavailable.delete(id);
           }
         }
-        runtime.getDiagnostics = () => ({
-          desired: Object.fromEntries(planned.desired),
-          current: Object.fromEntries(
-            [...planned.desired.keys()].map((id) => [
-              id,
-              options.getLoadedOriginalFileIds().has(id)
-                ? "original"
-                : options.getLoadedPreviewFileIds().has(id)
-                ? "preview"
-                : "thumbnail",
-            ]),
-          ),
-          unavailable: [...runtime.unavailable.keys()],
-          estimatedBytes: planned.estimatedBytes,
-          overBudgetBytes: planned.overBudgetBytes,
-        });
+        runtime.getDiagnostics = () => {
+          const liveFiles = readLiveFiles();
+          return {
+            desired: Object.fromEntries(planned.desired),
+            current: Object.fromEntries(
+              [...planned.desired.keys()].map((id) => [
+                id,
+                liveFiles && !liveFiles[id]
+                  ? "missing"
+                  : options.getLoadedOriginalFileIds().has(id)
+                  ? "original"
+                  : options.getLoadedPreviewFileIds().has(id)
+                  ? "preview"
+                  : "thumbnail",
+              ]),
+            ),
+            unavailable: [...runtime.unavailable.keys()],
+            estimatedBytes: planned.estimatedBytes,
+            overBudgetBytes: planned.overBudgetBytes,
+          };
+        };
         const requests = takeImageRenditionBatch(
           planned.requests.filter(
             (request) => !runtime.unavailable.has(request.fileId),
@@ -192,8 +202,17 @@ export const loadAdaptiveImageRenditions = <TProject extends Project>(
             const payload = accepted.find(
               (asset) => asset.fileId === request.fileId,
             );
+            const fulfilledSmallOriginal =
+              payload &&
+              payload.rendition === "original" &&
+              request.rendition === "thumbnail" &&
+              Math.max(
+                records[request.fileId].width,
+                records[request.fileId].height,
+              ) <= 320;
             if (
               latest.desired.get(request.fileId) === request.rendition &&
+              !fulfilledSmallOriginal &&
               (!payload || payload.rendition !== request.rendition)
             ) {
               runtime.unavailable.set(request.fileId, {

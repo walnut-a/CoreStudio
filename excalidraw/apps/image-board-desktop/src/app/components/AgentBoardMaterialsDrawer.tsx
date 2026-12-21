@@ -15,7 +15,7 @@ import { sourceName } from "../../shared/linkedDirectories";
 import type { ProjectAssetItem } from "../projectAssetList";
 import type { ImageAssetThumbnailStore } from "../imageAssetThumbnailStore";
 import { copy, formatFileSize } from "../copy";
-import { refreshIcon } from "./CoreStudioIcons";
+import { paneExpandIcon, refreshIcon } from "./CoreStudioIcons";
 import { SideDock } from "./SideDock";
 import "./AgentBoardMaterialsDrawer.css";
 
@@ -31,6 +31,7 @@ interface AgentBoardMaterialsDrawerProps {
   thumbnailStore?: ImageAssetThumbnailStore;
   onVisibleFileIdsChange?: (fileIds: string[]) => void;
   onLocateItem: (item: ProjectAssetItem) => void;
+  onQuickLookItem?: (item: ProjectAssetItem) => void;
   readLinkedDirectories?: () => Promise<LinkedDirectorySnapshot>;
   onPlaceLinkedFile?: (file: LinkedFile) => Promise<void>;
   refreshKey?: number;
@@ -77,6 +78,7 @@ export const AgentBoardMaterialsDrawer = ({
   thumbnailStore,
   onVisibleFileIdsChange,
   onLocateItem,
+  onQuickLookItem,
   readLinkedDirectories,
   onPlaceLinkedFile,
   refreshKey = 0,
@@ -160,6 +162,16 @@ export const AgentBoardMaterialsDrawer = ({
       void loadLinkedDirectories();
     }
   }, [loadLinkedDirectories, open, readLinkedDirectories, refreshKey, tab]);
+
+  // Silently refresh linked folders when the user switches back from another window.
+  useEffect(() => {
+    if (!open || tab !== "linked" || !readLinkedDirectories) return;
+    const handleFocus = () => {
+      void loadLinkedDirectories();
+    };
+    window.addEventListener("focus", handleFocus);
+    return () => window.removeEventListener("focus", handleFocus);
+  }, [loadLinkedDirectories, open, readLinkedDirectories, tab]);
 
   const linkedGroups = useMemo(() => {
     const roots = (linkedSnapshot?.roots ?? []).filter((root) => root.linked);
@@ -277,42 +289,62 @@ export const AgentBoardMaterialsDrawer = ({
                     item.thumbnailDataUrl ??
                     null
                   : null;
+                const canQuickLook =
+                  Boolean(onQuickLookItem) &&
+                  (isImage || item.kind === "html" || item.kind === "markdown");
                 return (
-                  <button
+                  <div
                     key={item.id}
-                    type="button"
-                    className={`agent-board-materials__row${
-                      isSelected ? " agent-board-materials__row--selected" : ""
+                    className={`agent-board-materials__row-wrap${
+                      isSelected
+                        ? " agent-board-materials__row-wrap--selected"
+                        : ""
                     }`}
-                    aria-current={isSelected ? "true" : undefined}
-                    title={`${item.title} · ${copy.agentBoard.materials.locate}`}
-                    onClick={() => onLocateItem(item)}
                   >
-                    <span className="agent-board-materials__thumb">
-                      {thumbUrl ? (
-                        <img
-                          src={thumbUrl}
-                          alt=""
-                          aria-hidden="true"
-                          draggable={false}
-                          loading="lazy"
-                          decoding="async"
-                        />
-                      ) : (
-                        badgeForCanvasItem(item)
-                      )}
-                    </span>
-                    <span className="agent-board-materials__body">
-                      <span className="agent-board-materials__name">
-                        {item.title}
+                    <button
+                      type="button"
+                      className="agent-board-materials__row"
+                      aria-current={isSelected ? "true" : undefined}
+                      title={`${item.title} · ${copy.agentBoard.materials.locate}`}
+                      onClick={() => onLocateItem(item)}
+                    >
+                      <span className="agent-board-materials__thumb">
+                        {thumbUrl ? (
+                          <img
+                            src={thumbUrl}
+                            alt=""
+                            aria-hidden="true"
+                            draggable={false}
+                            loading="lazy"
+                            decoding="async"
+                          />
+                        ) : (
+                          badgeForCanvasItem(item)
+                        )}
                       </span>
-                      <span className="agent-board-materials__meta">
-                        {[item.sourceLabel, item.sizeLabel, item.timeLabel]
-                          .filter(Boolean)
-                          .join(" · ")}
+                      <span className="agent-board-materials__body">
+                        <span className="agent-board-materials__name">
+                          {item.title}
+                        </span>
+                        <span className="agent-board-materials__meta">
+                          {[item.sourceLabel, item.sizeLabel, item.timeLabel]
+                            .filter(Boolean)
+                            .join(" · ")}
+                        </span>
                       </span>
-                    </span>
-                  </button>
+                    </button>
+                    {canQuickLook ? (
+                      <button
+                        type="button"
+                        className="agent-board-materials__quicklook"
+                        aria-label={`${copy.agentBoard.materials.quickLook}: ${item.title}`}
+                        title={copy.agentBoard.materials.quickLook}
+                        onClick={() => onQuickLookItem?.(item)}
+                      >
+                        {paneExpandIcon}
+                      </button>
+                    ) : null}
+                  </div>
                 );
               })
             ) : (

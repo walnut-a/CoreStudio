@@ -69,7 +69,11 @@ export function createMcpHttpEndpoint(
         response.end(
           JSON.stringify({
             jsonrpc: "2.0",
-            error: { code: -32001, message: "MCP session not found" },
+            error: {
+              code: -32001,
+              message:
+                "MCP session not found or expired (CoreStudio may have restarted). Send a fresh initialize request to reconnect.",
+            },
             id: null,
           }),
         );

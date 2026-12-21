@@ -11,6 +11,7 @@ import {
   recoverProjectSceneCommit,
 } from "./project/projectDocument";
 import { assertProjectAssetFile } from "./project/projectAssetAccess";
+import { validateExternalImageHeader } from "./project/externalImageHeader";
 import { inspectExternalImageIntake } from "./project/externalImageIntakeState";
 import { withSettledProjectWriteback } from "./project/projectImageWriteback";
 import fs from "fs/promises";
@@ -65,6 +66,7 @@ import {
 import {
   resolveProjectAssetPath,
   readRegisteredProjectAsset,
+  verifyRegisteredProjectAssetFast,
 } from "./project/projectAssetAccess";
 
 const writeJson = writeProjectDataJson;
@@ -203,6 +205,7 @@ type CreateThumbnail = CreateProjectThumbnail;
 
 interface ReadProjectAssetPayloadsOptions {
   createThumbnail?: CreateThumbnail;
+  createIntakeThumbnail?: CreateThumbnail;
 }
 
 const safeProjectFolderName = (name: string) =>
@@ -1413,97 +1416,130 @@ export const readProjectAssetPayloads = async (
   options: ReadProjectAssetPayloadsOptions = {},
 ) => {
   const imageRecords = await readProjectImageRecords(projectPath);
-  const payloads = await Promise.all(
-    fileIds.map(async (fileId) => {
-      const record = imageRecords[fileId];
-      if (!record) {
-        return null;
-      }
+  const results = new Array<Awaited<ReturnType<typeof buildAssetPayload>> | null>(
+    fileIds.length,
+  ).fill(null);
+  const workerCount = Math.max(1, Math.min(12, fileIds.length));
+  let cursor = 0;
 
-      // Invalid index paths are contract errors, not missing display caches.
-      resolveProjectAssetPath(projectPath, record.assetPath);
-      let verifiedOriginal: Buffer | undefined;
-      if (record.contentHash) {
-        try {
-          verifiedOriginal = await readRegisteredProjectAsset(
-            projectPath,
-            record,
-          );
-        } catch {
-          return null;
-        }
-      }
+  const readSingle = async (fileId: string) => {
+    const record = imageRecords[fileId];
+    if (!record) {
+      return null;
+    }
 
-      if (rendition !== "original") {
-        try {
-          const cachedRenditionPayload = await readCachedRenditionPayload({
-            projectPath,
-            fileId,
-            record,
-            rendition,
-          });
-
-          if (cachedRenditionPayload) {
-            return cachedRenditionPayload;
-          }
-        } catch {
-          // 显示资源是性能缓存，读取失败不能影响项目打开。
-        }
-
-        const dimensions = getCachedRenditionDimensions(record, rendition);
-        if (
-          !record.contentHash &&
-          thumbnailMode === "cache-only" &&
-          dimensions.shouldUseThumbnail
-        ) {
-          return buildMissingThumbnailPlaceholderPayload({ fileId, record });
-        }
-      }
-
-      let fileBuffer: Buffer;
+    // Invalid index paths are contract errors, not missing display caches.
+    resolveProjectAssetPath(projectPath, record.assetPath);
+    let verifiedOriginal: Buffer | undefined;
+    if (record.contentHash) {
       try {
-        fileBuffer =
-          verifiedOriginal ??
-          (await readRegisteredProjectAsset(projectPath, record));
+        verifiedOriginal =
+          rendition === "original"
+            ? await readRegisteredProjectAsset(projectPath, record)
+            : await verifyRegisteredProjectAssetFast(projectPath, record);
       } catch {
         return null;
       }
+    }
 
-      // Intake originals were validated by the isolated decoder. Until its
-      // cache is ready, return the real image rather than a Quick Look file icon.
-      if (rendition !== "original" && !record.contentHash) {
-        try {
-          const renditionPayload = await createCachedRenditionPayload({
-            projectPath,
-            fileId,
-            record,
-            sourceBuffer: fileBuffer,
-            rendition,
-            createThumbnail:
-              options.createThumbnail ?? createNativeImageThumbnail,
-          });
+    if (rendition !== "original") {
+      try {
+        const cachedRenditionPayload = await readCachedRenditionPayload({
+          projectPath,
+          fileId,
+          record,
+          rendition,
+        });
 
-          if (renditionPayload) {
-            return renditionPayload;
-          }
-        } catch {
-          // 显示资源是性能缓存，生成失败不能影响项目打开。
+        if (cachedRenditionPayload) {
+          return cachedRenditionPayload;
         }
+      } catch {
+        // 显示资源是性能缓存，读取失败不能影响项目打开。
       }
 
-      return {
-        fileId,
-        mimeType: record.mimeType,
-        width: record.width,
-        height: record.height,
-        createdAt: record.createdAt,
-        dataBase64: fileBuffer.toString("base64"),
-        rendition: "original" as const,
-      };
+      const dimensions = getCachedRenditionDimensions(record, rendition);
+      if (
+        !record.contentHash &&
+        thumbnailMode === "cache-only" &&
+        dimensions.shouldUseThumbnail
+      ) {
+        return buildMissingThumbnailPlaceholderPayload({ fileId, record });
+      }
+    }
+
+    let fileBuffer: Buffer;
+    try {
+      fileBuffer =
+        verifiedOriginal ??
+        (await readRegisteredProjectAsset(projectPath, record));
+    } catch {
+      return null;
+    }
+
+    // Intake originals were validated by the isolated decoder. Generate
+    // missing display caches through the isolated decoder when provided
+    // (never via privileged main-process nativeImage for contentHash assets).
+    const renditionGenerator = record.contentHash
+      ? options.createIntakeThumbnail
+      : (options.createThumbnail ?? createNativeImageThumbnail);
+    if (rendition !== "original" && renditionGenerator) {
+      try {
+        const renditionPayload = await createCachedRenditionPayload({
+          projectPath,
+          fileId,
+          record,
+          sourceBuffer: fileBuffer,
+          rendition,
+          createThumbnail: renditionGenerator,
+        });
+
+        if (renditionPayload) {
+          return renditionPayload;
+        }
+      } catch {
+        // 显示资源是性能缓存，生成失败不能影响项目打开。
+      }
+    }
+
+    // Prefer true pixel dimensions from the container header over potentially
+    // stale canvas dimensions in legacy imageRecords so crop guards match.
+    let naturalWidth = record.width;
+    let naturalHeight = record.height;
+    try {
+      const headerDimensions = validateExternalImageHeader(
+        fileBuffer,
+        record.mimeType,
+      );
+      if (headerDimensions) {
+        naturalWidth = headerDimensions.width;
+        naturalHeight = headerDimensions.height;
+      }
+    } catch {
+      // Non-raster (e.g. SVG) or non-standard container headers keep record size.
+    }
+
+    return {
+      fileId,
+      mimeType: record.mimeType,
+      width: naturalWidth,
+      height: naturalHeight,
+      createdAt: record.createdAt,
+      dataBase64: fileBuffer.toString("base64"),
+      rendition: "original" as const,
+    };
+  };
+
+  await Promise.all(
+    Array.from({ length: workerCount }, async () => {
+      while (cursor < fileIds.length) {
+        const index = cursor++;
+        results[index] = await readSingle(fileIds[index]);
+      }
     }),
   );
 
-  return payloads.filter(Boolean);
+  return results.filter(Boolean);
 };
 
 export const rebuildProjectThumbnails = async (

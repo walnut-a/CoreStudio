@@ -1,5 +1,5 @@
 import type { ExcalidrawElement } from "@excalidraw/element/types";
-import type { AppState } from "@excalidraw/excalidraw/types";
+import type { AppState, BinaryFiles } from "@excalidraw/excalidraw/types";
 import type {
   ImageAssetRequestRendition,
   ImageRecord,
@@ -11,8 +11,11 @@ import type { ProjectAssetPayload } from "../shared/desktopBridgeTypes";
 // Display-source estimate only; this does not control the editor's own caches.
 export const IMAGE_DECODED_MEMORY_BUDGET = 192 * 1024 * 1024;
 export const IMAGE_RENDITION_BATCH_SIZE = 2;
+export const IMAGE_THUMBNAIL_BATCH_SIZE = 20;
 export const IMAGE_RENDITION_BATCH_BYTES = 16 * 1024 * 1024;
-const rank = { thumbnail: 0, preview: 1, original: 2 } as const;
+export const IMAGE_EAGER_THUMBNAIL_LIMIT = 400;
+type CurrentImageRendition = ImageAssetRequestRendition | "missing";
+const rank = { missing: -1, thumbnail: 0, preview: 1, original: 2 } as const;
 const positive = (value: number, fallback: number) =>
   Number.isFinite(value) && value > 0 ? value : fallback;
 
@@ -41,12 +44,16 @@ export const createImageRenditionCropGuard = (
 const getSavedCropRendition = (
   crop: NonNullable<Extract<ExcalidrawElement, { type: "image" }>["crop"]>,
   record: ImageRecord,
-  current: ImageAssetRequestRendition,
+  current: CurrentImageRendition,
 ): ImageAssetRequestRendition => {
   const longest = Math.max(crop.naturalWidth, crop.naturalHeight);
   if (longest === Math.max(record.width, record.height)) return "original";
   if (longest === 320) return "thumbnail";
   if (longest === 1280) return "preview";
+  // Legacy records may have saved canvas display dimensions instead of pixel
+  // dimensions. When the file is missing, prefer original so real header
+  // dimensions can satisfy the crop guard rather than stalling on thumbnail.
+  if (current === "missing") return "original";
   // Unknown imported crop spaces must not trigger a destructive pixel swap.
   return current;
 };
@@ -75,6 +82,7 @@ export const imageRenditionRevision = (record: ImageRecord) =>
 export const planImageRenditions = ({
   elements,
   appState,
+  files,
   imageRecords,
   loadedPreviewFileIds,
   loadedOriginalFileIds,
@@ -83,6 +91,7 @@ export const planImageRenditions = ({
 }: {
   elements: readonly ExcalidrawElement[];
   appState: AppState;
+  files?: BinaryFiles;
   imageRecords: ImageRecordMap;
   loadedPreviewFileIds: ReadonlySet<string>;
   loadedOriginalFileIds: ReadonlySet<string>;
@@ -97,15 +106,23 @@ export const planImageRenditions = ({
     w: positive(appState.width, 1) / zoom,
     h: positive(appState.height, 1) / zoom,
   };
-  const current = (id: string): ImageAssetRequestRendition =>
-    loadedOriginalFileIds.has(id)
+  const hasFile = (id: string) => !files || Boolean(files[id]);
+  const current = (id: string): CurrentImageRendition =>
+    !hasFile(id)
+      ? "missing"
+      : loadedOriginalFileIds.has(id)
       ? "original"
       : loadedPreviewFileIds.has(id)
       ? "preview"
       : "thumbnail";
   const candidates = new Map<
     string,
-    { rendition: ImageAssetRequestRendition; priority: number; pinned: boolean }
+    {
+      rendition: ImageAssetRequestRendition;
+      priority: number;
+      pinned: boolean;
+      nearBuffer: boolean;
+    }
   >();
   const fixed = new Map<string, ImageAssetRequestRendition>();
   // One cropped/deleted occurrence constrains every occurrence of that file.
@@ -118,18 +135,26 @@ export const planImageRenditions = ({
       continue;
     const id = element.fileId;
     const existing = current(id);
+    if (element.isDeleted && existing === "missing") {
+      continue;
+    }
+    const existingRendition: ImageAssetRequestRendition =
+      existing === "missing" ? "thumbnail" : existing;
     if (
       element.crop ||
       element.isDeleted ||
       appState.croppingElementId === element.id
     ) {
       const rendition = element.isDeleted
-        ? existing
+        ? existingRendition
         : element.crop
         ? getSavedCropRendition(element.crop, imageRecords[id], existing)
-        : existing;
+        : existingRendition;
       const previous = fixed.get(id);
-      fixed.set(id, previous && previous !== rendition ? existing : rendition);
+      fixed.set(
+        id,
+        previous && previous !== rendition ? existingRendition : rendition,
+      );
     }
   }
   for (const element of elements) {
@@ -141,6 +166,10 @@ export const planImageRenditions = ({
       continue;
     }
     const id = element.fileId;
+    const existing = current(id);
+    if (element.isDeleted && existing === "missing") {
+      continue;
+    }
     const cx = element.x + element.width / 2;
     const cy = element.y + element.height / 2;
     const cos = Math.abs(Math.cos(element.angle || 0));
@@ -154,6 +183,7 @@ export const planImageRenditions = ({
       cy - halfH < view.y + view.h * (1 + padding);
     const visible = intersects(0);
     const nearby = visible || intersects(0.25);
+    const nearBuffer = nearby || intersects(1.5);
     const pinned = fixed.has(id);
     const crop = element.crop;
     const screen =
@@ -163,9 +193,9 @@ export const planImageRenditions = ({
         element.height *
           (crop ? positive(crop.naturalHeight / crop.height, 1) : 1),
       ) * zoom;
-    const existing = current(id);
     const originalFactor = existing === "original" ? 0.8 : 1;
-    const previewFactor = existing !== "thumbnail" ? 0.8 : 1;
+    const previewFactor =
+      existing === "preview" || existing === "original" ? 0.8 : 1;
     let rendition: ImageAssetRequestRendition = "thumbnail";
     if (
       visible &&
@@ -176,12 +206,13 @@ export const planImageRenditions = ({
       rendition = "preview";
     }
     // A source that already fits 320px cannot gain or shed decoded pixels by
-    // changing its rendition label. Avoid rereading the same original bytes.
+    // changing its rendition label. Avoid rereading the same original bytes,
+    // while still loading it when the file is missing from the editor scene.
     const record = imageRecords[id];
     if (
       Math.max(positive(record.width, 320), positive(record.height, 320)) <= 320
     ) {
-      rendition = existing;
+      rendition = existing === "missing" ? "thumbnail" : existing;
     }
     if (pinned) rendition = fixed.get(id)!;
     const priority =
@@ -198,6 +229,7 @@ export const planImageRenditions = ({
           ? previous.rendition
           : rendition,
       pinned: pinned || !!previous?.pinned,
+      nearBuffer: nearBuffer || !!previous?.nearBuffer,
       priority: Math.min(previous?.priority ?? Infinity, priority),
     });
   }
@@ -205,22 +237,43 @@ export const planImageRenditions = ({
   // deleted-element bitmaps held by the editor's undo history.
   for (const id of [...loadedPreviewFileIds, ...loadedOriginalFileIds]) {
     if (imageRecords[id] && !candidates.has(id)) {
-      candidates.set(id, {
-        rendition: current(id),
-        priority: Infinity,
-        pinned: true,
-      });
+      const retained = current(id);
+      if (retained !== "missing") {
+        candidates.set(id, {
+          rendition: retained,
+          priority: Infinity,
+          pinned: true,
+          nearBuffer: false,
+        });
+      }
     }
   }
   const ordered = [...candidates].sort(
     (a, b) => a[1].priority - b[1].priority || a[0].localeCompare(b[0]),
   );
+  const lazyOffscreenMissing = ordered.length > IMAGE_EAGER_THUMBNAIL_LIMIT;
   const desired = new Map<string, ImageAssetRequestRendition>();
-  let estimatedBytes = ordered.reduce(
-    (sum, [id]) =>
-      sum + estimateImageRenditionBytes(imageRecords[id], "thumbnail"),
-    0,
-  );
+  let nearThumbnailBytes = 0;
+  let offscreenThumbnailBytes = 0;
+  for (const [id, item] of ordered) {
+    if (lazyOffscreenMissing && current(id) === "missing" && !item.nearBuffer && !item.pinned) {
+      continue;
+    }
+    const thumbBytes = estimateImageRenditionBytes(
+      imageRecords[id],
+      "thumbnail",
+    );
+    if (item.nearBuffer || item.pinned) {
+      nearThumbnailBytes += thumbBytes;
+    } else {
+      offscreenThumbnailBytes += thumbBytes;
+    }
+  }
+  // Cap far-offscreen thumbnail baseline to half the budget so huge boards
+  // (600+ images) never starve visible images out of preview/original upgrades.
+  let estimatedBytes =
+    nearThumbnailBytes +
+    Math.min(offscreenThumbnailBytes, memoryBudgetBytes / 2);
   // Reserve crop/undo-compatible pixels before distributing the budget.
   for (const [id, item] of ordered) {
     if (item.pinned) {
@@ -268,7 +321,17 @@ export const planImageRenditions = ({
     desired.set(id, rendition);
   }
   const requests: ImageRenditionRequest[] = ordered
-    .filter(([id]) => desired.get(id) !== current(id))
+    .filter(([id, item]) => {
+      if (
+        lazyOffscreenMissing &&
+        current(id) === "missing" &&
+        !item.nearBuffer &&
+        !item.pinned
+      ) {
+        return false;
+      }
+      return desired.get(id) !== current(id);
+    })
     .map(([fileId]) => ({ fileId, rendition: desired.get(fileId)! }));
   // Free pixels before loading new ones; preserve viewport priority within each group.
   requests.sort(
@@ -295,9 +358,13 @@ export const takeImageRenditionBatch = (
       records[request.fileId],
       request.rendition,
     );
+    const maxBatchSize =
+      batch[0]?.rendition === "thumbnail"
+        ? IMAGE_THUMBNAIL_BATCH_SIZE
+        : IMAGE_RENDITION_BATCH_SIZE;
     if (
       batch.length &&
-      (batch.length >= IMAGE_RENDITION_BATCH_SIZE ||
+      (batch.length >= maxBatchSize ||
         request.rendition !== batch[0].rendition ||
         bytes + nextBytes > IMAGE_RENDITION_BATCH_BYTES)
     ) {

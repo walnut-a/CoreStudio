@@ -15,6 +15,8 @@ import {
   restorePresentationPermissions,
 } from "./presentationPermissions";
 import {
+  copyFileAtomic,
+  copyFileExclusive,
   writeBufferAtomic,
   writeJsonAtomic,
   writeTextAtomic,
@@ -22,7 +24,10 @@ import {
 
 export type HtmlAssetWrite = {
   asset: string;
-  source: string;
+  source?: string;
+  sourcePath?: string;
+  sourceHash?: string;
+  byteLength?: number;
   name?: string;
   expectedVersion?: string;
 };
@@ -34,12 +39,18 @@ export async function applyHtmlWrite<T>(
   apply: () => T,
   profile: string,
 ) {
-  if (
-    !isPresentationAsset(write.asset) ||
-    typeof write.source !== "string" ||
-    !write.source.trim() ||
-    Buffer.byteLength(write.source) > MAX_HTML_ARTIFACT_BYTES
-  )
+  const hasSourcePath =
+    typeof write.sourcePath === "string" &&
+    path.isAbsolute(write.sourcePath) &&
+    typeof write.sourceHash === "string" &&
+    typeof write.byteLength === "number" &&
+    write.byteLength > 0 &&
+    write.byteLength <= MAX_HTML_ARTIFACT_BYTES;
+  const hasInlineSource =
+    typeof write.source === "string" &&
+    Boolean(write.source.trim()) &&
+    Buffer.byteLength(write.source) <= MAX_HTML_ARTIFACT_BYTES;
+  if (!isPresentationAsset(write.asset) || (!hasSourcePath && !hasInlineSource))
     throw new Error("无效的 HTML 写入");
   return withProjectWritebackLock(project, async () => {
     const file = path.join(await projectAssetsDirectory(project), write.asset);
@@ -71,7 +82,11 @@ export async function applyHtmlWrite<T>(
           code: "WRITEBACK_CONFLICT",
           details: { asset: write.asset, currentVersion },
         });
-      await writeTextAtomic(file, write.source);
+      if (hasSourcePath) {
+        await copyFileAtomic(write.sourcePath!, file);
+      } else {
+        await writeTextAtomic(file, write.source!);
+      }
       try {
         await syncName();
         return await apply();
@@ -84,7 +99,10 @@ export async function applyHtmlWrite<T>(
             if (e.code === "ENOENT") return null;
             throw e;
           });
-        if (current?.equals(Buffer.from(write.source))) {
+        const matchesWritten = hasSourcePath
+          ? current !== null && htmlVersion(current) === write.sourceHash
+          : current?.equals(Buffer.from(write.source!));
+        if (matchesWritten) {
           await writeBufferAtomic(file, previous);
           await restorePresentationPermissions(
             profile,
@@ -97,7 +115,11 @@ export async function applyHtmlWrite<T>(
         throw error;
       }
     }
-    await fs.writeFile(file, write.source, { flag: "wx" });
+    if (hasSourcePath) {
+      await copyFileExclusive(write.sourcePath!, file);
+    } else {
+      await fs.writeFile(file, write.source!, { flag: "wx" });
+    }
     try {
       await syncName();
       return await apply();

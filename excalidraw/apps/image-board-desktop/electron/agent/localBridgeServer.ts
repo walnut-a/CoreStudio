@@ -1329,6 +1329,21 @@ const handleWriteCommand = async (
             null,
           );
         }
+      } else if (
+        config.command === "scene.addPrompt" &&
+        body.format === "html" &&
+        typeof body.sourcePath === "string" &&
+        body.text === undefined
+      ) {
+        effectiveBody = await hydrateLocalArtifactBody(body);
+        if (effectiveBody !== body) {
+          effectivePayload = createRendererPayload(
+            effectiveBody,
+            currentProject.projectPath,
+            false,
+            null,
+          );
+        }
       }
       result = await options.withAgentWriterCommand(
         {
@@ -1359,7 +1374,13 @@ const handleWriteCommand = async (
       if (
         delivering &&
         typeof effectiveBody.sourcePath === "string" &&
-        options.onArtifactDelivered
+        options.onArtifactDelivered &&
+        !(
+          result &&
+          typeof result === "object" &&
+          !Array.isArray(result) &&
+          (result as { unchanged?: unknown }).unchanged === true
+        )
       ) {
         try {
           const linked = await options.onArtifactDelivered({

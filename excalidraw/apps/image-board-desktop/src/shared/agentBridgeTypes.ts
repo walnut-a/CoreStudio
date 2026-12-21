@@ -122,7 +122,15 @@ export interface AgentWriterCommandContext {
 
 export interface PreparedAgentWriterCommand {
   type: "agent-writer.prepared";
-  htmlWrite?: { asset: string; source: string; expectedVersion?: string };
+  htmlWrite?: {
+    asset: string;
+    source?: string;
+    sourcePath?: string;
+    sourceHash?: string;
+    byteLength?: number;
+    name?: string;
+    expectedVersion?: string;
+  };
   elements: ProjectRoomSceneElement[];
   files?: PersistedImageAssetInput[];
   result?: Record<string, unknown>;

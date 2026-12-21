@@ -994,6 +994,9 @@ const zhCnCopy = {
   },
   agentBoard: {
     showArtifact: "查看新产物",
+    showArtifactWithTask: (taskName: string) => `查看新产物 · ${taskName}`,
+    showArtifacts: (count: number, taskName?: string) =>
+      taskName ? `查看 ${count} 个新产物 · ${taskName}` : `查看 ${count} 个新产物`,
     dismissArtifact: "忽略本次投递提示",
     connectionClaim: {
       title: "画布正在等待连接 Agent",

@@ -25,54 +25,61 @@ export const chooseAuthoritativeRoomElement = <T extends RoomSceneElement>(
   return current.versionNonce <= incoming.versionNonce ? current : incoming;
 };
 
+export const isValidRoomOrderKey = (index: unknown): index is string => {
+  if (typeof index !== "string" || index.length === 0) {
+    return false;
+  }
+  try {
+    validateOrderKey(index);
+    return true;
+  } catch {
+    return false;
+  }
+};
+
 export const orderRoomSceneElements = <T extends RoomSceneElement>(
   elements: readonly T[],
+  options: { cloneElements?: boolean } = {},
 ): T[] => {
-  const isValidIndex = (index: unknown): index is string => {
-    if (typeof index !== "string" || index.length === 0) {
-      return false;
-    }
-    try {
-      validateOrderKey(index);
-      return true;
-    } catch {
-      return false;
-    }
-  };
+  const cloneAll = options.cloneElements !== false;
+  const entries = elements.map((element) => ({
+    element: cloneAll ? structuredClone(element) : element,
+    validIndex: isValidRoomOrderKey(element.index),
+  }));
 
-  const ordered = elements.map((element) => structuredClone(element));
-  ordered.sort((left, right) => {
-    const leftIndex = left.index;
-    const rightIndex = right.index;
-    const leftHasValidIndex = isValidIndex(leftIndex);
-    const rightHasValidIndex = isValidIndex(rightIndex);
-    if (leftHasValidIndex && rightHasValidIndex) {
-      if (leftIndex < rightIndex) {
+  entries.sort((left, right) => {
+    const leftIndex = left.element.index;
+    const rightIndex = right.element.index;
+    if (left.validIndex && right.validIndex) {
+      if (leftIndex! < rightIndex!) {
         return -1;
       }
-      if (leftIndex > rightIndex) {
+      if (leftIndex! > rightIndex!) {
         return 1;
       }
-      return left.id.localeCompare(right.id);
+      return left.element.id.localeCompare(right.element.id);
     }
-    if (leftHasValidIndex) {
+    if (left.validIndex) {
       return -1;
     }
-    if (rightHasValidIndex) {
+    if (right.validIndex) {
       return 1;
     }
-    return left.id.localeCompare(right.id);
+    return left.element.id.localeCompare(right.element.id);
   });
+
+  const ordered = entries.map((entry) => entry.element);
+  const validFlags = entries.map((entry) => entry.validIndex);
 
   let lowerBound: string | null = null;
   let position = 0;
   while (position < ordered.length) {
     const currentIndex = ordered[position].index;
     if (
-      isValidIndex(currentIndex) &&
-      (lowerBound === null || lowerBound < currentIndex)
+      validFlags[position] &&
+      (lowerBound === null || lowerBound < (currentIndex as string))
     ) {
-      lowerBound = currentIndex;
+      lowerBound = currentIndex as string;
       position += 1;
       continue;
     }
@@ -81,8 +88,8 @@ export const orderRoomSceneElements = <T extends RoomSceneElement>(
     while (upperBoundPosition < ordered.length) {
       const candidate = ordered[upperBoundPosition].index;
       if (
-        isValidIndex(candidate) &&
-        (lowerBound === null || lowerBound < candidate)
+        validFlags[upperBoundPosition] &&
+        (lowerBound === null || lowerBound < (candidate as string))
       ) {
         break;
       }
@@ -98,11 +105,14 @@ export const orderRoomSceneElements = <T extends RoomSceneElement>(
       upperBoundPosition - position,
     );
     for (let offset = 0; offset < replacementIndices.length; offset += 1) {
-      const element = ordered[position + offset];
+      const element = cloneAll
+        ? ordered[position + offset]
+        : structuredClone(ordered[position + offset]);
       element.index = replacementIndices[offset];
       element.version += 1;
       element.versionNonce = randomInt(0, 2 ** 31);
       (element as ProjectRoomSceneElement).updated = Date.now();
+      ordered[position + offset] = element;
     }
     lowerBound = replacementIndices.at(-1) ?? lowerBound;
     position = upperBoundPosition;

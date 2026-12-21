@@ -28,12 +28,45 @@ export const createPrepareAgentWriterCommand =
   }): NonNullable<LocalBridgeServerOptions["prepareAgentWriterCommand"]> =>
   async ({ command, project, payload, context }) => {
     if (command === "scene.addPrompt" && payload.format === "html") {
-      if (
-        typeof payload.text !== "string" ||
-        !payload.text.trim() ||
-        Buffer.byteLength(payload.text) > MAX_HTML_ARTIFACT_BYTES
-      )
-        throw new Error("HTML 源码无效或超过 128 MiB");
+      const localHtml =
+        payload.localArtifact &&
+        typeof payload.localArtifact === "object" &&
+        (payload.localArtifact as { format?: unknown }).format === "html" &&
+        typeof (payload.localArtifact as { sourcePath?: unknown }).sourcePath ===
+          "string" &&
+        typeof (payload.localArtifact as { sha256?: unknown }).sha256 ===
+          "string" &&
+        typeof (payload.localArtifact as { byteLength?: unknown }).byteLength ===
+          "number"
+          ? (payload.localArtifact as {
+              format: "html";
+              sourcePath: string;
+              sha256: string;
+              byteLength: number;
+            })
+          : null;
+      let version: string;
+      let size: number;
+      if (localHtml) {
+        if (
+          localHtml.byteLength <= 0 ||
+          localHtml.byteLength > MAX_HTML_ARTIFACT_BYTES
+        ) {
+          throw new Error("HTML 源码无效或超过 128 MiB");
+        }
+        version = localHtml.sha256;
+        size = localHtml.byteLength;
+      } else {
+        if (
+          typeof payload.text !== "string" ||
+          !payload.text.trim() ||
+          Buffer.byteLength(payload.text) > MAX_HTML_ARTIFACT_BYTES
+        ) {
+          throw new Error("HTML 源码无效或超过 128 MiB");
+        }
+        version = htmlVersion(payload.text);
+        size = Buffer.byteLength(payload.text);
+      }
       const existing = context.scene
         .elements as unknown as readonly ExcalidrawElement[];
       const update = payload.elementId !== undefined;
@@ -52,14 +85,13 @@ export const createPrepareAgentWriterCommand =
           : undefined;
       const name = explicitName ?? "Presentation.html";
       const asset = previous ?? "presentation-" + randomUUID() + ".html";
-      const version = htmlVersion(payload.text);
       const element = target
         ? newElementWith(target, {
             customData: {
               ...target.customData,
               ...(explicitName ? { presentationName: explicitName } : {}),
               htmlVersion: version,
-              size: Buffer.byteLength(payload.text),
+              size,
             },
           })
         : newEmbeddableElement({
@@ -78,7 +110,7 @@ export const createPrepareAgentWriterCommand =
             customData: {
               presentationName: name,
               htmlVersion: version,
-              size: Buffer.byteLength(payload.text),
+              size,
             },
           });
       return {
@@ -88,9 +120,15 @@ export const createPrepareAgentWriterCommand =
           : assignRoomIndices(context.scene.elements, [element]),
         htmlWrite: {
           asset,
-          source: payload.text,
+          ...(localHtml
+            ? {
+                sourcePath: localHtml.sourcePath,
+                sourceHash: version,
+                byteLength: size,
+              }
+            : { source: payload.text as string }),
           name: target ? explicitName : name,
-          expectedVersion: update ? payload.expectedVersion : undefined,
+          expectedVersion: update ? (payload.expectedVersion as string) : undefined,
         },
         result: {
           asset,
@@ -100,7 +138,12 @@ export const createPrepareAgentWriterCommand =
         },
       };
     }
-    const bundle = await readProjectBundle(project.projectPath);
+    // Only scene.addDiagram validates referenced image fileIds against imageRecords.
+    // Skip redundant full bundle disk reads for image/prompt writes.
+    const imageRecords =
+      command === "scene.addDiagram"
+        ? (await readProjectBundle(project.projectPath)).imageRecords
+        : {};
     const result = await handleAgentWriteCommand(
       {
         requestId: `bridge:${context.sessionId}`,
@@ -113,7 +156,7 @@ export const createPrepareAgentWriterCommand =
       {
         project: {
           projectPath: project.projectPath,
-          ...bundle,
+          imageRecords,
         },
         deps: {
           ...(parseDiagram ? { parseDiagram } : {}),

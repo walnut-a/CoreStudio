@@ -19,7 +19,7 @@ import {
 } from "../../src/shared/projectTypes";
 import { assertPersistedImageAssetIntegrity } from "../../src/shared/projectRecordIntegrity";
 import { DESKTOP_APP_VERSION } from "../appVersion";
-import { writeBufferAtomic } from "./atomicProjectFile";
+import { copyFileAtomic, writeBufferAtomic } from "./atomicProjectFile";
 import { parseProjectImageRecords } from "./projectImageRecords";
 import { readRegisteredProjectAsset } from "./projectAssetAccess";
 import {
@@ -606,10 +606,15 @@ export const beginProjectImageWriteback = async ({
 
     for (const file of files) {
       const record = nextRecords[file.fileId];
-      await writeBufferAtomic(
-        resolveAssetPath(projectPath, record.assetPath),
-        Buffer.from(file.dataBase64, "base64"),
-      );
+      const targetPath = resolveAssetPath(projectPath, record.assetPath);
+      if (file.localSourcePath) {
+        await copyFileAtomic(file.localSourcePath, targetPath);
+      } else {
+        await writeBufferAtomic(
+          targetPath,
+          Buffer.from(file.dataBase64, "base64"),
+        );
+      }
     }
 
     const imageRecords = { ...currentRecords, ...nextRecords };
@@ -726,7 +731,12 @@ const rollbackWriteback = async (
       const file = unpublished.file;
       const record = journal.nextRecords[file.fileId];
       const bytes = await readRegisteredProjectAsset(projectPath, record);
-      if (!bytes.equals(Buffer.from(file.dataBase64, "base64"))) {
+      const matchesExpected =
+        file.localSourcePath && file.localContentHash && !file.dataBase64
+          ? createHash("sha256").update(bytes).digest("hex") ===
+            file.localContentHash
+          : bytes.equals(Buffer.from(file.dataBase64, "base64"));
+      if (!matchesExpected) {
         throw createWritebackConflict(
           "刚写入的图片已在外部修改，已保留项目文件。",
         );

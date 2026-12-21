@@ -178,7 +178,7 @@ export const executeProjectRoomAgentWriterCommand = async ({
     }
     assertActorActive();
     const sessionId = randomId();
-    room.join({
+    room.joinParticipant({
       actorId,
       sessionId,
       transport: "command",
@@ -189,7 +189,7 @@ export const executeProjectRoomAgentWriterCommand = async ({
       | Awaited<ReturnType<typeof persistDeliveryImage>>
       | undefined;
     try {
-      const snapshot = room.getSnapshot();
+      const snapshot = room.getReadOnlyScene();
       const command = parsePreparedCommand(
         await prepare({
           sessionId,

@@ -102,6 +102,9 @@ const bridgeUnavailableEnvelope = () =>
   createAgentError(
     "BRIDGE_UNAVAILABLE",
     "CoreStudio is not running or Agent Bridge is not enabled.",
+    {
+      hint: "启动 CoreStudio 客户端并确认设置中的 Agent Bridge 已开启，或启动无头 SyncKernel 后重试。",
+    },
   );
 
 const discoveredBridgeUnavailableEnvelope = (
@@ -774,49 +777,69 @@ const parseCommand = (
     return badRequestEnvelope("generate requires: image.");
   }
 
-  if (tool === "write" && (target === "markdown" || target === "html")) {
+  if (tool === "write" && target === "html") {
     const parsed = parseArgs(argv.slice(2), {
-      valueFlags:
-        target === "html"
-          ? [
-              "--file",
-              "--request-id",
-              "--name",
-              "--element-id",
-              "--expected-version",
-            ]
-          : ["--file", "--request-id"],
+      valueFlags: [
+        "--file",
+        "--request-id",
+        "--name",
+        "--element-id",
+        "--expected-version",
+      ],
       boolFlags: ["--dry-run"],
     });
     if (isEnvelope(parsed)) return parsed;
-    const error = expectNoPositionals("write " + target, parsed);
+    const error = expectNoPositionals("write html", parsed);
     if (error) return error;
     const file = requiredString(
       parsed.flags["--file"],
-      "write " + target + " requires --file.",
+      "write html requires --file.",
     );
     if (typeof file !== "string") return file;
     if (
-      target === "html" &&
-      (!parsed.flags["--request-id"] ||
-        !!parsed.flags["--element-id"] !== !!parsed.flags["--expected-version"])
+      !parsed.flags["--request-id"] ||
+      !!parsed.flags["--element-id"] !== !!parsed.flags["--expected-version"]
     )
       return badRequestEnvelope(
         "HTML writes require --request-id. Updates require --element-id and --expected-version together.",
       );
+    const isLocalFile = file !== "<mcp>";
     return {
       route: AGENT_HTTP_ROUTES.sceneAddPrompt,
       method: "POST",
       markdownSourcePath: file,
       body: {
-        format: target,
-        ...(target === "html"
-          ? {
-              name: parsed.flags["--name"],
-              elementId: parsed.flags["--element-id"],
-              expectedVersion: parsed.flags["--expected-version"],
-            }
-          : {}),
+        format: "html",
+        ...(isLocalFile ? { sourcePath: path.resolve(file) } : {}),
+        name:
+          parsed.flags["--name"] ??
+          (isLocalFile ? path.basename(file) : undefined),
+        elementId: parsed.flags["--element-id"],
+        expectedVersion: parsed.flags["--expected-version"],
+        requestId: parsed.flags["--request-id"],
+        ...(parsed.boolFlags.has("--dry-run") ? { dryRun: true } : {}),
+      },
+    };
+  }
+  if (tool === "write" && target === "markdown") {
+    const parsed = parseArgs(argv.slice(2), {
+      valueFlags: ["--file", "--request-id"],
+      boolFlags: ["--dry-run"],
+    });
+    if (isEnvelope(parsed)) return parsed;
+    const error = expectNoPositionals("write markdown", parsed);
+    if (error) return error;
+    const file = requiredString(
+      parsed.flags["--file"],
+      "write markdown requires --file.",
+    );
+    if (typeof file !== "string") return file;
+    return {
+      route: AGENT_HTTP_ROUTES.sceneAddPrompt,
+      method: "POST",
+      markdownSourcePath: file,
+      body: {
+        format: "markdown",
         ...(parsed.flags["--request-id"]
           ? { requestId: parsed.flags["--request-id"] }
           : {}),
@@ -1524,6 +1547,7 @@ export const runCli = async (
     return 0;
   }
 
+  const env = options.env ?? process.env;
   const extractedAgentSession = extractAgentSessionFlag(argv);
   if (isEnvelope(extractedAgentSession)) {
     return finishWithEnvelope(
@@ -1533,6 +1557,152 @@ export const runCli = async (
       options.stderr,
     );
   }
+  const effectiveSessionRef =
+    extractedAgentSession.sessionRef ??
+    (env.CORESTUDIO_AGENT_SESSION?.trim() || undefined);
+
+  // Batch artifact delivery: `write artifact --task "..." file1 file2 ...`
+  // or repeated `--file` flags. Single-file invocations fall through unchanged.
+  if (
+    extractedAgentSession.argv[0] === "write" &&
+    extractedAgentSession.argv[1] === "artifact"
+  ) {
+    const tokens = extractedAgentSession.argv.slice(2);
+    const files: string[] = [];
+    const passthrough: string[] = [];
+    let hasSingleOnlyFlag = false;
+    const valueFlags = new Set([
+      "--file",
+      "--task",
+      "--artifact-id",
+      "--request-id",
+      "--prompt",
+      "--reference-file-ids",
+      "--reference-element-ids",
+    ]);
+    for (let i = 0; i < tokens.length; i += 1) {
+      const token = tokens[i];
+      if (token === "--json" || token === "--jsonl") continue;
+      if (token === "--file") {
+        const value = tokens[i + 1];
+        if (value && !value.startsWith("--")) {
+          files.push(value);
+          i += 1;
+        }
+        continue;
+      }
+      if (token.startsWith("--")) {
+        if (token === "--artifact-id" || token === "--request-id") {
+          hasSingleOnlyFlag = true;
+        }
+        passthrough.push(token);
+        if (valueFlags.has(token) && i + 1 < tokens.length) {
+          passthrough.push(tokens[++i]);
+        }
+        continue;
+      }
+      files.push(token);
+    }
+    if (files.length > 1) {
+      if (files.length > 32) {
+        return finishWithEnvelope(
+          badRequestEnvelope("批量投递单次最多支持 32 个文件。"),
+          mode,
+          options.stdout,
+          options.stderr,
+        );
+      }
+      if (hasSingleOnlyFlag) {
+        return finishWithEnvelope(
+          badRequestEnvelope(
+            "批量投递多个文件时不能指定单个 --artifact-id 或 --request-id。",
+          ),
+          mode,
+          options.stdout,
+          options.stderr,
+        );
+      }
+      const results: Array<{
+        file: string;
+        ok: boolean;
+        data?: unknown;
+        error?: unknown;
+      }> = [];
+      let delivered = 0;
+      let unchanged = 0;
+      let failed = 0;
+      let frameId: string | undefined;
+      const linkedDirectories = new Set<string>();
+      for (const file of files) {
+        let itemOut = "";
+        await runCli(
+          [
+            "write",
+            "artifact",
+            "--file",
+            file,
+            ...passthrough,
+            ...(effectiveSessionRef
+              ? ["--agent-session", effectiveSessionRef]
+              : []),
+            "--json",
+          ],
+          {
+            ...options,
+            stdout: {
+              write: (chunk) => {
+                itemOut += chunk;
+              },
+            },
+            stderr: {
+              write: (chunk) => {
+                itemOut += chunk;
+              },
+            },
+          },
+        );
+        const parsedItem = JSON.parse(itemOut) as AgentEnvelope<
+          Record<string, unknown>
+        >;
+        if (parsedItem.ok) {
+          if (parsedItem.data?.unchanged === true) unchanged += 1;
+          else delivered += 1;
+          if (typeof parsedItem.data?.frameId === "string") {
+            frameId = parsedItem.data.frameId;
+          }
+          if (typeof parsedItem.data?.linkedDirectory === "string") {
+            linkedDirectories.add(parsedItem.data.linkedDirectory);
+          }
+          results.push({ file, ok: true, data: parsedItem.data });
+        } else {
+          failed += 1;
+          results.push({ file, ok: false, error: parsedItem.error });
+        }
+      }
+      const summary = {
+        total: files.length,
+        delivered,
+        unchanged,
+        failed,
+        ...(frameId ? { frameId } : {}),
+        linkedDirectories: [...linkedDirectories],
+        results,
+      };
+      return finishWithEnvelope(
+        failed === 0
+          ? createAgentOk(summary)
+          : createAgentError(
+              "COMMAND_FAILED",
+              `批量投递部分失败：成功 ${delivered + unchanged}/${files.length}，失败 ${failed}。`,
+              summary,
+            ),
+        mode,
+        options.stdout,
+        options.stderr,
+      );
+    }
+  }
+
   const command = parseCommand(extractedAgentSession.argv);
   if (isEnvelope(command)) {
     return finishWithEnvelope(command, mode, options.stdout, options.stderr);
@@ -1582,10 +1752,13 @@ export const runCli = async (
   // Never read a candidate file for a closed page or an older Bridge. Pin
   // the target across the file read, even if the agent changes projects.
   if (command.route === AGENT_HTTP_ROUTES.sceneDeliverArtifact) {
-    const sessionRef = extractedAgentSession.sessionRef;
+    const sessionRef = effectiveSessionRef;
     const inactive = createAgentError(
       "AGENT_TARGET_REQUIRED",
       "当前对话没有在线的内嵌画布，自动投递已停止。",
+      {
+        hint: "请确认已调用 agent_connect 与 board_claim（或传入 --agent-session / 设置 CORESTUDIO_AGENT_SESSION），并保持画布在线。",
+      },
     );
     if (!sessionRef)
       return finishWithEnvelope(inactive, mode, options.stdout, options.stderr);
@@ -1619,6 +1792,27 @@ export const runCli = async (
       delete command.imagePaths;
       delete command.markdownSourcePath;
     }
+  } else if (
+    command.route === AGENT_HTTP_ROUTES.sceneAddPrompt &&
+    command.body?.format === "html" &&
+    typeof command.body.sourcePath === "string" &&
+    !options.readFile &&
+    options.markdownSource === undefined
+  ) {
+    const status = await requestBridge(
+      { method: "GET", route: AGENT_HTTP_ROUTES.status },
+      bridge,
+      fetchImpl,
+      undefined,
+      effectiveSessionRef ? { sessionRef: effectiveSessionRef } : undefined,
+    ).catch(() => null);
+    if (
+      status?.ok &&
+      (status.data as { localFileTransfer?: boolean } | null)
+        ?.localFileTransfer === true
+    ) {
+      delete command.markdownSourcePath;
+    }
   }
 
   let body = await prepareRequestBody(command, options);
@@ -1636,19 +1830,17 @@ export const runCli = async (
       requestId: body.requestId ?? (options.randomId ?? randomUUID)(),
     };
   }
-  const env = options.env ?? process.env;
   const threadId = env.CODEX_THREAD_ID?.trim();
-  const participant: CliParticipant | undefined =
-    extractedAgentSession.sessionRef
-      ? { sessionRef: extractedAgentSession.sessionRef }
-      : threadId && bridge.participantIssuerToken
-      ? {
-          threadId,
-          displayLabel: env.CODEX_TASK_TITLE?.trim()
-            ? `Codex · ${env.CODEX_TASK_TITLE.trim()}`
-            : `Codex Agent · ${threadId.slice(0, 8)}`,
-        }
-      : undefined;
+  const participant: CliParticipant | undefined = effectiveSessionRef
+    ? { sessionRef: effectiveSessionRef }
+    : threadId && bridge.participantIssuerToken
+    ? {
+        threadId,
+        displayLabel: env.CODEX_TASK_TITLE?.trim()
+          ? `Codex · ${env.CODEX_TASK_TITLE.trim()}`
+          : `Codex Agent · ${threadId.slice(0, 8)}`,
+      }
+    : undefined;
   if (
     command.route === AGENT_HTTP_ROUTES.boardSession ||
     command.route === AGENT_HTTP_ROUTES.stableBoardSessionClaim

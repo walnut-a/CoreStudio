@@ -254,8 +254,8 @@ export class ProjectRoomService {
       roomId: room.identity.roomId,
       projectId: room.identity.projectId,
       otherParticipants: room
-        .getSnapshot()
-        .participants.filter(
+        .getParticipants()
+        .filter(
           (participant) => participant.sessionId !== requestingSessionId,
         ),
       lastPersistenceError: room.lastPersistenceError,

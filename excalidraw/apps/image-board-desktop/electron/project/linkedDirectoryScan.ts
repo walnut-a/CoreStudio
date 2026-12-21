@@ -108,9 +108,12 @@ async function observe(
   relative: string,
   listed: boolean,
 ): Promise<IndexedFile> {
-  const st = await fs.lstat(path.join(root, relative), { bigint: true });
+  const fullPath = path.join(root, relative);
+  const [st] = await Promise.all([
+    fs.lstat(fullPath, { bigint: true }),
+    fs.access(fullPath, constants.R_OK),
+  ]);
   if (!st.isFile()) throw denied();
-  await fs.access(path.join(root, relative), constants.R_OK);
   return {
     id: randomUUID(),
     rootId,
@@ -147,6 +150,35 @@ function mergeFile(current: IndexedFile, old?: IndexedFile, baseline = false) {
   return current;
 }
 
+async function observeChecked(
+  rootId: string,
+  dir: string,
+  relative: string,
+  listed: boolean,
+): Promise<IndexedFile> {
+  if (!relativeIsSafe(relative)) throw denied();
+  const target = path.join(dir, relative);
+  const [real, st] = await Promise.all([
+    fs.realpath(target),
+    fs.lstat(target, { bigint: true }),
+  ]);
+  if (real !== target || !st.isFile()) throw denied();
+  await fs.access(target, constants.R_OK);
+  return {
+    id: randomUUID(),
+    rootId,
+    relative,
+    listed,
+    pinned: false,
+    kind: sourceKind(relative),
+    status: "ready",
+    size: Number(st.size),
+    modifiedAt: Number(st.mtimeMs),
+    identity: [st.dev, st.ino, st.birthtimeNs].join(":"),
+    revision: [st.dev, st.ino, st.size, st.mtimeNs, st.ctimeNs].join(":"),
+  };
+}
+
 // New files and edits in already indexed folders can be observed directly.
 // A new folder, a missing path or a possible move needs a full identity diff.
 async function refreshFiles(
@@ -156,14 +188,20 @@ async function refreshFiles(
 ) {
   if (!paths.size || paths.size > 64) return false;
   const byName = new Map(root.files.map((file) => [file.relative, file]));
+  const folderSet = new Set(root.folders);
+  const existingIdentities = new Set<string>();
+  for (const file of root.files) {
+    if (file.identity) existingIdentities.add(file.identity);
+  }
   const { include } = sourceFilter(root.rules);
+  const toCheck: Array<{ relative: string; old: IndexedFile | undefined }> = [];
   for (const relative of paths) {
     const old = byName.get(relative);
     if (old && old.status !== "ready") return false;
     if (!old) {
       const parent = path.posix.dirname(relative);
       const name = path.posix.basename(relative);
-      if (parent !== "." && !root.folders.includes(parent)) return false;
+      if (parent !== "." && !folderSet.has(parent)) return false;
       if (
         name.startsWith(".") ||
         name === "node_modules" ||
@@ -171,18 +209,32 @@ async function refreshFiles(
       )
         continue;
     }
-    try {
-      await checkedSource(dir, relative);
-      const entry = await observe(root.id, dir, relative, old?.listed ?? true);
-      if (!old) {
-        if (root.files.some((file) => file.identity === entry.identity))
-          return false;
-        if (!include(relative)) continue;
+    toCheck.push({ relative, old });
+  }
+  const results = await Promise.all(
+    toCheck.map(async ({ relative, old }) => {
+      try {
+        const entry = await observeChecked(
+          root.id,
+          dir,
+          relative,
+          old?.listed ?? true,
+        );
+        return { ok: true as const, relative, old, entry };
+      } catch {
+        return { ok: false as const, relative, old };
       }
-      byName.set(relative, mergeFile(entry, old));
-    } catch {
-      return false;
+    }),
+  );
+  for (const res of results) {
+    if (!res.ok) return false;
+    const { relative, old, entry } = res;
+    if (!old) {
+      if (existingIdentities.has(entry.identity)) return false;
+      if (!include(relative)) continue;
+      existingIdentities.add(entry.identity);
     }
+    byName.set(relative, mergeFile(entry, old));
   }
   root.files = Array.from(byName.values());
   return true;
@@ -223,8 +275,12 @@ export async function scanRoot(
         if (relative && folder === options.project) return;
         let entries;
         try {
-          if ((await fs.realpath(folder)) !== folder) throw denied();
-          entries = await fs.readdir(folder, { withFileTypes: true });
+          const [realFolder, dirEntries] = await Promise.all([
+            fs.realpath(folder),
+            fs.readdir(folder, { withFileTypes: true }),
+          ]);
+          if (realFolder !== folder) throw denied();
+          entries = dirEntries;
         } catch (error) {
           if (!relative) throw error;
           unavailable.set(relative + "/", sourceFailure(error));
@@ -249,9 +305,9 @@ export async function scanRoot(
             children.push(name);
           if (entry.isFile() && include(name)) files.push(name);
         }
-        for (let start = 0; start < files.length; start += 24) {
+        for (let start = 0; start < files.length; start += 64) {
           const batch = await Promise.all(
-            files.slice(start, start + 24).map(async (name) => {
+            files.slice(start, start + 64).map(async (name) => {
               try {
                 return await observe(root.id, dir, name, true);
               } catch (e) {
@@ -264,7 +320,20 @@ export async function scanRoot(
         }
         for (const child of children) {
           folders.push(child);
-          await visit(child);
+        }
+        if (children.length <= 1) {
+          for (const child of children) await visit(child);
+        } else {
+          const concurrency = Math.min(16, children.length);
+          let cursor = 0;
+          await Promise.all(
+            Array.from({ length: concurrency }, async () => {
+              while (cursor < children.length) {
+                const nextChild = children[cursor++];
+                await visit(nextChild);
+              }
+            }),
+          );
         }
       };
       await visit("");

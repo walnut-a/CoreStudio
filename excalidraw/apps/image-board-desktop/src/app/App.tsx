@@ -580,8 +580,13 @@ const App = ({
   );
   const [initialData, setInitialData] =
     useState<ExcalidrawInitialDataState | null>(null);
-  const [deliveredId, setDeliveredId] = useState<string | null>(null);
-  const dismissDelivery = useCallback(() => setDeliveredId(null), []);
+  const [deliveredIds, setDeliveredIds] = useState<string[]>([]);
+  const pushDeliveredId = useCallback(
+    (id: string) =>
+      setDeliveredIds((prev) => (prev.includes(id) ? prev : [...prev, id])),
+    [],
+  );
+  const dismissDelivery = useCallback(() => setDeliveredIds([]), []);
   const [agentBoardSelectionReference, setAgentBoardSelectionReference] =
     useState<GenerationReferencePayload | null>(null);
   const [providerConfiguration, setProviderConfiguration] =
@@ -2098,7 +2103,7 @@ const App = ({
           captureUpdate: CaptureUpdateAction.NEVER,
         });
       },
-      onArtifactDelivered: setDeliveredId,
+      onArtifactDelivered: pushDeliveredId,
       onImageRecords: (imageRecords) => {
         const project = currentProjectRef.current;
         if (!project || project.projectPath !== projectPath) {
@@ -2310,7 +2315,7 @@ const App = ({
         sessionId: crypto.randomUUID(),
         transport,
         applyParticipants: setProjectRoomParticipants,
-        onArtifactDelivered: setDeliveredId,
+        onArtifactDelivered: pushDeliveredId,
         applyImageRecords:
           projectRoomAssetRefreshRendererActions.applyImageRecords,
         ensureAssetsForElements: ensureProjectRoomAssetsForElements,
@@ -2411,7 +2416,7 @@ const App = ({
         window.clearTimeout(reconnectTimer);
       }
       setAgentBrowserRoomResumeToken(null);
-      setDeliveredId(null);
+      setDeliveredIds([]);
       delete document.documentElement.dataset.corestudioStableBoardId;
       delete document.documentElement.dataset.corestudioPageNonce;
       setProjectRoomParticipants([]);
@@ -4293,12 +4298,12 @@ const App = ({
             </Suspense>
             {(isAgentBrowserRoute || isDesktopProjectRenderer) &&
               projectRoomReady &&
-              deliveredId &&
+              deliveredIds.length > 0 &&
               excalidrawAPIRef.current && (
                 <AgentDeliveryNotice
-                  key={deliveredId}
                   api={excalidrawAPIRef.current}
-                  elementId={deliveredId}
+                  elementId={deliveredIds[deliveredIds.length - 1]}
+                  elementIds={deliveredIds}
                   hidden={!!agentBoardSelectionReference}
                   onDismiss={dismissDelivery}
                 />

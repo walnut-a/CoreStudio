@@ -423,6 +423,8 @@ export interface CleanProjectCacheResult {
 
 export interface PersistedImageAssetInput extends ProjectAssetPayload {
   contentHash?: string;
+  localSourcePath?: string;
+  localContentHash?: string;
   sourceFileName?: string;
   sourceType: ImageSourceType;
   generationOrigin?: ImageGenerationOrigin;

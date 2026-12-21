@@ -1027,6 +1027,11 @@ export const enCopy: DesktopCopy = {
   },
   agentBoard: {
     showArtifact: "Show new artifact",
+    showArtifactWithTask: (taskName: string) => `Show new artifact · ${taskName}`,
+    showArtifacts: (count: number, taskName?: string) =>
+      taskName
+        ? `Show ${count} new artifacts · ${taskName}`
+        : `Show ${count} new artifacts`,
     dismissArtifact: "Dismiss delivery hint",
     connectionClaim: {
       title: "This board is waiting for an Agent",

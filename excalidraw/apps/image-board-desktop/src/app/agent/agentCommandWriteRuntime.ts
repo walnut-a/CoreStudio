@@ -42,7 +42,7 @@ export type AgentWriteCommandResult =
   | { handled: false };
 
 export interface AgentWriteCommandRuntimeInput {
-  project: DesktopProjectBundle;
+  project: Pick<DesktopProjectBundle, "projectPath" | "imageRecords">;
   deps: Pick<AgentCommandRuntimeDeps, "parseDiagram">;
 }
 

@@ -1,6 +1,6 @@
 # CoreStudio 目录引用与画布副本模型
 
-2026-12-21 · 方案定稿（待实施） · [产品定位](../doc/corestudio-product-positioning.md) · [工作台需求 v2](2026-12-20-corestudio-workbench-interaction.md)
+2026-12-21 · 核心模型与底座首期已实施 · [产品定位](../doc/corestudio-product-positioning.md) · [工作台需求 v2](2026-12-20-corestudio-workbench-interaction.md)
 
 **关联目录负责「活的发现」（纯引用、只读监听），画布负责「稳的整理」（独立副本、零外部绑定）。** 两者之间只保留一个单向动作：把看中的文件放到画布，即复制一份独立副本进入项目。此后画布元素与外部路径彻底解耦，不再维护持续外链、离线降级或隐式版本链。
 

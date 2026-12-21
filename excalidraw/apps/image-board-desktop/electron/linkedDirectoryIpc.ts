@@ -15,6 +15,7 @@ import {
   type LinkedDirectorySnapshot,
 } from "../src/shared/linkedDirectories";
 import { LinkedDirectoryRuntime } from "./project/linkedDirectoryRuntime";
+import { onViewDestroyed } from "./projectViewLifecycle";
 import type { ProjectRoom } from "./room/projectRoom";
 import { linkedPreview, collectLinkedFile } from "./project/linkedAccess";
 import { EXTERNAL_IMAGE_MIME_TYPES } from "./project/externalImageFiles";
@@ -106,7 +107,7 @@ export function registerLinkedDirectoryIpc(deps: {
         },
       );
       runtimes.set(owner, opening);
-      owner.once("destroyed", () => {
+      onViewDestroyed(owner, () => {
         if (runtimes.get(owner) === opening) runtimes.delete(owner);
         void opening.then(
           (r) => r.close(),

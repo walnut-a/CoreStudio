@@ -161,6 +161,7 @@ export function prepareArtifactDelivery(
     if (
       target.type === "image" &&
       incoming.type === "image" &&
+      incoming.fileId !== target.fileId &&
       !existing.some(
         (el) =>
           el.id !== target.id &&

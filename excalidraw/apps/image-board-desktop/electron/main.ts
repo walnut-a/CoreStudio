@@ -3812,14 +3812,17 @@ const createProjectViewRegistryForWindow = (targetWindow: BrowserWindow) =>
           projectViewRegistry?.setBounds(getProjectViewBounds(targetWindow));
         }
       };
-      // The old document's cleanup may not run on reload. Release both
+      const releaseOverlays = () => {
+        showSettings(false);
+        leavePresentation();
+      };
+      // The old document's cleanup may not run on reload or crash. Release both
       // full-width overlays before revealing the next project's top bar.
       projectWebContents.on("did-navigate", () => {
         projectRendererLifecycle.release();
-        showSettings(false);
-        leavePresentation();
+        releaseOverlays();
       });
-      projectWebContents.on("render-process-gone", leavePresentation);
+      projectWebContents.on("render-process-gone", releaseOverlays);
       projectWebContents.once("destroyed", leavePresentation);
       registerDesktopEditShortcuts(projectWebContents);
       projectLayer.setVisible(false);

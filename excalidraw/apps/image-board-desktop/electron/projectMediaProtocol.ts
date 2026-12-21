@@ -102,9 +102,10 @@ function ensureMediaServer() {
         const target = await resolveMedia(entry.projectPath, entry.asset);
         handle = await fs.open(
           target,
-          constants.O_RDONLY | constants.O_NOFOLLOW,
+          constants.O_RDONLY | constants.O_NOFOLLOW | constants.O_NONBLOCK,
         );
         const info = await handle.stat();
+        if (!info.isFile()) throw new Error("Not a regular file");
         const total = info.size;
         const baseHeaders: Record<string, string> = {
           ...corsHeaders,
@@ -115,7 +116,8 @@ function ensureMediaServer() {
             : "private, max-age=60",
         };
         if (req.method === "HEAD") {
-          res.writeHead(200, {
+          if (res.destroyed) return;
+        res.writeHead(200, {
             ...baseHeaders,
             "Content-Length": String(total),
           });
@@ -134,6 +136,7 @@ function ensureMediaServer() {
           return;
         }
         if (parsed) {
+          if (res.destroyed) return;
           const length = parsed.end - parsed.start + 1;
           res.writeHead(206, {
             ...baseHeaders,
@@ -155,6 +158,7 @@ function ensureMediaServer() {
           stream.pipe(res);
           return;
         }
+        if (res.destroyed) return;
         res.writeHead(200, {
           ...baseHeaders,
           "Content-Length": String(total),
@@ -201,6 +205,7 @@ export async function openProjectMediaUrl(
   const mime = previewMimeForFile(resolved);
   if (!mime) throw new Error("该文件不支持内嵌媒体预览");
   const { port } = await ensureMediaServer();
+  if (owner.isDestroyed?.()) throw new Error("窗口已关闭");
   const compositeKey = `${owner.id}\0${projectPath}\0${asset}`;
   let token = tokenByOwnerAsset.get(compositeKey);
   if (!token) {

@@ -57,8 +57,10 @@ function playbackFor(session: Session) {
         asset,
         undefined,
         undefined,
-        entry || url.pathname.startsWith("/project-images/")
+        entry
           ? undefined
+          : url.pathname.startsWith("/project-images/")
+          ? null
           : url.pathname,
       );
       if (entry) {

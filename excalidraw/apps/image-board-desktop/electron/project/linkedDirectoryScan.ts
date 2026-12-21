@@ -301,11 +301,19 @@ export async function scanRoot(
       if (retained.has(old.id)) continue;
       if (!old.pinned) {
         if (!browse && root.linked) next.push(old);
-        else if (
-          unavailable.size &&
-          [...unavailable.keys()].some((p) => old.relative.startsWith(p))
-        )
-          next.push({ ...old, status: "denied" });
+        else if (unavailable.size) {
+          for (const [p, status] of unavailable) {
+            if (
+              status === "denied" &&
+              (p.endsWith("/")
+                ? old.relative.startsWith(p)
+                : old.relative === p)
+            ) {
+              next.push({ ...old, status: "denied" });
+              break;
+            }
+          }
+        }
         continue;
       }
       // Paused or detached folders stop cataloguing. Already placed cards

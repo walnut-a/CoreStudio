@@ -336,3 +336,21 @@ it("floats one project dock above a pair of native HTML panes and removes it on 
   expect(layer.webContents.isDestroyed()).toBe(true);
   expect(hint.webContents.isDestroyed()).toBe(true);
 });
+
+it("stops mounted presentation surfaces on owner reload or crash", async () => {
+  await controlSurface(owner, project, profile, "reload-pane", {
+    type: "start",
+    asset,
+  });
+  expect(parent.children).toHaveLength(1);
+  owner.emit("did-navigate");
+  expect(parent.children).toHaveLength(0);
+
+  await controlSurface(owner, project, profile, "crash-pane", {
+    type: "start",
+    asset,
+  });
+  expect(parent.children).toHaveLength(1);
+  owner.emit("render-process-gone");
+  expect(parent.children).toHaveLength(0);
+});

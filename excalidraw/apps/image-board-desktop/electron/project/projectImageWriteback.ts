@@ -679,8 +679,9 @@ export async function persistDeliveryImage(
     files: [file],
   });
   const journal = await commitWithJournal(transaction);
+  const record = journal.nextRecords[file.fileId];
   return {
-    imageRecords: transaction.imageRecords,
+    imageRecords: record ? { [file.fileId]: record } : {},
     rollback: () => rollbackWriteback(transaction, { journal, file }),
   };
 }

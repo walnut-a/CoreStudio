@@ -20,6 +20,9 @@ export class LinkedDirectoryRuntime {
   private unbind: () => void;
   private detachRoom?: () => void;
   private previous: LinkedDirectorySnapshot;
+  get isClosed() {
+    return this.stopped;
+  }
   get store() {
     return this.activeStore;
   }
@@ -118,11 +121,12 @@ export class LinkedDirectoryRuntime {
         // the read grants for this exact location, just like a cold open.
         void this.run(async (store) => {
           if (project === store.project) return;
-          this.unbind();
           const next = await LinkedDirectoryStore.open(project, store.profile);
           if (this.stopped) return;
+          this.unbind();
           this.activeStore = next;
           this.unbind = registerLinkedStore(next);
+          this.pendingChanges.clear();
         }).catch((error) => {
           this.report(error);
           this.close();

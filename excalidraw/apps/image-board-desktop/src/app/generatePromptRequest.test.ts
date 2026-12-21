@@ -57,6 +57,9 @@ it("retries one failed slot with the submitted inline references and no pending 
     null,
   );
   expect(retry).toMatchObject({ ...request, imageCount: 1, reference: null });
+  expect(retry.promptReferences?.[0]?.thumbnailDataUrl).toBe(
+    "data:image/png;base64,cmFkaW8=",
+  );
   expect(retry).not.toHaveProperty("status");
   expect(request.imageCount).toBe(3);
 });

@@ -158,3 +158,18 @@ it("preserves a canvas selection when a file temporarily fills the workspace", a
     }),
   );
 });
+
+it("restores and locates the canvas after hiding it via restore(replace: canvas)", async () => {
+  const { result, visible, setViewport } = setup();
+  const dispatch = result.current.workspace.dispatch;
+  act(() => dispatch({ type: "hide", id: "materials" }));
+  act(() => dispatch({ type: "hide", id: "canvas" }));
+  expect(visible()).toEqual(["canvas"]);
+  act(() => dispatch({ type: "restore", id: "materials", replace: "canvas" }));
+  expect(visible()).toEqual(["materials"]);
+  await act(async () => result.current.locateElement("b"));
+  expect(visible()).toEqual(["canvas", "materials"]);
+  expect(setViewport).toHaveBeenCalledWith(
+    expect.objectContaining({ target: expect.objectContaining({ id: "b" }) }),
+  );
+});

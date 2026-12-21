@@ -6,13 +6,14 @@ import { IPC_CHANNELS } from "../src/shared/desktopBridgeTypes";
 export function trackProjectTitlebar(layer: View, contents: WebContents) {
   let lastLeft: number | undefined;
   const sync = () => {
-    if (lastLeft === undefined) return;
+    if (lastLeft === undefined || contents.isDestroyed?.()) return;
     const { x } = layer.getBounds();
     if (x === lastLeft) return;
     lastLeft = x;
     contents.send(IPC_CHANNELS.projectViewLeft, x);
   };
   contents.on("dom-ready", () => {
+    if (contents.isDestroyed?.()) return;
     lastLeft = layer.getBounds().x;
     contents.send(IPC_CHANNELS.projectViewLeft, lastLeft);
   });

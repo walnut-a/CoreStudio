@@ -70,8 +70,7 @@ export function registerLinkedDirectoryIpc(deps: {
   async function get(event: IpcMainInvokeEvent, project: string) {
     const root = deps.projectForDocument(event, project);
     const owner = event.sender;
-    let runtime = runtimes.get(owner);
-    if (!runtime) {
+    const open = () => {
       const publish = (
         snapshot: LinkedDirectorySnapshot,
         updated: string[],
@@ -91,28 +90,38 @@ export function registerLinkedDirectoryIpc(deps: {
         deps.profile,
         publish,
         (error) => {
-          if (!owner.isDestroyed())
-            void opening.then((r) =>
-              owner.send(
-                IPC_CHANNELS.linkedChanges,
-                r.store.snapshot(),
-                String(error),
-              ),
-            );
+          void opening
+            .then((r) => {
+              if (!owner.isDestroyed())
+                owner.send(
+                  IPC_CHANNELS.linkedChanges,
+                  r.store.snapshot(),
+                  String(error),
+                );
+            })
+            .catch(() => {});
         },
       );
       runtimes.set(owner, opening);
       owner.once("destroyed", () => {
-        runtimes.delete(owner);
+        if (runtimes.get(owner) === opening) runtimes.delete(owner);
         void opening.then(
           (r) => r.close(),
           () => {},
         );
       });
-      runtime = opening;
-      void opening.catch(() => runtimes.delete(owner));
+      void opening.catch(() => {
+        if (runtimes.get(owner) === opening) runtimes.delete(owner);
+      });
+      return opening;
+    };
+    let runtime = runtimes.get(owner) ?? open();
+    let current = await runtime;
+    if (current.isClosed && !owner.isDestroyed()) {
+      if (runtimes.get(owner) === runtime) runtimes.delete(owner);
+      runtime = open();
+      current = await runtime;
     }
-    const current = await runtime;
     if (owner.isDestroyed() || current.store.project !== root)
       throw new Error("项目已切换");
     return current;

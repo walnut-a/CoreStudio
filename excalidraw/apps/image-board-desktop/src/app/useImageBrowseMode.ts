@@ -84,26 +84,28 @@ export const useImageBrowseMode = (
     return () => observer.disconnect();
   }, [canvasRef, apiRef, projectPath, split, state.order, browsing]);
 
+  const sessionRef = useRef(session);
+  sessionRef.current = session;
   const dispatch = useCallback(
     (action: WorkspaceAction) => {
       const api = apiRef.current;
-      const hidesCanvas =
-        (action.type === "solo" &&
-          action.id !== null &&
-          action.id !== "canvas") ||
-        (action.type === "hide" && action.id === "canvas") ||
-        (action.type === "open" && action.replace === "canvas");
-      if (hidesCanvas && api && projectPath && !selectionRef.current) {
-        const { selectedElementIds, selectedGroupIds, editingGroupId } =
-          api.getAppState();
-        selectionRef.current = {
-          projectPath,
-          selection: {
-            selectedElementIds: { ...selectedElementIds },
-            selectedGroupIds: { ...selectedGroupIds },
-            editingGroupId,
-          },
-        };
+      const current = sessionRef.current;
+      if (current.projectPath === projectPath) {
+        const nextState = updateWorkspace(current.state, action);
+        const wasHidden = workspaceLayout(current.state).panes[0].hidden;
+        const willHide = workspaceLayout(nextState).panes[0].hidden;
+        if (!wasHidden && willHide && api && projectPath && !selectionRef.current) {
+          const { selectedElementIds, selectedGroupIds, editingGroupId } =
+            api.getAppState();
+          selectionRef.current = {
+            projectPath,
+            selection: {
+              selectedElementIds: { ...selectedElementIds },
+              selectedGroupIds: { ...selectedGroupIds },
+              editingGroupId,
+            },
+          };
+        }
       }
       setSession((previous) =>
         previous.projectPath === projectPath
@@ -187,8 +189,18 @@ export const useImageBrowseMode = (
   const restoreCanvas = () => dispatch({ type: "restore", id: "canvas" });
   const locate = (target: { locateFileId: string } | { locateId: string }) => {
     if (browsing) {
-      const saved = selectionRef.current;
-      if (!saved || saved.projectPath !== projectPath) return;
+      if (!projectPath) return;
+      const saved =
+        selectionRef.current?.projectPath === projectPath
+          ? selectionRef.current
+          : (selectionRef.current = {
+              projectPath,
+              selection: {
+                selectedElementIds: {},
+                selectedGroupIds: {},
+                editingGroupId: null,
+              },
+            });
       Object.assign(saved, target);
       restoreCanvas();
       return;

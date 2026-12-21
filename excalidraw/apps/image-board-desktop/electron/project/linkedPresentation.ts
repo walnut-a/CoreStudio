@@ -92,7 +92,12 @@ export async function collectPresentation(
         continue;
       }
       if (url.startsWith("/project-images/")) continue;
-      const decoded = decodeURIComponent(url.split(/[?#]/)[0]);
+      let decoded: string;
+      try {
+        decoded = decodeURIComponent(url.split(/[?#]/)[0]);
+      } catch {
+        throw new Error("配套文件路径无效：" + url);
+      }
       const candidate = decoded.startsWith("/")
         ? path.resolve(base, "." + decoded)
         : path.resolve(path.dirname(source), decoded);
@@ -144,13 +149,31 @@ export async function collectPresentation(
           const target = path.join(bundle, relative);
           await fs.mkdir(path.dirname(target), { recursive: true });
           const local = await checkedSource(base, relative);
-          await fs.copyFile(local, target, constants.COPYFILE_EXCL);
-          await fs.chmod(target, 0o600);
-          if (
-            (await presentationRevision(dependency.source)) !==
-            dependency.revision
-          )
-            throw new Error("配套文件已更新，请重新复制");
+          const srcHandle = await fs.open(
+            local,
+            constants.O_RDONLY | constants.O_NOFOLLOW | constants.O_NONBLOCK,
+          );
+          try {
+            const st = await srcHandle.stat({ bigint: true });
+            if (
+              !st.isFile() ||
+              [st.dev, st.ino, st.size, st.ctimeNs].join("-") !==
+                dependency.revision
+            )
+              throw new Error("配套文件已更新，请重新复制");
+            const dstHandle = await fs.open(
+              target,
+              constants.O_WRONLY | constants.O_CREAT | constants.O_EXCL,
+              0o600,
+            );
+            try {
+              await dstHandle.writeFile(await srcHandle.readFile());
+            } finally {
+              await dstHandle.close();
+            }
+          } finally {
+            await srcHandle.close();
+          }
         }
         const prefix = path
           .relative(base, path.dirname(entry))

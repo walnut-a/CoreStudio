@@ -62,17 +62,51 @@ export function resourceMime(file: string) {
 type BundleManifest = Record<string, string>;
 async function bundleManifest(root: string, external = false) {
   const result: BundleManifest = Object.create(null);
-  async function visit(dir: string) {
-    for (const entry of await fs.readdir(dir, { withFileTypes: true })) {
+  let resources = 0;
+  async function visit(dir: string, depth: number) {
+    let entries;
+    try {
+      entries = await fs.readdir(dir, { withFileTypes: true });
+    } catch (error) {
+      if (
+        external &&
+        depth > 0 &&
+        ["EACCES", "EPERM", "ENOENT", "ELOOP"].includes(
+          (error as NodeJS.ErrnoException).code ?? "",
+        )
+      )
+        return;
+      throw error;
+    }
+    for (const entry of entries) {
       if (
         entry.name.startsWith(".") ||
         (external && ["node_modules", "__MACOSX"].includes(entry.name))
       )
         continue;
       const file = path.join(dir, entry.name);
-      if (entry.isDirectory()) await visit(file);
-      else if (entry.isFile() && resourceMime(entry.name)) {
-        const st = await fs.stat(file, { bigint: true });
+      if (entry.isDirectory()) {
+        if (depth + 1 > 16)
+          throw new Error("文件夹层级过深，请选择更具体的演示目录");
+        await visit(file, depth + 1);
+      } else if (entry.isFile() && resourceMime(entry.name)) {
+        let st;
+        try {
+          st = await fs.lstat(file, { bigint: true });
+        } catch (error) {
+          if (
+            external &&
+            ["EACCES", "EPERM", "ENOENT", "ELOOP"].includes(
+              (error as NodeJS.ErrnoException).code ?? "",
+            )
+          )
+            continue;
+          throw error;
+        }
+        if (!st.isFile()) continue;
+        resources++;
+        if (resources > 2000)
+          throw new Error("文件夹内资源文件过多，请选择更具体的演示目录");
         result[path.relative(root, file).replaceAll(path.sep, "/")] = [
           st.dev,
           st.ino,
@@ -82,7 +116,7 @@ async function bundleManifest(root: string, external = false) {
       }
     }
   }
-  await visit(root);
+  await visit(root, 0);
   return result;
 }
 async function bundleUnchanged(
@@ -114,7 +148,12 @@ async function bundleUnchanged(
         saved[relative] === [st.dev, st.ino, st.size, st.ctimeNs].join("-"))
     );
   }
-  const actual = await bundleManifest(root, external);
+  let actual: BundleManifest;
+  try {
+    actual = await bundleManifest(root, external);
+  } catch {
+    return false;
+  }
   return (
     Object.keys(actual).length === Object.keys(saved).length &&
     Object.entries(actual).every(
@@ -259,7 +298,7 @@ export async function presentationAccess(
   asset: string,
   change?: PresentationChange,
   source?: string,
-  requestPath?: string,
+  requestPath?: string | null,
   entrySubdirectory?: string,
 ): Promise<PresentationAccess> {
   const entry = await resolvePlaybackEntry(project, asset);
@@ -297,7 +336,16 @@ export async function presentationAccess(
       )
         throw error;
     }
-    const bundled = !!bundle && (await hasBundle(bundle));
+    let bundled = false;
+    if (bundle) {
+      try {
+        bundled = await hasBundle(bundle);
+      } catch (error) {
+        if (!linked) throw error;
+        bundled = false;
+        local = false;
+      }
+    }
     if (
       linked &&
       (!manifest ||
@@ -305,7 +353,7 @@ export async function presentationAccess(
         !validExternalFolder(project, linked, entry, bundle))
     )
       local = false;
-    if (local && bundled && manifest)
+    if (local && bundled && manifest && requestPath !== null)
       local = await bundleUnchanged(bundle, manifest, requestPath, !!linked);
     return {
       local: local && bundled,

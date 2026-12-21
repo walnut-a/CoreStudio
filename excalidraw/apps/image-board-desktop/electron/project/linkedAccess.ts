@@ -62,7 +62,15 @@ export async function linkedPreview(
     file.kind === "text" || file.kind === "markdown"
       ? await readLinkedText(store, id, 2048)
       : await render(await store.resolve(id), file.kind);
-  if (file.pinned && value && store.get(id).file.revision === file.revision) {
+  let currentRevision: string | undefined;
+  if (file.pinned && value) {
+    try {
+      currentRevision = store.get(id).file.revision;
+    } catch {
+      currentRevision = undefined;
+    }
+  }
+  if (currentRevision === file.revision) {
     await writeTextAtomic(
       cached,
       JSON.stringify({ revision: file.revision, value }),

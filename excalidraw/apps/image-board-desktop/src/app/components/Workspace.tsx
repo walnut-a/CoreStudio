@@ -1,6 +1,7 @@
 import {
   createContext,
   useContext,
+  useEffect,
   useLayoutEffect,
   useMemo,
   useRef,
@@ -170,12 +171,22 @@ function PaneDivider({
   dispatch: WorkspaceController["dispatch"];
 }) {
   const gesture = useRef<{
+    rail: HTMLElement;
     x: number;
     start: number;
     total: number;
     minLeft: number;
     minRight: number;
   } | null>(null);
+  useEffect(
+    () => () => {
+      if (gesture.current) {
+        delete gesture.current.rail.dataset.resizing;
+        gesture.current = null;
+      }
+    },
+    [],
+  );
   const setShare = (share: number) =>
     dispatch({ type: "size", left: left.id, right: right.id, share });
   const share = left.weight / (left.weight + right.weight);
@@ -197,7 +208,9 @@ function PaneDivider({
         if (!b) return;
         e.preventDefault();
         node.setPointerCapture(e.pointerId);
+        const rail = a.parentElement!;
         gesture.current = {
+          rail,
           x: e.clientX,
           start: a.offsetWidth,
           total: a.offsetWidth + b.offsetWidth,
@@ -210,7 +223,7 @@ function PaneDivider({
               b.ownerDocument.defaultView!.getComputedStyle(b).minWidth,
             ) || minWidth,
         };
-        a.parentElement!.dataset.resizing = "true";
+        rail.dataset.resizing = "true";
       }}
       onPointerMove={(e) => {
         if (!gesture.current) return;
@@ -221,8 +234,10 @@ function PaneDivider({
         );
       }}
       onLostPointerCapture={(e) => {
+        const rail =
+          gesture.current?.rail ?? e.currentTarget.parentElement?.parentElement;
         gesture.current = null;
-        delete e.currentTarget.parentElement!.parentElement!.dataset.resizing;
+        if (rail) delete rail.dataset.resizing;
       }}
       onKeyDown={(e) => {
         if (e.key !== "ArrowLeft" && e.key !== "ArrowRight") return;
@@ -250,12 +265,23 @@ function PaneTitle({
   const { dispatch, state } = useWorkspace()!;
   const drag = useRef<{
     start: number;
+    rail?: HTMLElement;
     target?: HTMLElement;
     after?: boolean;
   } | null>(null);
+  useEffect(
+    () => () => {
+      const dragState = drag.current;
+      drag.current = null;
+      if (dragState?.target) delete dragState.target.dataset.dropEdge;
+      if (dragState?.rail) delete dragState.rail.dataset.moving;
+    },
+    [],
+  );
   const stopDrag = (e: PointerEvent<HTMLElement>) => {
     const dragState = drag.current;
     drag.current = null;
+    if (dragState?.rail) delete dragState.rail.dataset.moving;
     if (!dragState?.target) return;
     const target = dragState.target;
     delete target.dataset.dropEdge;
@@ -291,6 +317,7 @@ function PaneTitle({
           if (!drag.current || Math.abs(e.clientX - drag.current.start) < 5)
             return;
           const rail = e.currentTarget.closest<HTMLElement>(".workspace-rail")!;
+          drag.current.rail = rail;
           rail.dataset.moving = "true";
           const frames = visibleFrames(rail);
           const target =

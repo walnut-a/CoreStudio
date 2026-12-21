@@ -294,6 +294,7 @@ export function useLinkedDirectories({
         if (apiRef.current !== api || current.current !== project) return;
         try {
           const result = await bridge.collectLinkedFile(project, id);
+          if (apiRef.current !== api || current.current !== project) return;
           if (result.kind === "image") {
             if (!(await hydrate(result.fileId)))
               throw new Error(copy.workbench.fileUnavailable);

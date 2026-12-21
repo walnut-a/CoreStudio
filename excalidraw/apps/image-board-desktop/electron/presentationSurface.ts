@@ -168,9 +168,16 @@ export async function updatePresentationAccess(
 const parents = new WeakMap<WebContents, View>();
 export function registerPresentationParent(owner: WebContents, parent: View) {
   parents.set(owner, parent);
+  const stopSurfaces = () => {
+    for (const [url, s] of [...surfaces]) if (s.owner === owner) stop(url, s);
+  };
+  owner.on("did-navigate", stopSurfaces);
+  owner.on("render-process-gone", stopSurfaces);
   owner.once("destroyed", () => {
-    for (const [url, s] of surfaces) if (s.owner === owner) stop(url, s);
-    for (const [key, entry] of popouts) {
+    owner.off("did-navigate", stopSurfaces);
+    owner.off("render-process-gone", stopSurfaces);
+    stopSurfaces();
+    for (const [key, entry] of [...popouts]) {
       if (entry.owner === owner) {
         popouts.delete(key);
         if (!entry.window.isDestroyed()) entry.window.destroy();

@@ -1477,12 +1477,14 @@ export const readProjectAssetPayloads = async (
       return null;
     }
 
-    // Intake originals were validated by the isolated decoder. Generate
-    // missing display caches through the isolated decoder when provided
-    // (never via privileged main-process nativeImage for contentHash assets).
-    const renditionGenerator = record.contentHash
-      ? options.createIntakeThumbnail
-      : (options.createThumbnail ?? createNativeImageThumbnail);
+    // Prefer the isolated decoder whenever provided (Electron main) so
+    // untrusted intake and agent-delivered images never decode in main-process
+    // nativeImage; fall back to createThumbnail only for non-intake assets.
+    const renditionGenerator =
+      options.createIntakeThumbnail ??
+      (record.contentHash
+        ? undefined
+        : (options.createThumbnail ?? createNativeImageThumbnail));
     if (rendition !== "original" && renditionGenerator) {
       try {
         const renditionPayload = await createCachedRenditionPayload({

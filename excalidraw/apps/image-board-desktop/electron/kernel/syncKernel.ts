@@ -52,9 +52,19 @@ export function createSyncKernel(options: SyncKernelOptions) {
 
   const closeAllRooms = async (reason?: "app-closed" | "project-closed") => {
     for (const room of roomService.manager.list()) {
-      await roomService.closeProjectPath(room.identity.canonicalProjectPath, {
-        reason,
-      });
+      try {
+        await roomService.closeProjectPath(room.identity.canonicalProjectPath, {
+          reason,
+        });
+      } catch {
+        // Ensure remaining rooms still release their leases even if one flush fails.
+        await roomService
+          .closeProjectPath(room.identity.canonicalProjectPath, {
+            reason,
+            force: true,
+          })
+          .catch(() => {});
+      }
     }
   };
 

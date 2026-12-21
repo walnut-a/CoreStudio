@@ -16,38 +16,50 @@ export const createProjectRoomAssetRefreshRendererActions = <
   getProject: () => Project | null;
   getLatestScene: () => Scene | null;
   updateProject: (project: Project) => void;
-  hydrateImageRecords?: (
-    project: Project,
-    fileIds: string[],
-  ) => Promise<readonly string[]>;
   scheduleVisibleImageRenditionLoad: (scene: Scene) => void;
-}) => ({
-  applyImageRecords: (imageRecords: ImageRecordMap) => {
-    const project = getProject();
-    if (project) {
-      const hasChanges = Object.entries(imageRecords).some(
-        ([fileId, record]) => project.imageRecords[fileId] !== record,
-      );
-      if (hasChanges) {
-        updateProject({
-          ...project,
-          imageRecords: {
-            ...project.imageRecords,
-            ...imageRecords,
-          },
-        });
-      }
-    }
+}) => {
+  // Buffer assets.updated records that arrive during Agent Board bootstrap
+  // before currentProjectRef is populated, then flush on the next ready tick.
+  let bufferedRecords: ImageRecordMap | null = null;
 
-    // Route all missing/updated room images through the single adaptive
-    // rendition scheduler so viewport priority, batching, and memory budgets
-    // are always respected (never bulk-fetching all records at preview size).
-    const scene = getLatestScene();
-    if (scene) {
-      scheduleVisibleImageRenditionLoad(scene);
+  const mergeRecordsIntoProject = (records: ImageRecordMap) => {
+    const project = getProject();
+    if (!project) {
+      bufferedRecords = { ...(bufferedRecords ?? {}), ...records };
+      return false;
     }
-  },
-  applyAuthoritativeScene: (scene: Scene) => {
-    scheduleVisibleImageRenditionLoad(scene);
-  },
-});
+    const combined = bufferedRecords
+      ? { ...bufferedRecords, ...records }
+      : records;
+    bufferedRecords = null;
+    const hasChanges = Object.entries(combined).some(
+      ([fileId, record]) => project.imageRecords[fileId] !== record,
+    );
+    if (hasChanges) {
+      updateProject({
+        ...project,
+        imageRecords: {
+          ...project.imageRecords,
+          ...combined,
+        },
+      });
+    }
+    return true;
+  };
+
+  return {
+    applyImageRecords: (imageRecords: ImageRecordMap) => {
+      mergeRecordsIntoProject(imageRecords);
+      const scene = getLatestScene();
+      if (scene) {
+        scheduleVisibleImageRenditionLoad(scene);
+      }
+    },
+    applyAuthoritativeScene: (scene: Scene) => {
+      if (bufferedRecords) {
+        mergeRecordsIntoProject({});
+      }
+      scheduleVisibleImageRenditionLoad(scene);
+    },
+  };
+};

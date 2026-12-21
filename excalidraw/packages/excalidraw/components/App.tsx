@@ -4945,11 +4945,26 @@ class App extends React.Component<AppProps, AppState> {
 
   public replaceFiles: ExcalidrawImperativeAPI["replaceFiles"] =
     withBatchedUpdates((files) => {
+      const previousFiles = this.files;
       const nextFiles = { ...this.files };
       const brandNewFiles: BinaryFiles = {};
       const atomicSwapFiles: BinaryFiles = {};
 
-      for (const fileData of files) {
+      for (const rawFileData of files) {
+        let fileData = rawFileData;
+        if (fileData.mimeType === MIME_TYPES.svg) {
+          try {
+            const restoredDataURL = getDataURL_sync(
+              normalizeSVG(dataURLToString(fileData.dataURL)),
+              MIME_TYPES.svg,
+            );
+            if (fileData.dataURL !== restoredDataURL) {
+              fileData = { ...fileData, dataURL: restoredDataURL };
+            }
+          } catch {
+            // Keep original dataURL if SVG normalization fails.
+          }
+        }
         nextFiles[fileData.id] = fileData;
         const cached = this.imageCache.get(fileData.id);
         if (cached && !(cached.image instanceof Promise)) {
@@ -4968,7 +4983,7 @@ class App extends React.Component<AppProps, AppState> {
       }
 
       if (Object.keys(atomicSwapFiles).length > 0) {
-        void this.replaceCachedImagesAtomically(atomicSwapFiles);
+        void this.replaceCachedImagesAtomically(atomicSwapFiles, previousFiles);
       }
     });
 
@@ -4976,6 +4991,7 @@ class App extends React.Component<AppProps, AppState> {
    *  HTMLImageElement painted, then swaps imageCache atomically with zero flash. */
   private replaceCachedImagesAtomically = async (
     replacedFiles: BinaryFiles,
+    previousFiles: BinaryFiles,
   ) => {
     const entries = Object.values(replacedFiles);
     const swappedFileIds = new Set<FileId>();
@@ -5001,7 +5017,17 @@ class App extends React.Component<AppProps, AppState> {
           });
           swappedFileIds.add(fileData.id);
         } catch {
-          // Keep the previous valid bitmap painted if a replacement fails decode.
+          // Revert this.files to keep metadata synchronized with the preserved bitmap.
+          if (
+            !this.unmounted &&
+            this.files[fileData.id] === fileData &&
+            previousFiles[fileData.id]
+          ) {
+            this.files = {
+              ...this.files,
+              [fileData.id]: previousFiles[fileData.id],
+            };
+          }
         }
       }),
     );

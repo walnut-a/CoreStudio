@@ -7,6 +7,7 @@ import type {
   ImageAssetRequestRendition,
   ProjectThumbnailReadMode,
 } from "../shared/projectTypes";
+import { imageRenditionRevision } from "./imageRenditionPolicy";
 
 export interface ReadProjectImageAssetsInput {
   project: DesktopProjectBundle;
@@ -52,8 +53,11 @@ export const createProjectImageAssetReader = (
     }
 
     const modeKey = thumbnailMode ?? "read-through";
-    const keyOf = (fileId: string) =>
-      `${project.projectPath}\0${rendition}\0${modeKey}\0${fileId}`;
+    const keyOf = (fileId: string) => {
+      const record = project.imageRecords[fileId];
+      const rev = record ? imageRenditionRevision(record) : "";
+      return `${project.projectPath}\0${rendition}\0${modeKey}\0${fileId}\0${rev}`;
+    };
     const missingIds = uniqueFileIds.filter(
       (fileId) => !inFlight.has(keyOf(fileId)),
     );
@@ -77,6 +81,7 @@ export const createProjectImageAssetReader = (
         const key = keyOf(fileId);
         const itemPromise = batchPromise
           .then((byId) => byId.get(fileId) ?? null)
+          .catch(() => null)
           .finally(() => {
             if (inFlight.get(key) === itemPromise) {
               inFlight.delete(key);

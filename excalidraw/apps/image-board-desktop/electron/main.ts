@@ -394,6 +394,8 @@ let activeKernelBridgeBindings: ReturnType<
 const syncKernel = createSyncKernel({
   room: {
     onProjectRelocated: (room, previousPath) => {
+      localBridgeHandle?.revokePresentationTickets(previousPath);
+      activeKernelBridgeBindings?.evictProjectCache(previousPath);
       projectViewRegistry?.relocate(
         previousPath,
         room.identity.canonicalProjectPath,
@@ -2056,6 +2058,7 @@ const stopLocalBridge = async ({ final = false } = {}) => {
   }
   const bridge = localBridgeHandle;
   localBridgeHandle = null;
+  activeKernelBridgeBindings = null;
 
   rendererCommandBridge?.dispose();
   rendererCommandBridge = null;

@@ -2099,15 +2099,17 @@ const App = ({
     setGenerationSession(null);
     setInspectorDockOpen(true);
   };
-  const projectRoomAssetRefreshRendererActions =
-    createProjectRoomAssetRefreshRendererActions({
-      getProject: () => currentProjectRef.current,
-      getLatestScene: () => latestSceneRef.current,
-      updateProject: updateCurrentProject,
-      hydrateImageRecords,
-      scheduleVisibleImageRenditionLoad:
-        visibleImageRenditionLoadRendererActions.schedule,
-    });
+  const projectRoomAssetRefreshRendererActions = useMemo(
+    () =>
+      createProjectRoomAssetRefreshRendererActions({
+        getProject: () => currentProjectRef.current,
+        getLatestScene: () => latestSceneRef.current,
+        updateProject: updateCurrentProject,
+        scheduleVisibleImageRenditionLoad:
+          visibleImageRenditionLoadRendererActions.schedule,
+      }),
+    [updateCurrentProject, visibleImageRenditionLoadRendererActions],
+  );
 
   useEffect(() => {
     const projectPath = desktopProjectPath ?? currentProject?.projectPath;
@@ -3739,8 +3741,8 @@ const App = ({
       const rawW = collected.width || 360;
       const rawH = collected.height || 360;
       const scale = Math.min(1, maxEdge / Math.max(rawW, rawH));
-      const width = Math.max(80, Math.round(rawW * scale));
-      const height = Math.max(80, Math.round(rawH * scale));
+      const width = Math.max(1, Math.round(rawW * scale));
+      const height = Math.max(1, Math.round(rawH * scale));
       nextElement = newImageElement({
         type: "image",
         fileId: collected.fileId as FileId,

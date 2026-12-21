@@ -76,6 +76,14 @@ const cacheVerifiedAssetStat = (key: string, signature: string) => {
   }
 };
 
+const formatBigIntStatSig = (stat: {
+  dev: bigint;
+  ino: bigint;
+  size: bigint;
+  mtimeNs: bigint;
+  ctimeNs: bigint;
+}) => `${stat.dev}:${stat.ino}:${stat.size}:${stat.mtimeNs}:${stat.ctimeNs}`;
+
 // Fast stat-cached verification for cached thumbnail/preview reads:
 // verifies the original asset has not changed on disk without re-reading and
 // re-hashing multi-MB originals on every cache hit.
@@ -90,42 +98,42 @@ export const verifyRegisteredProjectAssetFast = async (
   const cacheKey = `${filePath}\0${record.contentHash}`;
   const cachedSig = verifiedAssetStatCache.get(cacheKey);
   if (cachedSig) {
-    const stat = await fs.lstat(filePath);
+    const stat = await fs.lstat(filePath, { bigint: true });
     if (!stat.isSymbolicLink() && stat.isFile()) {
-      const currentSig = `${stat.dev}:${stat.ino}:${stat.size}:${stat.mtimeMs}:${stat.ctimeMs}`;
+      const currentSig = formatBigIntStatSig(stat);
       if (currentSig === cachedSig) {
+        // Refresh LRU recency on hit.
+        cacheVerifiedAssetStat(cacheKey, cachedSig);
         return undefined;
       }
     }
     verifiedAssetStatCache.delete(cacheKey);
   }
-  const buffer = await readRegisteredProjectAsset(projectPath, record);
-  const stat = await fs.lstat(filePath).catch(() => null);
-  if (stat && !stat.isSymbolicLink() && stat.isFile()) {
-    cacheVerifiedAssetStat(
-      cacheKey,
-      `${stat.dev}:${stat.ino}:${stat.size}:${stat.mtimeMs}:${stat.ctimeMs}`,
-    );
-  }
+  const { buffer, statSig } = await readRegisteredProjectAssetWithStat(
+    projectPath,
+    record,
+  );
+  cacheVerifiedAssetStat(cacheKey, statSig);
   return buffer;
 };
 
-export const readRegisteredProjectAsset = async (
+const readRegisteredProjectAssetWithStat = async (
   projectPath: string,
   record: ImageRecord,
-) => {
+): Promise<{ buffer: Buffer; statSig: string }> => {
   const filePath = await assertProjectAssetFile(projectPath, record.assetPath);
   const handle = await fs.open(
     filePath,
     constants.O_RDONLY | constants.O_NOFOLLOW,
   );
   try {
-    const before = await handle.stat();
-    if (record.contentHash && before.size > 64 * 1024 * 1024)
+    const before = await handle.stat({ bigint: true });
+    const beforeSize = Number(before.size);
+    if (record.contentHash && beforeSize > 64 * 1024 * 1024)
       throw new Error("正式原图大小已超出接纳限制。");
     const buffer = record.contentHash
       ? await (async () => {
-          const data = Buffer.alloc(before.size);
+          const data = Buffer.alloc(beforeSize);
           let offset = 0;
           while (offset < data.length) {
             const { bytesRead } = await handle.read(
@@ -140,19 +148,19 @@ export const readRegisteredProjectAsset = async (
           return data.subarray(0, offset);
         })()
       : await handle.readFile();
-    const after = await handle.stat();
+    const after = await handle.stat({ bigint: true });
     await assertProjectAssetFile(projectPath, record.assetPath);
-    const current = await fs.stat(filePath);
+    const current = await fs.stat(filePath, { bigint: true });
     if (
       before.ino !== current.ino ||
       before.dev !== current.dev ||
       before.size !== current.size ||
-      before.mtimeMs !== current.mtimeMs ||
-      before.ctimeMs !== current.ctimeMs ||
-      buffer.length !== before.size ||
+      before.mtimeNs !== current.mtimeNs ||
+      before.ctimeNs !== current.ctimeNs ||
+      buffer.length !== beforeSize ||
       before.size !== after.size ||
-      before.mtimeMs !== after.mtimeMs ||
-      before.ctimeMs !== after.ctimeMs ||
+      before.mtimeNs !== after.mtimeNs ||
+      before.ctimeNs !== after.ctimeNs ||
       (record.contentHash &&
         createHash("sha256").update(buffer).digest("hex") !==
           record.contentHash)
@@ -162,8 +170,13 @@ export const readRegisteredProjectAsset = async (
         { code: "PROJECT_ASSET_CHANGED" },
       );
     }
-    return buffer;
+    return { buffer, statSig: formatBigIntStatSig(before) };
   } finally {
     await handle.close();
   }
 };
+
+export const readRegisteredProjectAsset = async (
+  projectPath: string,
+  record: ImageRecord,
+) => (await readRegisteredProjectAssetWithStat(projectPath, record)).buffer;

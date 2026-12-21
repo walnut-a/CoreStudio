@@ -211,8 +211,36 @@ it("connects directly to SyncKernel native Streamable HTTP /mcp endpoint without
   stopServer = kernel.stop;
   const projectRecord = await kernel.registerProject(projectPath);
 
+  // Verify unauthenticated /mcp and /v1/agent/projects are rejected with 401
+  const unauthMcp = await fetch(kernel.mcpUrl, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ jsonrpc: "2.0", id: 1, method: "initialize", params: {} }),
+  });
+  expect(unauthMcp.status).toBe(401);
+  const unauthProjects = await fetch(`${kernel.baseUrl}/v1/agent/projects`);
+  expect(unauthProjects.status).toBe(401);
+
+  // Verify browser Origin requests on /mcp are rejected with 403 even with token
+  const originMcp = await fetch(kernel.mcpUrl, {
+    method: "POST",
+    headers: {
+      "Content-Type": "application/json",
+      Authorization: `Bearer ${kernel.participantIssuerToken}`,
+      Origin: "http://127.0.0.1:5174",
+    },
+    body: JSON.stringify({ jsonrpc: "2.0", id: 1, method: "initialize", params: {} }),
+  });
+  expect(originMcp.status).toBe(403);
+
   const client = new Client({ name: "http-mcp-client", version: "1" });
-  const transport = new StreamableHTTPClientTransport(new URL(kernel.mcpUrl));
+  const transport = new StreamableHTTPClientTransport(new URL(kernel.mcpUrl), {
+    requestInit: {
+      headers: {
+        Authorization: `Bearer ${kernel.participantIssuerToken}`,
+      },
+    },
+  });
   await client.connect(transport);
 
   try {
@@ -310,7 +338,13 @@ it("lists available projects and binds closed or unregistered projects directly 
   stopServer = kernel.stop;
 
   const client = new Client({ name: "direct-bind-mcp", version: "1" });
-  const transport = new StreamableHTTPClientTransport(new URL(kernel.mcpUrl));
+  const transport = new StreamableHTTPClientTransport(new URL(kernel.mcpUrl), {
+    requestInit: {
+      headers: {
+        Authorization: `Bearer ${kernel.participantIssuerToken}`,
+      },
+    },
+  });
   await client.connect(transport);
 
   const callJson = async (name: string, args: Record<string, unknown> = {}) => {
@@ -411,6 +445,51 @@ it("lists available projects and binds closed or unregistered projects directly 
     expect(capturedBodies).toHaveLength(1);
     expect(capturedBodies[0].sourcePath).toBe(refPng);
     expect(capturedBodies[0].dataBase64).toBeUndefined();
+
+    // Verify KernelClient.readPreview and readWorkspace send `selectionOnly: true`
+    // and extract nested `reference.source.fileIds` properly.
+    const capturedPreviewAndWorkspace: Array<{ url: string; body?: Record<string, unknown> }> = [];
+    const spyReadClient = new KernelClient({
+      connection: { baseUrl: kernel.baseUrl, projectToken: "" },
+      fetch: async (url, init) => {
+        const parsed = init?.body ? JSON.parse(init.body) : undefined;
+        capturedPreviewAndWorkspace.push({ url, body: parsed });
+        if (url.endsWith("/v1/scene/selection")) {
+          return {
+            json: async () => ({
+              ok: true,
+              data: {
+                selected: true,
+                reference: { source: { elementIds: ["el-1"], fileIds: ["file-1"] } },
+              },
+            }),
+          };
+        }
+        if (url.endsWith("/v1/scene/image-paths")) {
+          return {
+            json: async () => ({ ok: true, data: { images: [{ fileId: "file-1", path: "/tmp/a.png" }] } }),
+          };
+        }
+        if (url.endsWith("/v1/agent/linked-directories")) {
+          return { json: async () => ({ ok: true, data: { directories: [] } }) };
+        }
+        return { json: async () => ({ ok: true, data: { ready: true } }) };
+      },
+    });
+    const wsRes = await spyReadClient.readWorkspace("sess-1");
+    expect(wsRes.ok).toBe(true);
+    expect(wsRes.ok && wsRes.data.selectedImages).toEqual({
+      images: [{ fileId: "file-1", path: "/tmp/a.png" }],
+    });
+    const imgPathCall = capturedPreviewAndWorkspace.find((c) =>
+      c.url.endsWith("/v1/scene/image-paths"),
+    );
+    expect(imgPathCall?.body).toEqual({ selectionOnly: true });
+    await spyReadClient.readPreview({ sessionRef: "sess-1" });
+    const previewCall = capturedPreviewAndWorkspace.find((c) =>
+      c.url.endsWith("/v1/scene/preview"),
+    );
+    expect(previewCall?.body).toEqual({ selectionOnly: true });
 
     // Verify relative path is rejected upfront with BAD_REQUEST
     const relErr = await callJson("deliver", {

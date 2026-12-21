@@ -81,12 +81,23 @@ export async function startHeadlessKernelServer(
 
   let bridgeHandle: Awaited<ReturnType<typeof createLocalBridgeServer>> | null =
     null;
+  let kernelBridgeBindingsRef: ReturnType<
+    typeof createSyncKernelBridgeBindings
+  > | null = null;
 
   const kernel = createSyncKernel({
     room: {
       readProjectBundle,
       writeProjectScene,
       projectProcessLeaseRegistry: leaseRegistry,
+      beforeRoomClosed: async (room) => {
+        bridgeHandle?.revokePresentationTickets(
+          room.identity.canonicalProjectPath,
+        );
+        kernelBridgeBindingsRef?.evictProjectCache(
+          room.identity.canonicalProjectPath,
+        );
+      },
     },
     getProjectByStableBoardId: async (id) => registeredProjects.get(id) ?? null,
     readProject: readProjectManifestSnapshot,
@@ -157,6 +168,7 @@ export async function startHeadlessKernelServer(
       };
     },
   });
+  kernelBridgeBindingsRef = kernelBridgeBindings;
 
   bridgeHandle = await createLocalBridgeServer({
     preferredPort: options.preferredPort ?? 0,
@@ -191,17 +203,21 @@ export async function startHeadlessKernelServer(
     listAvailableProjects: kernelBridgeBindings.listAvailableProjects,
     bindAgentProject: kernelBridgeBindings.bindAgentProject,
     resolveAgentProject: (identity) =>
-      kernel.lifecycle.resolveTarget(identity.actorId!),
+      kernel.lifecycle.resolveTarget(
+        identity.actorId ??
+          ("threadId" in identity ? `codex:${identity.threadId}` : ""),
+      ),
     claimStableBoardSession: (input) =>
       kernel.lifecycle.claim({
         ...input,
-        actorId: input.actorId!,
+        actorId: input.actorId ?? `codex:${input.threadId}`,
         sessionRef: input.threadId,
       }),
     renderer: {
       request: async () => {
-        throw new Error(
-          "Headless SyncKernel does not attach a desktop renderer.",
+        throw Object.assign(
+          new Error("Headless SyncKernel does not attach a desktop renderer."),
+          { code: "CAPABILITY_UNAVAILABLE" },
         );
       },
     },
@@ -215,20 +231,29 @@ export async function startHeadlessKernelServer(
       readProjectBundle,
     }),
     withAgentWriterCommand: async (
-      { project, actorId, displayLabel, request, dryRun },
+      { project, actorId, threadId, displayLabel, request, dryRun },
       prepare,
     ) => {
+      const resolvedActorId = actorId ?? `codex:${threadId}`;
       const room = await kernel.roomService.openProject(project.projectPath);
       return executeProjectRoomAgentWriterCommand({
         room,
         settingsDirectory,
-        actorId: actorId!,
+        actorId: resolvedActorId,
         displayLabel,
+        assertActorActive: () =>
+          kernel.lifecycle.assertActorActive(resolvedActorId),
         prepare,
         request,
         dryRun,
-        persistAssets: (files) =>
-          persistImageAssets({ projectPath: project.projectPath, files }),
+        persistAssets: async (files) => {
+          const imageRecords = await persistImageAssets({
+            projectPath: project.projectPath,
+            files,
+          });
+          room.publishAssetRecords(imageRecords);
+          return imageRecords;
+        },
       });
     },
   });
@@ -253,10 +278,13 @@ export async function startHeadlessKernelServer(
   const stop = async () => {
     if (stopped) return;
     stopped = true;
-    kernel.lifecycle.stop();
-    await bridgeHandle?.close();
-    await kernel.closeAllRooms("app-closed");
-    await fs.rm(sessionPath, { force: true }).catch(() => {});
+    try {
+      kernel.lifecycle.stop();
+      await bridgeHandle?.close();
+      await kernel.closeAllRooms("app-closed");
+    } finally {
+      await fs.rm(sessionPath, { force: true }).catch(() => {});
+    }
   };
 
   return {

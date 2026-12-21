@@ -24,11 +24,23 @@ export async function readLinkedText(
     constants.O_RDONLY | constants.O_NOFOLLOW,
   );
   try {
-    const buffer = Buffer.alloc(limit);
-    const { bytesRead } = await handle.read(buffer, 0, limit, 0);
+    const stat = await handle.stat();
+    const allocSize = Math.min(stat.size, limit);
+    const buffer = Buffer.allocUnsafe(allocSize);
+    let offset = 0;
+    while (offset < allocSize) {
+      const { bytesRead } = await handle.read(
+        buffer,
+        offset,
+        allocSize - offset,
+        offset,
+      );
+      if (!bytesRead) break;
+      offset += bytesRead;
+    }
     return (
-      new TextDecoder().decode(buffer.subarray(0, bytesRead)) +
-      ((await handle.stat()).size > limit ? "\n…" : "")
+      new TextDecoder().decode(buffer.subarray(0, offset)) +
+      (stat.size > limit ? "\n…" : "")
     );
   } finally {
     await handle.close();

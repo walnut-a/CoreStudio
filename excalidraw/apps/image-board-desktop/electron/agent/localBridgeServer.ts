@@ -14,6 +14,7 @@ import { matchesBridgeToken } from "./bridgeToken";
 import http from "node:http";
 import fs, { constants as fsConstants } from "node:fs/promises";
 import { randomUUID } from "node:crypto";
+import { pipeline } from "node:stream/promises";
 
 import {
   AGENT_BRIDGE_PROTOCOL_VERSION,
@@ -387,6 +388,7 @@ const RENDERER_STATUS_BY_CODE: Partial<Record<AgentErrorCode, number>> = {
   IMAGE_GENERATION_FAILED: 502,
   IMAGE_MODEL_CAPABILITY_UNSUPPORTED: 409,
   IMAGE_PROVIDER_NOT_CONFIGURED: 409,
+  NOT_FOUND: 404,
   PROJECT_MISMATCH: 409,
   PROJECT_OPEN_IN_ANOTHER_APP: 409,
   PROJECT_REQUIRED: 409,
@@ -407,6 +409,82 @@ const DEFAULT_MAX_REQUEST_BODY_BYTES = 128 * 1024 * 1024;
 const CORS_ALLOW_HEADERS =
   "Authorization, Content-Type, Accept, X-CoreStudio-Agent-Session";
 const CORS_ALLOW_METHODS = "GET, POST, OPTIONS";
+const stripServerOnlyArtifactFields = (
+  body: JsonBody,
+): JsonBody => {
+  const {
+    localArtifact: _localArtifact,
+    localSourcePath: _localSourcePath,
+    localContentHash: _localContentHash,
+    contentHash: _contentHash,
+    ...rest
+  } = body;
+  if (Array.isArray(rest.files)) {
+    rest.files = rest.files.map((item) => {
+      if (!item || typeof item !== "object" || Array.isArray(item)) {
+        return item;
+      }
+      const {
+        localArtifact: _itemLocalArtifact,
+        localSourcePath: _itemLocalSourcePath,
+        localContentHash: _itemLocalContentHash,
+        contentHash: _itemContentHash,
+        ...itemRest
+      } = item as Record<string, unknown>;
+      return itemRest;
+    });
+  }
+  return rest;
+};
+
+const isAllowedLoopbackHost = (
+  request: http.IncomingMessage,
+): boolean => {
+  const hostHeader = request.headers.host;
+  if (typeof hostHeader !== "string" || !hostHeader.trim()) {
+    return false;
+  }
+  const normalized = hostHeader.trim().toLowerCase();
+  const localPort = request.socket?.localPort;
+  if (!localPort) {
+    return (
+      normalized === "127.0.0.1" ||
+      normalized.startsWith("127.0.0.1:") ||
+      normalized === "localhost" ||
+      normalized.startsWith("localhost:") ||
+      normalized === "[::1]" ||
+      normalized.startsWith("[::1]:")
+    );
+  }
+  return (
+    normalized === `127.0.0.1:${localPort}` ||
+    normalized === `localhost:${localPort}` ||
+    normalized === `[::1]:${localPort}`
+  );
+};
+
+const isAuthorizedBridgeIssuerRequest = (
+  request: http.IncomingMessage,
+  options: LocalBridgeServerOptions,
+): boolean => {
+  if (!options.participantIssuerToken) {
+    return true;
+  }
+  const bearer = getBearerToken(request);
+  if (bearer && matchesBridgeToken(bearer, options.participantIssuerToken)) {
+    return true;
+  }
+  const issuerHeader = getSingleHeader(request, PARTICIPANT_ISSUER_HEADER);
+  if (
+    issuerHeader &&
+    matchesBridgeToken(issuerHeader, options.participantIssuerToken)
+  ) {
+    return true;
+  }
+  return false;
+};
+
+const MAX_ROOM_ASSET_REQUEST_IDS = 64;
 const PARTICIPANT_ISSUER_HEADER = "x-corestudio-participant-issuer";
 const PARTICIPANT_THREAD_HEADER = "x-corestudio-participant-thread";
 const PARTICIPANT_LABEL_HEADER = "x-corestudio-participant-label";
@@ -1378,13 +1456,19 @@ const handleWriteCommand = async (
           );
         }
       };
-      let effectiveBody = body;
-      let effectivePayload = payload;
+      const sanitizedBody = stripServerOnlyArtifactFields(body);
+      let effectiveBody = sanitizedBody;
+      let effectivePayload = createRendererPayload(
+        sanitizedBody,
+        currentProject.projectPath,
+        sanitizedBody.dryRun === true,
+        runtimeState ? buildAgentBoardCommandContext(runtimeState) : null,
+      );
       if (delivering) {
         // Verify authorization before reading any local sourcePath from disk.
         assertDeliveryActive();
-        effectiveBody = await hydrateLocalArtifactBody(body);
-        if (effectiveBody !== body) {
+        effectiveBody = await hydrateLocalArtifactBody(sanitizedBody);
+        if (effectiveBody !== sanitizedBody) {
           effectivePayload = createRendererPayload(
             effectiveBody,
             currentProject.projectPath,
@@ -1394,12 +1478,12 @@ const handleWriteCommand = async (
         }
       } else if (
         config.command === "scene.addPrompt" &&
-        body.format === "html" &&
-        typeof body.sourcePath === "string" &&
-        body.text === undefined
+        sanitizedBody.format === "html" &&
+        typeof sanitizedBody.sourcePath === "string" &&
+        sanitizedBody.text === undefined
       ) {
-        effectiveBody = await hydrateLocalArtifactBody(body);
-        if (effectiveBody !== body) {
+        effectiveBody = await hydrateLocalArtifactBody(sanitizedBody);
+        if (effectiveBody !== sanitizedBody) {
           effectivePayload = createRendererPayload(
             effectiveBody,
             currentProject.projectPath,
@@ -1408,12 +1492,12 @@ const handleWriteCommand = async (
           );
         }
       } else if (config.command === "scene.addImage") {
-        effectiveBody = await hydrateLocalImageBatchBody(body);
-        if (effectiveBody !== body) {
+        effectiveBody = await hydrateLocalImageBatchBody(sanitizedBody);
+        if (effectiveBody !== sanitizedBody) {
           effectivePayload = createRendererPayload(
             effectiveBody,
             currentProject.projectPath,
-            body.dryRun === true,
+            sanitizedBody.dryRun === true,
             runtimeState ? buildAgentBoardCommandContext(runtimeState) : null,
           );
         }
@@ -1537,6 +1621,10 @@ export const createLocalBridgeServer = async (
   const server = http.createServer((request, response) => {
     initializeResponse(request, response, options.onRequestError);
     void (async () => {
+      if (!isAllowedLoopbackHost(request)) {
+        sendError(response, 403, "FORBIDDEN", "Forbidden host header");
+        return;
+      }
       const url = new URL(request.url ?? "/", "http://127.0.0.1");
       if (
         request.method === "GET" &&
@@ -1563,16 +1651,29 @@ export const createLocalBridgeServer = async (
           );
           const handle = await fs.open(
             targetPath,
-            fsConstants.O_RDONLY | fsConstants.O_NOFOLLOW,
+            fsConstants.O_RDONLY |
+              fsConstants.O_NOFOLLOW |
+              fsConstants.O_NONBLOCK,
           );
           let streamOpened = false;
           try {
             const stats = await handle.stat();
             if (!stats.isFile()) {
-              throw Object.assign(new Error("Presentation asset is not a file."), {
-                code: "NOT_FOUND",
-              });
+              throw Object.assign(
+                new Error("Presentation asset is not a file."),
+                { code: "NOT_FOUND" },
+              );
             }
+            if (response.destroyed || response.closed) {
+              return;
+            }
+            // HTTP room presentations share the bridge origin with Agent Board;
+            // NEVER grant allow-same-origin here so the iframe gets an opaque null origin.
+            const opaqueCsp = presentationPolicy({
+              local: false,
+              network: false,
+              wasm: false,
+            }).replace(/\ballow-same-origin\b/g, "").replace(/\s+/g, " ").trim();
             response.writeHead(200, {
               "Content-Type": "text/html; charset=utf-8",
               "Content-Length": String(stats.size),
@@ -1580,33 +1681,15 @@ export const createLocalBridgeServer = async (
               "Referrer-Policy": "no-referrer",
               "X-Content-Type-Options": "nosniff",
               "Permissions-Policy": "fullscreen=()",
-              "Content-Security-Policy": presentationPolicy({
-                local: false,
-                network: false,
-                wasm: false,
-              }),
+              "Content-Security-Policy": opaqueCsp,
             });
-            const stream = handle.createReadStream();
+            const stream = handle.createReadStream({ autoClose: true });
             streamOpened = true;
-            let handleClosed = false;
-            const closeHandle = () => {
-              if (handleClosed) return;
-              handleClosed = true;
-              void handle.close().catch(() => {});
-            };
-            stream.on("end", closeHandle);
-            stream.on("error", (err) => {
-              reportRequestError(response, err, "response-stream");
-              closeHandle();
-              if (!response.destroyed) {
-                response.destroy();
+            await pipeline(stream, response).catch((err) => {
+              if (!response.destroyed && !response.closed) {
+                reportRequestError(response, err, "response-stream");
               }
             });
-            response.on("close", () => {
-              stream.destroy();
-              closeHandle();
-            });
-            stream.pipe(response);
           } finally {
             if (!streamOpened) {
               await handle.close().catch(() => {});
@@ -1660,6 +1743,24 @@ export const createLocalBridgeServer = async (
           sendError(response, 403, "FORBIDDEN", "Agent access is disabled");
           return;
         }
+        if (requestOrigin) {
+          sendError(
+            response,
+            403,
+            "FORBIDDEN",
+            "Browser Origin requests are not allowed on /mcp",
+          );
+          return;
+        }
+        if (!isAuthorizedBridgeIssuerRequest(request, options)) {
+          sendError(
+            response,
+            401,
+            "AUTH_REQUIRED",
+            "Valid Authorization Bearer token is required for /mcp.",
+          );
+          return;
+        }
         await mcpEndpoint.handleRequest(request, response);
         return;
       }
@@ -1695,6 +1796,22 @@ export const createLocalBridgeServer = async (
       ) {
         if (!options.isAgentAccessEnabled()) {
           sendError(response, 403, "FORBIDDEN", "Agent access is disabled");
+          return;
+        }
+        const authorizedByIssuer = isAuthorizedBridgeIssuerRequest(
+          request,
+          options,
+        );
+        const authorizedBySession =
+          !authorizedByIssuer &&
+          Boolean(getTrustedParticipantIdentity(request, options));
+        if (!authorizedByIssuer && !authorizedBySession) {
+          sendError(
+            response,
+            401,
+            "AUTH_REQUIRED",
+            "Valid agent authentication is required to list projects.",
+          );
           return;
         }
         if (!options.listAvailableProjects) {
@@ -2265,10 +2382,20 @@ export const createLocalBridgeServer = async (
           );
           return;
         }
+        const uniqueFileIds = [...new Set(body.fileIds as string[])];
+        if (uniqueFileIds.length > MAX_ROOM_ASSET_REQUEST_IDS) {
+          sendError(
+            response,
+            400,
+            "BAD_REQUEST",
+            `Room asset request cannot exceed ${MAX_ROOM_ASSET_REQUEST_IDS} unique fileIds.`,
+          );
+          return;
+        }
         try {
           const payloads = await options.readProjectRoomAssets({
             resumeToken,
-            fileIds: body.fileIds as string[],
+            fileIds: uniqueFileIds,
             rendition,
           });
           sendJson(response, 200, createAgentOk(payloads));
@@ -2319,9 +2446,24 @@ export const createLocalBridgeServer = async (
           return;
         }
         try {
+          const allowlistedFiles: PersistedImageAssetInput[] = (
+            body.files as Array<Record<string, unknown>>
+          ).map((file) => ({
+            fileId: file.fileId as string,
+            mimeType: file.mimeType as string,
+            dataBase64: file.dataBase64 as string,
+            width: file.width as number,
+            height: file.height as number,
+            createdAt: file.createdAt as string,
+            sourceType: "imported",
+            ...(typeof file.sourceFileName === "string" &&
+            file.sourceFileName.trim()
+              ? { sourceFileName: file.sourceFileName.trim().slice(0, 255) }
+              : {}),
+          }));
           const imageRecords = await options.persistProjectRoomAssets({
             resumeToken,
-            files: body.files as unknown as PersistedImageAssetInput[],
+            files: allowlistedFiles,
           });
           sendJson(response, 200, createAgentOk(imageRecords));
         } catch (error) {
@@ -2917,20 +3059,36 @@ export const createLocalBridgeServer = async (
             body,
             currentProject.projectPath,
           );
-          const result =
+          let result: unknown;
+          if (
             currentProject.agentRoomId &&
             currentProject.agentActorId &&
             projectRoomWebSocket
-              ? await projectRoomWebSocket.requestAgentBoardCommand({
-                  roomId: currentProject.agentRoomId,
-                  actorId: currentProject.agentActorId,
-                  command: projectCommandRoute.command,
-                  payload,
-                })
-              : await options.renderer.request(
-                  projectCommandRoute.command,
-                  payload,
-                );
+          ) {
+            try {
+              result = await projectRoomWebSocket.requestAgentBoardCommand({
+                roomId: currentProject.agentRoomId,
+                actorId: currentProject.agentActorId,
+                command: projectCommandRoute.command,
+                payload,
+              });
+            } catch (wsError) {
+              if (getErrorCode(wsError) !== "CAPABILITY_UNAVAILABLE") {
+                throw wsError;
+              }
+              // Fall back to the desktop renderer when an agent used bind_project
+              // directly without an open browser Agent Board tab.
+              result = await options.renderer.request(
+                projectCommandRoute.command,
+                payload,
+              );
+            }
+          } else {
+            result = await options.renderer.request(
+              projectCommandRoute.command,
+              payload,
+            );
+          }
           sendJson(response, 200, createAgentOk(result));
         } catch (error) {
           sendRendererError(response, error);

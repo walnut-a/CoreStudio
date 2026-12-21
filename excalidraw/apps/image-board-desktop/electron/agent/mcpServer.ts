@@ -38,6 +38,13 @@ const LOCAL_WRITE_ANNOTATIONS = {
   openWorldHint: false,
 } as const;
 
+const NON_IDEMPOTENT_WRITE_ANNOTATIONS = {
+  readOnlyHint: false,
+  destructiveHint: false,
+  idempotentHint: false,
+  openWorldHint: false,
+} as const;
+
 const toStructured = (
   envelope: AgentEnvelope<unknown>,
 ): Record<string, unknown> =>
@@ -68,6 +75,62 @@ export function createAgentMcpServer(options: KernelClientOptions = {}) {
     }
     activeSessionRef = connected.data.sessionRef;
     return { ok: true as const, sessionRef: activeSessionRef };
+  };
+
+  const trackSessionError = <T>(
+    envelope: AgentEnvelope<T>,
+    usedSessionRef?: string,
+  ): AgentEnvelope<T> => {
+    if (
+      !envelope.ok &&
+      envelope.error.code === "AUTH_REQUIRED" &&
+      usedSessionRef &&
+      usedSessionRef === activeSessionRef
+    ) {
+      activeSessionRef = undefined;
+    }
+    return envelope;
+  };
+
+  const toTrackedToolResult = (
+    envelope: AgentEnvelope<unknown>,
+    usedSessionRef?: string,
+  ) => toToolResult(trackSessionError(envelope, usedSessionRef));
+
+  const runWithSessionRecovery = async <T extends Record<string, unknown>>(
+    explicitSessionRef: string | undefined,
+    label: string | undefined,
+    action: (sessionRef: string) => Promise<AgentEnvelope<T>>,
+  ): Promise<CallToolResult> => {
+    const resolved = await ensureSession(explicitSessionRef, label);
+    if (!resolved.ok) return toToolResult(resolved.error);
+    const first = trackSessionError(
+      await action(resolved.sessionRef),
+      resolved.sessionRef,
+    );
+    if (first.ok) {
+      return toToolResult({
+        ok: true,
+        data: { ...first.data, sessionRef: resolved.sessionRef },
+      });
+    }
+    if (!explicitSessionRef && first.error.code === "AUTH_REQUIRED") {
+      activeSessionRef = undefined;
+      const reconnected = await ensureSession(undefined, label);
+      if (!reconnected.ok) return toToolResult(reconnected.error);
+      const second = trackSessionError(
+        await action(reconnected.sessionRef),
+        reconnected.sessionRef,
+      );
+      if (second.ok) {
+        return toToolResult({
+          ok: true,
+          data: { ...second.data, sessionRef: reconnected.sessionRef },
+        });
+      }
+      return toToolResult(second);
+    }
+    return toToolResult(first);
   };
 
   const server = new McpServer(
@@ -174,27 +237,16 @@ export function createAgentMcpServer(options: KernelClientOptions = {}) {
       projectId,
       stableBoardId,
       label,
-    }) => {
-      const resolved = await ensureSession(sessionRef, label);
-      if (!resolved.ok) return toToolResult(resolved.error);
-      const bound = await client.bindProject({
-        project,
-        projectPath,
-        projectId,
-        stableBoardId,
-        sessionRef: resolved.sessionRef,
-      });
-      if (bound.ok) {
-        return toToolResult({
-          ok: true,
-          data: {
-            ...bound.data,
-            sessionRef: resolved.sessionRef,
-          },
-        });
-      }
-      return toToolResult(bound);
-    },
+    }) =>
+      runWithSessionRecovery(sessionRef, label, (resolvedSessionRef) =>
+        client.bindProject({
+          project,
+          projectPath,
+          projectId,
+          stableBoardId,
+          sessionRef: resolvedSessionRef,
+        }),
+      ),
   );
 
   server.registerTool(
@@ -211,25 +263,14 @@ export function createAgentMcpServer(options: KernelClientOptions = {}) {
       },
       annotations: LOCAL_WRITE_ANNOTATIONS,
     },
-    async ({ sessionRef, stableBoardId, pageNonce, label }) => {
-      const resolved = await ensureSession(sessionRef, label);
-      if (!resolved.ok) return toToolResult(resolved.error);
-      const claimed = await client.claimBoard({
-        stableBoardId,
-        pageNonce,
-        sessionRef: resolved.sessionRef,
-      });
-      if (claimed.ok) {
-        return toToolResult({
-          ok: true,
-          data: {
-            ...claimed.data,
-            sessionRef: resolved.sessionRef,
-          },
-        });
-      }
-      return toToolResult(claimed);
-    },
+    async ({ sessionRef, stableBoardId, pageNonce, label }) =>
+      runWithSessionRecovery(sessionRef, label, (resolvedSessionRef) =>
+        client.claimBoard({
+          stableBoardId,
+          pageNonce,
+          sessionRef: resolvedSessionRef,
+        }),
+      ),
   );
 
   // ── 2. Workspace Inspection & Visual Preview ──────────────────────────────
@@ -243,8 +284,10 @@ export function createAgentMcpServer(options: KernelClientOptions = {}) {
       inputSchema: { sessionRef: session },
       annotations: READ_ONLY_ANNOTATIONS,
     },
-    async ({ sessionRef }) =>
-      toToolResult(await client.readWorkspace(resolveSession(sessionRef))),
+    async ({ sessionRef }) => {
+      const used = resolveSession(sessionRef);
+      return toTrackedToolResult(await client.readWorkspace(used), used);
+    },
   );
 
   server.registerTool(
@@ -260,7 +303,7 @@ export function createAgentMcpServer(options: KernelClientOptions = {}) {
           .describe(
             "Diagram ID to preview; omit to preview the current canvas selection.",
           ),
-        maxDimension: z.number().int().min(128).max(4096).optional(),
+        maxDimension: z.number().int().min(128).max(2048).optional(),
       },
       annotations: READ_ONLY_ANNOTATIONS,
     },
@@ -419,7 +462,7 @@ export function createAgentMcpServer(options: KernelClientOptions = {}) {
         anchor: z.enum(["auto", "viewport", "selection"]).optional(),
         dryRun: z.boolean().optional(),
       },
-      annotations: LOCAL_WRITE_ANNOTATIONS,
+      annotations: NON_IDEMPOTENT_WRITE_ANNOTATIONS,
     },
     async (input) => {
       if (!input.elements?.length && !input.mermaid) {
@@ -431,11 +474,13 @@ export function createAgentMcpServer(options: KernelClientOptions = {}) {
           },
         });
       }
-      return toToolResult(
+      const used = resolveSession(input.sessionRef);
+      return toTrackedToolResult(
         await client.writeDiagram({
           ...input,
-          sessionRef: resolveSession(input.sessionRef),
+          sessionRef: used,
         }),
+        used,
       );
     },
   );
@@ -461,15 +506,18 @@ export function createAgentMcpServer(options: KernelClientOptions = {}) {
           .optional(),
         dryRun: z.boolean().optional(),
       },
-      annotations: LOCAL_WRITE_ANNOTATIONS,
+      annotations: NON_IDEMPOTENT_WRITE_ANNOTATIONS,
     },
-    async (input) =>
-      toToolResult(
+    async (input) => {
+      const used = resolveSession(input.sessionRef);
+      return toTrackedToolResult(
         await client.writeHtml({
           ...input,
-          sessionRef: resolveSession(input.sessionRef),
+          sessionRef: used,
         }),
-      ),
+        used,
+      );
+    },
   );
 
   server.registerTool(
@@ -485,15 +533,18 @@ export function createAgentMcpServer(options: KernelClientOptions = {}) {
         requestId: id.optional(),
         dryRun: z.boolean().optional(),
       },
-      annotations: LOCAL_WRITE_ANNOTATIONS,
+      annotations: NON_IDEMPOTENT_WRITE_ANNOTATIONS,
     },
-    async (input) =>
-      toToolResult(
+    async (input) => {
+      const used = resolveSession(input.sessionRef);
+      return toTrackedToolResult(
         await client.writeMarkdown({
           ...input,
-          sessionRef: resolveSession(input.sessionRef),
+          sessionRef: used,
         }),
-      ),
+        used,
+      );
+    },
   );
 
   server.registerTool(
@@ -516,15 +567,18 @@ export function createAgentMcpServer(options: KernelClientOptions = {}) {
         requestId: id.optional(),
         dryRun: z.boolean().optional(),
       },
-      annotations: LOCAL_WRITE_ANNOTATIONS,
+      annotations: NON_IDEMPOTENT_WRITE_ANNOTATIONS,
     },
-    async (input) =>
-      toToolResult(
+    async (input) => {
+      const used = resolveSession(input.sessionRef);
+      return toTrackedToolResult(
         await client.writeImage({
           ...input,
-          sessionRef: resolveSession(input.sessionRef),
+          sessionRef: used,
         }),
-      ),
+        used,
+      );
+    },
   );
 
   // ── 5. Viewport Navigation ────────────────────────────────────────────────

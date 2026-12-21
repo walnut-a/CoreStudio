@@ -133,7 +133,7 @@ const partitionInitialThumbnailFileIds = (
 
   const minDistanceByFileId = new Map<string, number>();
   const nearViewportIds = new Set<string>();
-  const croppedIds = new Set<string>();
+  const thumbnailCroppedIds = new Set<string>();
 
   for (const element of elements) {
     if (element.isDeleted || element.type !== "image" || !element.fileId) {
@@ -144,8 +144,14 @@ const partitionInitialThumbnailFileIds = (
     const ey = element.y ?? 0;
     const ew = element.width ?? 0;
     const eh = element.height ?? 0;
-    if (element.crop) {
-      croppedIds.add(id);
+    // Only pre-request thumbnails for cropped images whose crop space is
+    // actually thumbnail-sized (320px); preview/original crops would be
+    // discarded by createImageRenditionCropGuard and crowd out visible images.
+    if (
+      element.crop &&
+      Math.max(element.crop.naturalWidth, element.crop.naturalHeight) === 320
+    ) {
+      thumbnailCroppedIds.add(id);
     }
     const inNearViewport =
       usePersistedViewport &&
@@ -171,12 +177,17 @@ const partitionInitialThumbnailFileIds = (
       (minDistanceByFileId.get(b) ?? Number.POSITIVE_INFINITY),
   );
 
-  const initialSet = new Set<string>(croppedIds);
+  const initialSet = new Set<string>();
   const targetCount = usePersistedViewport
     ? INITIAL_THUMBNAIL_MIN_COUNT
     : INITIAL_THUMBNAIL_MAX_COUNT;
   for (const id of sortedAll) {
     if (nearViewportIds.has(id) && initialSet.size < INITIAL_THUMBNAIL_MAX_COUNT) {
+      initialSet.add(id);
+    }
+  }
+  for (const id of thumbnailCroppedIds) {
+    if (initialSet.size < INITIAL_THUMBNAIL_MAX_COUNT) {
       initialSet.add(id);
     }
   }

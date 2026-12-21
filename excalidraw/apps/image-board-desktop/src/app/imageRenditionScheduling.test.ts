@@ -241,12 +241,11 @@ it("deduplicates concurrent asset reads for the same project and rendition", asy
   expect(second.map((x) => x.fileId)).toEqual(["b", "c"]);
 });
 
-it("routes room imageRecords updates through the adaptive scheduler instead of bulk preview hydration", async () => {
+it("routes room imageRecords updates through the adaptive scheduler and buffers bootstrap updates", async () => {
   const { createProjectRoomAssetRefreshRendererActions } = await import(
     "./projectRoomAssetRefreshController"
   );
-  let project = { imageRecords: {} as any };
-  const hydrateImageRecords = vi.fn();
+  let project: { imageRecords: Record<string, any> } | null = null;
   const scheduleVisibleImageRenditionLoad = vi.fn();
   const actions = createProjectRoomAssetRefreshRendererActions({
     getProject: () => project,
@@ -254,13 +253,14 @@ it("routes room imageRecords updates through the adaptive scheduler instead of b
     updateProject: (next) => {
       project = next;
     },
-    hydrateImageRecords,
     scheduleVisibleImageRenditionLoad,
   });
+  // Arrives before project is ready -> buffered, not dropped!
   actions.applyImageRecords({
     a: { fileId: "a", assetPath: "assets/a.png", width: 1000, height: 1000 } as any,
   });
+  project = { imageRecords: {} };
+  actions.applyAuthoritativeScene({ elements: [], appState: {}, files: {} });
   expect(project.imageRecords.a).toBeDefined();
-  expect(hydrateImageRecords).not.toHaveBeenCalled();
-  expect(scheduleVisibleImageRenditionLoad).toHaveBeenCalledOnce();
+  expect(scheduleVisibleImageRenditionLoad).toHaveBeenCalledTimes(2);
 });

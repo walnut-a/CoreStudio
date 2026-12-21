@@ -83,6 +83,7 @@ export const planImageRenditions = ({
   elements,
   appState,
   files,
+  staleFileIds,
   imageRecords,
   loadedPreviewFileIds,
   loadedOriginalFileIds,
@@ -92,6 +93,7 @@ export const planImageRenditions = ({
   elements: readonly ExcalidrawElement[];
   appState: AppState;
   files?: BinaryFiles;
+  staleFileIds?: ReadonlySet<string>;
   imageRecords: ImageRecordMap;
   loadedPreviewFileIds: ReadonlySet<string>;
   loadedOriginalFileIds: ReadonlySet<string>;
@@ -106,7 +108,8 @@ export const planImageRenditions = ({
     w: positive(appState.width, 1) / zoom,
     h: positive(appState.height, 1) / zoom,
   };
-  const hasFile = (id: string) => !files || Boolean(files[id]);
+  const hasFile = (id: string) =>
+    !staleFileIds?.has(id) && (!files || Boolean(files[id]));
   const current = (id: string): CurrentImageRendition =>
     !hasFile(id)
       ? "missing"

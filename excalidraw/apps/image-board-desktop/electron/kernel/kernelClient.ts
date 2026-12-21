@@ -112,7 +112,7 @@ const bridgeUnavailable = (details?: unknown): AgentErrorEnvelope =>
 export class KernelClient {
   private cachedSessionFile: {
     sessionPath: string;
-    mtimeMs: number;
+    statSig: string;
     connection: KernelBridgeConnection;
   } | null = null;
   private deliverySessionCache = new Map<
@@ -164,14 +164,14 @@ export class KernelClient {
       ((filePath: string, encoding: "utf8") =>
         fsReadFile(filePath, { encoding }));
     try {
-      let mtimeMs = -1;
+      let statSig = "";
       if (!useCustomReader) {
-        const info = await fsStat(sessionPath);
-        mtimeMs = info.mtimeMs;
+        const info = await fsStat(sessionPath, { bigint: true });
+        statSig = `${info.dev}:${info.ino}:${info.size}:${info.mtimeNs}:${info.ctimeNs}`;
         if (
           this.cachedSessionFile &&
           this.cachedSessionFile.sessionPath === sessionPath &&
-          this.cachedSessionFile.mtimeMs === mtimeMs
+          this.cachedSessionFile.statSig === statSig
         ) {
           return this.cachedSessionFile.connection;
         }
@@ -195,12 +195,22 @@ export class KernelClient {
           ? { participantIssuerToken: descriptor.participantIssuerToken }
           : {}),
       };
-      if (!useCustomReader && mtimeMs >= 0) {
-        this.cachedSessionFile = { sessionPath, mtimeMs, connection };
+      const prev = this.cachedSessionFile?.connection;
+      if (
+        prev &&
+        (prev.baseUrl !== connection.baseUrl ||
+          prev.projectToken !== connection.projectToken ||
+          prev.participantIssuerToken !== connection.participantIssuerToken)
+      ) {
+        this.deliverySessionCache.clear();
+        this.localFileTransferSupported = null;
+      }
+      if (!useCustomReader && statSig) {
+        this.cachedSessionFile = { sessionPath, statSig, connection };
       }
       return connection;
     } catch {
-      this.cachedSessionFile = null;
+      this.invalidateCaches();
       return null;
     }
   }
@@ -299,7 +309,10 @@ export class KernelClient {
         active: boolean;
         lastOpenedAt?: string;
       }>;
-    }>("GET", AGENT_HTTP_ROUTES.agentProjects, { sessionRef });
+    }>("GET", AGENT_HTTP_ROUTES.agentProjects, {
+      sessionRef,
+      requiresParticipantIssuer: true,
+    });
   }
 
   public async bindProject(input: {
@@ -408,7 +421,7 @@ export class KernelClient {
       AGENT_HTTP_ROUTES.sceneImagePaths,
       {
         body: {
-          ...(input.selection ? { selection: true } : {}),
+          ...(input.selection ? { selectionOnly: true } : {}),
           ...(input.visible ? { visible: true } : {}),
           ...(input.elementIds?.length ? { elementIds: input.elementIds } : {}),
         },
@@ -438,10 +451,17 @@ export class KernelClient {
     ]);
     if (!status.ok) return status;
     const selectionData = selection.ok
-      ? (selection.data as { fileIds?: unknown[] } | null)
+      ? (selection.data as {
+          fileIds?: unknown[];
+          reference?: { source?: { fileIds?: unknown[] } };
+        } | null)
       : null;
-    const hasSelectedImages =
-      Array.isArray(selectionData?.fileIds) && selectionData.fileIds.length > 0;
+    const selectedFileIds = Array.isArray(selectionData?.reference?.source?.fileIds)
+      ? selectionData.reference.source.fileIds
+      : Array.isArray(selectionData?.fileIds)
+      ? selectionData.fileIds
+      : [];
+    const hasSelectedImages = selectedFileIds.length > 0;
     const selectedImages = hasSelectedImages
       ? await this.readImagePaths({ selection: true, sessionRef })
       : null;
@@ -637,17 +657,32 @@ export class KernelClient {
       resolved.roomId,
       resolved.localFileTransfer,
     );
-    if (!first.ok && hadCached && first.error.code === "AGENT_TARGET_REQUIRED") {
-      // Cached roomId may be stale (e.g. project switched or reopened); refresh once.
-      const refreshed = await this.resolveDeliverySession(input.sessionRef, {
-        forceRefresh: true,
-      });
-      if (!refreshed.ok) return refreshed;
-      return this.deliverSingleWithRoom(
-        { ...input, sessionRef: input.sessionRef },
-        refreshed.roomId,
-        refreshed.localFileTransfer,
-      );
+    const staleCodes = new Set([
+      "AGENT_TARGET_REQUIRED",
+      "ROOM_CLOSED",
+      "SESSION_EPOCH_EXPIRED",
+      "PROJECT_MISMATCH",
+      "AUTH_REQUIRED",
+    ]);
+    if (!first.ok && staleCodes.has(first.error.code)) {
+      this.deliverySessionCache.delete(input.sessionRef);
+      if (
+        hadCached &&
+        (first.error.code === "AGENT_TARGET_REQUIRED" ||
+          first.error.code === "ROOM_CLOSED" ||
+          first.error.code === "SESSION_EPOCH_EXPIRED")
+      ) {
+        // Cached roomId may be stale (e.g. project switched or reopened); refresh once.
+        const refreshed = await this.resolveDeliverySession(input.sessionRef, {
+          forceRefresh: true,
+        });
+        if (!refreshed.ok) return refreshed;
+        return this.deliverSingleWithRoom(
+          { ...input, sessionRef: input.sessionRef },
+          refreshed.roomId,
+          refreshed.localFileTransfer,
+        );
+      }
     }
     return first;
   }
@@ -802,9 +837,12 @@ export class KernelClient {
       }
       const resolvedFile = path.resolve(input.file);
       const status = await this.readStatus(input.sessionRef);
-      if (status.ok && status.data.localFileTransfer === true) {
+      if (!status.ok) return status;
+      if (status.data.localFileTransfer === true) {
+        this.localFileTransferSupported = true;
         body.sourcePath = resolvedFile;
       } else {
+        this.localFileTransferSupported = false;
         try {
           body.text = await this.readTextFile(
             resolvedFile,
@@ -914,7 +952,8 @@ export class KernelClient {
     let useLocalTransfer = this.localFileTransferSupported;
     if (useLocalTransfer === null) {
       const status = await this.readStatus(input.sessionRef);
-      useLocalTransfer = status.ok && status.data.localFileTransfer === true;
+      if (!status.ok) return status;
+      useLocalTransfer = status.data.localFileTransfer === true;
       this.localFileTransferSupported = useLocalTransfer;
     }
     const baseBody: Record<string, unknown> = {
@@ -1050,7 +1089,7 @@ export class KernelClient {
         body: {
           ...(input.diagramId
             ? { diagramId: input.diagramId }
-            : { selection: true }),
+            : { selectionOnly: true }),
           ...(input.maxDimension ? { maxDimension: input.maxDimension } : {}),
         },
         sessionRef: input.sessionRef,

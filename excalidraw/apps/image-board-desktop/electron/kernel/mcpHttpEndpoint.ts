@@ -6,10 +6,21 @@ import { createAgentMcpServer } from "../agent/mcpServer";
 import type { KernelBridgeConnection } from "./kernelClient";
 
 const MAX_MCP_HTTP_SESSIONS = 64;
+const MAX_PENDING_MCP_INITS = 16;
 
-const isLoopbackHost = (hostHeader: string | undefined) => {
-  if (!hostHeader) return true;
+const isLoopbackHost = (
+  hostHeader: string | undefined,
+  localPort?: number,
+) => {
+  if (typeof hostHeader !== "string" || !hostHeader.trim()) return false;
   const host = hostHeader.trim().toLowerCase();
+  if (localPort) {
+    return (
+      host === `127.0.0.1:${localPort}` ||
+      host === `localhost:${localPort}` ||
+      host === `[::1]:${localPort}`
+    );
+  }
   return (
     host === "127.0.0.1" ||
     host.startsWith("127.0.0.1:") ||
@@ -38,12 +49,24 @@ export function createMcpHttpEndpoint(
     string,
     { server: McpServer; transport: StreamableHTTPServerTransport }
   >();
+  let pendingInitializations = 0;
+
+  const evictOldestSessionIfFull = () => {
+    while (sessions.size >= MAX_MCP_HTTP_SESSIONS) {
+      const oldestKey = sessions.keys().next().value;
+      if (!oldestKey) break;
+      const oldest = sessions.get(oldestKey);
+      sessions.delete(oldestKey);
+      void oldest?.transport.close().catch(() => {});
+      void oldest?.server.close().catch(() => {});
+    }
+  };
 
   const handleRequest = async (
     request: http.IncomingMessage,
     response: http.ServerResponse,
   ) => {
-    if (!isLoopbackHost(request.headers.host)) {
+    if (!isLoopbackHost(request.headers.host, request.socket?.localPort)) {
       response.statusCode = 403;
       response.setHeader("Content-Type", "application/json; charset=utf-8");
       response.end(
@@ -79,6 +102,9 @@ export function createMcpHttpEndpoint(
         );
         return;
       }
+      // Refresh LRU recency on active traffic.
+      sessions.delete(sessionId);
+      sessions.set(sessionId, existing);
       await existing.transport.handleRequest(request, response);
       return;
     }
@@ -99,16 +125,23 @@ export function createMcpHttpEndpoint(
       return;
     }
 
-    if (sessions.size >= MAX_MCP_HTTP_SESSIONS) {
-      const oldestKey = sessions.keys().next().value;
-      if (oldestKey) {
-        const oldest = sessions.get(oldestKey);
-        sessions.delete(oldestKey);
-        await oldest?.transport.close().catch(() => {});
-        await oldest?.server.close().catch(() => {});
-      }
+    if (pendingInitializations >= MAX_PENDING_MCP_INITS) {
+      response.statusCode = 429;
+      response.setHeader("Content-Type", "application/json; charset=utf-8");
+      response.end(
+        JSON.stringify({
+          jsonrpc: "2.0",
+          error: {
+            code: -32000,
+            message: "Too many concurrent MCP session initializations.",
+          },
+          id: null,
+        }),
+      );
+      return;
     }
 
+    pendingInitializations += 1;
     let initialized = false;
     const mcpServer = createAgentMcpServer({
       connection: getConnection(),
@@ -116,6 +149,8 @@ export function createMcpHttpEndpoint(
     const transport = new StreamableHTTPServerTransport({
       sessionIdGenerator: () => randomUUID(),
       onsessioninitialized: (sid) => {
+        // Evict oldest idle session only AFTER initialize succeeds.
+        evictOldestSessionIfFull();
         initialized = true;
         sessions.set(sid, { server: mcpServer, transport });
       },
@@ -129,6 +164,7 @@ export function createMcpHttpEndpoint(
       await mcpServer.connect(transport);
       await transport.handleRequest(request, response);
     } finally {
+      pendingInitializations -= 1;
       if (!initialized) {
         await transport.close().catch(() => {});
         await mcpServer.close().catch(() => {});

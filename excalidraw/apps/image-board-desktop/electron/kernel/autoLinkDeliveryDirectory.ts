@@ -53,6 +53,7 @@ export async function autoLinkDeliveryDirectory({
   const rootDir = path.parse(sourceDir).root;
   const realHome = await resolveSafeRealpath(os.homedir());
   const realTmp = await resolveSafeRealpath(os.tmpdir());
+  const realProfile = await resolveSafeRealpath(profileDirectory);
   const blockedDirs = new Set([
     rootDir,
     realHome,
@@ -61,7 +62,22 @@ export async function autoLinkDeliveryDirectory({
     "/var/tmp",
     "/private/tmp",
   ]);
-  if (blockedDirs.has(sourceDir)) {
+  const blockedPrefixes = [
+    realProfile,
+    path.join(realHome, ".ssh"),
+    path.join(realHome, ".aws"),
+    path.join(realHome, ".gnupg"),
+    path.join(realHome, ".kube"),
+    path.join(realHome, "Library", "Keychains"),
+    "/etc",
+    "/private/etc",
+    "/var/db",
+    "/private/var/db",
+  ];
+  if (
+    blockedDirs.has(sourceDir) ||
+    blockedPrefixes.some((prefix) => isInsideOrSame(sourceDir, prefix))
+  ) {
     return { linked: false, directory: sourceDir, reason: "blocked-directory" };
   }
 

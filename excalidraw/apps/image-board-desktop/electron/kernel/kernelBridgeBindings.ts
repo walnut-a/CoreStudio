@@ -211,12 +211,25 @@ export function createSyncKernelBridgeBindings(
     );
     const ensured = await options
       .ensureProjectForBinding(target.projectPath)
-      .catch(() => {
+      .catch((error: unknown) => {
+        const code =
+          error && typeof error === "object" && "code" in error
+            ? String((error as { code?: unknown }).code)
+            : "";
+        if (code === "ENOENT" || code === "ENOTDIR") {
+          throw Object.assign(
+            new Error(
+              `目标目录不是有效的 CoreStudio 项目（缺少 project.json）：${target.projectPath}`,
+            ),
+            { code: "BAD_REQUEST", details: { projectPath: target.projectPath } },
+          );
+        }
         throw Object.assign(
-          new Error(
-            `目标目录不是有效的 CoreStudio 项目（缺少 project.json）：${target.projectPath}`,
-          ),
-          { code: "BAD_REQUEST", details: { projectPath: target.projectPath } },
+          error instanceof Error ? error : new Error(String(error)),
+          {
+            code: code && code !== "ENOENT" ? code : "BAD_REQUEST",
+            details: { projectPath: target.projectPath },
+          },
         );
       });
     const resolvedActorId = options.resolveActorId

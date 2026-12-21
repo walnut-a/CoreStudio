@@ -31,6 +31,7 @@ export const createCanvasInteractionSettingsController = ({
     schemaVersion: 1,
     trackpadZoomSpeed: DEFAULT_TRACKPAD_ZOOM_SPEED,
   };
+  let mutationSeq = 0;
 
   const apply = (nextSettings: DesktopCanvasInteractionSettings) => {
     settings = nextSettings;
@@ -39,9 +40,14 @@ export const createCanvasInteractionSettingsController = ({
   };
 
   return {
-    initialize: async () => apply(await store.load()),
+    initialize: async () => {
+      const seq = ++mutationSeq;
+      const loaded = await store.load();
+      return seq === mutationSeq ? apply(loaded) : settings;
+    },
     getSettings: () => settings,
     saveNavigationCollapsed: async (collapsed: boolean) => {
+      const seq = ++mutationSeq;
       const previous = settings;
       const optimistic: DesktopCanvasInteractionSettings = {
         ...settings,
@@ -50,16 +56,26 @@ export const createCanvasInteractionSettingsController = ({
       apply(optimistic);
       try {
         const persisted = await store.saveNavigationCollapsed(collapsed);
-        settings = persisted;
+        if (seq === mutationSeq) {
+          settings = persisted;
+        }
         return persisted;
       } catch (error) {
-        apply(previous);
+        if (seq === mutationSeq) {
+          apply(previous);
+        }
         throw error;
       }
     },
-    saveTrackpadZoomSpeed: async (trackpadZoomSpeed: TrackpadZoomSpeed) =>
-      apply(await store.save(trackpadZoomSpeed)),
-    savePreferences: async (preferences: Partial<DesktopCanvasPreferences>) =>
-      apply(await store.savePreferences(preferences)),
+    saveTrackpadZoomSpeed: async (trackpadZoomSpeed: TrackpadZoomSpeed) => {
+      const seq = ++mutationSeq;
+      const persisted = await store.save(trackpadZoomSpeed);
+      return seq === mutationSeq ? apply(persisted) : settings;
+    },
+    savePreferences: async (preferences: Partial<DesktopCanvasPreferences>) => {
+      const seq = ++mutationSeq;
+      const persisted = await store.savePreferences(preferences);
+      return seq === mutationSeq ? apply(persisted) : settings;
+    },
   };
 };

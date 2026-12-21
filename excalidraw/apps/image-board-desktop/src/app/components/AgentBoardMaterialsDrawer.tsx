@@ -2,6 +2,7 @@ import {
   useCallback,
   useEffect,
   useMemo,
+  useRef,
   useState,
   useSyncExternalStore,
   type Ref,
@@ -120,6 +121,21 @@ export const AgentBoardMaterialsDrawer = ({
     );
   }, [normalizedQuery, onBoardItems]);
 
+  const [loadedCanvasLimit, setLoadedCanvasLimit] = useState(40);
+  const linkedRequestSeqRef = useRef(0);
+  const lastLinkedRefreshKeyRef = useRef(0);
+  const mountedRef = useRef(true);
+  useEffect(() => {
+    mountedRef.current = true;
+    return () => {
+      mountedRef.current = false;
+    };
+  }, []);
+
+  useEffect(() => {
+    setLoadedCanvasLimit(40);
+  }, [normalizedQuery]);
+
   const visibleImageFileIds = useMemo(
     () =>
       filteredCanvasItems
@@ -127,9 +143,9 @@ export const AgentBoardMaterialsDrawer = ({
           (item): item is Extract<ProjectAssetItem, { fileId: string }> =>
             "fileId" in item,
         )
-        .slice(0, 40)
+        .slice(0, loadedCanvasLimit)
         .map((item) => item.fileId),
-    [filteredCanvasItems],
+    [filteredCanvasItems, loadedCanvasLimit],
   );
 
   useEffect(() => {
@@ -140,28 +156,42 @@ export const AgentBoardMaterialsDrawer = ({
 
   const loadLinkedDirectories = useCallback(async () => {
     if (!readLinkedDirectories) return;
+    const seq = ++linkedRequestSeqRef.current;
     setLinkedLoading(true);
     setLinkedError(null);
     try {
       const snapshot = await readLinkedDirectories();
+      if (!mountedRef.current || seq !== linkedRequestSeqRef.current) return;
       setLinkedSnapshot(snapshot);
     } catch (error) {
+      if (!mountedRef.current || seq !== linkedRequestSeqRef.current) return;
       setLinkedError(
         error instanceof Error && error.message
           ? error.message
           : copy.agentBoard.materials.loadError,
       );
     } finally {
-      setLinkedLoading(false);
+      if (mountedRef.current && seq === linkedRequestSeqRef.current) {
+        setLinkedLoading(false);
+      }
     }
   }, [readLinkedDirectories]);
 
   useEffect(() => {
     if (!open || !readLinkedDirectories) return;
-    if (tab === "linked" || linkedSnapshot === null || refreshKey > 0) {
+    const refreshAdvanced = refreshKey > lastLinkedRefreshKeyRef.current;
+    if (tab === "linked" || linkedSnapshot === null || refreshAdvanced) {
+      lastLinkedRefreshKeyRef.current = refreshKey;
       void loadLinkedDirectories();
     }
-  }, [loadLinkedDirectories, open, readLinkedDirectories, refreshKey, tab]);
+  }, [
+    linkedSnapshot,
+    loadLinkedDirectories,
+    open,
+    readLinkedDirectories,
+    refreshKey,
+    tab,
+  ]);
 
   // Silently refresh linked folders when the user switches back from another window.
   useEffect(() => {
@@ -276,7 +306,22 @@ export const AgentBoardMaterialsDrawer = ({
           </div>
         </div>
 
-        <div className="agent-board-materials__list" role="tabpanel">
+        <div
+          className="agent-board-materials__list"
+          role="tabpanel"
+          onScroll={(event) => {
+            if (tab !== "canvas") return;
+            const el = event.currentTarget;
+            if (
+              el.scrollHeight - el.scrollTop - el.clientHeight < 240 &&
+              loadedCanvasLimit < filteredCanvasItems.length
+            ) {
+              setLoadedCanvasLimit((current) =>
+                Math.min(filteredCanvasItems.length, current + 40),
+              );
+            }
+          }}
+        >
           {tab === "canvas" ? (
             filteredCanvasItems.length > 0 ? (
               filteredCanvasItems.map((item) => {

@@ -13,6 +13,7 @@ import {
 import type { ParseAgentDiagram } from "../../src/app/agent/agentDiagramCompiler";
 import type { DesktopProjectBundle } from "../../src/shared/desktopBridgeTypes";
 
+import { MAX_HTML_ARTIFACT_BYTES } from "./agentWriteRequest";
 import type { LocalBridgeServerOptions } from "./localBridgeServer";
 
 export const createPrepareAgentWriterCommand =
@@ -30,9 +31,9 @@ export const createPrepareAgentWriterCommand =
       if (
         typeof payload.text !== "string" ||
         !payload.text.trim() ||
-        Buffer.byteLength(payload.text) > 2 * 1024 * 1024
+        Buffer.byteLength(payload.text) > MAX_HTML_ARTIFACT_BYTES
       )
-        throw new Error("HTML 源码无效或超过 2 MiB");
+        throw new Error("HTML 源码无效或超过 32 MiB");
       const existing = context.scene
         .elements as unknown as readonly ExcalidrawElement[];
       const update = payload.elementId !== undefined;

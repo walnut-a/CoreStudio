@@ -5,6 +5,10 @@ import type { CallToolResult } from "@modelcontextprotocol/sdk/types.js";
 import { z } from "zod";
 import { runCli, type CliRuntimeOptions } from "./cliRuntime";
 import { AGENT_INTEGRATION_VERSION } from "../../src/shared/agentIntegrationContract";
+import {
+  MAX_HTML_ARTIFACT_BYTES,
+  MAX_MARKDOWN_ARTIFACT_BYTES,
+} from "./agentWriteRequest";
 
 type Runtime = Omit<CliRuntimeOptions, "stdout" | "stderr">;
 const session = z
@@ -15,7 +19,6 @@ const session = z
     "Session returned by agent_connect for this task. Optional if agent_connect was already called in this MCP session.",
   );
 const id = z.string().min(1);
-const MAX_HTML_SOURCE_BYTES = 2 * 1024 * 1024;
 export function createAgentMcpServer(runtime: Runtime = {}) {
   let activeSessionRef: string | undefined;
   const server = new McpServer(
@@ -209,7 +212,7 @@ export function createAgentMcpServer(runtime: Runtime = {}) {
         "Create a local HTML presentation or update its card using the version returned by the previous write.",
       inputSchema: {
         sessionRef: session,
-        source: z.string().min(1).max(MAX_HTML_SOURCE_BYTES),
+        source: z.string().min(1).max(MAX_HTML_ARTIFACT_BYTES),
         name: z.string().optional(),
         requestId: id,
         elementId: id.optional(),
@@ -252,7 +255,7 @@ export function createAgentMcpServer(runtime: Runtime = {}) {
         "Add an editable Markdown note to the claimed project. Reuse requestId for retries.",
       inputSchema: {
         sessionRef: session,
-        source: z.string().min(1).max(262144),
+        source: z.string().min(1).max(MAX_MARKDOWN_ARTIFACT_BYTES),
         requestId: id,
         dryRun: z.boolean().optional(),
       },

@@ -57,7 +57,7 @@
 ### 阶段 2（本轮落地）：打通投递链路流畅度
 - **MCP 会话记忆**：`mcpServer.ts` 在当前 stdio 进程内自动记住 `agent_connect` 返回的 `sessionRef`，`board_claim` / `read_context` / `read_image_paths` / `deliver_artifact` 等工具的 `sessionRef` 变为可选（缺省复用当前会话），减少长对话忘参失败。
 - **桌面端与内嵌页平权提示**：`AgentDeliveryNotice` 放开给桌面端项目视图，Agent 在视野外投递新产物时桌面端同样弹出轻量「查看新产物」定位条。
-- **放宽单文件 HTML 投递上限**：将独立 HTML 成品上限从 `256 KiB` 放宽至 `2 MiB`（Markdown 保持 `256 KiB`），避免带内联样式/图表的交互演示被拒。
+- **放宽单文件投递上限**：将独立 HTML 成品上限放宽至 `32 MiB`、Markdown 放宽至 `4 MiB`，并在 `localBridgeServer` 中为 `scene.addPrompt` 放开 `payloadLimit`，避免带内联资源/图表的交互演示或长文档被拒。
 
 ### 阶段 3（后续演进）：独立常驻 Daemon 进程
 - 基于阶段 1 的零 Electron 依赖 `SyncKernel`，增加独立 Node Daemon 入口（单实例锁 + 空闲自动退出），实现桌面 App 未启动时 CLI/MCP 仍可按需拉起内核完成投递，桌面 App 启动后无缝接管视图消费。

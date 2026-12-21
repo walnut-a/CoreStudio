@@ -15,6 +15,10 @@ import { AGENT_INTEGRATION_VERSION } from "../../src/shared/agentIntegrationCont
 import { getPersistedImageAssetIntegrityError } from "../../src/shared/projectRecordIntegrity";
 import { DESKTOP_APP_VERSION } from "../appVersion";
 import { readLocalImagePayload } from "./localImagePayload";
+import {
+  MAX_HTML_ARTIFACT_BYTES,
+  MAX_MARKDOWN_ARTIFACT_BYTES,
+} from "./agentWriteRequest";
 import { getAgentSessionPath } from "./sessionPaths";
 import { validateExternalImageHeader } from "../project/externalImageHeader";
 
@@ -1424,8 +1428,17 @@ const prepareRequestBody = async (
         ? "Markdown"
         : "Diagram";
     const isHtmlSource = type === "HTML";
-    const maxBytes = isHtmlSource ? 2 * 1024 * 1024 : 256 * 1024;
-    const maxLabel = isHtmlSource ? "2 MiB" : "256 KiB";
+    const isMarkdownSource = type === "Markdown";
+    const maxBytes = isHtmlSource
+      ? MAX_HTML_ARTIFACT_BYTES
+      : isMarkdownSource
+      ? MAX_MARKDOWN_ARTIFACT_BYTES
+      : 256 * 1024;
+    const maxLabel = isHtmlSource
+      ? "32 MiB"
+      : isMarkdownSource
+      ? "4 MiB"
+      : "256 KiB";
     let source: string;
     try {
       if (command.markdownSourcePath && options.markdownSource !== undefined)

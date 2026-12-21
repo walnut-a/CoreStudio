@@ -2249,6 +2249,7 @@ export const createLocalBridgeServer = async (
               request,
               isDelivery ||
                 writeRoute?.command === "scene.addImage" ||
+                writeRoute?.command === "scene.addPrompt" ||
                 isDesktopBridgeRoute
                 ? payloadLimit
                 : controlLimit,

@@ -3,6 +3,9 @@ import type { AgentWriteRequest } from "../room/projectRoomAgentWriter";
 import type { AgentBrowserRuntimeViewport } from "../../src/shared/agentBridgeTypes";
 import { getPlacementViewportFromRuntimeViewport } from "../../src/app/agent/agentCommandBoardContext";
 
+export const MAX_HTML_ARTIFACT_BYTES = 32 * 1024 * 1024;
+export const MAX_MARKDOWN_ARTIFACT_BYTES = 4 * 1024 * 1024;
+
 const canonicalize = (value: unknown): unknown => {
   if (Array.isArray(value)) return value.map(canonicalize);
   if (value && typeof value === "object") {
@@ -81,7 +84,9 @@ export const parseArtifactWriteRequest = (
     (format !== "image" &&
       (typeof body.text !== "string" ||
         Buffer.byteLength(body.text) >
-          (format === "html" ? 2 * 1024 * 1024 : 256 * 1024))) ||
+          (format === "html"
+            ? MAX_HTML_ARTIFACT_BYTES
+            : MAX_MARKDOWN_ARTIFACT_BYTES))) ||
     body.files !== undefined ||
     body.elementId !== undefined ||
     body.expectedVersion !== undefined ||

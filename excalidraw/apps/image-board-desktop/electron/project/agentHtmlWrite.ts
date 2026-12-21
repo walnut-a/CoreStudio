@@ -2,6 +2,7 @@ import path from "node:path";
 import fs from "node:fs/promises";
 import { createHash } from "node:crypto";
 import { isPresentationAsset } from "../../src/shared/htmlPresentation";
+import { MAX_HTML_ARTIFACT_BYTES } from "../agent/agentWriteRequest";
 import { PROJECT_FILENAMES } from "../../src/shared/projectTypes";
 import {
   projectAssetsDirectory,
@@ -37,7 +38,7 @@ export async function applyHtmlWrite<T>(
     !isPresentationAsset(write.asset) ||
     typeof write.source !== "string" ||
     !write.source.trim() ||
-    Buffer.byteLength(write.source) > 256 * 1024
+    Buffer.byteLength(write.source) > MAX_HTML_ARTIFACT_BYTES
   )
     throw new Error("无效的 HTML 写入");
   return withProjectWritebackLock(project, async () => {

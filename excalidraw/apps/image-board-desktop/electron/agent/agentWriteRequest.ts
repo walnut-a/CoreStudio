@@ -3,8 +3,8 @@ import type { AgentWriteRequest } from "../room/projectRoomAgentWriter";
 import type { AgentBrowserRuntimeViewport } from "../../src/shared/agentBridgeTypes";
 import { getPlacementViewportFromRuntimeViewport } from "../../src/app/agent/agentCommandBoardContext";
 
-export const MAX_HTML_ARTIFACT_BYTES = 32 * 1024 * 1024;
-export const MAX_MARKDOWN_ARTIFACT_BYTES = 4 * 1024 * 1024;
+export const MAX_HTML_ARTIFACT_BYTES = 128 * 1024 * 1024;
+export const MAX_MARKDOWN_ARTIFACT_BYTES = 16 * 1024 * 1024;
 
 const canonicalize = (value: unknown): unknown => {
   if (Array.isArray(value)) return value.map(canonicalize);

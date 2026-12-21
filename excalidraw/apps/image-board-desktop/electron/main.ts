@@ -176,6 +176,7 @@ import {
 } from "./agent/agentAccessStore";
 import { createAgentImageGenerationService } from "./agent/agentImageGenerationService";
 import { createSyncKernel } from "./kernel/syncKernel";
+import { autoLinkDeliveryDirectory } from "./kernel/autoLinkDeliveryDirectory";
 import { createPrepareAgentWriterCommand } from "./agent/prepareAgentWriterCommand";
 import { createAgentDiagramRenderer } from "./agent/agentDiagramRenderer";
 import { buildDesktopAgentActiveProjects } from "./agent/agentActiveProjects";
@@ -1586,6 +1587,12 @@ const startLocalBridge = async () => {
       resolveAgentSession: (sessionRef) =>
         localAgentSessionStore.resolve(sessionRef),
       isAgentBoardLive: agentProjectLifecycle.isBoardLive,
+      onArtifactDelivered: ({ project, sourcePath }) =>
+        autoLinkDeliveryDirectory({
+          projectPath: project.projectPath,
+          profileDirectory: desktopRuntime.settingsDirectory,
+          sourcePath,
+        }),
       resolveAgentProject: async (identity) => {
         return agentProjectLifecycle.resolveTarget(
           resolveAgentActorId({

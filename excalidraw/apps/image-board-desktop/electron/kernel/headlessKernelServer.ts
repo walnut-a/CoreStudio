@@ -2,6 +2,7 @@ import { randomUUID } from "node:crypto";
 import fs from "node:fs/promises";
 import path from "node:path";
 import { createSyncKernel } from "./syncKernel";
+import { autoLinkDeliveryDirectory } from "./autoLinkDeliveryDirectory";
 import { createLocalBridgeServer } from "../agent/localBridgeServer";
 import { createTaskGrantStore } from "../agent/taskGrants";
 import { createReadAgentProjectCommand } from "../agent/readAgentProjectCommand";
@@ -24,6 +25,7 @@ export interface HeadlessKernelServerOptions {
   preferredPort?: number;
   projectPaths?: string[];
   appName?: string;
+  allowHeadlessDelivery?: boolean;
 }
 
 export async function startHeadlessKernelServer(
@@ -109,8 +111,27 @@ export async function startHeadlessKernelServer(
       (
         await kernel.roomService.findOpenRoom(project.projectPath)
       )?.getParticipantSelectionByActor(actorId ?? `codex:${threadId}`) ?? null,
-    isAgentBoardLive: (actorId, roomId) =>
-      kernel.lifecycle.isBoardLive(actorId, roomId),
+    isAgentBoardLive: (actorId, roomId) => {
+      if (kernel.lifecycle.isBoardLive(actorId, roomId)) return true;
+      if (options.allowHeadlessDelivery === false) return false;
+      const binding = kernel.lifecycle
+        .listBindings()
+        .find((item) => item.actorId === actorId && item.roomId === roomId);
+      if (!binding) return false;
+      const room = kernel.roomService.manager.get(binding.project.projectId);
+      return (
+        room?.identity.roomId === roomId &&
+        room.identity.sessionEpoch === binding.sessionEpoch &&
+        room.lifecycle !== "closed" &&
+        room.lifecycle !== "closing"
+      );
+    },
+    onArtifactDelivered: ({ project, sourcePath }) =>
+      autoLinkDeliveryDirectory({
+        projectPath: project.projectPath,
+        profileDirectory: settingsDirectory,
+        sourcePath,
+      }),
     resolveAgentProject: (identity) =>
       kernel.lifecycle.resolveTarget(identity.actorId!),
     claimStableBoardSession: (input) =>

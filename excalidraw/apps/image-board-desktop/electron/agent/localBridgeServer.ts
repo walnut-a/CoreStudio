@@ -59,6 +59,7 @@ import {
   parseAgentWriteRequest,
   parseArtifactWriteRequest,
 } from "./agentWriteRequest";
+import { hydrateLocalArtifactBody } from "../kernel/localArtifactLoader";
 import type { AgentWriteRequest } from "../room/projectRoomAgentWriter";
 import {
   attachProjectRoomWebSocketServer,
@@ -134,6 +135,10 @@ export interface LocalBridgeServerOptions {
   }) => LocalAgentSession | Promise<LocalAgentSession>;
   resolveAgentSession?: (sessionRef: string) => LocalAgentSession;
   isAgentBoardLive?: (actorId: string, roomId: string) => boolean;
+  onArtifactDelivered?: (input: {
+    project: LocalBridgeCurrentProject;
+    sourcePath: string;
+  }) => Promise<{ linked?: boolean; directory?: string } | void>;
   resolveAgentProject?: (
     identity:
       | LocalAgentSession
@@ -1297,45 +1302,89 @@ const handleWriteCommand = async (
           { code: "CAPABILITY_UNAVAILABLE" },
         );
       }
+      const assertDeliveryActive = () => {
+        if (
+          !trustedParticipant.actorId ||
+          trustedParticipant.actorId !== currentProject.agentActorId ||
+          body.roomId !== currentProject.agentRoomId ||
+          !isAutoDeliveryActive(options, currentProject)
+        ) {
+          throw Object.assign(
+            new Error("当前对话没有在线的内嵌画布，自动投递已停止。"),
+            { code: "AGENT_TARGET_REQUIRED" },
+          );
+        }
+      };
+      let effectiveBody = body;
+      let effectivePayload = payload;
+      if (delivering) {
+        // Verify authorization before reading any local sourcePath from disk.
+        assertDeliveryActive();
+        effectiveBody = await hydrateLocalArtifactBody(body);
+        if (effectiveBody !== body) {
+          effectivePayload = createRendererPayload(
+            effectiveBody,
+            currentProject.projectPath,
+            false,
+            null,
+          );
+        }
+      }
       result = await options.withAgentWriterCommand(
         {
           project: currentProject,
           ...trustedParticipant,
           request: delivering
             ? parseArtifactWriteRequest(
-                body,
+                effectiveBody,
                 runtimeState?.scene?.viewport,
-                () => {
-                  if (
-                    !trustedParticipant.actorId ||
-                    trustedParticipant.actorId !==
-                      currentProject.agentActorId ||
-                    body.roomId !== currentProject.agentRoomId ||
-                    !isAutoDeliveryActive(options, currentProject)
-                  ) {
-                    throw Object.assign(
-                      new Error("当前对话没有在线的内嵌画布，自动投递已停止。"),
-                      { code: "AGENT_TARGET_REQUIRED" },
-                    );
-                  }
-                },
+                assertDeliveryActive,
               )
-            : parseAgentWriteRequest(config.command, body),
-          ...(body.dryRun === true ? { dryRun: true } : {}),
+            : parseAgentWriteRequest(config.command, effectiveBody),
+          ...(effectiveBody.dryRun === true ? { dryRun: true } : {}),
         },
         (context) =>
           options.prepareAgentWriterCommand
             ? options.prepareAgentWriterCommand({
                 command: config.command,
                 project: currentProject,
-                payload,
+                payload: effectivePayload,
                 context,
               })
             : options.renderer.request(config.command, {
-                ...payload,
+                ...effectivePayload,
                 projectRoomAgentWriter: context,
               }),
       );
+      if (
+        delivering &&
+        typeof effectiveBody.sourcePath === "string" &&
+        options.onArtifactDelivered
+      ) {
+        try {
+          const linked = await options.onArtifactDelivered({
+            project: currentProject,
+            sourcePath: effectiveBody.sourcePath,
+          });
+          if (
+            linked?.directory &&
+            result &&
+            typeof result === "object" &&
+            !Array.isArray(result)
+          ) {
+            result = {
+              ...(result as Record<string, unknown>),
+              linkedDirectory: linked.directory,
+              directoryLinked: !!linked.linked,
+            };
+          }
+        } catch (linkError) {
+          console.warn(
+            "[agent-delivery] Failed to auto-link source directory",
+            linkError,
+          );
+        }
+      }
     } else {
       result = await options.renderer.request(config.command, payload);
     }
@@ -1975,6 +2024,7 @@ export const createLocalBridgeServer = async (
           200,
           createAgentOk({
             ready: true,
+            localFileTransfer: true,
             autoDelivery: {
               active:
                 !!getSingleHeader(request, AGENT_SESSION_HEADER) &&

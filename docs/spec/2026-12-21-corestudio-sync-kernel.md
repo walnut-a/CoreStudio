@@ -57,7 +57,11 @@
 ### 阶段 2（本轮落地）：打通投递链路流畅度
 - **MCP 会话记忆**：`mcpServer.ts` 在当前 stdio 进程内自动记住 `agent_connect` 返回的 `sessionRef`，`board_claim` / `read_context` / `read_image_paths` / `deliver_artifact` 等工具的 `sessionRef` 变为可选（缺省复用当前会话），减少长对话忘参失败。
 - **桌面端与内嵌页平权提示**：`AgentDeliveryNotice` 放开给桌面端项目视图，Agent 在视野外投递新产物时桌面端同样弹出轻量「查看新产物」定位条。
-- **放宽单文件投递上限**：将独立 HTML 成品上限放宽至 `32 MiB`、Markdown 放宽至 `4 MiB`，并在 `localBridgeServer` 中为 `scene.addPrompt` 放开 `payloadLimit`，避免带内联资源/图表的交互演示或长文档被拒。
+- **放宽单文件投递上限与本地直传**：
+  - 将单文件投递上限放宽至 HTML `128 MiB`、Markdown `16 MiB`、图片 `64 MiB`，并在 `localBridgeServer` 中统一放开 `payloadLimit`。
+  - 增加 `localFileTransfer` 本地内核直传快路径（`electron/kernel/localArtifactLoader.ts`）：CLI/MCP 在同机投递成品时仅向内核发送不到 1 KB 的元信息与本地绝对 `sourcePath`，由 `SyncKernel` 在校验权限后通过 `O_NOFOLLOW` 直接读盘并校验，避免大体积 HTML / 图片经过 HTTP JSON / Base64 二次膨胀与内存拷贝。
+- **投递自动绑定关联目录（形成闭环）**：`electron/kernel/autoLinkDeliveryDirectory.ts` 在 Agent 成功投递本地文件后，自动将产物所在目录绑定为项目的关联目录（安全跳过根目录、`$HOME`、系统临时根目录、项目内部目录及已被已有递归根目录覆盖的目录；若桌面端已打开该项目则通过 `LinkedDirectoryRuntime` 实时刷新素材目录）。
 
-### 阶段 3（后续演进）：独立常驻 Daemon 进程
-- 基于阶段 1 的零 Electron 依赖 `SyncKernel`，增加独立 Node Daemon 入口（单实例锁 + 空闲自动退出），实现桌面 App 未启动时 CLI/MCP 仍可按需拉起内核完成投递，桌面 App 启动后无缝接管视图消费。
+### 阶段 3（本轮落地）：独立无头 Daemon 与零 GUI 投递
+- 基于零 Electron 依赖的 `SyncKernel`，实现 `electron/kernel/headlessKernelServer.ts` 与独立打包入口 `electron/kernel/daemonEntry.ts`（构建产物 `dist-electron/kernel/daemonEntry.js`），支持无 Electron 环境独立运行并响应 CLI/MCP。
+- 无头服务默认开启 `allowHeadlessDelivery`，已认领会话的房间无需依赖浏览器内嵌页 WebSocket 即可直接完成成品投递、自动落盘与目录绑定。

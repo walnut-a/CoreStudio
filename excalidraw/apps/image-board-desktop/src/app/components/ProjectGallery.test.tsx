@@ -12,7 +12,7 @@ import { ProjectGallery } from "./ProjectGallery";
 import { ImageBrowseView } from "./ImageBrowseView";
 import { copy } from "../copy";
 
-it("presents the same mixed and unused assets as the drawer and only requests safe covers", async () => {
+it("presents on-board mixed assets strictly 1:1 with the canvas, excludes unused files, and only requests safe covers", async () => {
   const records = {
     a: {
       fileId: "a",
@@ -23,6 +23,16 @@ it("presents the same mixed and unused assets as the drawer and only requests sa
       width: 100,
       height: 200,
       createdAt: "2026-12-02",
+    },
+    unused: {
+      fileId: "unused",
+      mimeType: "image/png",
+      assetPath: "assets/removed.png",
+      sourceFileName: "removed.png",
+      sourceType: "imported",
+      width: 100,
+      height: 100,
+      createdAt: "2026-12-01",
     },
   } as ImageRecordMap;
   const doc = (name: string) =>
@@ -40,10 +50,20 @@ it("presents the same mixed and unused assets as the drawer and only requests sa
     createdAt: 10 - i,
     size: 20,
   }));
+  const cards = files.map((file, i) => ({
+    id: `e-${i}`,
+    asset: file.asset,
+    name: file.name,
+    deleted: false,
+  }));
   const items = buildProjectAssetList(
-    buildImageAssetItems({ imageRecords: records, sceneImageFileIds: [] }),
-    [],
+    buildImageAssetItems({ imageRecords: records, sceneImageFileIds: ["a"] }),
+    cards,
     files,
+  );
+  const onCanvas = new Set(["a"]);
+  const onBoardItems = items.filter((item) =>
+    "fileId" in item ? onCanvas.has(item.fileId) : item.elementIds.length > 0,
   );
   const bridge = {
     accessDocument: vi.fn(async () => "摘要"),
@@ -66,7 +86,7 @@ it("presents the same mixed and unused assets as the drawer and only requests sa
         bridge={bridge}
         records={records}
         items={items}
-        onCanvas={new Set()}
+        onCanvas={onCanvas}
         getSlides={() => []}
         preview={preview}
         actions={{
@@ -100,7 +120,8 @@ it("presents the same mixed and unused assets as the drawer and only requests sa
       .getAllByRole("option")
       .filter((node) => node.hasAttribute("data-source-row"))
       .map((node) => node.getAttribute("aria-label")),
-  ).toEqual(items.map((item) => item.title));
+  ).toEqual(onBoardItems.map((item) => item.title));
+  expect(view.queryByRole("option", { name: "removed.png" })).toBeNull();
   const documentTile = view.getByRole("option", { name: "paper.pdf" });
   expect(documentTile.title).toContain(doc("paper.pdf"));
   expect(documentTile.textContent).not.toContain("files/");

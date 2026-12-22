@@ -1,0 +1,212 @@
+export type AssetRendition = "thumb" | "preview" | "original";
+
+export interface ImageRecord {
+  fileId: string;
+  assetPath: string;
+  mimeType: string;
+  width: number;
+  height: number;
+  createdAt: string;
+  fileName?: string;
+  contentHash?: string;
+  sourceType?: string;
+  prompt?: string;
+  negativePrompt?: string;
+  model?: string;
+  provider?: string;
+  seed?: number | null;
+  parentFileId?: string | null;
+  referenceFileIds?: string[];
+  generationOrigin?: string;
+  [extra: string]: unknown;
+}
+
+export type ImageRecordMap = Record<string, ImageRecord>;
+
+export interface ProjectMeta {
+  formatVersion: number;
+  appVersion: string;
+  projectId: string;
+  stableBoardId: string;
+  name: string;
+  createdAt: string;
+  updatedAt: string;
+  sceneFile: string;
+  imageRecordsFile: string;
+  assetsDir: string;
+  exportsDir: string;
+  agentAccess?: {
+    enabled: boolean;
+    token?: string;
+  };
+  layout?: Record<string, unknown>;
+  [extra: string]: unknown;
+}
+
+export interface SceneElement {
+  id: string;
+  type: string;
+  x: number;
+  y: number;
+  width: number;
+  height: number;
+  isDeleted?: boolean;
+  version?: number;
+  versionNonce?: number;
+  index?: string | null;
+  fileId?: string | null;
+  link?: string | null;
+  frameId?: string | null;
+  customData?: Record<string, unknown>;
+  [extra: string]: unknown;
+}
+
+export interface SceneDocument {
+  type: "excalidraw";
+  version: number;
+  source: string;
+  elements: SceneElement[];
+  appState: Record<string, unknown>;
+  files: Record<string, unknown>;
+  [extra: string]: unknown;
+}
+
+export interface LoadedProject {
+  projectPath: string;
+  meta: ProjectMeta;
+  scene: SceneDocument;
+  imageRecords: ImageRecordMap;
+}
+
+export interface ProjectSummary {
+  projectId: string;
+  name: string;
+  projectPath: string;
+  stableBoardId: string;
+  isOpen: boolean;
+  updatedAt?: string;
+}
+
+export interface RecentProjectEntry {
+  projectId: string;
+  name: string;
+  projectPath: string;
+  lastOpenedAt: string;
+}
+
+export type LinkedFileKind = "image" | "html" | "markdown" | "text" | "other";
+
+export interface LinkedRoot {
+  id: string;
+  name: string;
+  /** Only populated for local Desktop / MCP; stripped for browser clients. */
+  path?: string;
+  status: "ready" | "missing" | "unbound";
+  linked: boolean;
+  paused?: boolean;
+  fileCount: number;
+}
+
+export interface LinkedFileEntry {
+  id: string;
+  rootId: string;
+  relative: string;
+  name: string;
+  kind: LinkedFileKind;
+  mimeType: string;
+  size: number;
+  modifiedAt: number;
+  revision: string;
+  listed: boolean;
+  status: "ready" | "missing";
+}
+
+export interface LinkedDirectorySnapshot {
+  roots: LinkedRoot[];
+  files: LinkedFileEntry[];
+}
+
+export interface ClientViewportState {
+  scrollX: number;
+  scrollY: number;
+  zoom: number;
+  width: number;
+  height: number;
+  selectedElementIds: string[];
+}
+
+export type RoomEvent =
+  | {
+      type: "scene.updated";
+      projectId: string;
+      seq: number;
+      origin: string;
+      elements: SceneElement[];
+      appState?: Record<string, unknown>;
+    }
+  | {
+      type: "assets.updated";
+      projectId: string;
+      imageRecords: ImageRecordMap;
+    }
+  | {
+      type: "linked.updated";
+      projectId: string;
+    }
+  | {
+      type: "delivery.notice";
+      projectId: string;
+      elementIds: string[];
+      task?: string;
+      linkedDirectory?: string;
+    }
+  | {
+      type: "viewport.locate";
+      projectId: string;
+      elementId?: string;
+      fileId?: string;
+    }
+  | {
+      type: "generation.updated";
+      projectId: string;
+      job: Record<string, unknown>;
+    }
+  | {
+      type: "room.closed";
+      projectId: string;
+      reason: string;
+    };
+
+export interface KernelError extends Error {
+  code:
+    | "BAD_REQUEST"
+    | "UNAUTHORIZED"
+    | "FORBIDDEN"
+    | "NOT_FOUND"
+    | "CONFLICT"
+    | "PAYLOAD_TOO_LARGE"
+    | "INTERNAL_ERROR";
+  statusCode: number;
+  details?: Record<string, unknown>;
+}
+
+export function kernelError(
+  code: KernelError["code"],
+  message: string,
+  details?: Record<string, unknown>,
+): KernelError {
+  const statusMap: Record<KernelError["code"], number> = {
+    BAD_REQUEST: 400,
+    UNAUTHORIZED: 401,
+    FORBIDDEN: 403,
+    NOT_FOUND: 404,
+    CONFLICT: 409,
+    PAYLOAD_TOO_LARGE: 413,
+    INTERNAL_ERROR: 500,
+  };
+  return Object.assign(new Error(message), {
+    code,
+    statusCode: statusMap[code],
+    ...(details ? { details } : {}),
+  });
+}

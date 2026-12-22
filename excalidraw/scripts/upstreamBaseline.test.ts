@@ -56,4 +56,40 @@ describe("Excalidraw upstream baseline", () => {
     expect(analysis.unregisteredPaths).toEqual([]);
     expect(analysis.unexplainedSharedPaths).toEqual([]);
   });
+
+  it("ensures every declared contractTest exists on disk", () => {
+    const missing: string[] = [];
+    for (const group of baseline.patchGroups) {
+      for (const testPath of group.contractTests) {
+        if (!fs.existsSync(path.resolve(process.cwd(), testPath))) {
+          missing.push(`${group.id}: ${testPath}`);
+        }
+      }
+    }
+    expect(missing).toEqual([]);
+  });
+
+  it("enforces Excalidraw low-intrusion boundary: only src/canvas may import @excalidraw/*", () => {
+    const appRoot = path.resolve(process.cwd(), "apps/image-board-desktop");
+    const roots = ["src", "kernel", "electron"];
+    const violations: string[] = [];
+    const walk = (dir: string) => {
+      if (!fs.existsSync(dir)) return;
+      for (const entry of fs.readdirSync(dir, { withFileTypes: true })) {
+        const full = path.join(dir, entry.name);
+        if (entry.isDirectory()) {
+          walk(full);
+        } else if (/\.(ts|tsx|mjs|cjs|js)$/.test(entry.name)) {
+          const rel = path.relative(appRoot, full).replace(/\\/g, "/");
+          if (rel.startsWith("src/canvas/")) continue;
+          const content = fs.readFileSync(full, "utf8");
+          if (content.includes("@excalidraw/")) {
+            violations.push(rel);
+          }
+        }
+      }
+    };
+    for (const r of roots) walk(path.join(appRoot, r));
+    expect(violations).toEqual([]);
+  });
 });

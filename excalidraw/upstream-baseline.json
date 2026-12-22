@@ -53,6 +53,7 @@
     {
       "path": "packages/excalidraw/tests/corestudioCompatibility.test.tsx",
       "groups": [
+        "default-sidebar-host-policy",
         "file-replacement",
         "host-action-integration",
         "host-ui-action-policy",
@@ -97,7 +98,7 @@
       ],
       "contractTests": [
         "packages/excalidraw/tests/corestudioCompatibility.test.tsx",
-        "apps/image-board-desktop/src/app/canvasImageAssetState.test.ts"
+        "apps/image-board-desktop/src/canvas/binaryImageLoader.test.ts"
       ]
     },
     {
@@ -147,7 +148,7 @@
         "packages/excalidraw/actions/actionToggleSearchMenu.ts"
       ],
       "contractTests": [
-        "apps/image-board-desktop/src/app/App.test.tsx"
+        "packages/excalidraw/tests/corestudioCompatibility.test.tsx"
       ]
     },
     {
@@ -161,8 +162,7 @@
         "packages/excalidraw/types.ts"
       ],
       "contractTests": [
-        "packages/excalidraw/tests/corestudioCompatibility.test.tsx",
-        "apps/image-board-desktop/src/app/App.test.tsx"
+        "packages/excalidraw/tests/corestudioCompatibility.test.tsx"
       ]
     },
     {
@@ -174,17 +174,6 @@
       ],
       "contractTests": [
         "packages/excalidraw/tests/fitToContent.test.tsx"
-      ]
-    },
-    {
-      "id": "desktop-node-runtime-compatibility",
-      "purpose": "Keep shared environment helpers safe when they are bundled into the Electron main process without Vite import-meta environment injection.",
-      "disposition": "keep-core-patch",
-      "corePaths": [
-        "packages/common/src/utils.ts"
-      ],
-      "contractTests": [
-        "apps/image-board-desktop/electron/agent/prepareAgentWriterCommand.test.ts"
       ]
     },
     {
@@ -239,7 +228,6 @@
         "packages/element/tests/image.test.ts",
         "packages/excalidraw/actions/actionClipboard.test.tsx",
         "packages/excalidraw/tests/clipboard.test.tsx",
-        "apps/image-board-desktop/src/app/projectImageImportController.test.ts",
         "packages/excalidraw/actions/actionDeleteSelected.test.tsx"
       ]
     },

@@ -4,10 +4,11 @@ import React, {
   useCallback,
   useEffect,
   useMemo,
+  useReducer,
   useState,
 } from "react";
 import type { LinkedFileEntry } from "../client/types";
-import { useWorkspace } from "../client/useWorkspace";
+import { useWorkspace as useKernelWorkspace } from "../client/useWorkspace";
 import { GenerationComposer } from "../generation/GenerationComposer";
 import { InspectorPanel } from "../workspace/InspectorPanel";
 import {
@@ -16,19 +17,30 @@ import {
   type DrawerTab,
 } from "../workspace/MaterialsDrawer";
 import type { PreviewTarget } from "../workspace/SplitPaneViewer";
+import { gridViewIcon, menuIcon } from "../ui/CoreStudioIcons";
 import {
-  agentBridgeIcon,
-  imageAssetsIcon,
-  leftSidebarIcon,
-  paneExpandIcon,
-  paneMinimizeIcon,
-  plusIcon,
-  projectFolderIcon,
-  rightDockIcon,
-  themeDarkIcon,
-  themeLightIcon,
-} from "./CoreStudioIcons";
-import { ProjectNavigation } from "./ProjectNavigation";
+  NavigationToggle,
+  ProjectNavigation,
+  type DesktopProjectTabItem,
+} from "../ui/ProjectNavigation";
+import { SideDock } from "../ui/SideDock";
+import { WelcomePane } from "../ui/WelcomePane";
+import { WorkbenchTopbar } from "../ui/WorkbenchTopbar";
+import { WorkspacePanel, WorkspaceProvider, WorkspaceRail } from "../ui/Workspace";
+import { copy } from "../ui/copy";
+import type { RecentProjectEntry, Slide } from "../ui/uiTypes";
+import {
+  createWorkspace,
+  materialsId,
+  updateWorkspace,
+  workspaceLayout,
+  type FilePane,
+  type GridPane,
+} from "../ui/workspaceState";
+import "../styles/designTokens.css";
+import "../styles/desktopToolbarTheme.css";
+import "../styles/dialogPrimitives.css";
+import "../ui/RuntimeIdentityBadge.css";
 import "./App.css";
 
 const LazyCanvasAdapter = lazy(async () => {
@@ -100,18 +112,104 @@ function linkedFileToTarget(file: LinkedFileEntry): PreviewTarget {
   };
 }
 
+function targetToSlide(target: PreviewTarget): Slide {
+  if (target.source === "canvas") {
+    if (target.kind === "image") {
+      return {
+        id: target.key,
+        sourceType: "canvas",
+        elementId: target.elementId,
+        fileId: target.fileId,
+        name: target.title,
+        kind: "image",
+        asset: target.fileId,
+        meta: target.meta,
+      };
+    }
+    if (target.kind === "html") {
+      return {
+        id: target.key,
+        sourceType: "canvas",
+        elementId: target.elementId,
+        name: target.title,
+        kind: "html",
+        asset: target.assetRef,
+      };
+    }
+    return {
+      id: target.key,
+      sourceType: "canvas",
+      elementId: target.elementId,
+      name: target.title,
+      kind: "markdown",
+      asset: "",
+      inline: target.markdown,
+    };
+  }
+  return {
+    id: target.key,
+    sourceType: "linked",
+    source: target.relative,
+    fileId: target.fileId,
+    name: target.title,
+    kind: target.kind,
+    asset: target.fileId,
+  };
+}
+
+function slideToTarget(slide: Slide): PreviewTarget {
+  if (slide.sourceType === "linked") {
+    return {
+      key: slide.id,
+      source: "linked",
+      kind: slide.kind === "svg" ? "image" : slide.kind,
+      fileId: slide.fileId || slide.asset,
+      title: slide.name,
+      relative: slide.source || slide.name,
+    };
+  }
+  if (slide.kind === "html") {
+    return {
+      key: slide.id,
+      source: "canvas",
+      kind: "html",
+      elementId: slide.elementId || slide.id,
+      assetRef: slide.asset,
+      title: slide.name,
+    };
+  }
+  if (slide.kind === "markdown") {
+    return {
+      key: slide.id,
+      source: "canvas",
+      kind: "markdown",
+      elementId: slide.elementId || slide.id,
+      markdown: slide.inline ?? "",
+      title: slide.name,
+    };
+  }
+  return {
+    key: slide.id,
+    source: "canvas",
+    kind: "image",
+    elementId: slide.elementId || slide.id,
+    fileId: slide.fileId || slide.asset,
+    title: slide.name,
+    meta: slide.meta,
+  };
+}
+
 export const App: React.FC = () => {
-  const ws = useWorkspace();
+  const ws = useKernelWorkspace();
   const [navCollapsed, setNavCollapsed] = useState(false);
-  const [drawerOpen, setDrawerOpen] = useState(true);
   const [drawerTab, setDrawerTab] = useState<DrawerTab>("canvas");
-  const [inspectorEnabled, setInspectorEnabled] = useState(true);
+  const [inspectorDockOpen, setInspectorDockOpen] = useState(false);
   const [composerOpen, setComposerOpen] = useState(false);
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [selectedIds, setSelectedIds] = useState<string[]>([]);
   const [search, setSearch] = useState("");
-  const [splitPanes, setSplitPanes] = useState<PreviewTarget[]>([]);
-  const [canvasMinimized, setCanvasMinimized] = useState(false);
+  const [fitSignal, setFitSignal] = useState(0);
+  const [tabOrder, setTabOrder] = useState<string[]>([]);
   const [shapeInspectorHost, setShapeInspectorHost] =
     useState<HTMLDivElement | null>(null);
   const [quickLookState, setQuickLookState] = useState<{
@@ -122,25 +220,38 @@ export const App: React.FC = () => {
     window.localStorage.getItem("corestudio.v2.theme") === "dark" ? "dark" : "light",
   );
 
+  // Authentic v1 multi-column Workspace reducer (resize dividers, drag reorder, minimize pills, Solo fullscreen, list<->gallery swap!)
+  const [rawWorkspaceState, workspaceDispatch] = useReducer(
+    updateWorkspace,
+    undefined,
+    createWorkspace,
+  );
+  const workspaceState = useMemo(
+    () => workspaceLayout(rawWorkspaceState),
+    [rawWorkspaceState],
+  );
+  const workspaceController = useMemo(
+    () => ({ state: workspaceState, dispatch: workspaceDispatch }),
+    [workspaceState],
+  );
+
   useEffect(() => {
     document.documentElement.dataset.theme = theme;
     window.localStorage.setItem("corestudio.v2.theme", theme);
   }, [theme]);
 
-  // Reset split panes & selection when switching active project
+  // Reset per-project ephemeral state when switching active project
   useEffect(() => {
-    setSplitPanes([]);
-    setCanvasMinimized(false);
     setSelectedIds([]);
     setQuickLookState(null);
   }, [ws.activeProjectId]);
 
-  // Automatically restore canvas if all split panes are closed
+  // Auto-open right Inspector SideDock when user selects a single element (matches v1 feel)
   useEffect(() => {
-    if (splitPanes.length === 0 && canvasMinimized) {
-      setCanvasMinimized(false);
+    if (selectedIds.length > 0 && !composerOpen) {
+      setInspectorDockOpen(true);
     }
-  }, [canvasMinimized, splitPanes.length]);
+  }, [composerOpen, selectedIds.length]);
 
   // Wire native OS menu actions (`Cmd+O`, `Cmd+Shift+N`)
   useEffect(() => {
@@ -170,7 +281,14 @@ export const App: React.FC = () => {
         setComposerOpen((v) => !v);
       } else if (key === "b" && ws.snapshot) {
         e.preventDefault();
-        setDrawerOpen((v) => !v);
+        const materialsPane = rawWorkspaceState.panes.find(
+          (p) => p.id === materialsId,
+        );
+        if (materialsPane?.hidden) {
+          workspaceDispatch({ type: "restore", id: materialsId });
+        } else {
+          workspaceDispatch({ type: "hide", id: materialsId });
+        }
       } else if (key === "\\" && ws.host?.mode === "desktop") {
         e.preventDefault();
         setNavCollapsed((v) => !v);
@@ -178,15 +296,15 @@ export const App: React.FC = () => {
     };
     window.addEventListener("keydown", onKeyDown);
     return () => window.removeEventListener("keydown", onKeyDown);
-  }, [ws.host?.mode, ws.snapshot]);
+  }, [rawWorkspaceState.panes, ws.host?.mode, ws.snapshot]);
 
   // Silently refresh linked directories when returning to window on the Linked tab
   useEffect(() => {
-    if (!drawerOpen || drawerTab !== "linked" || !ws.activeProjectId) return;
+    if (drawerTab !== "linked" || !ws.activeProjectId) return;
     const onFocus = () => void ws.refreshLinked();
     window.addEventListener("focus", onFocus);
     return () => window.removeEventListener("focus", onFocus);
-  }, [drawerOpen, drawerTab, ws]);
+  }, [drawerTab, ws]);
 
   // Strict 1:1 live on-canvas items (images + HTML cards + Markdown notes)
   const canvasItems = useMemo<CanvasMaterialItem[]>(() => {
@@ -261,14 +379,8 @@ export const App: React.FC = () => {
   );
 
   const openSplit = useCallback((target: PreviewTarget) => {
-    setSplitPanes((prev) => {
-      if (prev.some((p) => p.key === target.key)) return prev;
-      return [...prev.slice(-1), target];
-    });
-  }, []);
-
-  const closeSplit = useCallback((key: string) => {
-    setSplitPanes((prev) => prev.filter((p) => p.key !== key));
+    const slide = targetToSlide(target);
+    workspaceDispatch({ type: "open", files: [slide], ids: [slide.id] });
   }, []);
 
   const openQuickLookForCanvasItem = useCallback(
@@ -300,17 +412,19 @@ export const App: React.FC = () => {
     [canvasItems, openSplit],
   );
 
-  // Locate element; if canvas is minimized, smoothly expand first then locate!
+  // Locate element; if canvas pane is minimized in Workspace rail, restore it smoothly first!
   const locateCanvasElement = useCallback(
     (elementId: string) => {
-      if (canvasMinimized) {
-        setCanvasMinimized(false);
-        setTimeout(() => ws.triggerLocate({ elementId }), 230);
+      const canvasPane = workspaceState.panes[0];
+      if (canvasPane?.hidden) {
+        workspaceDispatch({ type: "restore", id: "canvas" });
+        setTimeout(() => ws.triggerLocate({ elementId }), 200);
       } else {
+        workspaceDispatch({ type: "focus", id: "canvas" });
         ws.triggerLocate({ elementId });
       }
     },
-    [canvasMinimized, ws],
+    [workspaceState.panes, ws],
   );
 
   // Spacebar opens Quick Look for selected image/HTML/Markdown card (when not editing text)
@@ -388,9 +502,37 @@ export const App: React.FC = () => {
     [ws],
   );
 
+  const orderedNavTabs = useMemo<DesktopProjectTabItem[]>(() => {
+    const raw = ws.tabs
+      .filter((t): t is typeof t & { projectPath: string } => Boolean(t.projectPath))
+      .map((t) => ({ projectPath: t.projectPath, name: t.name }));
+    if (tabOrder.length === 0) return raw;
+    const map = new Map(raw.map((t) => [t.projectPath, t]));
+    const ordered: DesktopProjectTabItem[] = [];
+    for (const p of tabOrder) {
+      const hit = map.get(p);
+      if (hit) {
+        ordered.push(hit);
+        map.delete(p);
+      }
+    }
+    for (const rest of map.values()) ordered.push(rest);
+    return ordered;
+  }, [tabOrder, ws.tabs]);
+
+  const recentProjectEntries = useMemo<RecentProjectEntry[]>(
+    () =>
+      ws.projects.map((p) => ({
+        name: p.name,
+        projectPath: p.projectPath,
+        lastOpenedAt: p.updatedAt || new Date().toISOString(),
+      })),
+    [ws.projects],
+  );
+
   if (ws.bootError) {
     return (
-      <div className="v2-center-state">
+      <div className="image-board-app v2-center-state" data-theme={theme}>
         <h2>无法连接 CoreStudio Kernel</h2>
         <p>{ws.bootError}</p>
       </div>
@@ -399,7 +541,7 @@ export const App: React.FC = () => {
 
   if (!ws.host || !ws.client) {
     return (
-      <div className="v2-center-state">
+      <div className="image-board-app v2-center-state" data-theme={theme}>
         <p>正在连接 CoreStudio 内核…</p>
       </div>
     );
@@ -424,309 +566,291 @@ export const App: React.FC = () => {
     if (dir) await ws.linkDirectory(dir);
   };
 
+  const activeProjectPath = ws.snapshot?.projectPath ?? null;
+  const materialsPane = workspaceState.panes.find(
+    (p): p is GridPane => p.kind === "grid",
+  );
+  const filePanes = workspaceState.panes.filter(
+    (p): p is FilePane => p.kind === "file",
+  );
+
+  const navToggle =
+    isDesktop && navCollapsed ? (
+      <NavigationToggle
+        collapsed={true}
+        onClick={() => setNavCollapsed(false)}
+      />
+    ) : undefined;
+
+  const runtimeBadge = ws.host.runtimeLabel ? (
+    <span className="runtime-identity-badge" data-kind={ws.host.runtimeLabel.includes("PREVIEW") ? "packaged-preview" : "source-dev"}>
+      {ws.host.runtimeLabel} · {ws.host.buildId}
+    </span>
+  ) : null;
+
   return (
-    <div className="v2-shell">
-      {/* ── Restored Left Desktop Project Navigation Sidebar ── */}
+    <div
+      className={[
+        "image-board-app",
+        "image-board-app--desktop-project",
+        ws.snapshot ? "image-board-app--project-open" : "image-board-app--home",
+        isDesktop ? "desktop-shell" : "",
+        navCollapsed ? "image-board-app--nav-collapsed" : "",
+        inspectorDockOpen && !composerOpen ? "image-board-app--right-dock-open" : "",
+      ]
+        .filter(Boolean)
+        .join(" ")}
+      data-theme={theme}
+      style={
+        {
+          "--project-navigation-regular-width": "208px",
+          "--project-navigation-width":
+            isDesktop && !navCollapsed ? "var(--project-navigation-expanded-width)" : "0px",
+          "--desktop-window-control-safe-left": isMacDesktop ? "80px" : "0px",
+        } as React.CSSProperties
+      }
+    >
+      {/* ── Authentic v1 Left Desktop Project Navigation ── */}
       {isDesktop && (
         <ProjectNavigation
           collapsed={navCollapsed}
-          isMac={isMacDesktop}
-          tabs={ws.tabs}
-          recentProjects={ws.projects}
-          activeProjectId={ws.activeProjectId}
+          tabs={orderedNavTabs}
+          activeProjectPath={activeProjectPath}
           theme={theme}
-          onToggleCollapse={() => setNavCollapsed((v) => !v)}
-          onSelectHome={() => void ws.selectTab(null)}
-          onSelectTab={(id) => void ws.selectTab(id)}
-          onCloseTab={(id) => void ws.closeTab(id)}
-          onOpenRecent={(projectPath) => void ws.openProjectPath(projectPath)}
-          onOpenFolder={() => void handleOpenFolder()}
-          onCreateProject={() => void handleCreateProject()}
+          onCollapse={() => setNavCollapsed(true)}
+          onShowHome={() => void ws.selectTab(null)}
+          onActivateProject={(projectPath) => {
+            const match = ws.tabs.find((t) => t.projectPath === projectPath);
+            if (match) void ws.selectTab(match.projectId);
+            else void ws.openProjectPath(projectPath);
+          }}
+          onCloseProject={(projectPath) => {
+            const match = ws.tabs.find((t) => t.projectPath === projectPath);
+            if (match) void ws.closeTab(match.projectId);
+          }}
+          onReorderProjects={(paths) => setTabOrder(paths)}
           onOpenSettings={() => setSettingsOpen(true)}
-          onToggleTheme={() => setTheme((t) => (t === "dark" ? "light" : "dark"))}
         />
       )}
 
-      {/* ── Main Content Column (Header + Home OR Workbench) ── */}
-      <div className="v2-main">
-        <header
-          className={`v2-topbar ${
-            isMacDesktop && navCollapsed ? "v2-topbar--mac-clear" : ""
-          }`}
-        >
-          <div className="v2-topbar__left">
-            {isDesktop && navCollapsed && (
-              <button
-                type="button"
-                className="v2-icon-btn"
-                title="展开项目侧栏 (⌘\\)"
-                onClick={() => setNavCollapsed(false)}
-              >
-                {leftSidebarIcon}
-              </button>
-            )}
-            {ws.snapshot ? (
-              <>
-                <button
-                  type="button"
-                  className={`v2-icon-btn ${drawerOpen ? "is-active" : ""}`}
-                  title={drawerOpen ? "收起素材目录 (⌘B)" : "展开素材目录 (⌘B)"}
-                  onClick={() => setDrawerOpen((v) => !v)}
-                >
-                  {imageAssetsIcon}
-                </button>
-                <span className="v2-topbar__project-title" title={ws.snapshot.projectPath}>
-                  {ws.snapshot.meta.name}
-                </span>
-              </>
-            ) : (
-              <span className="v2-topbar__project-title">首页</span>
-            )}
-          </div>
+      {/* ── Home (WelcomePane) OR Full Multi-Column Workspace ── */}
+      {!ws.snapshot ? (
+        <div className="v2-home-host">
+          {runtimeBadge && <div className="v2-home-badge-float">{runtimeBadge}</div>}
+          <WelcomePane
+            navigationToggle={navToggle}
+            loading={false}
+            onCreateProject={() => void handleCreateProject()}
+            onOpenProject={() => void handleOpenFolder()}
+            recentProjects={recentProjectEntries}
+            openProjectPaths={orderedNavTabs.map((t) => t.projectPath)}
+            recentProjectsLoadStatus="loaded"
+            onOpenRecentProject={(projectPath) => void ws.openProjectPath(projectPath)}
+            onRevealProject={
+              ws.host.native
+                ? (projectPath) => ws.host!.native!.revealInFinder(projectPath)
+                : undefined
+            }
+          />
+        </div>
+      ) : (
+        <WorkspaceProvider workspace={workspaceController}>
+          <WorkbenchTopbar
+            projectName={ws.snapshot.meta.name}
+            navigationToggle={navToggle}
+            onFit={() => setFitSignal((s) => s + 1)}
+            onCopyForAgent={() =>
+              void copyTextWithNotice(ws.snapshot!.boardUrl, "内嵌画布链接")
+            }
+            onSettings={() => setSettingsOpen(true)}
+          >
+            {runtimeBadge}
+          </WorkbenchTopbar>
 
-          <div className="v2-topbar__right">
-            {ws.snapshot && splitPanes.length > 0 && (
-              <button
-                type="button"
-                className={`v2-pill-btn v2-btn-with-icon ${
-                  canvasMinimized ? "is-active" : ""
-                }`}
-                onClick={() => setCanvasMinimized((v) => !v)}
-              >
-                {canvasMinimized ? paneExpandIcon : paneMinimizeIcon}
-                <span>{canvasMinimized ? "展开画布" : "最小化画布"}</span>
-              </button>
-            )}
-            {ws.snapshot && (
-              <button
-                type="button"
-                className="v2-pill-btn v2-btn-with-icon"
-                title="复制内嵌画布链接（可供 Agent / 浏览器打开）"
-                onClick={() =>
-                  void copyTextWithNotice(ws.snapshot!.boardUrl, "内嵌画布链接")
+          <WorkspaceRail
+            onCanvasMove={() => {
+              window.dispatchEvent(new Event("resize"));
+            }}
+            panels={
+              <>
+                {filePanes.map((pane) => {
+                  const target = slideToTarget(pane.file);
+                  return (
+                    <WorkspacePanel
+                      key={pane.id}
+                      pane={pane}
+                      label={pane.file.name}
+                    >
+                      <Suspense fallback={null}>
+                        <LazySplitPaneViewer
+                          client={ws.client!}
+                          projectId={ws.snapshot!.projectId}
+                          pane={target}
+                          onClose={() =>
+                            workspaceDispatch({ type: "close", id: pane.id })
+                          }
+                          onQuickLook={(t) =>
+                            setQuickLookState({ items: [t], index: 0 })
+                          }
+                          onLocate={locateCanvasElement}
+                          onPlaceLinked={(fileId) =>
+                            void ws.placeLinkedFile(fileId)
+                          }
+                        />
+                      </Suspense>
+                    </WorkspacePanel>
+                  );
+                })}
+
+                {materialsPane && (
+                  <WorkspacePanel
+                    pane={materialsPane}
+                    label={copy.workspace.assets}
+                    actions={
+                      <button
+                        type="button"
+                        title={
+                          materialsPane.gallery
+                            ? copy.workspace.list
+                            : copy.workspace.assets
+                        }
+                        aria-label={
+                          materialsPane.gallery
+                            ? copy.workspace.list
+                            : copy.workspace.assets
+                        }
+                        onClick={() => workspaceDispatch({ type: "toggleView" })}
+                      >
+                        {materialsPane.gallery ? menuIcon : gridViewIcon}
+                      </button>
+                    }
+                  >
+                    <MaterialsDrawer
+                      open={true}
+                      tab={drawerTab}
+                      onTabChange={setDrawerTab}
+                      search={search}
+                      onSearchChange={setSearch}
+                      client={ws.client}
+                      projectId={ws.snapshot.projectId}
+                      isDesktop={isDesktop}
+                      canvasItems={canvasItems}
+                      selectedIds={selectedIds}
+                      linked={ws.linked}
+                      onLocateCanvasItem={(item) =>
+                        locateCanvasElement(item.elementId)
+                      }
+                      onSplitCanvasItem={(item) => {
+                        const target = canvasItemToTarget(item);
+                        if (target) openSplit(target);
+                      }}
+                      onQuickLookCanvasItem={openQuickLookForCanvasItem}
+                      onLinkDirectory={() => void handleLinkDirectory()}
+                      onUnlinkDirectory={(id) => void ws.unlinkDirectory(id)}
+                      onRefreshLinked={() => void ws.refreshLinked()}
+                      onPlaceLinkedFile={(file) =>
+                        void ws.placeLinkedFile(file.id)
+                      }
+                      onSplitLinkedFile={(file) =>
+                        openSplit(linkedFileToTarget(file))
+                      }
+                      onQuickLookLinkedFile={(file) => {
+                        const linkedTargets =
+                          ws.linked.files.map(linkedFileToTarget);
+                        const idx = linkedTargets.findIndex(
+                          (t) => t.source === "linked" && t.fileId === file.id,
+                        );
+                        setQuickLookState({
+                          items: linkedTargets,
+                          index: idx >= 0 ? idx : 0,
+                        });
+                      }}
+                    />
+                  </WorkspacePanel>
+                )}
+              </>
+            }
+          >
+            <div className="image-board-canvas">
+              <Suspense
+                fallback={
+                  <div className="v2-center-state">
+                    <p>正在加载画布…</p>
+                  </div>
                 }
               >
-                {agentBridgeIcon}
-                <span>内嵌页链接</span>
-              </button>
-            )}
-            {ws.snapshot && (
-              <button
-                type="button"
-                className={`v2-icon-btn ${inspectorEnabled ? "is-active" : ""}`}
-                title={inspectorEnabled ? "隐藏右侧属性面板" : "显示右侧属性面板"}
-                onClick={() => setInspectorEnabled((v) => !v)}
-              >
-                {rightDockIcon}
-              </button>
-            )}
-            {!isDesktop && (
-              <button
-                type="button"
-                className="v2-icon-btn"
-                title={theme === "dark" ? "切换浅色主题" : "切换深色主题"}
-                onClick={() => setTheme((t) => (t === "dark" ? "light" : "dark"))}
-              >
-                {theme === "dark" ? themeLightIcon : themeDarkIcon}
-              </button>
-            )}
-            {ws.host.runtimeLabel && (
-              <span className="v2-runtime-badge">
-                {ws.host.runtimeLabel} · {ws.host.buildId}
-              </span>
-            )}
-          </div>
-        </header>
-
-        {/* ── Welcome Home OR Unified Split Workbench ── */}
-        {!ws.snapshot ? (
-          <main className="v2-home">
-            <div className="v2-home__hero">
-              <h1>CoreStudio</h1>
-              <p>本地项目工作台 · 二进制流画布 · Agent 同构协作</p>
-              {isDesktop && (
-                <div className="v2-home__actions">
-                  <button
-                    type="button"
-                    className="v2-primary-btn v2-btn-with-icon"
-                    onClick={() => void handleOpenFolder()}
-                  >
-                    {projectFolderIcon}
-                    <span>打开项目文件夹</span>
-                  </button>
-                  <button
-                    type="button"
-                    className="v2-secondary-btn v2-btn-with-icon"
-                    onClick={() => void handleCreateProject()}
-                  >
-                    {plusIcon}
-                    <span>新建项目</span>
-                  </button>
-                </div>
-              )}
-            </div>
-
-            {ws.error && (
-              <div className="v2-banner v2-banner--error">
-                <span>{ws.error}</span>
-                <button type="button" onClick={ws.clearError}>
-                  关闭
-                </button>
-              </div>
-            )}
-
-            {isDesktop && (
-              <section className="v2-recent">
-                <h2>最近项目</h2>
-                {ws.projects.length === 0 ? (
-                  <p className="v2-muted">
-                    暂无最近项目，点击上方“打开项目文件夹”即可无损打开已有项目。
-                  </p>
-                ) : (
-                  <div className="v2-recent__grid">
-                    {ws.projects.map((p) => (
-                      <button
-                        key={p.projectPath}
-                        type="button"
-                        className="v2-project-card"
-                        onClick={() => void ws.openProjectPath(p.projectPath)}
-                      >
-                        <div className="v2-project-card__name">{p.name}</div>
-                        <div className="v2-project-card__path">{p.projectPath}</div>
-                      </button>
-                    ))}
-                  </div>
-                )}
-              </section>
-            )}
-          </main>
-        ) : (
-          <main className="v2-workspace">
-            <MaterialsDrawer
-              open={drawerOpen}
-              tab={drawerTab}
-              onTabChange={setDrawerTab}
-              search={search}
-              onSearchChange={setSearch}
-              client={ws.client}
-              projectId={ws.snapshot.projectId}
-              isDesktop={isDesktop}
-              canvasItems={canvasItems}
-              selectedIds={selectedIds}
-              linked={ws.linked}
-              onLocateCanvasItem={(item) => locateCanvasElement(item.elementId)}
-              onSplitCanvasItem={(item) => {
-                const target = canvasItemToTarget(item);
-                if (target) openSplit(target);
-              }}
-              onQuickLookCanvasItem={openQuickLookForCanvasItem}
-              onLinkDirectory={() => void handleLinkDirectory()}
-              onUnlinkDirectory={(id) => void ws.unlinkDirectory(id)}
-              onRefreshLinked={() => void ws.refreshLinked()}
-              onPlaceLinkedFile={(file) => void ws.placeLinkedFile(file.id)}
-              onSplitLinkedFile={(file) => openSplit(linkedFileToTarget(file))}
-              onQuickLookLinkedFile={(file) => {
-                const linkedTargets = ws.linked.files.map(linkedFileToTarget);
-                const idx = linkedTargets.findIndex(
-                  (t) => t.source === "linked" && t.fileId === file.id,
-                );
-                setQuickLookState({
-                  items: linkedTargets,
-                  index: idx >= 0 ? idx : 0,
-                });
-              }}
-            />
-
-            {/* Horizontal Split Workbench: Canvas + up to 2 side-by-side Split Panes */}
-            <div className="v2-workbench-splits">
-              <section
-                className={`v2-stage ${canvasMinimized ? "is-minimized" : ""}`}
-              >
-                <Suspense
-                  fallback={
-                    <div className="v2-center-state">
-                      <p>正在加载画布…</p>
-                    </div>
-                  }
-                >
-                  <LazyCanvasAdapter
-                    client={ws.client}
-                    snapshot={ws.snapshot}
-                    theme={theme}
-                    remoteSceneVersion={ws.remoteSceneVersion}
-                    locateSignal={ws.locateSignal}
-                    composerOpen={composerOpen}
-                    hasRunningJobs={hasRunningJobs}
-                    shapeInspectorHost={shapeInspectorHost}
-                    onToggleComposer={() => setComposerOpen((v) => !v)}
-                    onSceneChange={ws.scheduleSceneSave}
-                    onViewportChange={ws.reportViewport}
-                    onSelectionChange={setSelectedIds}
-                    onQuickLookElement={openQuickLookForElementId}
-                    onSplitElement={openSplitForElementId}
-                  />
-                </Suspense>
-
-                <GenerationComposer
-                  open={composerOpen}
-                  onClose={() => setComposerOpen(false)}
+                <LazyCanvasAdapter
                   client={ws.client}
-                  projectId={ws.snapshot.projectId}
-                  imageRecords={ws.snapshot.imageRecords}
-                  selectedImageFileIds={selectedImageFileIds}
-                  providerConfig={ws.providerConfig}
-                  jobs={ws.generationJobs}
-                  isDesktop={isDesktop}
-                  onStartGeneration={ws.startGeneration}
-                  onCancelJob={ws.cancelGeneration}
-                  onRetryJob={ws.retryGeneration}
-                  onLocateElement={locateCanvasElement}
-                  onOpenSettings={() => setSettingsOpen(true)}
+                  snapshot={ws.snapshot}
+                  theme={theme}
+                  remoteSceneVersion={ws.remoteSceneVersion}
+                  locateSignal={ws.locateSignal}
+                  fitSignal={fitSignal}
+                  composerOpen={composerOpen}
+                  hasRunningJobs={hasRunningJobs}
+                  shapeInspectorHost={shapeInspectorHost}
+                  onToggleComposer={() => setComposerOpen((v) => !v)}
+                  onSceneChange={ws.scheduleSceneSave}
+                  onViewportChange={ws.reportViewport}
+                  onSelectionChange={setSelectedIds}
+                  onQuickLookElement={openQuickLookForElementId}
+                  onSplitElement={openSplitForElementId}
                 />
-              </section>
+              </Suspense>
 
-              {splitPanes.map((pane) => (
-                <Suspense key={pane.key} fallback={null}>
-                  <LazySplitPaneViewer
-                    client={ws.client!}
-                    projectId={ws.snapshot!.projectId}
-                    pane={pane}
-                    onClose={() => closeSplit(pane.key)}
-                    onQuickLook={(target) =>
-                      setQuickLookState({ items: [target], index: 0 })
-                    }
-                    onLocate={locateCanvasElement}
-                    onPlaceLinked={(fileId) => void ws.placeLinkedFile(fileId)}
-                  />
-                </Suspense>
-              ))}
+              <GenerationComposer
+                open={composerOpen}
+                onClose={() => setComposerOpen(false)}
+                client={ws.client}
+                projectId={ws.snapshot.projectId}
+                imageRecords={ws.snapshot.imageRecords}
+                selectedImageFileIds={selectedImageFileIds}
+                providerConfig={ws.providerConfig}
+                jobs={ws.generationJobs}
+                isDesktop={isDesktop}
+                onStartGeneration={ws.startGeneration}
+                onCancelJob={ws.cancelGeneration}
+                onRetryJob={ws.retryGeneration}
+                onLocateElement={locateCanvasElement}
+                onOpenSettings={() => setSettingsOpen(true)}
+              />
+
+              {/* Authentic v1 Floating Top-Right SideDock Inspector */}
+              <SideDock
+                side="right"
+                title={copy.workbench.inspect}
+                open={inspectorDockOpen && !composerOpen}
+                onOpenChange={setInspectorDockOpen}
+              >
+                <InspectorPanel
+                  visible={true}
+                  element={selectedElement}
+                  imageRecord={selectedImageRecord}
+                  selectedCount={selectedIds.length}
+                  projectPath={ws.snapshot.projectPath}
+                  isDesktop={isDesktop}
+                  shapeSlotRef={setShapeInspectorHost}
+                  onCopyText={(text, label) => void copyTextWithNotice(text, label)}
+                  onRevealPath={
+                    ws.host.native
+                      ? (fullPath) =>
+                          void ws.host!.native!.revealInFinder(fullPath)
+                      : undefined
+                  }
+                  onSplitOpen={() => {
+                    if (selectedElement) openSplitForElementId(selectedElement.id);
+                  }}
+                  onQuickLook={() => {
+                    if (selectedElement)
+                      openQuickLookForElementId(selectedElement.id);
+                  }}
+                  onClose={() => setInspectorDockOpen(false)}
+                />
+              </SideDock>
             </div>
-
-            <InspectorPanel
-              visible={inspectorEnabled && !canvasMinimized}
-              element={selectedElement}
-              imageRecord={selectedImageRecord}
-              selectedCount={selectedIds.length}
-              projectPath={ws.snapshot.projectPath}
-              isDesktop={isDesktop}
-              shapeSlotRef={setShapeInspectorHost}
-              onCopyText={(text, label) => void copyTextWithNotice(text, label)}
-              onRevealPath={
-                ws.host.native
-                  ? (fullPath) => void ws.host!.native!.revealInFinder(fullPath)
-                  : undefined
-              }
-              onSplitOpen={() => {
-                if (selectedElement) openSplitForElementId(selectedElement.id);
-              }}
-              onQuickLook={() => {
-                if (selectedElement) openQuickLookForElementId(selectedElement.id);
-              }}
-              onClose={() => setInspectorEnabled(false)}
-            />
-          </main>
-        )}
-      </div>
+          </WorkspaceRail>
+        </WorkspaceProvider>
+      )}
 
       {/* ── Fullscreen Quick Look Deck ── */}
       {quickLookState && ws.client && ws.snapshot && (

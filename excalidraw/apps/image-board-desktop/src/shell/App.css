@@ -1,35 +1,35 @@
 :root {
-  --bg-app: #f6f6f4;
+  --bg-app: #f6f6f9;
   --bg-surface: #ffffff;
-  --bg-subtle: #f1f2f0;
-  --bg-hover: #eaece8;
-  --bg-selected: #eef2ff;
-  --border-subtle: #e5e6e2;
-  --border-strong: #d0d3cc;
-  --border-selected: #c7d2fe;
-  --text-primary: #18191c;
-  --text-secondary: #5c6066;
-  --text-muted: #8b9099;
-  --accent: #3b5bdb;
-  --accent-soft: #eef2ff;
-  --danger: #dc2626;
+  --bg-subtle: #ececf4;
+  --bg-hover: #f1f0ff;
+  --bg-selected: #e0dfff;
+  --border-subtle: rgba(27, 27, 31, 0.1);
+  --border-strong: #c5c5d0;
+  --border-selected: #6965db;
+  --text-primary: #1b1b1f;
+  --text-secondary: #5c5c5c;
+  --text-muted: #7a7a7a;
+  --accent: #6965db;
+  --accent-soft: #f1f0ff;
+  --danger: #d65550;
 }
 
 :root[data-theme="dark"] {
-  --bg-app: #141517;
-  --bg-surface: #1b1d20;
-  --bg-subtle: #23262b;
-  --bg-hover: #2a2e35;
-  --bg-selected: #232a42;
-  --border-subtle: #2c3037;
-  --border-strong: #3c424c;
-  --border-selected: #4c6ef5;
-  --text-primary: #f1f3f5;
-  --text-secondary: #adb5bd;
-  --text-muted: #7b828c;
-  --accent: #748ffc;
-  --accent-soft: #232a42;
-  --danger: #f87171;
+  --bg-app: #121212;
+  --bg-surface: #232329;
+  --bg-subtle: #2e2d39;
+  --bg-hover: #353445;
+  --bg-selected: #403e6a;
+  --border-subtle: rgba(227, 227, 232, 0.12);
+  --border-strong: #46464f;
+  --border-selected: #a8a5ff;
+  --text-primary: #e3e3e8;
+  --text-secondary: #b2b2bc;
+  --text-muted: #8a8a96;
+  --accent: #a8a5ff;
+  --accent-soft: #403e6a;
+  --danger: #ffa8a5;
 }
 
 *,
@@ -50,6 +50,61 @@ body,
     "Segoe UI", Roboto, sans-serif;
   color: var(--text-primary);
   background: var(--bg-app);
+}
+
+.image-board-canvas {
+  position: relative;
+  width: 100%;
+  height: 100%;
+  min-width: 0;
+  min-height: 0;
+}
+
+.v2-home-host {
+  position: relative;
+  flex: 1;
+  min-height: 0;
+  overflow: auto;
+  background: var(--color-surface-lowest);
+}
+
+.v2-home-badge-float {
+  position: fixed;
+  top: 10px;
+  right: 16px;
+  z-index: 200;
+  pointer-events: none;
+}
+
+.workspace-body > .v2-drawer {
+  width: 100%;
+  height: 100%;
+  border-right: none;
+}
+
+.workspace-body > .v2-drawer .v2-drawer__inner {
+  width: 100%;
+}
+
+.workspace-body > .v2-split-pane {
+  width: 100%;
+  height: 100%;
+  min-width: 0;
+  border-left: none;
+}
+
+.workspace-body > .v2-split-pane > .v2-split-pane__header {
+  display: none;
+}
+
+.side-dock__body > .v2-inspector {
+  width: 100%;
+  height: 100%;
+  border-left: none;
+}
+
+.side-dock__body > .v2-inspector > .v2-inspector__header {
+  display: none;
 }
 
 .v2-shell {

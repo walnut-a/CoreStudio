@@ -192,6 +192,7 @@ export interface CanvasAdapterProps {
     fileId?: string;
     force?: boolean;
   } | null;
+  fitSignal?: number;
   composerOpen: boolean;
   hasRunningJobs: boolean;
   shapeInspectorHost: HTMLDivElement | null;
@@ -216,6 +217,7 @@ export const CanvasAdapter: React.FC<CanvasAdapterProps> = ({
   theme,
   remoteSceneVersion,
   locateSignal,
+  fitSignal = 0,
   composerOpen,
   hasRunningJobs,
   shapeInspectorHost,
@@ -452,6 +454,12 @@ export const CanvasAdapter: React.FC<CanvasAdapterProps> = ({
       animation: { duration: 220 },
     });
   }, []);
+
+  useEffect(() => {
+    if (fitSignal > 0) {
+      handleFitToContent();
+    }
+  }, [fitSignal, handleFitToContent]);
 
   const updateMarkdownElement = useCallback((elementId: string, nextText: string) => {
     const api = apiRef.current;

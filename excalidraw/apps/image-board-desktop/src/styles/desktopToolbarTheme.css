@@ -1,0 +1,29 @@
+.image-board-app--desktop-project {
+  display: flex;
+  flex-direction: column;
+  --toolbar-padding: 4px;
+  --toolbar-control: 32px;
+  --toolbar-icon: 18px;
+  --toolbar-radius: 11px;
+  --toolbar-button-radius: 7px;
+  --toolbar-line: var(
+    --corestudio-chrome-border,
+    color-mix(in srgb, var(--text-primary-color) 10%, transparent)
+  );
+  --toolbar-hover: color-mix(
+    in srgb,
+    var(--text-primary-color) 7%,
+    var(--island-bg-color)
+  );
+  --toolbar-selection: color-mix(
+    in srgb,
+    var(--color-primary) 15%,
+    var(--island-bg-color)
+  );
+}
+
+.image-board-app--desktop-project .image-board-shell {
+  flex: 1 1 auto;
+  height: auto;
+  min-height: 0;
+}

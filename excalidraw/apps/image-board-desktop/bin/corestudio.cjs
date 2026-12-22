@@ -6,7 +6,7 @@ const { runCli } = require("../dist-electron/agent/cliRuntime.js");
 const args = process.argv.slice(2);
 const command =
   args.length === 1 && args[0] === "mcp"
-    ? require("../dist-electron/agent/mcpServer.js").serveStdio()
+    ? require("../dist-electron/agent/mcpServer.js").runAgentMcpServer()
     : runCli(args, {
         stdout: process.stdout,
         stderr: process.stderr,

@@ -846,11 +846,46 @@ export const App: React.FC = () => {
                     projectId={ws.snapshot.projectId}
                     isDesktop={isDesktop}
                     canvasItems={canvasItems}
+                    imageRecords={ws.snapshot.imageRecords}
+                    projectPath={ws.snapshot.projectPath}
                     selectedIds={selectedIds}
                     linked={ws.linked}
                     onLocateCanvasItem={(item) =>
                       locateCanvasElement(item.elementId)
                     }
+                    onLocateFileId={(fileId) => {
+                      const canvasPane = workspaceState.panes[0];
+                      if (canvasPane?.hidden) {
+                        workspaceDispatch({ type: "restore", id: "canvas" });
+                        setTimeout(() => ws.triggerLocate({ fileId }), 200);
+                      } else {
+                        workspaceDispatch({ type: "focus", id: "canvas" });
+                        ws.triggerLocate({ fileId });
+                      }
+                    }}
+                    onCopyText={(text, label) =>
+                      void copyTextWithNotice(text, label)
+                    }
+                    onRevealPath={
+                      ws.host?.native
+                        ? (fullPath) =>
+                            void ws.host!.native!.revealInFinder(fullPath)
+                        : undefined
+                    }
+                    onReuseGeneration={(rec) => {
+                      setReuseDraft({
+                        seq: Date.now(),
+                        prompt: rec.prompt || "",
+                        provider: rec.provider as GenerationReuseDraft["provider"],
+                        model: rec.model,
+                        referenceFileIds: rec.referenceFileIds?.length
+                          ? rec.referenceFileIds
+                          : rec.parentFileId
+                          ? [rec.parentFileId]
+                          : undefined,
+                      });
+                      setComposerOpen(true);
+                    }}
                     onSplitCanvasItems={(items) => {
                       const slides = items
                         .map(canvasItemToTarget)

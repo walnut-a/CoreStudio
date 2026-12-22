@@ -1,9 +1,15 @@
-import React, { useMemo, useRef, useState } from "react";
+import React, { Suspense, lazy, useEffect, useMemo, useRef, useState } from "react";
 import type { KernelHttpClient } from "../client/kernelClient";
-import type { LinkedDirectorySnapshot, LinkedFileEntry } from "../client/types";
+import type {
+  ImageRecord,
+  ImageRecordMap,
+  LinkedDirectorySnapshot,
+  LinkedFileEntry,
+} from "../client/types";
 import {
   addToCanvasIcon,
   checkIcon,
+  closeIcon,
   fileIcon,
   gridViewIcon,
   openAlongsideIcon,
@@ -20,6 +26,11 @@ import type { GridPane } from "../ui/workspaceState";
 import { AssetThumb } from "./AssetThumb";
 import { MaterialsHeader, type MaterialSource } from "./MaterialsHeader";
 import "./MaterialsBrowser.css";
+
+const LazyImageDetailStage = lazy(async () => {
+  const mod = await import("./SplitPaneViewer");
+  return { default: mod.ImageDetailStage };
+});
 
 export interface CanvasMaterialItem {
   id: string;
@@ -41,9 +52,12 @@ export interface MaterialsBrowserProps {
   projectId: string;
   isDesktop: boolean;
   canvasItems: CanvasMaterialItem[];
+  imageRecords?: ImageRecordMap;
+  projectPath?: string;
   selectedIds: string[];
   linked: LinkedDirectorySnapshot;
   onLocateCanvasItem: (item: CanvasMaterialItem) => void;
+  onLocateFileId?: (fileId: string) => void;
   onSplitCanvasItems: (items: CanvasMaterialItem[]) => void;
   onQuickLookCanvasItem: (item: CanvasMaterialItem) => void;
   onLinkDirectory: () => void;
@@ -54,6 +68,9 @@ export interface MaterialsBrowserProps {
   onSplitLinkedFiles: (files: LinkedFileEntry[]) => void;
   onQuickLookLinkedFile: (file: LinkedFileEntry) => void;
   onManageLinked: () => void;
+  onCopyText?: (text: string, label: string) => void;
+  onRevealPath?: (fullPath: string) => void;
+  onReuseGeneration?: (record: ImageRecord) => void;
 }
 
 type AssetKindFilter = "all" | "image" | "html" | "markdown";
@@ -66,9 +83,12 @@ export const MaterialsBrowser: React.FC<MaterialsBrowserProps> = ({
   projectId,
   isDesktop,
   canvasItems,
+  imageRecords,
+  projectPath,
   selectedIds,
   linked,
   onLocateCanvasItem,
+  onLocateFileId,
   onSplitCanvasItems,
   onQuickLookCanvasItem,
   onLinkDirectory,
@@ -78,6 +98,9 @@ export const MaterialsBrowser: React.FC<MaterialsBrowserProps> = ({
   onSplitLinkedFiles,
   onQuickLookLinkedFile,
   onManageLinked,
+  onCopyText,
+  onRevealPath,
+  onReuseGeneration,
 }) => {
   const workspace = useWorkspace()!;
   const [source, setSource] = useState<string>("project");
@@ -89,10 +112,20 @@ export const MaterialsBrowser: React.FC<MaterialsBrowserProps> = ({
   const [subDir, setSubDir] = useState<string>("");
   const [dragOver, setDragOver] = useState(false);
   const [chosenIds, setChosenIds] = useState<string[]>([]);
+  const [detailTarget, setDetailTarget] = useState<
+    | { source: "canvas"; item: CanvasMaterialItem }
+    | { source: "linked"; file: LinkedFileEntry }
+    | null
+  >(null);
   const anchorRef = useRef<string | null>(null);
 
   const isLocal = source === "project";
   const isList = !pane.gallery;
+
+  // Close in-pane gallery detail when switching back to List mode or changing source
+  useEffect(() => {
+    if (isList) setDetailTarget(null);
+  }, [isList, source]);
   const activeRoots = useMemo(
     () => linked.roots.filter((r) => r.linked),
     [linked.roots],
@@ -454,8 +487,8 @@ export const MaterialsBrowser: React.FC<MaterialsBrowserProps> = ({
                     } ${isSel ? "is-selected" : ""}`}
                     onClick={(e) => {
                       if (!applySelection(canvasIdList, item.id, e)) {
-                        if (!isList && item.kind === "image") {
-                          onQuickLookCanvasItem(item);
+                        if (!isList && item.kind === "image" && item.fileId) {
+                          setDetailTarget({ source: "canvas", item });
                         } else {
                           onLocateCanvasItem(item);
                         }
@@ -607,7 +640,11 @@ export const MaterialsBrowser: React.FC<MaterialsBrowserProps> = ({
                       } ${isSel ? "is-selected" : ""}`}
                       onClick={(e) => {
                         if (!applySelection(linkedIdList, f.id, e)) {
-                          onSplitLinkedFiles([f]);
+                          if (!isList && f.kind === "image") {
+                            setDetailTarget({ source: "linked", file: f });
+                          } else {
+                            onSplitLinkedFiles([f]);
+                          }
                         }
                       }}
                       onDoubleClick={() => onQuickLookLinkedFile(f)}
@@ -719,6 +756,114 @@ export const MaterialsBrowser: React.FC<MaterialsBrowserProps> = ({
               >
                 取消
               </button>
+            </div>
+          </div>
+        )}
+
+        {/* Authentic v1 in-pane translucent backdrop ImageDetail when clicking a Gallery tile */}
+        {detailTarget && (
+          <div
+            className="image-browse-detail-backdrop v2-gallery-detail-backdrop"
+            role="dialog"
+            aria-label={
+              detailTarget.source === "canvas"
+                ? detailTarget.item.title
+                : detailTarget.file.name
+            }
+            tabIndex={-1}
+            onKeyDown={(e) => {
+              e.stopPropagation();
+              if (e.key === "Escape") {
+                e.preventDefault();
+                setDetailTarget(null);
+              }
+            }}
+            onClick={(e) => {
+              if (e.target === e.currentTarget) setDetailTarget(null);
+            }}
+          >
+            <div className="v2-gallery-detail-shell">
+              <div className="file-view-heading">
+                <span>
+                  {detailTarget.source === "canvas"
+                    ? detailTarget.item.title
+                    : detailTarget.file.name}
+                </span>
+                <button
+                  type="button"
+                  title={copy.workspace.add}
+                  aria-label={copy.workspace.add}
+                  onClick={() => {
+                    if (detailTarget.source === "canvas") {
+                      onSplitCanvasItems([detailTarget.item]);
+                    } else {
+                      onSplitLinkedFiles([detailTarget.file]);
+                    }
+                    setDetailTarget(null);
+                  }}
+                >
+                  {openAlongsideIcon}
+                </button>
+                <button
+                  type="button"
+                  title={copy.htmlPresentation.deck.exit}
+                  aria-label={copy.htmlPresentation.deck.exit}
+                  onClick={() => setDetailTarget(null)}
+                >
+                  {closeIcon}
+                </button>
+              </div>
+              <div className="v2-gallery-detail-body">
+                <Suspense fallback={null}>
+                  {detailTarget.source === "canvas" &&
+                    detailTarget.item.fileId && (
+                      <LazyImageDetailStage
+                        client={client}
+                        projectId={projectId}
+                        source="canvas"
+                        fileId={detailTarget.item.fileId}
+                        title={detailTarget.item.title}
+                        elementId={detailTarget.item.elementId}
+                        imageRecord={
+                          imageRecords?.[detailTarget.item.fileId] ?? null
+                        }
+                        allImageRecords={imageRecords}
+                        projectPath={projectPath}
+                        isDesktop={isDesktop}
+                        onQuickLook={() => {
+                          const targetItem = detailTarget.item;
+                          setDetailTarget(null);
+                          onQuickLookCanvasItem(targetItem);
+                        }}
+                        onLocate={() => {
+                          onLocateCanvasItem(detailTarget.item);
+                        }}
+                        onLocateFileId={onLocateFileId}
+                        onCopyText={onCopyText}
+                        onRevealPath={onRevealPath}
+                        onReuseGeneration={onReuseGeneration}
+                      />
+                    )}
+                  {detailTarget.source === "linked" && (
+                    <LazyImageDetailStage
+                      client={client}
+                      projectId={projectId}
+                      source="linked"
+                      fileId={detailTarget.file.id}
+                      title={detailTarget.file.name}
+                      isDesktop={isDesktop}
+                      onQuickLook={() => {
+                        const targetFile = detailTarget.file;
+                        setDetailTarget(null);
+                        onQuickLookLinkedFile(targetFile);
+                      }}
+                      onPlaceLinked={() => {
+                        onPlaceLinkedFiles([detailTarget.file]);
+                      }}
+                    />
+                  )}
+                </Suspense>
+              </div>
             </div>
           </div>
         )}

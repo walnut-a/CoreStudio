@@ -288,13 +288,6 @@ export const App: React.FC = () => {
     setQuickLookState(null);
   }, [ws.activeProjectId]);
 
-  // Auto-open right Inspector SideDock when user selects a single element (matches v1 feel)
-  useEffect(() => {
-    if (selectedIds.length > 0 && !composerOpen) {
-      setInspectorDockOpen(true);
-    }
-  }, [composerOpen, selectedIds.length]);
-
   // Wire native OS menu actions (`Cmd+O`, `Cmd+Shift+N`)
   useEffect(() => {
     const native = ws.host?.native;
@@ -359,13 +352,21 @@ export const App: React.FC = () => {
         if (seenFileIds.has(el.fileId)) continue;
         seenFileIds.add(el.fileId);
         const rec = ws.snapshot.imageRecords[el.fileId];
+        const promptTitle = rec?.prompt?.trim().replace(/\s+/g, " ");
+        const cleanTitle =
+          rec?.fileName?.trim() ||
+          (promptTitle
+            ? promptTitle.length > 32
+              ? `${promptTitle.slice(0, 32)}…`
+              : promptTitle
+            : `图片 ${el.fileId.slice(0, 6)}`);
         items.push({
           id: `img:${el.fileId}`,
           elementId: el.id,
           fileId: el.fileId,
           kind: "image",
           sourceType: rec?.sourceType === "generated" ? "generated" : "imported",
-          title: rec?.fileName || el.fileId.slice(0, 8),
+          title: cleanTitle,
           meta: rec
             ? `${Math.round(rec.width)} × ${Math.round(rec.height)} px`
             : "Image",
@@ -771,9 +772,18 @@ export const App: React.FC = () => {
                     onLocateCanvasItem={(item) =>
                       locateCanvasElement(item.elementId)
                     }
-                    onSplitCanvasItem={(item) => {
-                      const target = canvasItemToTarget(item);
-                      if (target) openSplit(target);
+                    onSplitCanvasItems={(items) => {
+                      const slides = items
+                        .map(canvasItemToTarget)
+                        .filter((t): t is PreviewTarget => t !== null)
+                        .map(targetToSlide);
+                      if (slides.length) {
+                        workspaceDispatch({
+                          type: "open",
+                          files: slides,
+                          ids: slides.map((s) => s.id),
+                        });
+                      }
                     }}
                     onQuickLookCanvasItem={openQuickLookForCanvasItem}
                     onLinkDirectory={() => void handleLinkDirectory()}
@@ -782,12 +792,21 @@ export const App: React.FC = () => {
                     }
                     onUnlinkDirectory={(id) => void ws.unlinkDirectory(id)}
                     onRefreshLinked={() => void ws.refreshLinked()}
-                    onPlaceLinkedFile={(file) =>
-                      void ws.placeLinkedFile(file.id)
-                    }
-                    onSplitLinkedFile={(file) =>
-                      openSplit(linkedFileToTarget(file))
-                    }
+                    onPlaceLinkedFiles={(files) => {
+                      for (const f of files) void ws.placeLinkedFile(f.id);
+                    }}
+                    onSplitLinkedFiles={(files) => {
+                      const slides = files
+                        .map(linkedFileToTarget)
+                        .map(targetToSlide);
+                      if (slides.length) {
+                        workspaceDispatch({
+                          type: "open",
+                          files: slides,
+                          ids: slides.map((s) => s.id),
+                        });
+                      }
+                    }}
                     onQuickLookLinkedFile={(file) => {
                       const linkedTargets =
                         ws.linked.files.map(linkedFileToTarget);
@@ -805,7 +824,28 @@ export const App: React.FC = () => {
               </>
             }
           >
-            <div className="image-board-canvas">
+            <div
+              className="image-board-canvas"
+              onDragOver={(e) => {
+                if (
+                  e.dataTransfer.types.includes(
+                    "application/x-corestudio-linked-file",
+                  )
+                ) {
+                  e.preventDefault();
+                  e.dataTransfer.dropEffect = "copy";
+                }
+              }}
+              onDrop={(e) => {
+                const linkedFileId = e.dataTransfer.getData(
+                  "application/x-corestudio-linked-file",
+                );
+                if (linkedFileId) {
+                  e.preventDefault();
+                  void ws.placeLinkedFile(linkedFileId);
+                }
+              }}
+            >
               <Suspense
                 fallback={
                   <div className="v2-center-state">

@@ -1,14 +1,18 @@
-import React, { useEffect, useState } from "react";
+import React, { useEffect, useRef, useState } from "react";
 import type { KernelHttpClient } from "../client/kernelClient";
 import {
   actualSizeIcon,
-  closeIcon,
+  addToCanvasIcon,
   fitImageIcon,
   locateImageIcon,
   quickLookIcon,
   refreshIcon,
-} from "../shell/CoreStudioIcons";
+  zoomInIcon,
+  zoomOutIcon,
+} from "../ui/CoreStudioIcons";
+import { copy } from "../ui/copy";
 import { renderSafeMarkdown } from "./markdownRender";
+import "./FileToolbar.css";
 
 export type PreviewTarget =
   | {
@@ -59,7 +63,6 @@ export const SplitPaneViewer: React.FC<SplitPaneViewerProps> = ({
   client,
   projectId,
   pane,
-  onClose,
   onQuickLook,
   onLocate,
   onPlaceLinked,
@@ -67,14 +70,20 @@ export const SplitPaneViewer: React.FC<SplitPaneViewerProps> = ({
   const [imageUrl, setImageUrl] = useState<string | null>(null);
   const [markdownHtml, setMarkdownHtml] = useState<string | null>(null);
   const [reloadNonce, setReloadNonce] = useState(0);
-  const [zoomFull, setZoomFull] = useState(false);
+  const [zoomScale, setZoomScale] = useState<number | "fit">("fit");
+  const [pan, setPan] = useState<{ x: number; y: number }>({ x: 0, y: 0 });
+  const [panning, setPanning] = useState(false);
+  const dragRef = useRef<{ startX: number; startY: number; origX: number; origY: number } | null>(
+    null,
+  );
 
   useEffect(() => {
     let revokedUrl: string | null = null;
     let cancelled = false;
     setImageUrl(null);
     setMarkdownHtml(null);
-    setZoomFull(false);
+    setZoomScale("fit");
+    setPan({ x: 0, y: 0 });
 
     if (pane.kind === "image") {
       void (async () => {
@@ -97,7 +106,7 @@ export const SplitPaneViewer: React.FC<SplitPaneViewerProps> = ({
             setImageUrl(revokedUrl);
           }
         } catch {
-          // Handled cleanly by empty fallback.
+          // Graceful empty state
         }
       })();
     } else if (pane.kind === "markdown" || pane.kind === "text") {
@@ -126,90 +135,87 @@ export const SplitPaneViewer: React.FC<SplitPaneViewerProps> = ({
         : client.linkedFileRawUrl(projectId, pane.fileId)
       : null;
 
-  return (
-    <section className="v2-split-pane" aria-label={pane.title}>
-      <header className="v2-split-pane__header">
-        <div className="v2-split-pane__title-wrap">
-          <span className="v2-split-pane__badge">
-            {pane.source === "linked" ? "目录引用" : "画布"}
-          </span>
-          <span className="v2-split-pane__title" title={pane.title}>
-            {pane.title}
-          </span>
-        </div>
-        <div className="v2-split-pane__actions">
-          {pane.source === "linked" && onPlaceLinked && (
-            <button
-              type="button"
-              className="v2-small-btn"
-              onClick={() => onPlaceLinked(pane.fileId)}
-            >
-              放上画布
-            </button>
-          )}
-          {pane.source === "canvas" && onLocate && (
-            <button
-              type="button"
-              className="v2-icon-btn"
-              title="在画布上定位"
-              onClick={() => onLocate(pane.elementId)}
-            >
-              {locateImageIcon}
-            </button>
-          )}
-          {pane.kind === "image" && (
-            <button
-              type="button"
-              className="v2-icon-btn"
-              title={zoomFull ? "适应窗口" : "100% 原始尺寸"}
-              onClick={() => setZoomFull((z) => !z)}
-            >
-              {zoomFull ? fitImageIcon : actualSizeIcon}
-            </button>
-          )}
-          {pane.kind === "html" && (
-            <button
-              type="button"
-              className="v2-icon-btn"
-              title="重新加载演示"
-              onClick={() => setReloadNonce((n) => n + 1)}
-            >
-              {refreshIcon}
-            </button>
-          )}
-          <button
-            type="button"
-            className="v2-icon-btn"
-            title="全屏预览 (Quick Look)"
-            onClick={() => onQuickLook(pane)}
-          >
-            {quickLookIcon}
-          </button>
-          <button
-            type="button"
-            className="v2-icon-btn"
-            title="关闭分栏"
-            onClick={onClose}
-          >
-            {closeIcon}
-          </button>
-        </div>
-      </header>
+  const isZoomed = zoomScale !== "fit";
 
+  const resetView = () => {
+    setZoomScale("fit");
+    setPan({ x: 0, y: 0 });
+  };
+
+  const stepZoom = (factor: number) => {
+    setZoomScale((cur) => {
+      const base = cur === "fit" ? 1 : cur;
+      const next = Math.max(0.25, Math.min(5, Math.round(base * factor * 100) / 100));
+      return next;
+    });
+  };
+
+  return (
+    <section className="v2-split-pane image-browse-detail" aria-label={pane.title}>
       <div className="v2-split-pane__body">
         {pane.kind === "image" && (
-          <div className={`v2-split-image-wrap ${zoomFull ? "is-full" : ""}`}>
+          <div
+            className={`v2-split-image-wrap ${isZoomed ? "is-pan-ready" : ""} ${
+              panning ? "is-panning" : ""
+            }`}
+            onWheel={(e) => {
+              if (e.ctrlKey || e.metaKey) {
+                e.preventDefault();
+                stepZoom(e.deltaY < 0 ? 1.15 : 1 / 1.15);
+              }
+            }}
+            onPointerDown={(e) => {
+              if (!isZoomed || e.button !== 0) return;
+              e.currentTarget.setPointerCapture(e.pointerId);
+              setPanning(true);
+              dragRef.current = {
+                startX: e.clientX,
+                startY: e.clientY,
+                origX: pan.x,
+                origY: pan.y,
+              };
+            }}
+            onPointerMove={(e) => {
+              if (!dragRef.current) return;
+              setPan({
+                x: dragRef.current.origX + (e.clientX - dragRef.current.startX),
+                y: dragRef.current.origY + (e.clientY - dragRef.current.startY),
+              });
+            }}
+            onPointerUp={() => {
+              dragRef.current = null;
+              setPanning(false);
+            }}
+            onPointerCancel={() => {
+              dragRef.current = null;
+              setPanning(false);
+            }}
+          >
             {imageUrl ? (
               <img
                 src={imageUrl}
                 alt={pane.title}
-                onDoubleClick={() => setZoomFull((z) => !z)}
+                draggable={false}
+                style={
+                  isZoomed
+                    ? {
+                        transform: `translate3d(${pan.x}px, ${pan.y}px, 0) scale(${zoomScale})`,
+                        maxWidth: "none",
+                        maxHeight: "none",
+                      }
+                    : undefined
+                }
+                onDoubleClick={() => {
+                  if (isZoomed) resetView();
+                  else setZoomScale(1);
+                }}
               />
             ) : (
               <span className="v2-muted">正在加载高清原图…</span>
             )}
           </div>
         )}
+
         {pane.kind === "html" && htmlSrc && (
           <iframe
             key={reloadNonce}
@@ -219,12 +225,93 @@ export const SplitPaneViewer: React.FC<SplitPaneViewerProps> = ({
             className="v2-split-iframe"
           />
         )}
+
         {(pane.kind === "markdown" || pane.kind === "text") && (
           <article
-            className="v2-markdown-body"
+            className="v2-markdown-body v2-split-markdown"
             dangerouslySetInnerHTML={{ __html: markdownHtml ?? "" }}
           />
         )}
+
+        {/* Authentic v1 Bottom Floating FileToolbar inside Split Pane */}
+        <div
+          className="image-browse-detail__pill file-tools"
+          role="toolbar"
+          aria-label={copy.workspace.fileActions}
+        >
+          {pane.kind === "image" && (
+            <div className="file-view-group">
+              <button
+                type="button"
+                title="缩小"
+                aria-label="缩小"
+                onClick={() => stepZoom(1 / 1.25)}
+              >
+                {zoomOutIcon}
+              </button>
+              <button
+                type="button"
+                title={isZoomed ? "适应窗口" : "1:1 原始尺寸"}
+                aria-pressed={isZoomed}
+                onClick={() => (isZoomed ? resetView() : setZoomScale(1))}
+              >
+                {isZoomed ? fitImageIcon : actualSizeIcon}
+              </button>
+              <button
+                type="button"
+                title="放大"
+                aria-label="放大"
+                onClick={() => stepZoom(1.25)}
+              >
+                {zoomInIcon}
+              </button>
+            </div>
+          )}
+
+          {pane.kind === "html" && (
+            <div className="file-view-group">
+              <button
+                type="button"
+                title="重新加载演示"
+                aria-label="重新加载演示"
+                onClick={() => setReloadNonce((n) => n + 1)}
+              >
+                {refreshIcon}
+              </button>
+            </div>
+          )}
+
+          <div className="file-view-group">
+            {pane.source === "canvas" && onLocate && (
+              <button
+                type="button"
+                title="在画布上定位"
+                aria-label="在画布上定位"
+                onClick={() => onLocate(pane.elementId)}
+              >
+                {locateImageIcon}
+              </button>
+            )}
+            {pane.source === "linked" && onPlaceLinked && (
+              <button
+                type="button"
+                title="复制副本放上画布"
+                aria-label="放上画布"
+                onClick={() => onPlaceLinked(pane.fileId)}
+              >
+                {addToCanvasIcon}
+              </button>
+            )}
+            <button
+              type="button"
+              title="全屏预览 (Quick Look)"
+              aria-label="全屏预览"
+              onClick={() => onQuickLook(pane)}
+            >
+              {quickLookIcon}
+            </button>
+          </div>
+        </div>
       </div>
     </section>
   );

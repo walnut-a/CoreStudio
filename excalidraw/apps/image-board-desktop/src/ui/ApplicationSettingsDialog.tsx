@@ -178,10 +178,10 @@ export const ApplicationSettingsDialog: React.FC<ApplicationSettingsDialogProps>
   );
 
   const navItems: Array<{ id: SettingsTab; label: string }> = [
-    { id: "general", label: copy.applicationSettings.general },
-    { id: "generation", label: copy.applicationSettings.imageGeneration },
-    { id: "agent", label: copy.applicationSettings.agentIntegration },
-    { id: "linked", label: copy.linked.settings },
+    { id: "general", label: "通用" },
+    { id: "generation", label: "AI 生图" },
+    { id: "agent", label: "Agent 接入" },
+    { id: "linked", label: "关联目录" },
     { id: "about", label: "关于" },
   ];
 
@@ -283,7 +283,7 @@ export const ApplicationSettingsDialog: React.FC<ApplicationSettingsDialogProps>
               <div className="settings-page">
                 <div className="settings-page__header">
                   <div>
-                    <h3>{copy.applicationSettings.imageGeneration}</h3>
+                    <h3>AI 生图</h3>
                     <p>API Key 仅保存在本机 0600 权限配置文件中，绝不回传前端明文。</p>
                   </div>
                 </div>
@@ -458,7 +458,7 @@ export const ApplicationSettingsDialog: React.FC<ApplicationSettingsDialogProps>
               <div className="settings-page">
                 <div className="settings-page__header">
                   <div>
-                    <h3>{copy.applicationSettings.agentIntegration}</h3>
+                    <h3>Agent 接入</h3>
                     <p>
                       CoreStudio v2 内置纯 MCP 协议（支持 stdio <code>corestudio mcp</code> 与 Streamable HTTP <code>/mcp</code>），无需额外桥接脚本。
                     </p>

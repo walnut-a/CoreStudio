@@ -1,4 +1,4 @@
-import React, { useMemo, useState } from "react";
+import React, { useMemo, useRef, useState } from "react";
 import type { KernelHttpClient } from "../client/kernelClient";
 import type { LinkedDirectorySnapshot, LinkedFileEntry } from "../client/types";
 import {
@@ -43,14 +43,14 @@ export interface MaterialsBrowserProps {
   selectedIds: string[];
   linked: LinkedDirectorySnapshot;
   onLocateCanvasItem: (item: CanvasMaterialItem) => void;
-  onSplitCanvasItem: (item: CanvasMaterialItem) => void;
+  onSplitCanvasItems: (items: CanvasMaterialItem[]) => void;
   onQuickLookCanvasItem: (item: CanvasMaterialItem) => void;
   onLinkDirectory: () => void;
   onLinkFolderPath: (folderPath: string) => void;
   onUnlinkDirectory: (rootId: string) => void;
   onRefreshLinked: () => void;
-  onPlaceLinkedFile: (file: LinkedFileEntry) => void;
-  onSplitLinkedFile: (file: LinkedFileEntry) => void;
+  onPlaceLinkedFiles: (files: LinkedFileEntry[]) => void;
+  onSplitLinkedFiles: (files: LinkedFileEntry[]) => void;
   onQuickLookLinkedFile: (file: LinkedFileEntry) => void;
   onManageLinked: () => void;
 }
@@ -68,13 +68,13 @@ export const MaterialsBrowser: React.FC<MaterialsBrowserProps> = ({
   selectedIds,
   linked,
   onLocateCanvasItem,
-  onSplitCanvasItem,
+  onSplitCanvasItems,
   onQuickLookCanvasItem,
   onLinkDirectory,
   onLinkFolderPath,
   onRefreshLinked,
-  onPlaceLinkedFile,
-  onSplitLinkedFile,
+  onPlaceLinkedFiles,
+  onSplitLinkedFiles,
   onQuickLookLinkedFile,
   onManageLinked,
 }) => {
@@ -87,6 +87,8 @@ export const MaterialsBrowser: React.FC<MaterialsBrowserProps> = ({
   const [linkedSort, setLinkedSort] = useState<LinkedSortMode>("time");
   const [subDir, setSubDir] = useState<string>("");
   const [dragOver, setDragOver] = useState(false);
+  const [chosenIds, setChosenIds] = useState<string[]>([]);
+  const anchorRef = useRef<string | null>(null);
 
   const isLocal = source === "project";
   const isList = !pane.gallery;
@@ -150,7 +152,6 @@ export const MaterialsBrowser: React.FC<MaterialsBrowserProps> = ({
     return sorted;
   }, [linked.files, linkedKindFilter, linkedSort, q, source]);
 
-  // Subdirectory folders & direct files when browsing a specific linked root (without search query)
   const { folders, directFiles } = useMemo(() => {
     if (isLocal || source === "all" || source === "recent" || q) {
       return { folders: [] as string[], directFiles: scopedLinkedFiles };
@@ -182,7 +183,36 @@ export const MaterialsBrowser: React.FC<MaterialsBrowserProps> = ({
   const chooseSource = (next: string) => {
     setSource(next);
     setSubDir("");
+    setChosenIds([]);
+    anchorRef.current = null;
     if (next !== "project") onRefreshLinked();
+  };
+
+  const applySelection = (
+    allIds: string[],
+    id: string,
+    e: React.MouseEvent,
+  ): boolean => {
+    if (!e.metaKey && !e.ctrlKey && !e.shiftKey) {
+      setChosenIds([]);
+      anchorRef.current = id;
+      return false;
+    }
+    e.preventDefault();
+    if (e.shiftKey && anchorRef.current) {
+      const a = allIds.indexOf(anchorRef.current);
+      const b = allIds.indexOf(id);
+      if (a >= 0 && b >= 0) {
+        const [lo, hi] = a <= b ? [a, b] : [b, a];
+        setChosenIds(allIds.slice(lo, hi + 1));
+        return true;
+      }
+    }
+    setChosenIds((prev) =>
+      prev.includes(id) ? prev.filter((x) => x !== id) : [...prev, id],
+    );
+    anchorRef.current = id;
+    return true;
   };
 
   const handleDrop = (e: React.DragEvent) => {
@@ -192,11 +222,21 @@ export const MaterialsBrowser: React.FC<MaterialsBrowserProps> = ({
     const files = Array.from(e.dataTransfer.files);
     for (const file of files) {
       const filePath = (file as File & { path?: string }).path;
-      if (filePath) {
-        onLinkFolderPath(filePath);
-      }
+      if (filePath) onLinkFolderPath(filePath);
     }
   };
+
+  const chosenCanvasItems = useMemo(
+    () => filteredCanvas.filter((i) => chosenIds.includes(i.id)),
+    [chosenIds, filteredCanvas],
+  );
+  const chosenLinkedFiles = useMemo(
+    () => directFiles.filter((f) => chosenIds.includes(f.id)),
+    [chosenIds, directFiles],
+  );
+  const activeChosenCount = isLocal
+    ? chosenCanvasItems.length
+    : chosenLinkedFiles.length;
 
   const headerNode = (
     <MaterialsHeader
@@ -287,6 +327,8 @@ export const MaterialsBrowser: React.FC<MaterialsBrowserProps> = ({
   );
 
   const breadcrumbs = subDir ? subDir.split("/") : [];
+  const canvasIdList = filteredCanvas.map((i) => i.id);
+  const linkedIdList = directFiles.map((f) => f.id);
 
   return (
     <WorkspacePanel pane={pane} label={copy.workspace.assets} actions={headerNode}>
@@ -333,7 +375,7 @@ export const MaterialsBrowser: React.FC<MaterialsBrowserProps> = ({
                 <p>
                   {q || filteredActive
                     ? "没有匹配的画布素材"
-                    : "画布暂无图片或卡片，拖入图片或点击下方「生图」开始创作"}
+                    : "画布暂无图片或卡片，拖入图片或按 ⌘G 开始生图"}
                 </p>
                 {(q || filteredActive) && (
                   <button
@@ -351,19 +393,29 @@ export const MaterialsBrowser: React.FC<MaterialsBrowserProps> = ({
               </div>
             ) : (
               filteredCanvas.map((item) => {
-                const isSel = selectedIds.includes(item.elementId);
+                const isSel =
+                  selectedIds.includes(item.elementId) ||
+                  chosenIds.includes(item.id);
                 return (
                   <div
                     key={item.id}
+                    data-source-row="true"
                     className={`v2-mat-item ${
-                      isList ? "v2-mat-row" : "v2-mat-card"
+                      isList ? "v2-mat-row" : "v2-mat-tile"
                     } ${isSel ? "is-selected" : ""}`}
-                    onClick={() => onLocateCanvasItem(item)}
+                    onClick={(e) => {
+                      if (!applySelection(canvasIdList, item.id, e)) {
+                        onLocateCanvasItem(item);
+                      }
+                    }}
                     onDoubleClick={() => onQuickLookCanvasItem(item)}
                     role="button"
                     tabIndex={0}
                     onKeyDown={(e) => {
-                      if (e.key === "Enter" || e.key === " ") {
+                      if (e.key === " ") {
+                        e.preventDefault();
+                        onQuickLookCanvasItem(item);
+                      } else if (e.key === "Enter") {
                         e.preventDefault();
                         onLocateCanvasItem(item);
                       }
@@ -391,7 +443,7 @@ export const MaterialsBrowser: React.FC<MaterialsBrowserProps> = ({
                       <div className="v2-mat-row__title" title={item.title}>
                         {item.title}
                       </div>
-                      <div className="v2-mat-row__meta">{item.meta}</div>
+                      {isList && <div className="v2-mat-row__meta">{item.meta}</div>}
                     </div>
                     <div
                       className="v2-mat-row__actions"
@@ -401,7 +453,7 @@ export const MaterialsBrowser: React.FC<MaterialsBrowserProps> = ({
                         type="button"
                         className="v2-row-icon-btn"
                         title={copy.workspace.add}
-                        onClick={() => onSplitCanvasItem(item)}
+                        onClick={() => onSplitCanvasItems([item])}
                       >
                         {openAlongsideIcon}
                       </button>
@@ -440,7 +492,7 @@ export const MaterialsBrowser: React.FC<MaterialsBrowserProps> = ({
                 <div
                   key={`dir:${folderName}`}
                   className={`v2-mat-item ${
-                    isList ? "v2-mat-row" : "v2-mat-card"
+                    isList ? "v2-mat-row" : "v2-mat-tile"
                   } v2-mat-folder`}
                   role="button"
                   tabIndex={0}
@@ -462,7 +514,7 @@ export const MaterialsBrowser: React.FC<MaterialsBrowserProps> = ({
                     <div className="v2-mat-row__title" title={folderName}>
                       {folderName}
                     </div>
-                    <div className="v2-mat-row__meta">文件夹</div>
+                    {isList && <div className="v2-mat-row__meta">文件夹</div>}
                   </div>
                 </div>
               ))}
@@ -472,73 +524,140 @@ export const MaterialsBrowser: React.FC<MaterialsBrowserProps> = ({
                   <p>当前目录暂无可预览素材</p>
                 </div>
               ) : (
-                directFiles.map((f) => (
-                  <div
-                    key={f.id}
-                    className={`v2-mat-item ${
-                      isList ? "v2-mat-row" : "v2-mat-card"
-                    }`}
-                    onClick={() => onSplitLinkedFile(f)}
-                    onDoubleClick={() => onQuickLookLinkedFile(f)}
-                    role="button"
-                    tabIndex={0}
-                    onKeyDown={(e) => {
-                      if (e.key === "Enter") onSplitLinkedFile(f);
-                    }}
-                  >
-                    <div className="v2-mat-media">
-                      {f.kind === "image" ? (
-                        <AssetThumb
-                          client={client}
-                          projectId={projectId}
-                          fileId={f.id}
-                          source="linked"
-                          revision={f.revision}
-                          alt={f.name}
-                        />
-                      ) : (
-                        <div
-                          className={`v2-thumb v2-thumb--kind v2-thumb--${f.kind}`}
-                        >
-                          <span>{f.kind === "html" ? "HTML" : "MD"}</span>
-                        </div>
-                      )}
-                    </div>
-                    <div className="v2-mat-row__info">
-                      <div className="v2-mat-row__title" title={f.name}>
-                        {f.name}
-                      </div>
-                      <div className="v2-mat-row__meta" title={f.relative}>
-                        {f.relative}
-                      </div>
-                    </div>
+                directFiles.map((f) => {
+                  const isSel = chosenIds.includes(f.id);
+                  return (
                     <div
-                      className="v2-mat-row__actions"
-                      onClick={(e) => e.stopPropagation()}
+                      key={f.id}
+                      data-source-row="true"
+                      draggable
+                      onDragStart={(e) => {
+                        e.dataTransfer.setData(
+                          "application/x-corestudio-linked-file",
+                          f.id,
+                        );
+                        e.dataTransfer.effectAllowed = "copy";
+                      }}
+                      className={`v2-mat-item ${
+                        isList ? "v2-mat-row" : "v2-mat-tile"
+                      } ${isSel ? "is-selected" : ""}`}
+                      onClick={(e) => {
+                        if (!applySelection(linkedIdList, f.id, e)) {
+                          onSplitLinkedFiles([f]);
+                        }
+                      }}
+                      onDoubleClick={() => onQuickLookLinkedFile(f)}
+                      role="button"
+                      tabIndex={0}
+                      onKeyDown={(e) => {
+                        if (e.key === " ") {
+                          e.preventDefault();
+                          onQuickLookLinkedFile(f);
+                        } else if (e.key === "Enter") {
+                          e.preventDefault();
+                          onSplitLinkedFiles([f]);
+                        }
+                      }}
                     >
-                      <button
-                        type="button"
-                        className="v2-row-icon-btn"
-                        title="复制副本放上画布"
-                        onClick={() => onPlaceLinkedFile(f)}
+                      <div className="v2-mat-media">
+                        {f.kind === "image" ? (
+                          <AssetThumb
+                            client={client}
+                            projectId={projectId}
+                            fileId={f.id}
+                            source="linked"
+                            revision={f.revision}
+                            alt={f.name}
+                          />
+                        ) : (
+                          <div
+                            className={`v2-thumb v2-thumb--kind v2-thumb--${f.kind}`}
+                          >
+                            <span>{f.kind === "html" ? "HTML" : "MD"}</span>
+                          </div>
+                        )}
+                      </div>
+                      <div className="v2-mat-row__info">
+                        <div className="v2-mat-row__title" title={f.name}>
+                          {f.name}
+                        </div>
+                        {isList && (
+                          <div className="v2-mat-row__meta" title={f.relative}>
+                            {f.relative}
+                          </div>
+                        )}
+                      </div>
+                      <div
+                        className="v2-mat-row__actions"
+                        onClick={(e) => e.stopPropagation()}
                       >
-                        {addToCanvasIcon}
-                      </button>
-                      <button
-                        type="button"
-                        className="v2-row-icon-btn"
-                        title="全屏预览"
-                        onClick={() => onQuickLookLinkedFile(f)}
-                      >
-                        {quickLookIcon}
-                      </button>
+                        <button
+                          type="button"
+                          className="v2-row-icon-btn"
+                          title="复制副本放上画布"
+                          onClick={() => onPlaceLinkedFiles([f])}
+                        >
+                          {addToCanvasIcon}
+                        </button>
+                        <button
+                          type="button"
+                          className="v2-row-icon-btn"
+                          title="全屏预览"
+                          onClick={() => onQuickLookLinkedFile(f)}
+                        >
+                          {quickLookIcon}
+                        </button>
+                      </div>
                     </div>
-                  </div>
-                ))
+                  );
+                })
               )}
             </>
           )}
         </div>
+
+        {/* Multi-selection floating batch action bar (pair open alongside / batch place on canvas) */}
+        {activeChosenCount > 0 && (
+          <div className="v2-materials-selection-bar">
+            <span>已选 {activeChosenCount} 项</span>
+            <div className="v2-materials-selection-bar__actions">
+              {activeChosenCount === 2 && (
+                <button
+                  type="button"
+                  className="v2-small-btn v2-btn-with-icon"
+                  onClick={() => {
+                    if (isLocal) onSplitCanvasItems(chosenCanvasItems);
+                    else onSplitLinkedFiles(chosenLinkedFiles);
+                    setChosenIds([]);
+                  }}
+                >
+                  {openAlongsideIcon}
+                  <span>并排打开</span>
+                </button>
+              )}
+              {!isLocal && (
+                <button
+                  type="button"
+                  className="v2-small-btn v2-btn-with-icon"
+                  onClick={() => {
+                    onPlaceLinkedFiles(chosenLinkedFiles);
+                    setChosenIds([]);
+                  }}
+                >
+                  {addToCanvasIcon}
+                  <span>放上画布</span>
+                </button>
+              )}
+              <button
+                type="button"
+                className="v2-link-btn"
+                onClick={() => setChosenIds([])}
+              >
+                取消
+              </button>
+            </div>
+          </div>
+        )}
       </div>
     </WorkspacePanel>
   );

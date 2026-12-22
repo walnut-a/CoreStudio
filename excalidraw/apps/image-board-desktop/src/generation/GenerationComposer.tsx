@@ -3,6 +3,7 @@ import type {
   GenerationJob,
   StartGenerationInput,
 } from "../../kernel/generation/engine";
+import { getCompactModelLabel } from "../../kernel/generation/providerCatalog";
 import type {
   GenerationPromptPart,
   GenerationPromptReferencePayload,
@@ -16,9 +17,9 @@ import {
   closeIcon,
   generateImageIcon,
   sendIcon,
-  settingsGearIcon,
   settingsSlidersIcon,
 } from "../ui/CoreStudioIcons";
+import { DesktopButton } from "../ui/DesktopButton";
 import { copy } from "../ui/copy";
 import {
   InlinePromptEditor,
@@ -104,13 +105,13 @@ export const GenerationComposer: React.FC<GenerationComposerProps> = ({
   const [model, setModel] = useState("");
   const [aspectRatio, setAspectRatio] = useState("auto");
   const [count, setCount] = useState(1);
+  const [resolution, setResolution] = useState("1K");
   const [negativePrompt, setNegativePrompt] = useState("");
   const [advancedOpen, setAdvancedOpen] = useState(false);
   const [submitting, setSubmitting] = useState(false);
   const [submitError, setSubmitError] = useState<string | null>(null);
   const [thumbUrls, setThumbUrls] = useState<Record<string, string>>({});
 
-  // Initialize provider/model from saved config
   useEffect(() => {
     if (!providerConfig) return;
     const active =
@@ -130,7 +131,6 @@ export const GenerationComposer: React.FC<GenerationComposerProps> = ({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [providerConfig?.defaultProvider, providerConfig?.providers.length]);
 
-  // Pre-fill composer when user clicks "复用参数重新生成" from ImageInspector
   useEffect(() => {
     if (!reuseDraft) return;
     if (reuseDraft.provider) setProvider(reuseDraft.provider);
@@ -163,7 +163,6 @@ export const GenerationComposer: React.FC<GenerationComposerProps> = ({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [reuseDraft?.seq]);
 
-  // Lazily stream lightweight thumbnails for referenced & selected canvas images
   const neededThumbFileIds = useMemo(() => {
     const ids = new Set<string>(selectedImageFileIds);
     for (const r of references) {
@@ -194,7 +193,6 @@ export const GenerationComposer: React.FC<GenerationComposerProps> = ({
     };
   }, [client, neededThumbFileIds, projectId, thumbUrls]);
 
-  // Keep references' thumbnailDataUrl hydrated as thumbs arrive
   const hydratedRefs = useMemo(
     () =>
       references.map((r) => {
@@ -224,7 +222,6 @@ export const GenerationComposer: React.FC<GenerationComposerProps> = ({
     ? activeModelMeta.maxReferenceImageCount || 4
     : 0;
 
-  // Build pending inline reference chip when user selects a canvas image not yet referenced
   const referencedFileIds = useMemo(() => {
     const usedIds = new Set(
       parts
@@ -247,8 +244,6 @@ export const GenerationComposer: React.FC<GenerationComposerProps> = ({
   const pendingReference = useMemo<GenerationReferencePayload | null>(() => {
     if (!open || maxRefs === 0 || unreferencedSelected.length === 0) return null;
     if (referencedFileIds.size >= maxRefs) return null;
-    const firstId = unreferencedSelected[0];
-    const rec = imageRecords[firstId];
     return {
       enabled: true,
       elementCount: unreferencedSelected.length,
@@ -294,6 +289,38 @@ export const GenerationComposer: React.FC<GenerationComposerProps> = ({
     }
   };
 
+  // Support pasting an image file directly into the prompt composer to embed as inline reference!
+  const handleComposerPaste = async (e: React.ClipboardEvent) => {
+    if (maxRefs === 0 || referencedFileIds.size >= maxRefs) return;
+    const items = Array.from(e.clipboardData?.items ?? []);
+    const imageItem = items.find((item) => item.type.startsWith("image/"));
+    if (!imageItem) return;
+    const file = imageItem.getAsFile();
+    if (!file) return;
+    e.preventDefault();
+    try {
+      const record = await client.uploadImageBlob(projectId, file, file.name || "pasted-ref.png");
+      const thumbObjUrl = URL.createObjectURL(file);
+      setThumbUrls((prev) => ({ ...prev, [record.fileId]: thumbObjUrl }));
+      const refId = `ref-${record.fileId}-${Date.now().toString(36)}`;
+      setReferences((prev) => [
+        ...prev,
+        {
+          id: refId,
+          label: record.fileName || "粘贴参考图",
+          enabled: true,
+          elementCount: 1,
+          textCount: 0,
+          thumbnailDataUrl: thumbObjUrl,
+          source: { fileIds: [record.fileId] },
+        },
+      ]);
+      editorRef.current?.insertReference(refId);
+    } catch (err) {
+      setSubmitError(err instanceof Error ? err.message : String(err));
+    }
+  };
+
   const { text: promptText, fileIds: inlineRefFileIds } = useMemo(
     () => partsToPromptText(parts, hydratedRefs),
     [hydratedRefs, parts],
@@ -311,7 +338,6 @@ export const GenerationComposer: React.FC<GenerationComposerProps> = ({
     setSubmitting(true);
     setSubmitError(null);
     try {
-      // If user left a pending selection unconfirmed, include it seamlessly too
       const allRefIds = Array.from(
         new Set([
           ...fileIds,
@@ -326,6 +352,7 @@ export const GenerationComposer: React.FC<GenerationComposerProps> = ({
         prompt: trimmed,
         negativePrompt: negativePrompt.trim() || undefined,
         aspectRatio,
+        resolution,
         count,
         ...(allRefIds.length ? { referenceFileIds: allRefIds } : {}),
       });
@@ -373,6 +400,7 @@ export const GenerationComposer: React.FC<GenerationComposerProps> = ({
       aria-label={copy.workbench.imageGeneration}
       onKeyDown={(e) => e.stopPropagation()}
       onKeyUp={(e) => e.stopPropagation()}
+      onPaste={(e) => void handleComposerPaste(e)}
     >
       <div className="canvas-panel-title">
         {generateImageIcon}
@@ -437,170 +465,241 @@ export const GenerationComposer: React.FC<GenerationComposerProps> = ({
       )}
 
       <div className="generate-panel">
-        <div className="generate-composer-box">
-          {pendingReference && (
-            <div className="v2-pending-ref-bar">
-              <span>已选中 {unreferencedSelected.length} 张画布图片</span>
-              <button
-                type="button"
-                className="v2-ref-add-btn"
-                onClick={confirmPendingReference}
-              >
-                + 嵌入为内联参考图
-              </button>
+        <form
+          className="generate-panel__form"
+          onSubmit={(e) => {
+            e.preventDefault();
+            void handleSubmit();
+          }}
+        >
+          {(() => {
+            const limitReached =
+              maxRefs > 0 &&
+              referencedFileIds.size >= maxRefs &&
+              unreferencedSelected.length > 0;
+            const modelFullName = activeModelMeta?.label || model || "未选择模型";
+            const modelShortName = getCompactModelLabel(modelFullName);
+            const canSubmit =
+              !submitting &&
+              Boolean(
+                promptText ||
+                  inlineRefFileIds.length > 0 ||
+                  pendingReference,
+              );
+            const composerClasses = [
+              "generate-composer",
+              hydratedRefs.length > 0 || pendingReference
+                ? "generate-composer--with-reference"
+                : "",
+              limitReached ? "generate-composer--with-notice" : "",
+            ]
+              .filter(Boolean)
+              .join(" ");
+
+            return (
+              <div className={composerClasses}>
+                <div className="generate-composer__field">
+                  <InlinePromptEditor
+                    ref={editorRef}
+                    ariaLabel={copy.generateDialog.prompt}
+                    placeholder={copy.generateDialog.promptPlaceholder}
+                    parts={parts}
+                    references={hydratedRefs}
+                    pendingReference={pendingReference}
+                    resetKey={resetKey}
+                    onChange={setParts}
+                    onPasteReferences={(pasted) =>
+                      setReferences((prev) => [...prev, ...pasted])
+                    }
+                    onFocusIntent={() => {
+                      confirmPendingReference();
+                    }}
+                    onKeyDown={(e) => {
+                      if (
+                        e.key === "Enter" &&
+                        !e.shiftKey &&
+                        !e.nativeEvent.isComposing
+                      ) {
+                        e.preventDefault();
+                        void handleSubmit();
+                      } else if (e.key === "Escape") {
+                        e.preventDefault();
+                        onClose();
+                      }
+                    }}
+                    onMouseDown={(e) => e.stopPropagation()}
+                    onKeyPressCapture={(e) => e.stopPropagation()}
+                    onKeyUpCapture={(e) => e.stopPropagation()}
+                  />
+                </div>
+
+                {limitReached && (
+                  <div className="generate-composer__notice" role="status">
+                    当前模型最多支持 {maxRefs} 张参考图
+                  </div>
+                )}
+
+                <div className="generate-composer__controls">
+                  <DesktopButton
+                    type="button"
+                    className={[
+                      "generate-composer__icon",
+                      "generate-composer__model-button",
+                      advancedOpen ? "generate-composer__icon--active" : "",
+                    ]
+                      .filter(Boolean)
+                      .join(" ")}
+                    aria-label={`${
+                      advancedOpen
+                        ? copy.generateDialog.collapseSettings
+                        : copy.generateDialog.expandSettings
+                    }，当前模型：${modelFullName}`}
+                    title={`${activeProvider?.label || provider} · ${modelFullName}`}
+                    onMouseDown={(e) => e.stopPropagation()}
+                    onClick={(e) => {
+                      e.stopPropagation();
+                      setAdvancedOpen((v) => !v);
+                    }}
+                  >
+                    {settingsSlidersIcon}
+                    <span className="generate-composer__model-button-label">
+                      {modelShortName}
+                    </span>
+                  </DesktopButton>
+
+                  <DesktopButton
+                    type="submit"
+                    variant="primary"
+                    className="generate-composer__action"
+                    aria-label={copy.generateDialog.generate}
+                    title={copy.generateDialog.generate}
+                    disabled={!canSubmit}
+                    onMouseDown={(e) => e.stopPropagation()}
+                  >
+                    {sendIcon}
+                  </DesktopButton>
+                </div>
+              </div>
+            );
+          })()}
+        </form>
+
+        <div className="generate-panel__body">
+          {submitError && (
+            <p className="dialog-card__error" role="alert">
+              {submitError}
+            </p>
+          )}
+
+          {!activeProvider?.hasApiKey && (
+            <div className="generate-panel__configuration-state">
+              <div className="generate-panel__configuration-copy">
+                尚未配置 {activeProvider?.label || provider} API Key，配置后即可直接在画布中生图。
+              </div>
+              {isDesktop && (
+                <DesktopButton
+                  type="button"
+                  size="small"
+                  className="generate-panel__configuration-action"
+                  onClick={onOpenSettings}
+                >
+                  前往设置
+                </DesktopButton>
+              )}
             </div>
           )}
 
-          {maxRefs > 0 &&
-            referencedFileIds.size >= maxRefs &&
-            unreferencedSelected.length > 0 && (
-              <div className="v2-composer-limit-hint">
-                当前模型最多支持 {maxRefs} 张参考图
-              </div>
-            )}
-
-          <div className="generate-composer-editor-wrap">
-            <InlinePromptEditor
-              ref={editorRef}
-              ariaLabel="AI 生图提示词"
-              placeholder="描述你想生成的工业设计图、材质或改图方向…（选中画布图可内联引用，Enter 生成，Shift+Enter 换行）"
-              parts={parts}
-              references={hydratedRefs}
-              pendingReference={pendingReference}
-              resetKey={resetKey}
-              onChange={setParts}
-              onPasteReferences={(pasted) =>
-                setReferences((prev) => [...prev, ...pasted])
-              }
-              onFocusIntent={() => {}}
-              onKeyDown={(e) => {
-                if (
-                  e.key === "Enter" &&
-                  !e.shiftKey &&
-                  !e.nativeEvent.isComposing
-                ) {
-                  e.preventDefault();
-                  void handleSubmit();
-                } else if (e.key === "Escape") {
-                  e.preventDefault();
-                  onClose();
-                }
-              }}
-              onMouseDown={() => {}}
-              onKeyPressCapture={() => {}}
-              onKeyUpCapture={() => {}}
-            />
-          </div>
-
-          {submitError && <div className="v2-composer__error">{submitError}</div>}
-
           {advancedOpen && (
-            <div className="v2-composer-advanced">
+            <div className="dialog-form-grid">
               <label>
-                反向提示词（可选）
-                <input
-                  type="text"
-                  placeholder="不希望出现的元素、杂乱背景、文字水印等"
+                {copy.generateDialog.provider}
+                <select
+                  value={provider}
+                  onChange={(e) => {
+                    const nextProv = e.target.value as ProviderId;
+                    setProvider(nextProv);
+                    const found = providerConfig?.providers.find(
+                      (p) => p.provider === nextProv,
+                    );
+                    if (found) {
+                      setModel(found.model || found.models[0]?.id || "");
+                    }
+                  }}
+                >
+                  {(providerConfig?.providers ?? []).map((p) => (
+                    <option key={p.provider} value={p.provider}>
+                      {p.label}
+                      {p.hasApiKey ? "" : "（未配置）"}
+                    </option>
+                  ))}
+                </select>
+              </label>
+
+              <label>
+                {copy.generateDialog.model}
+                <select
+                  value={model}
+                  onChange={(e) => setModel(e.target.value)}
+                >
+                  {(activeProvider?.models ?? []).map((m) => (
+                    <option key={m.id} value={m.id}>
+                      {m.label}
+                    </option>
+                  ))}
+                </select>
+              </label>
+
+              <label>
+                {copy.generateDialog.aspectRatio}
+                <select
+                  value={aspectRatio}
+                  onChange={(e) => setAspectRatio(e.target.value)}
+                >
+                  {(
+                    activeModelMeta?.aspectRatios ?? ["auto", "1:1", "4:3", "16:9"]
+                  ).map((r) => (
+                    <option key={r} value={r}>
+                      {r === "auto" ? copy.generateDialog.aspectRatioAuto : r}
+                    </option>
+                  ))}
+                </select>
+              </label>
+
+              <label>
+                {copy.generateDialog.imageCount}
+                <select
+                  value={count}
+                  onChange={(e) => setCount(Number(e.target.value))}
+                >
+                  {[1, 2, 3, 4].map((n) => (
+                    <option key={n} value={n}>
+                      {n} 张
+                    </option>
+                  ))}
+                </select>
+              </label>
+
+              <label>
+                分辨率档位
+                <select
+                  value={resolution}
+                  onChange={(e) => setResolution(e.target.value)}
+                >
+                  <option value="1K">1K</option>
+                  <option value="2K">2K</option>
+                </select>
+              </label>
+
+              <label>
+                {copy.generateDialog.negativePrompt}
+                <textarea
+                  placeholder="不希望出现的元素、杂乱背景、文字水印等（可选）"
                   value={negativePrompt}
                   onChange={(e) => setNegativePrompt(e.target.value)}
                 />
               </label>
             </div>
           )}
-
-          <div className="v2-composer__bar">
-            <div className="v2-composer__controls">
-              <select
-                aria-label="生图服务"
-                value={provider}
-                onChange={(e) => {
-                  const nextProv = e.target.value as ProviderId;
-                  setProvider(nextProv);
-                  const found = providerConfig?.providers.find(
-                    (p) => p.provider === nextProv,
-                  );
-                  if (found) {
-                    setModel(found.model || found.models[0]?.id || "");
-                  }
-                }}
-              >
-                {(providerConfig?.providers ?? []).map((p) => (
-                  <option key={p.provider} value={p.provider}>
-                    {p.label}
-                    {p.hasApiKey ? "" : " (未配置)"}
-                  </option>
-                ))}
-              </select>
-
-              <select
-                aria-label="模型"
-                value={model}
-                onChange={(e) => setModel(e.target.value)}
-              >
-                {(activeProvider?.models ?? []).map((m) => (
-                  <option key={m.id} value={m.id}>
-                    {m.label}
-                  </option>
-                ))}
-              </select>
-
-              <select
-                aria-label="画幅比例"
-                value={aspectRatio}
-                onChange={(e) => setAspectRatio(e.target.value)}
-              >
-                {(
-                  activeModelMeta?.aspectRatios ?? ["auto", "1:1", "4:3", "16:9"]
-                ).map((r) => (
-                  <option key={r} value={r}>
-                    {r === "auto" ? "自动比例" : r}
-                  </option>
-                ))}
-              </select>
-
-              <select
-                aria-label="生成张数"
-                value={count}
-                onChange={(e) => setCount(Number(e.target.value))}
-              >
-                {[1, 2, 3, 4].map((n) => (
-                  <option key={n} value={n}>
-                    {n} 张
-                  </option>
-                ))}
-              </select>
-            </div>
-
-            <div className="v2-composer__right">
-              <button
-                type="button"
-                className={`v2-icon-btn ${advancedOpen ? "is-active" : ""}`}
-                title="高级生图参数"
-                onClick={() => setAdvancedOpen((v) => !v)}
-              >
-                {settingsSlidersIcon}
-              </button>
-              {isDesktop && (
-                <button
-                  type="button"
-                  className="v2-icon-btn"
-                  title="配置 AI 生图服务与 API Key"
-                  onClick={onOpenSettings}
-                >
-                  {settingsGearIcon}
-                </button>
-              )}
-              <button
-                type="button"
-                className="v2-primary-btn v2-composer__send v2-btn-with-icon"
-                disabled={submitting || (!promptText && inlineRefFileIds.length === 0)}
-                onClick={() => void handleSubmit()}
-              >
-                {sendIcon}
-                <span>{submitting ? "提交中…" : "生成"}</span>
-              </button>
-            </div>
-          </div>
         </div>
       </div>
     </section>

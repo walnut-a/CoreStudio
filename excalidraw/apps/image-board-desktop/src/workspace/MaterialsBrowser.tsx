@@ -32,6 +32,7 @@ export interface CanvasMaterialItem {
   title: string;
   meta: string;
   revision?: string;
+  aspectRatio?: number;
 }
 
 export interface MaterialsBrowserProps {
@@ -368,6 +369,12 @@ export const MaterialsBrowser: React.FC<MaterialsBrowserProps> = ({
             isList ? "v2-materials-content--list" : "v2-materials-content--grid"
           }`}
           onKeyDown={(e) => {
+            if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === "a") {
+              if ((e.target as HTMLElement)?.closest("input,textarea,select")) return;
+              e.preventDefault();
+              setChosenIds(isLocal ? canvasIdList : linkedIdList);
+              return;
+            }
             if (e.key === "Escape" && chosenIds.length > 0) {
               e.preventDefault();
               setChosenIds([]);
@@ -447,7 +454,11 @@ export const MaterialsBrowser: React.FC<MaterialsBrowserProps> = ({
                     } ${isSel ? "is-selected" : ""}`}
                     onClick={(e) => {
                       if (!applySelection(canvasIdList, item.id, e)) {
-                        onLocateCanvasItem(item);
+                        if (!isList && item.kind === "image") {
+                          onQuickLookCanvasItem(item);
+                        } else {
+                          onLocateCanvasItem(item);
+                        }
                       }
                     }}
                     onDoubleClick={() => onQuickLookCanvasItem(item)}
@@ -463,7 +474,18 @@ export const MaterialsBrowser: React.FC<MaterialsBrowserProps> = ({
                       }
                     }}
                   >
-                    <div className="v2-mat-media">
+                    <div
+                      className="v2-mat-media"
+                      style={
+                        !isList && item.aspectRatio
+                          ? {
+                              aspectRatio: String(
+                                Math.max(0.6, Math.min(2.1, item.aspectRatio)),
+                              ),
+                            }
+                          : undefined
+                      }
+                    >
                       {item.kind === "image" && item.fileId ? (
                         <AssetThumb
                           client={client}

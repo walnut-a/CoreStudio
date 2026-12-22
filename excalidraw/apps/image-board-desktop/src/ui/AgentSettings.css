@@ -1,0 +1,213 @@
+.app-settings-section {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 18px;
+  margin-top: 16px;
+  padding: 14px 16px;
+  border: 1px solid var(--corestudio-chrome-border);
+  border-radius: 10px;
+  background: var(--island-bg-color);
+}
+
+.settings-page > .app-settings-section {
+  margin-top: 0;
+}
+
+.app-settings-section--stacked {
+  align-items: stretch;
+  flex-direction: column;
+}
+
+.app-settings-section__top {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 14px;
+}
+
+.app-settings-section__copy {
+  display: grid;
+  gap: 3px;
+  min-width: 0;
+}
+
+.app-settings-section__copy > span {
+  font-size: var(--ui-text-size-md);
+  font-weight: var(--font-weight-semibold);
+}
+
+.app-settings-section__copy p {
+  margin: 0;
+  color: var(--corestudio-secondary-text-color, var(--color-gray-70));
+  font-size: var(--ui-text-size-sm);
+  line-height: 1.5;
+}
+
+.app-settings-section__select {
+  appearance: none;
+  min-width: 152px;
+  min-height: 34px;
+  flex: 0 0 auto;
+  padding: 0 34px 0 11px;
+  border: 1px solid var(--corestudio-chrome-border);
+  border-radius: var(--border-radius-md);
+  background-color: var(--input-bg-color);
+  background-image: var(--corestudio-dropdown-icon);
+  background-repeat: no-repeat;
+  background-position: calc(100% - 11px) 50%;
+  background-size: 12px;
+  color: var(--text-primary-color);
+  font: inherit;
+  font-size: var(--ui-text-size-md);
+  cursor: pointer;
+  transition: background-color 120ms ease, border-color 120ms ease;
+}
+
+.app-settings-section__select:hover {
+  background-color: var(--input-hover-bg-color);
+}
+
+.app-settings-section__select:focus-visible {
+  outline: 2px solid color-mix(in srgb, var(--color-primary) 30%, transparent);
+  outline-offset: 1px;
+  border-color: var(--color-primary);
+}
+
+.app-settings-section__range-control {
+  display: grid;
+  width: min(240px, 42%);
+  flex: 0 0 auto;
+  gap: 8px;
+}
+
+.app-settings-section__range {
+  width: 100%;
+  accent-color: var(--color-primary);
+  cursor: pointer;
+}
+
+.app-settings-section__range:focus-visible {
+  outline: 2px solid color-mix(in srgb, var(--color-primary) 30%, transparent);
+  outline-offset: 3px;
+}
+
+.app-settings-section__range-control output {
+  color: var(--text-primary-color);
+  font-size: var(--ui-text-size-md);
+  font-weight: var(--font-weight-semibold);
+  text-align: center;
+}
+
+.app-settings-section__switch {
+  position: relative;
+  flex: 0 0 auto;
+  width: 2.5rem;
+  height: 1.375rem;
+  margin: 0;
+  padding: 0;
+  border: 0;
+  border-radius: 999px;
+  background: color-mix(
+    in srgb,
+    var(--corestudio-secondary-text-color, var(--color-gray-70)) 28%,
+    var(--island-bg-color)
+  );
+  cursor: pointer;
+  transition: background 120ms ease, opacity 120ms ease;
+}
+
+.app-settings-section__switch::after {
+  position: absolute;
+  top: 3px;
+  left: 3px;
+  width: 1rem;
+  height: 1rem;
+  border-radius: 50%;
+  background: var(--island-bg-color);
+  box-shadow: var(--shadow-control-knob);
+  content: "";
+  transition: transform 120ms ease;
+}
+
+.app-settings-section__switch[aria-checked="true"] {
+  background: var(--color-primary);
+}
+
+.app-settings-section__switch[aria-checked="true"]::after {
+  transform: translateX(1.125rem);
+}
+
+.app-settings-section__switch:disabled {
+  cursor: not-allowed;
+  opacity: 0.5;
+}
+
+.app-settings-section__switch:focus-visible {
+  outline: 2px solid color-mix(in srgb, var(--color-primary) 64%, transparent);
+  outline-offset: 2px;
+}
+
+.app-settings-advanced {
+  display: block;
+}
+
+.app-settings-advanced summary {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  cursor: pointer;
+  list-style: none;
+}
+
+.app-settings-advanced summary::-webkit-details-marker {
+  display: none;
+}
+
+.app-settings-advanced summary::after {
+  content: "";
+  width: 14px;
+  height: 14px;
+  flex: 0 0 auto;
+  background: var(--corestudio-dropdown-icon) center / 14px 14px no-repeat;
+  transition: transform 0.15s ease;
+}
+
+.app-settings-advanced[open] summary::after {
+  transform: rotate(180deg);
+}
+
+.app-settings-advanced summary span {
+  display: grid;
+  gap: 4px;
+  min-width: 0;
+}
+
+.app-settings-advanced summary strong {
+  color: var(--text-primary-color);
+  font-size: var(--ui-text-size-md);
+  font-weight: var(--font-weight-semibold);
+}
+
+.app-settings-advanced summary em {
+  color: var(--corestudio-secondary-text-color, var(--color-gray-70));
+  font-size: var(--ui-text-size-sm);
+  font-style: normal;
+  line-height: 1.45;
+}
+
+@media (max-width: 720px) {
+  .app-settings-section__top {
+    align-items: stretch;
+    flex-direction: column;
+  }
+
+  .app-settings-section__select {
+    width: 100%;
+  }
+
+  .app-settings-section__range-control {
+    width: 100%;
+  }
+}

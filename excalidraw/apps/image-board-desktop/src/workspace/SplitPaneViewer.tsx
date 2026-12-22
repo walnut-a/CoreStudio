@@ -1,5 +1,15 @@
-import React, { useEffect, useRef, useState } from "react";
+import React, {
+  Suspense,
+  lazy,
+  useCallback,
+  useEffect,
+  useLayoutEffect,
+  useRef,
+  useState,
+  type CSSProperties,
+} from "react";
 import type { KernelHttpClient } from "../client/kernelClient";
+import type { ImageRecord, ImageRecordMap } from "../client/types";
 import {
   actualSizeIcon,
   addToCanvasIcon,
@@ -7,12 +17,19 @@ import {
   locateImageIcon,
   quickLookIcon,
   refreshIcon,
+  rightDockIcon,
   zoomInIcon,
   zoomOutIcon,
 } from "../ui/CoreStudioIcons";
 import { copy } from "../ui/copy";
 import { renderSafeMarkdown } from "./markdownRender";
 import "./FileToolbar.css";
+import "./ImageBrowseView.css";
+
+const LazyInspectorPanel = lazy(async () => {
+  const mod = await import("./InspectorPanel");
+  return { default: mod.InspectorPanel };
+});
 
 export type PreviewTarget =
   | {
@@ -49,33 +66,515 @@ export type PreviewTarget =
       relative: string;
     };
 
+export interface DetailTransform {
+  scale: number;
+  x: number;
+  y: number;
+}
+
+const MIN_DETAIL_ZOOM = 0.5;
+const MAX_DETAIL_ZOOM = 6;
+const DETAIL_ZOOM_STEP = 1.35;
+const DEFAULT_TRANSFORM: DetailTransform = { scale: 1, x: 0, y: 0 };
+
+function clampDetailTransform(
+  t: DetailTransform,
+  bounds: { width: number; height: number },
+  aspectRatio: number,
+): DetailTransform {
+  if (!bounds.width || !bounds.height || t.scale <= 1) {
+    return { scale: t.scale, x: 0, y: 0 };
+  }
+  const stageAspect = bounds.width / bounds.height;
+  const baseW =
+    aspectRatio >= stageAspect ? bounds.width : bounds.height * aspectRatio;
+  const baseH =
+    aspectRatio >= stageAspect ? bounds.width / aspectRatio : bounds.height;
+  const maxX = Math.max(0, (baseW * t.scale - bounds.width) / 2);
+  const maxY = Math.max(0, (baseH * t.scale - bounds.height) / 2);
+  return {
+    scale: t.scale,
+    x: Math.max(-maxX, Math.min(maxX, t.x)),
+    y: Math.max(-maxY, Math.min(maxY, t.y)),
+  };
+}
+
+/**
+ * Shared authentic v1 ImageDetail interactive viewport:
+ * - Thumbnail-first → decoded original swap (zero white flash)
+ * - Cursor-anchored wheel zoom + clamped translate3d pan
+ * - True 1:1 pixel ratio calculation & double-click Fit ↔ 1:1
+ * - Authentic `.image-browse-detail__pill.file-tools` with `::before` tooltips
+ * - Optional in-pane toggleable ImageInspector drawer
+ */
+export const ImageDetailStage: React.FC<{
+  client: KernelHttpClient;
+  projectId: string;
+  source: "canvas" | "linked";
+  fileId: string;
+  title: string;
+  elementId?: string;
+  imageRecord?: ImageRecord | null;
+  allImageRecords?: ImageRecordMap;
+  projectPath?: string;
+  isDesktop?: boolean;
+  controlsIdle?: boolean;
+  onQuickLook?: () => void;
+  onLocate?: (elementId: string) => void;
+  onLocateFileId?: (fileId: string) => void;
+  onPlaceLinked?: (fileId: string) => void;
+  onCopyText?: (text: string, label: string) => void;
+  onRevealPath?: (fullPath: string) => void;
+  onReuseGeneration?: (record: ImageRecord) => void;
+}> = ({
+  client,
+  projectId,
+  source,
+  fileId,
+  title,
+  elementId,
+  imageRecord,
+  allImageRecords,
+  projectPath,
+  isDesktop = true,
+  controlsIdle = false,
+  onQuickLook,
+  onLocate,
+  onLocateFileId,
+  onPlaceLinked,
+  onCopyText,
+  onRevealPath,
+  onReuseGeneration,
+}) => {
+  const stageRef = useRef<HTMLDivElement | null>(null);
+  const [thumbUrl, setThumbUrl] = useState<string | null>(null);
+  const [fullUrl, setFullUrl] = useState<string | null>(null);
+  const [naturalSize, setNaturalSize] = useState<{ w: number; h: number } | null>(
+    imageRecord?.width && imageRecord?.height
+      ? { w: imageRecord.width, h: imageRecord.height }
+      : null,
+  );
+  const [transform, setTransform] = useState<DetailTransform>(DEFAULT_TRANSFORM);
+  const [actual, setActual] = useState(1);
+  const [panning, setPanning] = useState(false);
+  const [propertiesOpen, setPropertiesOpen] = useState(false);
+  const dragRef = useRef<{
+    pointerId: number;
+    startX: number;
+    startY: number;
+    originX: number;
+    originY: number;
+  } | null>(null);
+
+  const aspect =
+    naturalSize && naturalSize.w > 0 && naturalSize.h > 0
+      ? naturalSize.w / naturalSize.h
+      : imageRecord?.width && imageRecord?.height
+      ? imageRecord.width / imageRecord.height
+      : 4 / 3;
+
+  // Load thumb immediately (if canvas) + decode full original offscreen → zero flash!
+  useEffect(() => {
+    let cancelled = false;
+    const urlsToRevoke: string[] = [];
+    setThumbUrl(null);
+    setFullUrl(null);
+    setTransform(DEFAULT_TRANSFORM);
+    setPanning(false);
+    dragRef.current = null;
+
+    const loadFull = async () => {
+      try {
+        let blob: Blob;
+        if (source === "canvas") {
+          const res = await client.fetchAssetBlob(projectId, fileId, "original");
+          blob = res.blob;
+        } else {
+          const res = await fetch(client.linkedFileRawUrl(projectId, fileId));
+          if (!res.ok) return;
+          blob = await res.blob();
+        }
+        if (cancelled) return;
+        const objUrl = URL.createObjectURL(blob);
+        urlsToRevoke.push(objUrl);
+        const probe = new Image();
+        probe.src = objUrl;
+        try {
+          await probe.decode();
+        } catch {
+          // Some SVGs don't support decode(); proceed
+        }
+        if (cancelled) return;
+        if (probe.naturalWidth && probe.naturalHeight) {
+          setNaturalSize({ w: probe.naturalWidth, h: probe.naturalHeight });
+        }
+        setFullUrl(objUrl);
+      } catch {
+        // Ignore load errors
+      }
+    };
+
+    if (source === "canvas") {
+      void client
+        .fetchAssetBlob(projectId, fileId, "thumb")
+        .then(({ blob }) => {
+          if (cancelled) return;
+          const u = URL.createObjectURL(blob);
+          urlsToRevoke.push(u);
+          setThumbUrl(u);
+        })
+        .catch(() => {});
+    }
+
+    void loadFull();
+
+    return () => {
+      cancelled = true;
+      for (const u of urlsToRevoke) URL.revokeObjectURL(u);
+    };
+  }, [client, fileId, projectId, source]);
+
+  // Compute true 1:1 zoom ratio whenever stage resizes or image decodes
+  useLayoutEffect(() => {
+    const stage = stageRef.current;
+    if (!stage || !naturalSize?.w || !naturalSize?.h) {
+      setActual(1);
+      return;
+    }
+    const update = () => {
+      const bounds = stage.getBoundingClientRect();
+      if (!bounds.width || !bounds.height) return;
+      setActual(Math.max(naturalSize.w / bounds.width, naturalSize.h / bounds.height));
+      setTransform((prev) => clampDetailTransform(prev, bounds, aspect));
+    };
+    update();
+    if (typeof ResizeObserver === "undefined") return;
+    const obs = new ResizeObserver(update);
+    obs.observe(stage);
+    return () => obs.disconnect();
+  }, [aspect, naturalSize?.h, naturalSize?.w]);
+
+  const minZoom = Math.min(MIN_DETAIL_ZOOM, actual);
+  const maxZoom = Math.max(MAX_DETAIL_ZOOM, actual);
+  const isActualSize = actual !== 1 && Math.abs(transform.scale - actual) < 0.01;
+  const sizeLabel = isActualSize ? copy.browse.fit : copy.browse.actualSize;
+
+  const zoomBy = useCallback(
+    (factor: number, clientPoint?: { x: number; y: number }) => {
+      const stage = stageRef.current;
+      if (!stage) return;
+      const bounds = stage.getBoundingClientRect();
+      setTransform((cur) => {
+        const nextScale = Math.max(minZoom, Math.min(maxZoom, cur.scale * factor));
+        const ratio = nextScale / cur.scale;
+        const anchorX = clientPoint
+          ? clientPoint.x - (bounds.left + bounds.width / 2)
+          : 0;
+        const anchorY = clientPoint
+          ? clientPoint.y - (bounds.top + bounds.height / 2)
+          : 0;
+        return clampDetailTransform(
+          {
+            scale: nextScale,
+            x: anchorX - (anchorX - cur.x) * ratio,
+            y: anchorY - (anchorY - cur.y) * ratio,
+          },
+          bounds,
+          aspect,
+        );
+      });
+    },
+    [aspect, maxZoom, minZoom],
+  );
+
+  // Cursor-anchored wheel zoom (passive: false)
+  useEffect(() => {
+    const stage = stageRef.current;
+    if (!stage) return;
+    const onWheel = (event: WheelEvent) => {
+      event.preventDefault();
+      event.stopPropagation();
+      zoomBy(Math.exp(-event.deltaY * 0.002), {
+        x: event.clientX,
+        y: event.clientY,
+      });
+    };
+    stage.addEventListener("wheel", onWheel, { passive: false });
+    return () => stage.removeEventListener("wheel", onWheel);
+  }, [zoomBy]);
+
+  const canInspect = Boolean(source === "canvas" && imageRecord && allImageRecords);
+
+  return (
+    <div className="image-browse-detail" data-embedded="true">
+      <div className="image-browse-detail__body">
+        <div
+          ref={stageRef}
+          className="image-browse-detail__stage"
+          data-zoomed={transform.scale > 1.01 ? "true" : "false"}
+          data-panning={panning ? "true" : "false"}
+          onDoubleClick={() =>
+            setTransform({
+              ...DEFAULT_TRANSFORM,
+              scale: isActualSize ? 1 : actual > 1.05 ? actual : 2,
+            })
+          }
+          onPointerDown={(e) => {
+            if (e.button !== 0 || transform.scale <= 1.01) return;
+            if ((e.target as HTMLElement).closest("button")) return;
+            e.currentTarget.setPointerCapture(e.pointerId);
+            setPanning(true);
+            dragRef.current = {
+              pointerId: e.pointerId,
+              startX: e.clientX,
+              startY: e.clientY,
+              originX: transform.x,
+              originY: transform.y,
+            };
+          }}
+          onPointerMove={(e) => {
+            const g = dragRef.current;
+            const stage = stageRef.current;
+            if (!g || !stage || g.pointerId !== e.pointerId) return;
+            const bounds = stage.getBoundingClientRect();
+            setTransform((cur) =>
+              clampDetailTransform(
+                {
+                  scale: cur.scale,
+                  x: g.originX + (e.clientX - g.startX),
+                  y: g.originY + (e.clientY - g.startY),
+                },
+                bounds,
+                aspect,
+              ),
+            );
+          }}
+          onPointerUp={(e) => {
+            if (dragRef.current?.pointerId === e.pointerId) {
+              dragRef.current = null;
+              setPanning(false);
+            }
+          }}
+          onPointerCancel={() => {
+            dragRef.current = null;
+            setPanning(false);
+          }}
+        >
+          <div className="image-browse-original">
+            <div
+              className="image-browse-original__viewport"
+              data-panning={panning ? "true" : "false"}
+              data-zoom={transform.scale}
+              style={{
+                transform: `translate3d(${transform.x}px, ${transform.y}px, 0) scale(${transform.scale})`,
+              }}
+            >
+              <div
+                className="image-browse-original__frame"
+                style={
+                  {
+                    "--image-aspect-ratio": String(Math.max(0.01, aspect)),
+                  } as CSSProperties
+                }
+              >
+                {!fullUrl && thumbUrl && (
+                  <img
+                    className="image-browse-original__preview"
+                    src={thumbUrl}
+                    alt=""
+                    draggable={false}
+                  />
+                )}
+                {fullUrl && (
+                  <img
+                    className="image-browse-original__image"
+                    src={fullUrl}
+                    alt={title}
+                    draggable={false}
+                  />
+                )}
+              </div>
+            </div>
+          </div>
+
+          {/* Authentic v1 floating FileToolbar pill with hover tooltips */}
+          <div
+            className={`image-browse-detail__pill file-tools v2-quicklook__chrome ${
+              controlsIdle ? "is-idle" : ""
+            }`}
+            role="toolbar"
+            aria-label={copy.workspace.fileActions}
+            onPointerDown={(e) => e.stopPropagation()}
+          >
+            <div className="file-view-group">
+              <button
+                type="button"
+                className="image-browse-detail__pill-btn"
+                title={copy.browse.zoomOut}
+                aria-label={copy.browse.zoomOut}
+                data-label={copy.browse.zoomOut}
+                disabled={transform.scale <= minZoom + 0.01}
+                onClick={() => zoomBy(1 / DETAIL_ZOOM_STEP)}
+              >
+                {zoomOutIcon}
+              </button>
+              <button
+                type="button"
+                className="image-browse-detail__pill-btn"
+                title={sizeLabel}
+                aria-label={sizeLabel}
+                data-label={sizeLabel}
+                disabled={!naturalSize}
+                onClick={() =>
+                  setTransform({
+                    ...DEFAULT_TRANSFORM,
+                    scale: isActualSize ? 1 : actual > 1.05 ? actual : 2,
+                  })
+                }
+              >
+                {isActualSize ? fitImageIcon : actualSizeIcon}
+              </button>
+              <button
+                type="button"
+                className="image-browse-detail__pill-btn"
+                title={copy.browse.zoomIn}
+                aria-label={copy.browse.zoomIn}
+                data-label={copy.browse.zoomIn}
+                disabled={transform.scale >= maxZoom - 0.01}
+                onClick={() => zoomBy(DETAIL_ZOOM_STEP)}
+              >
+                {zoomInIcon}
+              </button>
+            </div>
+
+            <div className="file-view-group">
+              {source === "canvas" && elementId && onLocate && (
+                <button
+                  type="button"
+                  className="image-browse-detail__pill-btn"
+                  title="在画布中定位"
+                  aria-label="在画布中定位"
+                  data-label="定位"
+                  onClick={() => onLocate(elementId)}
+                >
+                  {locateImageIcon}
+                </button>
+              )}
+              {source === "linked" && onPlaceLinked && (
+                <button
+                  type="button"
+                  className="image-browse-detail__pill-btn"
+                  title="添加到画布"
+                  aria-label="添加到画布"
+                  data-label="添加到画布"
+                  onClick={() => onPlaceLinked(fileId)}
+                >
+                  {addToCanvasIcon}
+                </button>
+              )}
+              {onQuickLook && (
+                <button
+                  type="button"
+                  className="image-browse-detail__pill-btn"
+                  title="全屏预览"
+                  aria-label="全屏预览"
+                  data-label="全屏预览"
+                  onClick={onQuickLook}
+                >
+                  {quickLookIcon}
+                </button>
+              )}
+              {canInspect && (
+                <button
+                  type="button"
+                  className="image-browse-detail__pill-btn"
+                  title={copy.browse.properties}
+                  aria-label={copy.browse.properties}
+                  data-label={copy.browse.properties}
+                  aria-pressed={propertiesOpen}
+                  onClick={() => setPropertiesOpen((v) => !v)}
+                >
+                  {rightDockIcon}
+                </button>
+              )}
+            </div>
+          </div>
+        </div>
+
+        {/* Toggleable authentic v1 in-pane properties drawer */}
+        {canInspect && propertiesOpen && imageRecord && allImageRecords && (
+          <aside className="image-browse-detail__properties">
+            <Suspense fallback={null}>
+              <LazyInspectorPanel
+                visible={true}
+                client={client}
+                projectId={projectId}
+                element={{
+                  id: elementId || fileId,
+                  type: "image",
+                  x: 0,
+                  y: 0,
+                  width: imageRecord.width,
+                  height: imageRecord.height,
+                  fileId,
+                }}
+                imageRecord={imageRecord}
+                allImageRecords={allImageRecords}
+                selectedCount={1}
+                projectPath={projectPath}
+                isDesktop={isDesktop}
+                hideShapeTools={true}
+                shapeSlotRef={() => {}}
+                onCopyText={onCopyText ?? (() => {})}
+                onRevealPath={onRevealPath}
+                onLocateFileId={onLocateFileId}
+                onReuseGeneration={onReuseGeneration}
+                onSplitOpen={() => {}}
+                onQuickLook={onQuickLook ?? (() => {})}
+                onClose={() => setPropertiesOpen(false)}
+              />
+            </Suspense>
+          </aside>
+        )}
+      </div>
+    </div>
+  );
+};
+
 export interface SplitPaneViewerProps {
   client: KernelHttpClient;
   projectId: string;
   pane: PreviewTarget;
+  imageRecords?: ImageRecordMap;
+  projectPath?: string;
+  isDesktop?: boolean;
   onClose: () => void;
   onQuickLook: (target: PreviewTarget) => void;
   onLocate?: (elementId: string) => void;
+  onLocateFileId?: (fileId: string) => void;
   onPlaceLinked?: (fileId: string) => void;
+  onCopyText?: (text: string, label: string) => void;
+  onRevealPath?: (fullPath: string) => void;
+  onReuseGeneration?: (record: ImageRecord) => void;
 }
 
 export const SplitPaneViewer: React.FC<SplitPaneViewerProps> = ({
   client,
   projectId,
   pane,
+  imageRecords,
+  projectPath,
+  isDesktop,
   onQuickLook,
   onLocate,
+  onLocateFileId,
   onPlaceLinked,
+  onCopyText,
+  onRevealPath,
+  onReuseGeneration,
 }) => {
-  const [imageUrl, setImageUrl] = useState<string | null>(null);
   const [markdownHtml, setMarkdownHtml] = useState<string | null>(null);
   const [reloadNonce, setReloadNonce] = useState(0);
-  const [zoomScale, setZoomScale] = useState<number | "fit">("fit");
-  const [pan, setPan] = useState<{ x: number; y: number }>({ x: 0, y: 0 });
-  const [panning, setPanning] = useState(false);
-  const dragRef = useRef<{ startX: number; startY: number; origX: number; origY: number } | null>(
-    null,
-  );
 
   const paneKey = pane.key;
   const paneSource = pane.source;
@@ -85,38 +584,9 @@ export const SplitPaneViewer: React.FC<SplitPaneViewerProps> = ({
     pane.source === "canvas" && pane.kind === "markdown" ? pane.markdown : "";
 
   useEffect(() => {
-    let revokedUrl: string | null = null;
     let cancelled = false;
-    setImageUrl(null);
     setMarkdownHtml(null);
-    setZoomScale("fit");
-    setPan({ x: 0, y: 0 });
-
-    if (paneKind === "image" && paneFileId) {
-      void (async () => {
-        try {
-          if (paneSource === "canvas") {
-            const { blob } = await client.fetchAssetBlob(
-              projectId,
-              paneFileId,
-              "original",
-            );
-            if (cancelled) return;
-            revokedUrl = URL.createObjectURL(blob);
-            setImageUrl(revokedUrl);
-          } else {
-            const res = await fetch(client.linkedFileRawUrl(projectId, paneFileId));
-            if (!res.ok || cancelled) return;
-            const blob = await res.blob();
-            if (cancelled) return;
-            revokedUrl = URL.createObjectURL(blob);
-            setImageUrl(revokedUrl);
-          }
-        } catch {
-          // Graceful empty state
-        }
-      })();
-    } else if (paneKind === "markdown" || paneKind === "text") {
+    if (paneKind === "markdown" || paneKind === "text") {
       if (paneSource === "canvas") {
         setMarkdownHtml(renderSafeMarkdown(paneMarkdown));
       } else if (paneFileId) {
@@ -128,12 +598,38 @@ export const SplitPaneViewer: React.FC<SplitPaneViewerProps> = ({
           .catch(() => {});
       }
     }
-
     return () => {
       cancelled = true;
-      if (revokedUrl) URL.revokeObjectURL(revokedUrl);
     };
   }, [client, paneFileId, paneKey, paneKind, paneMarkdown, paneSource, projectId]);
+
+  if (pane.kind === "image") {
+    return (
+      <section className="v2-split-pane" aria-label={pane.title}>
+        <ImageDetailStage
+          client={client}
+          projectId={projectId}
+          source={pane.source}
+          fileId={pane.fileId}
+          title={pane.title}
+          elementId={pane.source === "canvas" ? pane.elementId : undefined}
+          imageRecord={
+            pane.source === "canvas" ? imageRecords?.[pane.fileId] ?? null : null
+          }
+          allImageRecords={imageRecords}
+          projectPath={projectPath}
+          isDesktop={isDesktop}
+          onQuickLook={() => onQuickLook(pane)}
+          onLocate={onLocate}
+          onLocateFileId={onLocateFileId}
+          onPlaceLinked={onPlaceLinked}
+          onCopyText={onCopyText}
+          onRevealPath={onRevealPath}
+          onReuseGeneration={onReuseGeneration}
+        />
+      </section>
+    );
+  }
 
   const htmlSrc =
     pane.kind === "html"
@@ -142,87 +638,9 @@ export const SplitPaneViewer: React.FC<SplitPaneViewerProps> = ({
         : client.linkedFileRawUrl(projectId, pane.fileId)
       : null;
 
-  const isZoomed = zoomScale !== "fit";
-
-  const resetView = () => {
-    setZoomScale("fit");
-    setPan({ x: 0, y: 0 });
-  };
-
-  const stepZoom = (factor: number) => {
-    setZoomScale((cur) => {
-      const base = cur === "fit" ? 1 : cur;
-      const next = Math.max(0.25, Math.min(5, Math.round(base * factor * 100) / 100));
-      return next;
-    });
-  };
-
   return (
-    <section className="v2-split-pane image-browse-detail" aria-label={pane.title}>
+    <section className="v2-split-pane" aria-label={pane.title}>
       <div className="v2-split-pane__body">
-        {pane.kind === "image" && (
-          <div
-            className={`v2-split-image-wrap ${isZoomed ? "is-pan-ready" : ""} ${
-              panning ? "is-panning" : ""
-            }`}
-            onWheel={(e) => {
-              if (e.ctrlKey || e.metaKey) {
-                e.preventDefault();
-                stepZoom(e.deltaY < 0 ? 1.15 : 1 / 1.15);
-              }
-            }}
-            onPointerDown={(e) => {
-              if (!isZoomed || e.button !== 0) return;
-              e.currentTarget.setPointerCapture(e.pointerId);
-              setPanning(true);
-              dragRef.current = {
-                startX: e.clientX,
-                startY: e.clientY,
-                origX: pan.x,
-                origY: pan.y,
-              };
-            }}
-            onPointerMove={(e) => {
-              if (!dragRef.current) return;
-              setPan({
-                x: dragRef.current.origX + (e.clientX - dragRef.current.startX),
-                y: dragRef.current.origY + (e.clientY - dragRef.current.startY),
-              });
-            }}
-            onPointerUp={() => {
-              dragRef.current = null;
-              setPanning(false);
-            }}
-            onPointerCancel={() => {
-              dragRef.current = null;
-              setPanning(false);
-            }}
-          >
-            {imageUrl ? (
-              <img
-                src={imageUrl}
-                alt={pane.title}
-                draggable={false}
-                style={
-                  isZoomed
-                    ? {
-                        transform: `translate3d(${pan.x}px, ${pan.y}px, 0) scale(${zoomScale})`,
-                        maxWidth: "none",
-                        maxHeight: "none",
-                      }
-                    : undefined
-                }
-                onDoubleClick={() => {
-                  if (isZoomed) resetView();
-                  else setZoomScale(1);
-                }}
-              />
-            ) : (
-              <span className="v2-muted">正在加载高清原图…</span>
-            )}
-          </div>
-        )}
-
         {pane.kind === "html" && htmlSrc && (
           <iframe
             key={reloadNonce}
@@ -236,64 +654,45 @@ export const SplitPaneViewer: React.FC<SplitPaneViewerProps> = ({
         {(pane.kind === "markdown" || pane.kind === "text") && (
           <article
             className="v2-markdown-body v2-split-markdown"
-            dangerouslySetInnerHTML={{ __html: markdownHtml ?? "" }}
+            dangerouslySetInnerHTML={{
+              __html: markdownHtml ?? "<p>读取中…</p>",
+            }}
           />
         )}
 
-        {/* Authentic v1 Bottom Floating FileToolbar inside Split Pane */}
+        {pane.kind === "other" && (
+          <div className="v2-center-state">
+            <p>{pane.relative}</p>
+          </div>
+        )}
+
         <div
           className="image-browse-detail__pill file-tools"
           role="toolbar"
           aria-label={copy.workspace.fileActions}
         >
-          {pane.kind === "image" && (
-            <div className="file-view-group">
-              <button
-                type="button"
-                title="缩小"
-                aria-label="缩小"
-                onClick={() => stepZoom(1 / 1.25)}
-              >
-                {zoomOutIcon}
-              </button>
-              <button
-                type="button"
-                title={isZoomed ? "适应窗口" : "1:1 原始尺寸"}
-                aria-pressed={isZoomed}
-                onClick={() => (isZoomed ? resetView() : setZoomScale(1))}
-              >
-                {isZoomed ? fitImageIcon : actualSizeIcon}
-              </button>
-              <button
-                type="button"
-                title="放大"
-                aria-label="放大"
-                onClick={() => stepZoom(1.25)}
-              >
-                {zoomInIcon}
-              </button>
-            </div>
-          )}
-
           {pane.kind === "html" && (
             <div className="file-view-group">
               <button
                 type="button"
-                title="重新加载演示"
-                aria-label="重新加载演示"
+                className="image-browse-detail__pill-btn"
+                title="重新加载 HTML"
+                aria-label="重新加载 HTML"
+                data-label="重新加载"
                 onClick={() => setReloadNonce((n) => n + 1)}
               >
                 {refreshIcon}
               </button>
             </div>
           )}
-
           <div className="file-view-group">
             {pane.source === "canvas" && onLocate && (
               <button
                 type="button"
-                title="在画布上定位"
-                aria-label="在画布上定位"
+                className="image-browse-detail__pill-btn"
+                title="在画布中定位"
+                aria-label="在画布中定位"
+                data-label="定位"
                 onClick={() => onLocate(pane.elementId)}
               >
                 {locateImageIcon}
@@ -302,8 +701,10 @@ export const SplitPaneViewer: React.FC<SplitPaneViewerProps> = ({
             {pane.source === "linked" && onPlaceLinked && (
               <button
                 type="button"
-                title="复制副本放上画布"
-                aria-label="放上画布"
+                className="image-browse-detail__pill-btn"
+                title="添加到画布"
+                aria-label="添加到画布"
+                data-label="添加到画布"
                 onClick={() => onPlaceLinked(pane.fileId)}
               >
                 {addToCanvasIcon}
@@ -311,8 +712,10 @@ export const SplitPaneViewer: React.FC<SplitPaneViewerProps> = ({
             )}
             <button
               type="button"
-              title="全屏预览 (Quick Look)"
+              className="image-browse-detail__pill-btn"
+              title="全屏预览"
               aria-label="全屏预览"
+              data-label="全屏预览"
               onClick={() => onQuickLook(pane)}
             >
               {quickLookIcon}

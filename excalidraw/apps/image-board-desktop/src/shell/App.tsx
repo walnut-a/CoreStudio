@@ -50,6 +50,7 @@ import {
 import "../styles/designTokens.css";
 import "../styles/desktopToolbarTheme.css";
 import "../styles/dialogPrimitives.css";
+import "../ui/ProjectStatusToast.css";
 import "../ui/RuntimeIdentityBadge.css";
 import "./App.css";
 
@@ -388,6 +389,12 @@ export const App: React.FC = () => {
             ? `${Math.round(rec.width)} × ${Math.round(rec.height)} px`
             : "Image",
           revision: rec?.contentHash ?? rec?.assetPath,
+          aspectRatio:
+            rec && rec.width > 0 && rec.height > 0
+              ? rec.width / rec.height
+              : el.width > 0 && el.height > 0
+              ? el.width / el.height
+              : undefined,
         });
       } else if (el.type === "embeddable") {
         const link = el.link ?? "";
@@ -780,6 +787,9 @@ export const App: React.FC = () => {
                           client={ws.client!}
                           projectId={ws.snapshot!.projectId}
                           pane={target}
+                          imageRecords={ws.snapshot!.imageRecords}
+                          projectPath={ws.snapshot!.projectPath}
+                          isDesktop={isDesktop}
                           onClose={() =>
                             workspaceDispatch({ type: "close", id: pane.id })
                           }
@@ -787,9 +797,42 @@ export const App: React.FC = () => {
                             setQuickLookState({ items: [t], index: 0 })
                           }
                           onLocate={locateCanvasElement}
+                          onLocateFileId={(fileId) => {
+                            const canvasPane = workspaceState.panes[0];
+                            if (canvasPane?.hidden) {
+                              workspaceDispatch({ type: "restore", id: "canvas" });
+                              setTimeout(() => ws.triggerLocate({ fileId }), 200);
+                            } else {
+                              workspaceDispatch({ type: "focus", id: "canvas" });
+                              ws.triggerLocate({ fileId });
+                            }
+                          }}
                           onPlaceLinked={(fileId) =>
                             void ws.placeLinkedFile(fileId)
                           }
+                          onCopyText={(text, label) =>
+                            void copyTextWithNotice(text, label)
+                          }
+                          onRevealPath={
+                            ws.host?.native
+                              ? (fullPath) =>
+                                  void ws.host!.native!.revealInFinder(fullPath)
+                              : undefined
+                          }
+                          onReuseGeneration={(rec) => {
+                            setReuseDraft({
+                              seq: Date.now(),
+                              prompt: rec.prompt || "",
+                              provider: rec.provider as GenerationReuseDraft["provider"],
+                              model: rec.model,
+                              referenceFileIds: rec.referenceFileIds?.length
+                                ? rec.referenceFileIds
+                                : rec.parentFileId
+                                ? [rec.parentFileId]
+                                : undefined,
+                            });
+                            setComposerOpen(true);
+                          }}
                         />
                       </Suspense>
                     </WorkspacePanel>
@@ -1033,12 +1076,47 @@ export const App: React.FC = () => {
             projectId={ws.snapshot.projectId}
             items={quickLookState.items}
             activeIndex={quickLookState.index}
+            imageRecords={ws.snapshot.imageRecords}
+            projectPath={ws.snapshot.projectPath}
+            isDesktop={isDesktop}
+            isMacDesktop={isMacDesktop}
             onIndexChange={(index) =>
               setQuickLookState((prev) => (prev ? { ...prev, index } : null))
             }
             onClose={() => setQuickLookState(null)}
             onOpenInSplit={openSplit}
             onPlaceLinked={(fileId) => void ws.placeLinkedFile(fileId)}
+            onLocate={locateCanvasElement}
+            onLocateFileId={(fileId) => {
+              const canvasPane = workspaceState.panes[0];
+              if (canvasPane?.hidden) {
+                workspaceDispatch({ type: "restore", id: "canvas" });
+                setTimeout(() => ws.triggerLocate({ fileId }), 200);
+              } else {
+                workspaceDispatch({ type: "focus", id: "canvas" });
+                ws.triggerLocate({ fileId });
+              }
+            }}
+            onCopyText={(text, label) => void copyTextWithNotice(text, label)}
+            onRevealPath={
+              ws.host.native
+                ? (fullPath) => void ws.host!.native!.revealInFinder(fullPath)
+                : undefined
+            }
+            onReuseGeneration={(rec) => {
+              setReuseDraft({
+                seq: Date.now(),
+                prompt: rec.prompt || "",
+                provider: rec.provider as GenerationReuseDraft["provider"],
+                model: rec.model,
+                referenceFileIds: rec.referenceFileIds?.length
+                  ? rec.referenceFileIds
+                  : rec.parentFileId
+                  ? [rec.parentFileId]
+                  : undefined,
+              });
+              setComposerOpen(true);
+            }}
           />
         </Suspense>
       )}
@@ -1086,9 +1164,10 @@ export const App: React.FC = () => {
         </Suspense>
       )}
 
-      {/* ── Floating Toasts ── */}
+      {/* ── Authentic v1 Status Toast & Agent Delivery Notice ── */}
       {ws.deliveryNotice && (
-        <div className="v2-toast">
+        <div className="project-status-toast project-status-toast--success" role="status" aria-live="polite">
+          <span className="project-status-toast__dot project-status-toast__dot--success" aria-hidden="true" />
           <span>
             Agent 已交付：
             {ws.deliveryNotice.task ||
@@ -1097,6 +1176,7 @@ export const App: React.FC = () => {
           {ws.deliveryNotice.elementIds[0] && (
             <button
               type="button"
+              className="project-status-toast__action"
               onClick={() => {
                 locateCanvasElement(ws.deliveryNotice!.elementIds[0]);
                 ws.dismissDeliveryNotice();
@@ -1105,12 +1185,21 @@ export const App: React.FC = () => {
               定位查看
             </button>
           )}
-          <button type="button" onClick={ws.dismissDeliveryNotice}>
-            ×
+          <button
+            type="button"
+            className="project-status-toast__action"
+            onClick={ws.dismissDeliveryNotice}
+          >
+            关闭
           </button>
         </div>
       )}
-      {ws.notice && <div className="v2-toast v2-toast--subtle">{ws.notice}</div>}
+      {ws.notice && !ws.deliveryNotice && (
+        <div className="project-status-toast" role="status" aria-live="polite">
+          <span className="project-status-toast__dot" aria-hidden="true" />
+          <span>{ws.notice}</span>
+        </div>
+      )}
     </div>
   );
 };

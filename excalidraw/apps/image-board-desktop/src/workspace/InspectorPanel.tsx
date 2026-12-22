@@ -26,6 +26,7 @@ export interface InspectorPanelProps {
   selectedCount: number;
   projectPath?: string;
   isDesktop: boolean;
+  hideShapeTools?: boolean;
   shapeSlotRef: (node: HTMLDivElement | null) => void;
   onCopyText: (text: string, label: string) => void;
   onRevealPath?: (fullPath: string) => void;
@@ -262,6 +263,7 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = ({
   selectedCount,
   projectPath,
   isDesktop,
+  hideShapeTools = false,
   shapeSlotRef,
   onCopyText,
   onRevealPath,
@@ -691,7 +693,7 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = ({
       )}
 
       {/* Authentic v1 collapsible "元素操作" section (Crop, Roundness, Opacity, Layers, Delete) for single image/HTML/MD cards */}
-      {isSingleMediaCard && (
+      {isSingleMediaCard && !hideShapeTools && (
         <section className="inspector-sidebar__section inspector-sidebar__section--tools">
           <details className="image-inspector__disclosure inspector-sidebar__tools" open>
             <summary>{copy.elementActions.title}</summary>

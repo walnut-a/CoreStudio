@@ -25,6 +25,7 @@ import {
 } from "./copy";
 import type { DesktopLocale } from "./uiTypes";
 import "./ApplicationSettingsDialog.css";
+import "./AgentSettings.css";
 
 export type SettingsTab = "general" | "generation" | "agent" | "linked" | "about";
 export type ThemePreference = "system" | "light" | "dark";
@@ -278,40 +279,43 @@ export const ApplicationSettingsDialog: React.FC<ApplicationSettingsDialogProps>
                 <div className="settings-page__header">
                   <div>
                     <h3>{copy.applicationSettings.general}</h3>
-                    <p>外观主题与画布手势交互偏好，立即生效并本地保存。</p>
                   </div>
                 </div>
 
-                <div className="v2-settings-group">
-                  <div className="v2-settings-row">
-                    <div>
-                      <strong>外观主题</strong>
-                      <p className="v2-muted">切换浅色、深色或跟随系统主题</p>
+                <div className="app-settings-section app-settings-section--stacked">
+                  <div className="app-settings-section__top">
+                    <div className="app-settings-section__copy">
+                      <span>{copy.applicationSettings.appearance}</span>
+                      <p>{copy.applicationSettings.appearanceDescription}</p>
                     </div>
                     <select
-                      aria-label="外观主题"
+                      className="app-settings-section__select"
+                      aria-label={copy.applicationSettings.appearance}
                       value={themePreference}
                       onChange={(e) =>
                         onThemePreferenceChange(e.target.value as ThemePreference)
                       }
                     >
                       <option value="system">跟随系统</option>
-                      <option value="light">浅色</option>
-                      <option value="dark">深色</option>
+                      <option value="light">{copy.applicationSettings.themeLight}</option>
+                      <option value="dark">{copy.applicationSettings.themeDark}</option>
                     </select>
                   </div>
+                </div>
 
-                  <div className="v2-settings-row">
-                    <div>
-                      <strong>界面语言 / Language</strong>
-                      <p className="v2-muted">
+                <div className="app-settings-section app-settings-section--stacked">
+                  <div className="app-settings-section__top">
+                    <div className="app-settings-section__copy">
+                      <span>{copy.applicationSettings.language}</span>
+                      <p>
                         {localeRestartHint
                           ? "已保存语言偏好，刷新或重启后全部生效。"
-                          : "切换中文或英文工作台界面"}
+                          : copy.applicationSettings.languageDescription}
                       </p>
                     </div>
                     <select
-                      aria-label="界面语言"
+                      className="app-settings-section__select"
+                      aria-label={copy.applicationSettings.language}
                       value={localeChoice}
                       onChange={(e) => {
                         const next = e.target.value as DesktopLocale;
@@ -325,38 +329,44 @@ export const ApplicationSettingsDialog: React.FC<ApplicationSettingsDialogProps>
                         setLocaleRestartHint(true);
                       }}
                     >
-                      <option value="zh-CN">简体中文</option>
-                      <option value="en">English</option>
+                      <option value="zh-CN">{copy.applicationSettings.languageChinese}</option>
+                      <option value="en">{copy.applicationSettings.languageEnglish}</option>
                     </select>
                   </div>
+                </div>
 
-                  {onInputDeviceModeChange && (
-                    <div className="v2-settings-row">
-                      <div>
-                        <strong>输入设备</strong>
-                        <p className="v2-muted">自动区分触控板双指平移与鼠标滚轮缩放</p>
+                {onInputDeviceModeChange && (
+                  <div className="app-settings-section app-settings-section--stacked">
+                    <div className="app-settings-section__top">
+                      <div className="app-settings-section__copy">
+                        <span>{copy.applicationSettings.inputDevice}</span>
+                        <p>{copy.applicationSettings.inputDeviceDescription}</p>
                       </div>
                       <select
-                        aria-label="输入设备"
+                        className="app-settings-section__select"
+                        aria-label={copy.applicationSettings.inputDevice}
                         value={inputDeviceMode}
                         onChange={(e) =>
                           onInputDeviceModeChange(e.target.value as InputDeviceMode)
                         }
                       >
-                        <option value="auto">自动检测</option>
-                        <option value="trackpad">触控板优先</option>
-                        <option value="mouse">鼠标优先</option>
+                        <option value="auto">{copy.applicationSettings.inputDeviceAuto}</option>
+                        <option value="trackpad">{copy.applicationSettings.inputDeviceTrackpad}</option>
+                        <option value="mouse">{copy.applicationSettings.inputDeviceMouse}</option>
                       </select>
                     </div>
-                  )}
+                  </div>
+                )}
 
-                  <div className="v2-settings-row">
-                    <div>
-                      <strong>触控板缩放灵敏度</strong>
-                      <p className="v2-muted">控制双指捏合 / ⌘+滚轮缩放画布的步进速度</p>
+                <div className="app-settings-section app-settings-section--stacked">
+                  <div className="app-settings-section__top">
+                    <div className="app-settings-section__copy">
+                      <span>{copy.applicationSettings.trackpadZoomSpeed}</span>
+                      <p>{copy.applicationSettings.trackpadZoomSpeedDescription}</p>
                     </div>
                     <select
-                      aria-label="触控板缩放灵敏度"
+                      className="app-settings-section__select"
+                      aria-label={copy.applicationSettings.trackpadZoomSpeed}
                       value={trackpadZoomSpeed}
                       onChange={(e) =>
                         onTrackpadZoomSpeedChange(
@@ -364,9 +374,9 @@ export const ApplicationSettingsDialog: React.FC<ApplicationSettingsDialogProps>
                         )
                       }
                     >
-                      <option value="gentle">细腻 (0.65×)</option>
+                      <option value="gentle">较慢 (0.65×)</option>
                       <option value="standard">标准 (1.0×)</option>
-                      <option value="fast">快捷 (1.5×)</option>
+                      <option value="fast">较快 (1.5×)</option>
                     </select>
                   </div>
                 </div>

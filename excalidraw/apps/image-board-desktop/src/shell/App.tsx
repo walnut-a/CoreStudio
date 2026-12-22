@@ -8,6 +8,8 @@ import React, {
 } from "react";
 import type { LinkedFileEntry } from "../client/types";
 import { useWorkspace } from "../client/useWorkspace";
+import { GenerationComposer } from "../generation/GenerationComposer";
+import { ProviderSettingsModal } from "../generation/ProviderSettingsModal";
 import { InspectorPanel } from "../workspace/InspectorPanel";
 import {
   MaterialsDrawer,
@@ -80,6 +82,7 @@ export const App: React.FC = () => {
   const [drawerOpen, setDrawerOpen] = useState(true);
   const [drawerTab, setDrawerTab] = useState<DrawerTab>("canvas");
   const [inspectorEnabled, setInspectorEnabled] = useState(true);
+  const [settingsOpen, setSettingsOpen] = useState(false);
   const [selectedIds, setSelectedIds] = useState<string[]>([]);
   const [search, setSearch] = useState("");
   const [splitPanes, setSplitPanes] = useState<PreviewTarget[]>([]);
@@ -286,6 +289,24 @@ export const App: React.FC = () => {
     return () => window.removeEventListener("keydown", onKeyDown);
   }, [canvasItems, openQuickLookForCanvasItem, quickLookState, selectedIds, ws.snapshot]);
 
+  const selectedImageFileIds = useMemo(() => {
+    if (!ws.snapshot || selectedIds.length === 0) return [];
+    const selectedSet = new Set(selectedIds);
+    const out: string[] = [];
+    for (const el of ws.snapshot.scene.elements) {
+      if (
+        !el.isDeleted &&
+        selectedSet.has(el.id) &&
+        el.type === "image" &&
+        typeof el.fileId === "string" &&
+        !out.includes(el.fileId)
+      ) {
+        out.push(el.fileId);
+      }
+    }
+    return out;
+  }, [selectedIds, ws.snapshot]);
+
   const selectedElement = useMemo(() => {
     if (!ws.snapshot || selectedIds.length !== 1) return null;
     return (
@@ -447,6 +468,16 @@ export const App: React.FC = () => {
               ⓘ
             </button>
           )}
+          {isDesktop && (
+            <button
+              type="button"
+              className="v2-icon-btn"
+              title="AI 生图服务设置"
+              onClick={() => setSettingsOpen(true)}
+            >
+              ⚙
+            </button>
+          )}
           <button
             type="button"
             className="v2-icon-btn"
@@ -585,6 +616,21 @@ export const App: React.FC = () => {
                   onSplitElement={openSplitForElementId}
                 />
               </Suspense>
+
+              <GenerationComposer
+                client={ws.client}
+                projectId={ws.snapshot.projectId}
+                imageRecords={ws.snapshot.imageRecords}
+                selectedImageFileIds={selectedImageFileIds}
+                providerConfig={ws.providerConfig}
+                jobs={ws.generationJobs}
+                isDesktop={isDesktop}
+                onStartGeneration={ws.startGeneration}
+                onCancelJob={ws.cancelGeneration}
+                onRetryJob={ws.retryGeneration}
+                onLocateElement={locateCanvasElement}
+                onOpenSettings={() => setSettingsOpen(true)}
+              />
             </section>
 
             {splitPanes.map((pane) => (
@@ -640,6 +686,16 @@ export const App: React.FC = () => {
           onClose={() => setQuickLookState(null)}
           onOpenInSplit={openSplit}
           onPlaceLinked={(fileId) => void ws.placeLinkedFile(fileId)}
+        />
+      )}
+
+      {/* ── AI Provider Settings Modal ── */}
+      {settingsOpen && isDesktop && (
+        <ProviderSettingsModal
+          config={ws.providerConfig}
+          onSave={ws.saveProvider}
+          onDelete={ws.deleteProvider}
+          onClose={() => setSettingsOpen(false)}
         />
       )}
 

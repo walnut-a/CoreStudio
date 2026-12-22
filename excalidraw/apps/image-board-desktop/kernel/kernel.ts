@@ -1,5 +1,6 @@
 import { AssetPipeline, type RenditionGenerator } from "./assetPipeline";
 import { DeliveryEngine } from "./deliveryEngine";
+import { GenerationEngine, type GenerationRunner } from "./generation/engine";
 import { LinkedDirectoryEngine } from "./linkedDirectoryEngine";
 import { ProjectStore } from "./projectStore";
 import { RoomHub } from "./roomHub";
@@ -8,6 +9,7 @@ export interface CoreStudioKernelOptions {
   settingsDir: string;
   persistDebounceMs?: number;
   renditionGenerator?: RenditionGenerator;
+  generationRunner?: GenerationRunner;
   renderPreviewPng?: (input: {
     projectId: string;
     diagramId?: string;
@@ -26,6 +28,7 @@ export class CoreStudioKernel {
   public readonly assets: AssetPipeline;
   public readonly linkedDirs: LinkedDirectoryEngine;
   public readonly delivery: DeliveryEngine;
+  public readonly generation: GenerationEngine;
   public readonly renderPreviewPng?: CoreStudioKernelOptions["renderPreviewPng"];
 
   constructor(options: CoreStudioKernelOptions) {
@@ -37,6 +40,9 @@ export class CoreStudioKernel {
     this.assets = new AssetPipeline(options.renditionGenerator);
     this.linkedDirs = new LinkedDirectoryEngine(options.settingsDir);
     this.delivery = new DeliveryEngine(this.assets, this.linkedDirs);
+    this.generation = new GenerationEngine(options.settingsDir, this.assets, {
+      runner: options.generationRunner,
+    });
     this.renderPreviewPng = options.renderPreviewPng;
   }
 

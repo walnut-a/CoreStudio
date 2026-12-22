@@ -1,4 +1,13 @@
 import type {
+  GenerationJob,
+  StartGenerationInput,
+} from "../../kernel/generation/engine";
+import type { ProviderConfigSnapshot } from "../../kernel/generation/settingsStore";
+import type {
+  CustomProviderModel,
+  ProviderId,
+} from "../../kernel/generation/providerTypes";
+import type {
   AssetRendition,
   ClientViewportState,
   ImageRecord,
@@ -141,6 +150,84 @@ export class KernelHttpClient {
       `/api/projects/${encodeURIComponent(projectId)}/linked/${encodeURIComponent(
         fileId,
       )}/place`,
+    );
+  }
+
+  public getGenerationProviders(
+    scopedProjectId?: string,
+  ): Promise<ProviderConfigSnapshot> {
+    const query = scopedProjectId
+      ? `?projectId=${encodeURIComponent(scopedProjectId)}`
+      : "";
+    return this.requestJson("GET", `/api/generation/providers${query}`);
+  }
+
+  public saveGenerationProvider(
+    provider: ProviderId,
+    input: {
+      apiKey?: string;
+      displayName?: string;
+      baseUrl?: string;
+      model?: string;
+      customModels?: CustomProviderModel[];
+      setAsDefault?: boolean;
+    },
+  ): Promise<ProviderConfigSnapshot> {
+    return this.requestJson(
+      "PUT",
+      `/api/generation/providers/${encodeURIComponent(provider)}`,
+      input,
+    );
+  }
+
+  public deleteGenerationProvider(
+    provider: ProviderId,
+  ): Promise<ProviderConfigSnapshot> {
+    return this.requestJson(
+      "DELETE",
+      `/api/generation/providers/${encodeURIComponent(provider)}`,
+    );
+  }
+
+  public listGenerationJobs(projectId: string): Promise<{ jobs: GenerationJob[] }> {
+    return this.requestJson(
+      "GET",
+      `/api/projects/${encodeURIComponent(projectId)}/generation/jobs`,
+    );
+  }
+
+  public startGenerationJob(
+    projectId: string,
+    input: StartGenerationInput,
+  ): Promise<{ job: GenerationJob }> {
+    return this.requestJson(
+      "POST",
+      `/api/projects/${encodeURIComponent(projectId)}/generation/jobs`,
+      input,
+    );
+  }
+
+  public cancelGenerationJob(
+    projectId: string,
+    jobId: string,
+  ): Promise<{ job: GenerationJob | null }> {
+    return this.requestJson(
+      "POST",
+      `/api/projects/${encodeURIComponent(projectId)}/generation/jobs/${encodeURIComponent(
+        jobId,
+      )}/cancel`,
+    );
+  }
+
+  public retryGenerationJob(
+    projectId: string,
+    jobId: string,
+  ): Promise<{ job: GenerationJob }> {
+    return this.requestJson(
+      "POST",
+      `/api/projects/${encodeURIComponent(projectId)}/generation/jobs/${encodeURIComponent(
+        jobId,
+      )}/retry`,
     );
   }
 

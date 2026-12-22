@@ -1,4 +1,13 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import type {
+  GenerationJob,
+  StartGenerationInput,
+} from "../../kernel/generation/engine";
+import type { ProviderConfigSnapshot } from "../../kernel/generation/settingsStore";
+import type {
+  CustomProviderModel,
+  ProviderId,
+} from "../../kernel/generation/providerTypes";
 import { KernelHttpClient } from "./kernelClient";
 import {
   resolveHostContext,
@@ -32,6 +41,9 @@ export function useWorkspace() {
   const [activeProjectId, setActiveProjectId] = useState<string | null>(null);
   const [snapshot, setSnapshot] = useState<ProjectSnapshotPayload | null>(null);
   const [linked, setLinked] = useState<LinkedDirectorySnapshot>({ roots: [], files: [] });
+  const [providerConfig, setProviderConfig] =
+    useState<ProviderConfigSnapshot | null>(null);
+  const [generationJobs, setGenerationJobs] = useState<GenerationJob[]>([]);
   const [loadingProject, setLoadingProject] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
@@ -93,6 +105,32 @@ export function useWorkspace() {
     }
   }, [client, host?.mode]);
 
+  const refreshProviders = useCallback(
+    async (scopedProjectId?: string) => {
+      if (!client) return;
+      try {
+        const cfg = await client.getGenerationProviders(scopedProjectId);
+        setProviderConfig(cfg);
+      } catch {
+        // Ignore transient provider fetch errors.
+      }
+    },
+    [client],
+  );
+
+  const refreshGenerationJobs = useCallback(
+    async (projectId: string) => {
+      if (!client) return;
+      try {
+        const { jobs } = await client.listGenerationJobs(projectId);
+        setGenerationJobs(jobs);
+      } catch {
+        // Ignore transient job list errors.
+      }
+    },
+    [client],
+  );
+
   const refreshLinked = useCallback(
     async (projectId: string) => {
       if (!client) return;
@@ -142,8 +180,10 @@ export function useWorkspace() {
         ];
       });
       void refreshLinked(snap.projectId);
+      void refreshGenerationJobs(snap.projectId);
+      void refreshProviders(snap.projectId);
     },
-    [refreshLinked],
+    [refreshGenerationJobs, refreshLinked, refreshProviders],
   );
 
   const openProjectPath = useCallback(
@@ -232,6 +272,7 @@ export function useWorkspace() {
     if (!host || !client) return;
     if (host.mode === "desktop") {
       void refreshProjects();
+      void refreshProviders();
     } else if (host.initialProjectId) {
       setLoadingProject(true);
       void client
@@ -294,6 +335,20 @@ export function useWorkspace() {
             elementId: event.elementId,
             fileId: event.fileId,
           });
+        } else if (event.type === "generation.updated") {
+          const incoming = event.job as unknown as GenerationJob;
+          setGenerationJobs((prev) => {
+            const idx = prev.findIndex((j) => j.jobId === incoming.jobId);
+            if (idx >= 0) {
+              const next = [...prev];
+              next[idx] = incoming;
+              return next;
+            }
+            return [incoming, ...prev].slice(0, 30);
+          });
+          if (incoming.status === "done" || incoming.status === "error") {
+            void refreshProviders(activeProjectId);
+          }
         } else if (event.type === "room.closed") {
           setError("项目已在 CoreStudio 中关闭。");
         }
@@ -368,6 +423,70 @@ export function useWorkspace() {
     [activeProjectId, client, showNotice, triggerLocate],
   );
 
+  const saveProvider = useCallback(
+    async (
+      provider: ProviderId,
+      input: {
+        apiKey?: string;
+        displayName?: string;
+        baseUrl?: string;
+        model?: string;
+        customModels?: CustomProviderModel[];
+        setAsDefault?: boolean;
+      },
+    ) => {
+      if (!client) return;
+      const updated = await client.saveGenerationProvider(provider, input);
+      setProviderConfig(updated);
+      showNotice(`已保存 ${provider} 配置`);
+    },
+    [client, showNotice],
+  );
+
+  const deleteProvider = useCallback(
+    async (provider: ProviderId) => {
+      if (!client) return;
+      const updated = await client.deleteGenerationProvider(provider);
+      setProviderConfig(updated);
+      showNotice(`已清除 ${provider} 配置`);
+    },
+    [client, showNotice],
+  );
+
+  const startGeneration = useCallback(
+    async (input: StartGenerationInput) => {
+      if (!client || !activeProjectId) return;
+      const { job } = await client.startGenerationJob(activeProjectId, input);
+      setGenerationJobs((prev) => [
+        job,
+        ...prev.filter((j) => j.jobId !== job.jobId),
+      ]);
+      triggerLocate({ elementId: job.placeholderElementId });
+    },
+    [activeProjectId, client, triggerLocate],
+  );
+
+  const cancelGeneration = useCallback(
+    async (jobId: string) => {
+      if (!client || !activeProjectId) return;
+      await client.cancelGenerationJob(activeProjectId, jobId);
+    },
+    [activeProjectId, client],
+  );
+
+  const retryGeneration = useCallback(
+    async (jobId: string) => {
+      if (!client || !activeProjectId) return;
+      const { job } = await client.retryGenerationJob(activeProjectId, jobId);
+      setGenerationJobs((prev) => [
+        job,
+        ...prev.filter((j) => j.jobId !== job.jobId),
+      ]);
+      triggerLocate({ elementId: job.placeholderElementId });
+    },
+    [activeProjectId, client, triggerLocate],
+  );
+
   return {
     host,
     client,
@@ -377,6 +496,8 @@ export function useWorkspace() {
     activeProjectId,
     snapshot,
     linked,
+    providerConfig,
+    generationJobs,
     loadingProject,
     error,
     notice,
@@ -387,6 +508,7 @@ export function useWorkspace() {
     clearError: () => setError(null),
     showNotice,
     refreshProjects,
+    refreshProviders: () => refreshProviders(activeProjectId ?? undefined),
     refreshLinked: () => (activeProjectId ? refreshLinked(activeProjectId) : Promise.resolve()),
     openProjectPath,
     createProjectAtPath,
@@ -398,5 +520,10 @@ export function useWorkspace() {
     linkDirectory,
     unlinkDirectory,
     placeLinkedFile,
+    saveProvider,
+    deleteProvider,
+    startGeneration,
+    cancelGeneration,
+    retryGeneration,
   };
 }

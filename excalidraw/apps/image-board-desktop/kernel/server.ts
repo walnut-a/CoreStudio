@@ -11,6 +11,9 @@ import {
   resolveInsideRoot,
   writeJsonAtomic,
 } from "./fsSafe";
+import type { StartGenerationInput } from "./generation/engine";
+import { PROVIDER_IDS } from "./generation/providerCatalog";
+import type { CustomProviderModel, ProviderId } from "./generation/providerTypes";
 import type { CoreStudioKernel } from "./kernel";
 import { createCoreStudioMcpServer } from "./mcp/server";
 import {
@@ -297,6 +300,42 @@ export async function startKernelServer(
           return;
         }
 
+        // ── Generation Provider Configuration (Desktop + scoped Embedded) ──
+        if (method === "GET" && pathname === "/api/generation/providers") {
+          const scopedProjectId = url.searchParams.get("projectId") ?? undefined;
+          authorize(req, url, scopedProjectId);
+          const snapshot = await kernel.generation.settings.getPublicSnapshot();
+          sendJson(res, 200, { ok: true, data: snapshot });
+          return;
+        }
+
+        const providerMatch = pathname.match(/^\/api\/generation\/providers\/([^/]+)$/);
+        if (providerMatch) {
+          authorize(req, url); // Strictly Desktop kernelToken only!
+          const providerId = decodeURIComponent(providerMatch[1]) as ProviderId;
+          if (!PROVIDER_IDS.includes(providerId)) {
+            throw kernelError("BAD_REQUEST", `Unknown provider: ${providerId}`);
+          }
+          if (method === "PUT") {
+            const body = await readJsonBody<{
+              apiKey?: string;
+              displayName?: string;
+              baseUrl?: string;
+              model?: string;
+              customModels?: CustomProviderModel[];
+              setAsDefault?: boolean;
+            }>(req);
+            const updated = await kernel.generation.settings.saveProvider(providerId, body);
+            sendJson(res, 200, { ok: true, data: updated });
+            return;
+          }
+          if (method === "DELETE") {
+            const updated = await kernel.generation.settings.deleteProvider(providerId);
+            sendJson(res, 200, { ok: true, data: updated });
+            return;
+          }
+        }
+
         // ── Project Collection Routes (Desktop / Kernel Token) ──────────────
         if (method === "GET" && pathname === "/api/projects") {
           authorize(req, url);
@@ -573,6 +612,38 @@ export async function startKernelServer(
             }
             res.writeHead(200, headers);
             await pipeline(fsSync.createReadStream(fullPath), res).catch(() => {});
+            return;
+          }
+
+          // Built-in AI Image Generation jobs (shared across Desktop & Embedded Board!)
+          if (method === "GET" && sub === "/generation/jobs") {
+            sendJson(res, 200, {
+              ok: true,
+              data: { jobs: kernel.generation.listJobs(projectId) },
+            });
+            return;
+          }
+
+          if (method === "POST" && sub === "/generation/jobs") {
+            const body = await readJsonBody<StartGenerationInput>(req);
+            const job = await kernel.generation.startJob(room, body);
+            sendJson(res, 200, { ok: true, data: { job } });
+            return;
+          }
+
+          const cancelGenMatch = sub.match(/^\/generation\/jobs\/([^/]+)\/cancel$/);
+          if (method === "POST" && cancelGenMatch) {
+            const jobId = decodeURIComponent(cancelGenMatch[1]);
+            const job = kernel.generation.cancelJob(room, jobId);
+            sendJson(res, 200, { ok: true, data: { job } });
+            return;
+          }
+
+          const retryGenMatch = sub.match(/^\/generation\/jobs\/([^/]+)\/retry$/);
+          if (method === "POST" && retryGenMatch) {
+            const jobId = decodeURIComponent(retryGenMatch[1]);
+            const job = await kernel.generation.retryJob(room, jobId);
+            sendJson(res, 200, { ok: true, data: { job } });
             return;
           }
 

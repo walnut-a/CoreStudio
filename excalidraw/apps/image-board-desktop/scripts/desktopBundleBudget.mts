@@ -11,8 +11,9 @@ export type BundleBudgetViolation = {
 export const DESKTOP_RENDERER_BUDGETS: Record<string, number> = {
   "subset-shared.chunk": 2_005_000,
   "mermaid-to-excalidraw": 795_000,
-  // v2 壳层与画布彻底拆分：首屏 main 仅包含轻量外壳与 Kernel 客户端。
-  main: 120_000,
+  // v2 壳层包含完整双语 copy、ProjectNavigation、WelcomePane、WorkspaceRail、MaterialsBrowser、InspectorPanel；
+  // 画布（CanvasAdapter）、Lexical 生图面板（GenerationComposer）、QuickLook 与 5 栏应用设置均按需懒加载。
+  main: 220_000,
   CanvasAdapter: 850_000,
   "excalidraw-core": 635_000,
   "excalidraw-icons": 115_000,

@@ -10,16 +10,19 @@ import React, {
 } from "react";
 import type { LinkedFileEntry } from "../client/types";
 import { useWorkspace as useKernelWorkspace } from "../client/useWorkspace";
-import {
-  GenerationComposer,
-  type GenerationReuseDraft,
-} from "../generation/GenerationComposer";
+import type { GenerationReuseDraft } from "../generation/GenerationComposer";
 import { InspectorPanel } from "../workspace/InspectorPanel";
 import {
   MaterialsBrowser,
   type CanvasMaterialItem,
 } from "../workspace/MaterialsBrowser";
 import type { PreviewTarget } from "../workspace/SplitPaneViewer";
+import {
+  ZOOM_SPEED_MULTIPLIER,
+  type SettingsTab,
+  type ThemePreference,
+  type TrackpadZoomSpeed,
+} from "../ui/ApplicationSettingsDialog";
 import {
   NavigationToggle,
   ProjectNavigation,
@@ -60,9 +63,14 @@ const LazyQuickLookModal = lazy(async () => {
   return { default: mod.QuickLookModal };
 });
 
-const LazyProviderSettingsModal = lazy(async () => {
-  const mod = await import("../generation/ProviderSettingsModal");
-  return { default: mod.ProviderSettingsModal };
+const LazyGenerationComposer = lazy(async () => {
+  const mod = await import("../generation/GenerationComposer");
+  return { default: mod.GenerationComposer };
+});
+
+const LazyApplicationSettingsDialog = lazy(async () => {
+  const mod = await import("../ui/ApplicationSettingsDialog");
+  return { default: mod.ApplicationSettingsDialog };
 });
 
 const PRESENTATION_PREFIX = "corestudio-presentation://";
@@ -207,7 +215,7 @@ export const App: React.FC = () => {
   const [inspectorDockOpen, setInspectorDockOpen] = useState(false);
   const [composerOpen, setComposerOpen] = useState(false);
   const [reuseDraft, setReuseDraft] = useState<GenerationReuseDraft | null>(null);
-  const [settingsOpen, setSettingsOpen] = useState(false);
+  const [settingsTab, setSettingsTab] = useState<SettingsTab | null>(null);
   const [selectedIds, setSelectedIds] = useState<string[]>([]);
   const [fitSignal, setFitSignal] = useState(0);
   const [exportSignal, setExportSignal] = useState(0);
@@ -219,9 +227,45 @@ export const App: React.FC = () => {
     items: PreviewTarget[];
     index: number;
   } | null>(null);
-  const [theme, setTheme] = useState<"light" | "dark">(() =>
-    window.localStorage.getItem("corestudio.v2.theme") === "dark" ? "dark" : "light",
+  const [themePreference, setThemePreference] = useState<ThemePreference>(() => {
+    const saved = window.localStorage.getItem("corestudio.v2.theme");
+    return saved === "dark" || saved === "light" || saved === "system"
+      ? saved
+      : "system";
+  });
+  const [systemDark, setSystemDark] = useState<boolean>(() =>
+    typeof window !== "undefined" &&
+    window.matchMedia?.("(prefers-color-scheme: dark)").matches,
   );
+  const [trackpadZoomSpeed, setTrackpadZoomSpeed] = useState<TrackpadZoomSpeed>(
+    () => {
+      const saved = window.localStorage.getItem("corestudio.v2.zoomSpeed");
+      return saved === "gentle" || saved === "fast" ? saved : "standard";
+    },
+  );
+  const theme: "light" | "dark" =
+    themePreference === "system"
+      ? systemDark
+        ? "dark"
+        : "light"
+      : themePreference;
+
+  useEffect(() => {
+    const mq = window.matchMedia?.("(prefers-color-scheme: dark)");
+    if (!mq) return;
+    const onChange = () => setSystemDark(mq.matches);
+    mq.addEventListener("change", onChange);
+    return () => mq.removeEventListener("change", onChange);
+  }, []);
+
+  useEffect(() => {
+    document.documentElement.dataset.theme = theme;
+    window.localStorage.setItem("corestudio.v2.theme", themePreference);
+  }, [theme, themePreference]);
+
+  useEffect(() => {
+    window.localStorage.setItem("corestudio.v2.zoomSpeed", trackpadZoomSpeed);
+  }, [trackpadZoomSpeed]);
 
   // Authentic v1 multi-column Workspace reducer (resize dividers, drag reorder, minimize pills, Solo fullscreen, list<->gallery swap!)
   const [rawWorkspaceState, workspaceDispatch] = useReducer(
@@ -237,11 +281,6 @@ export const App: React.FC = () => {
     () => ({ state: workspaceState, dispatch: workspaceDispatch }),
     [workspaceState],
   );
-
-  useEffect(() => {
-    document.documentElement.dataset.theme = theme;
-    window.localStorage.setItem("corestudio.v2.theme", theme);
-  }, [theme]);
 
   // Reset per-project ephemeral state when switching active project
   useEffect(() => {
@@ -644,7 +683,7 @@ export const App: React.FC = () => {
             if (match) void ws.closeTab(match.projectId);
           }}
           onReorderProjects={(paths) => setTabOrder(paths)}
-          onOpenSettings={() => setSettingsOpen(true)}
+          onOpenSettings={() => setSettingsTab("general")}
         />
       )}
 
@@ -678,7 +717,7 @@ export const App: React.FC = () => {
             onCopyForAgent={() =>
               void copyTextWithNotice(ws.snapshot!.boardUrl, "内嵌画布链接")
             }
-            onSettings={() => setSettingsOpen(true)}
+            onSettings={() => setSettingsTab("general")}
           >
             {runtimeBadge}
           </WorkbenchTopbar>
@@ -758,7 +797,7 @@ export const App: React.FC = () => {
                         index: idx >= 0 ? idx : 0,
                       });
                     }}
-                    onManageLinked={() => setSettingsOpen(true)}
+                    onManageLinked={() => setSettingsTab("linked")}
                   />
                 )}
               </>
@@ -777,6 +816,7 @@ export const App: React.FC = () => {
                   snapshot={ws.snapshot}
                   theme={theme}
                   appRootRef={appRootRef}
+                  wheelZoomSensitivity={ZOOM_SPEED_MULTIPLIER[trackpadZoomSpeed]}
                   remoteSceneVersion={ws.remoteSceneVersion}
                   locateSignal={ws.locateSignal}
                   fitSignal={fitSignal}
@@ -793,23 +833,27 @@ export const App: React.FC = () => {
                 />
               </Suspense>
 
-              <GenerationComposer
-                open={composerOpen}
-                onClose={() => setComposerOpen(false)}
-                client={ws.client}
-                projectId={ws.snapshot.projectId}
-                imageRecords={ws.snapshot.imageRecords}
-                selectedImageFileIds={selectedImageFileIds}
-                providerConfig={ws.providerConfig}
-                jobs={ws.generationJobs}
-                isDesktop={isDesktop}
-                reuseDraft={reuseDraft}
-                onStartGeneration={ws.startGeneration}
-                onCancelJob={ws.cancelGeneration}
-                onRetryJob={ws.retryGeneration}
-                onLocateElement={locateCanvasElement}
-                onOpenSettings={() => setSettingsOpen(true)}
-              />
+              {(composerOpen || hasRunningJobs) && (
+                <Suspense fallback={null}>
+                  <LazyGenerationComposer
+                    open={composerOpen}
+                    onClose={() => setComposerOpen(false)}
+                    client={ws.client}
+                    projectId={ws.snapshot.projectId}
+                    imageRecords={ws.snapshot.imageRecords}
+                    selectedImageFileIds={selectedImageFileIds}
+                    providerConfig={ws.providerConfig}
+                    jobs={ws.generationJobs}
+                    isDesktop={isDesktop}
+                    reuseDraft={reuseDraft}
+                    onStartGeneration={ws.startGeneration}
+                    onCancelJob={ws.cancelGeneration}
+                    onRetryJob={ws.retryGeneration}
+                    onLocateElement={locateCanvasElement}
+                    onOpenSettings={() => setSettingsTab("generation")}
+                  />
+                </Suspense>
+              )}
 
               {/* Authentic v1 Floating Top-Right SideDock Inspector */}
               <SideDock
@@ -893,14 +937,34 @@ export const App: React.FC = () => {
         </Suspense>
       )}
 
-      {/* ── AI Provider Settings Modal ── */}
-      {settingsOpen && isDesktop && (
+      {/* ── Authentic 5-Tab Application Settings Dialog ── */}
+      {settingsTab && isDesktop && (
         <Suspense fallback={null}>
-          <LazyProviderSettingsModal
-            config={ws.providerConfig}
-            onSave={ws.saveProvider}
-            onDelete={ws.deleteProvider}
-            onClose={() => setSettingsOpen(false)}
+          <LazyApplicationSettingsDialog
+            initialTab={settingsTab}
+            themePreference={themePreference}
+            onThemePreferenceChange={setThemePreference}
+            trackpadZoomSpeed={trackpadZoomSpeed}
+            onTrackpadZoomSpeedChange={setTrackpadZoomSpeed}
+            providerConfig={ws.providerConfig}
+            onSaveProvider={ws.saveProvider}
+            onDeleteProvider={ws.deleteProvider}
+            kernelBaseUrl={ws.host.kernelBaseUrl}
+            activeProjectName={ws.snapshot?.meta.name}
+            activeBoardUrl={ws.snapshot?.boardUrl}
+            linked={ws.linked}
+            onLinkDirectory={() => void handleLinkDirectory()}
+            onUnlinkDirectory={(id) => void ws.unlinkDirectory(id)}
+            onRefreshLinked={() => void ws.refreshLinked()}
+            onRevealPath={
+              ws.host.native
+                ? (fullPath) => void ws.host!.native!.revealInFinder(fullPath)
+                : undefined
+            }
+            onCopyText={(text, label) => void copyTextWithNotice(text, label)}
+            appVersion={ws.host.appVersion}
+            buildId={ws.host.buildId}
+            onClose={() => setSettingsTab(null)}
           />
         </Suspense>
       )}

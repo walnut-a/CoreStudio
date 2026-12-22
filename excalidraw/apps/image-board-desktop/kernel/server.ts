@@ -549,6 +549,33 @@ export async function startKernelServer(
             return;
           }
 
+          // Stream a linked file safely for preview / split / thumbnail (O_NOFOLLOW + CSP sandbox for HTML)
+          const linkedRawMatch = sub.match(/^\/linked\/([^/]+)\/raw$/);
+          if (method === "GET" && linkedRawMatch) {
+            const fileId = decodeURIComponent(linkedRawMatch[1]);
+            const { entry, fullPath } = await kernel.linkedDirs.resolveLinkedFile(
+              room.projectPath,
+              fileId,
+            );
+            const stat = await fs.stat(fullPath).catch(() => null);
+            if (!stat || !stat.isFile()) {
+              throw kernelError("NOT_FOUND", `Linked file missing on disk: ${entry.name}`);
+            }
+            const headers: Record<string, string | number> = {
+              "Content-Type": entry.mimeType || "application/octet-stream",
+              "Content-Length": stat.size,
+              "X-Content-Type-Options": "nosniff",
+              "Cache-Control": "private, max-age=60",
+            };
+            if (entry.kind === "html") {
+              headers["Content-Security-Policy"] =
+                "sandbox allow-scripts allow-forms allow-popups";
+            }
+            res.writeHead(200, headers);
+            await pipeline(fsSync.createReadStream(fullPath), res).catch(() => {});
+            return;
+          }
+
           throw kernelError("NOT_FOUND", `Unknown project route: ${method} ${sub}`);
         }
 

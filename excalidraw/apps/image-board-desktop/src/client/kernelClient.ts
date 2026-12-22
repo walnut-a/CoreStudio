@@ -213,6 +213,26 @@ export class KernelHttpClient {
     )}`;
   }
 
+  /** Builds a direct URL for previewing a linked file (HTML sandboxed, images/markdown raw). */
+  public linkedFileRawUrl(projectId: string, fileId: string): string {
+    return `${this.baseUrl}/api/projects/${encodeURIComponent(
+      projectId,
+    )}/linked/${encodeURIComponent(fileId)}/raw?token=${encodeURIComponent(
+      this.token,
+    )}`;
+  }
+
+  public async fetchLinkedText(projectId: string, fileId: string): Promise<string> {
+    const res = await fetch(
+      `${this.baseUrl}/api/projects/${encodeURIComponent(
+        projectId,
+      )}/linked/${encodeURIComponent(fileId)}/raw`,
+      { headers: this.authHeaders() },
+    );
+    if (!res.ok) throw new Error(`Failed to read linked file (${res.status})`);
+    return res.text();
+  }
+
   /** Opens a live WebSocket subscription to a project room with automatic viewport reporting. */
   public connectRoomWs(
     projectId: string,

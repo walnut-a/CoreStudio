@@ -172,6 +172,7 @@ export const CanvasAdapter: React.FC<CanvasAdapterProps> = ({
   const applyingRemoteRef = useRef(false);
   const lastSignatureRef = useRef<string>("");
   const lastSelectionKeyRef = useRef<string>("");
+  const lastHudSigRef = useRef<string>("");
 
   const [reloadNonces, setReloadNonces] = useState<Record<string, number>>({});
   const [editingMarkdownId, setEditingMarkdownId] = useState<string | null>(null);
@@ -341,20 +342,30 @@ export const CanvasAdapter: React.FC<CanvasAdapterProps> = ({
       const items = extractCanvasFileOverlayItems(sceneEls);
       const selectionBounds = getSelectionOverlayBounds(sceneEls, selectedIds);
       const viewportSnap: CanvasViewportSnapshot = {
-        scrollX: appState.scrollX,
-        scrollY: appState.scrollY,
-        zoom: nextZoom,
-        offsetLeft: appState.offsetLeft || 0,
-        offsetTop: appState.offsetTop || 0,
-        width: appState.width || 1280,
-        height: appState.height || 800,
+        scrollX: Math.round(appState.scrollX * 10) / 10,
+        scrollY: Math.round(appState.scrollY * 10) / 10,
+        zoom: Math.round(nextZoom * 1000) / 1000,
+        offsetLeft: Math.round(appState.offsetLeft || 0),
+        offsetTop: Math.round(appState.offsetTop || 0),
+        width: Math.round(appState.width || 1280),
+        height: Math.round(appState.height || 800),
       };
-      setHudState({
-        items,
-        viewport: viewportSnap,
-        selectedIds,
-        selectionBounds,
-      });
+      const itemsSig = items
+        .map((it) => `${it.id}:${Math.round(it.x)},${Math.round(it.y)},${Math.round(it.width)},${Math.round(it.height)}`)
+        .join(";");
+      const boundsSig = selectionBounds
+        ? `${Math.round(selectionBounds.x)},${Math.round(selectionBounds.y)},${Math.round(selectionBounds.width)},${Math.round(selectionBounds.height)}`
+        : "";
+      const hudSig = `${itemsSig}|${boundsSig}|${selKey}|${viewportSnap.scrollX},${viewportSnap.scrollY},${viewportSnap.zoom},${viewportSnap.offsetLeft},${viewportSnap.offsetTop},${viewportSnap.width},${viewportSnap.height}`;
+      if (hudSig !== lastHudSigRef.current) {
+        lastHudSigRef.current = hudSig;
+        setHudState({
+          items,
+          viewport: viewportSnap,
+          selectedIds,
+          selectionBounds,
+        });
+      }
 
       onViewportChange({
         scrollX: appState.scrollX,

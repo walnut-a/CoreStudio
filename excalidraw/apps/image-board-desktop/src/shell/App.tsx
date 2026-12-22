@@ -366,7 +366,9 @@ export const App: React.FC = () => {
           kind: "image",
           sourceType: rec?.sourceType === "generated" ? "generated" : "imported",
           title: rec?.fileName || el.fileId.slice(0, 8),
-          meta: rec ? `${rec.width} × ${rec.height} px` : "Image",
+          meta: rec
+            ? `${Math.round(rec.width)} × ${Math.round(rec.height)} px`
+            : "Image",
           revision: rec?.contentHash ?? rec?.assetPath,
         });
       } else if (el.type === "embeddable") {

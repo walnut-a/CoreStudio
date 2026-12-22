@@ -60,6 +60,18 @@ body,
   min-height: 0;
 }
 
+.image-board-canvas > .side-dock {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  right: 0;
+}
+
+.image-board-app--right-dock-open .desktop-canvas-toolbar {
+  left: calc(50% - var(--corestudio-right-sidebar-width, 300px) / 2);
+  transition: left 180ms cubic-bezier(0.25, 1, 0.5, 1);
+}
+
 .v2-home-host {
   position: relative;
   flex: 1;

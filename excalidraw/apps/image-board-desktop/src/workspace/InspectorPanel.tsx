@@ -295,7 +295,7 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = ({
               <div>
                 <dt>尺寸</dt>
                 <dd>
-                  {imageRecord.width} × {imageRecord.height} px
+                  {Math.round(imageRecord.width)} × {Math.round(imageRecord.height)} px
                 </dd>
               </div>
               <div>

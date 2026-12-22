@@ -1,18 +1,41 @@
 #!/usr/bin/env node
 "use strict";
 
+const fs = require("node:fs");
+const path = require("node:path");
 const pkg = require("../package.json");
 const args = process.argv.slice(2);
 
+function readIntegrationVersion() {
+  const candidates = [
+    path.resolve(__dirname, "../../agent-integration/contract.json"),
+    path.resolve(__dirname, "../resources/agent-integration/contract.json"),
+  ];
+  for (const file of candidates) {
+    try {
+      const parsed = JSON.parse(fs.readFileSync(file, "utf8"));
+      if (parsed && typeof parsed.integrationVersion === "string") {
+        return parsed.integrationVersion;
+      }
+    } catch {
+      // Try next candidate
+    }
+  }
+  return pkg.version;
+}
+
 if (args.includes("--version") || args.includes("-v")) {
-  const payload = {
+  const data = {
     name: "corestudio",
     version: pkg.version,
+    integrationVersion: readIntegrationVersion(),
     protocol: "mcp",
     transport: ["stdio", "streamable-http"],
   };
   process.stdout.write(
-    args.includes("--json") ? `${JSON.stringify(payload)}\n` : `corestudio ${pkg.version}\n`,
+    args.includes("--json")
+      ? `${JSON.stringify({ ok: true, data })}\n`
+      : `corestudio ${pkg.version}\n`,
   );
   process.exit(0);
 }

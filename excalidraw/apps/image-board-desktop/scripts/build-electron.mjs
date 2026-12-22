@@ -28,6 +28,7 @@ export const createElectronBuildOptions = () => ({
     main: "electron/main.ts",
     preload: "electron/preload.ts",
     "kernel/mcp/stdio": "kernel/mcp/stdio.ts",
+    agentIntegrationSetup: "kernel/mcp/setupAgent.ts",
   },
   bundle: true,
   platform: "node",

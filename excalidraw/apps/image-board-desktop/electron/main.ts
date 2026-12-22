@@ -148,12 +148,15 @@ function installApplicationMenu() {
   Menu.setApplicationMenu(Menu.buildFromTemplate(template));
 }
 
+const isSmokeTest = process.env.CORESTUDIO_SMOKE_TEST === "1";
+
 async function createMainWindow(): Promise<BrowserWindow> {
   const win = new BrowserWindow({
     width: 1440,
     height: 920,
     minWidth: 880,
     minHeight: 600,
+    show: !isSmokeTest,
     title: windowTitle,
     backgroundColor: "#f7f8fa",
     ...(process.platform === "darwin"
@@ -324,7 +327,17 @@ async function boot() {
 
   installApplicationMenu();
   registerNativeIpc();
-  await createMainWindow();
+  const win = await createMainWindow();
+  if (isSmokeTest) {
+    // Verify renderer loaded and local Kernel responded cleanly before signaling smoke-ready
+    await win.webContents.executeJavaScript("document.readyState");
+    const healthRes = await fetch(`${kernelServer.baseUrl}/api/health`);
+    if (!healthRes.ok) {
+      throw new Error(`Smoke test health check failed: HTTP ${healthRes.status}`);
+    }
+    console.log("[corestudio:smoke-ready]");
+    app.quit();
+  }
 }
 
 const singleLock = app.requestSingleInstanceLock();

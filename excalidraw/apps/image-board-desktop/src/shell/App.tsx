@@ -33,7 +33,7 @@ import {
   ProjectNavigation,
   type DesktopProjectTabItem,
 } from "../ui/ProjectNavigation";
-import { SideDock } from "../ui/SideDock";
+import { closeIcon } from "../ui/CoreStudioIcons";
 import { WelcomePane } from "../ui/WelcomePane";
 import { WorkbenchTopbar } from "../ui/WorkbenchTopbar";
 import { WorkspacePanel, WorkspaceProvider, WorkspaceRail } from "../ui/Workspace";
@@ -667,7 +667,6 @@ export const App: React.FC = () => {
         ws.snapshot ? "image-board-app--project-open" : "image-board-app--home",
         isDesktop ? "desktop-shell" : "",
         navCollapsed ? "image-board-app--nav-collapsed" : "",
-        inspectorDockOpen && !composerOpen ? "image-board-app--right-dock-open" : "",
       ]
         .filter(Boolean)
         .join(" ")}
@@ -911,14 +910,33 @@ export const App: React.FC = () => {
                 </Suspense>
               )}
 
-              {/* Authentic v1 Floating Top-Right SideDock Inspector */}
-              <SideDock
-                side="right"
-                title={copy.workbench.inspect}
-                open={inspectorDockOpen && !composerOpen}
-                onOpenChange={setInspectorDockOpen}
-              >
-                {inspectorDockOpen && !composerOpen && (
+              {/* Authentic v1 Floating Top-Left Canvas Inspector Card */}
+              {inspectorDockOpen && !composerOpen && (
+                <section
+                  className="canvas-inspector"
+                  aria-label={copy.workbench.inspect}
+                  onKeyDown={(e) => {
+                    if (
+                      e.key === "Escape" &&
+                      !e.nativeEvent.isComposing &&
+                      !e.defaultPrevented
+                    ) {
+                      setInspectorDockOpen(false);
+                    }
+                    e.stopPropagation();
+                  }}
+                >
+                  <div className="canvas-panel-title">
+                    <strong>{copy.workbench.inspect}</strong>
+                    <button
+                      type="button"
+                      aria-label={copy.sideDock.close(copy.workbench.inspect)}
+                      title={copy.sideDock.close(copy.workbench.inspect)}
+                      onClick={() => setInspectorDockOpen(false)}
+                    >
+                      {closeIcon}
+                    </button>
+                  </div>
                   <Suspense fallback={null}>
                     <LazyInspectorPanel
                       visible={true}
@@ -972,8 +990,8 @@ export const App: React.FC = () => {
                       onClose={() => setInspectorDockOpen(false)}
                     />
                   </Suspense>
-                )}
-              </SideDock>
+                </section>
+              )}
             </div>
           </WorkspaceRail>
         </WorkspaceProvider>

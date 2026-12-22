@@ -1094,6 +1094,70 @@ body,
 }
 
 /* ── Right Inspector Panel (Hosts both Excalidraw Shape Actions & Media Metadata) ── */
+.image-board-canvas > .canvas-inspector {
+  position: absolute;
+  top: 12px;
+  left: 12px;
+  width: min(296px, calc(100% - 24px));
+  box-sizing: border-box;
+  max-height: calc(100% - 88px);
+  display: flex;
+  flex-direction: column;
+  z-index: 25;
+  pointer-events: auto;
+  color: var(--text-primary-color);
+  background: var(--island-bg-color);
+  border-radius: 12px;
+  box-shadow: 0 0 0 1px var(--toolbar-line), 0 8px 24px #0002;
+  --side-dock-content-padding-block: 12px;
+  --side-dock-content-padding-inline: 16px;
+}
+
+.image-board-canvas > .canvas-inspector .canvas-panel-title {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  min-height: 28px;
+  font-size: 13px;
+  padding: 8px 8px 8px 16px;
+  border-bottom: 1px solid var(--toolbar-line);
+}
+
+.image-board-canvas > .canvas-inspector .canvas-panel-title > button {
+  display: grid;
+  place-items: center;
+  margin-left: auto;
+  padding: 0;
+  width: 28px;
+  height: 28px;
+  border: none;
+  background: transparent;
+  border-radius: 8px;
+  color: var(--corestudio-secondary-text-color);
+  cursor: pointer;
+}
+
+.image-board-canvas > .canvas-inspector .canvas-panel-title > button:hover {
+  background: var(--toolbar-hover);
+  color: var(--text-primary-color);
+}
+
+.image-board-canvas > .canvas-inspector .canvas-panel-title > button svg {
+  width: 16px;
+  height: 16px;
+}
+
+.image-board-canvas > .canvas-inspector .inspector-sidebar {
+  height: auto;
+  overflow-y: auto;
+}
+
+.image-board-canvas > .canvas-inspector .image-inspector {
+  height: auto;
+  overflow: visible;
+}
+
 .v2-inspector {
   width: 268px;
   flex-shrink: 0;

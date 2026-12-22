@@ -8,8 +8,6 @@ import type { ImageRecord, ImageRecordMap, SceneElement } from "../client/types"
 import {
   copyIcon,
   generateImageIcon,
-  openAlongsideIcon,
-  quickLookIcon,
   revealProjectIcon,
 } from "../ui/CoreStudioIcons";
 import { DesktopButton } from "../ui/DesktopButton";
@@ -338,34 +336,22 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = ({
 
       {!hasSelection && (
         <p className="inspector-sidebar__empty" style={{ paddingTop: 14 }}>
-          在画布上选中图片、卡片或图形即可查看与编辑属性。
+          {copy.inspector.selectElementHint}
         </p>
       )}
 
-      {isMediaCard && (
-        <div className="inspector-sidebar__section inspector-sidebar__reuse-section">
-          <div className="v2-inspector__actions-row">
-            <DesktopButton size="small" onClick={onQuickLook}>
-              {quickLookIcon}
-              <span>全屏预览</span>
-            </DesktopButton>
-            <DesktopButton size="small" onClick={onSplitOpen}>
-              {openAlongsideIcon}
-              <span>分栏对比</span>
-            </DesktopButton>
-            {isImage && imageRecord && isDesktop && projectPath && onRevealPath && (
-              <DesktopButton
-                size="small"
-                onClick={() =>
-                  onRevealPath(`${projectPath}/${imageRecord.assetPath}`)
-                }
-              >
-                {revealProjectIcon}
-                <span>访达</span>
-              </DesktopButton>
-            )}
-          </div>
-        </div>
+      {isImage && imageRecord && onReuseGeneration && imageRecord.prompt && (
+        <section className="inspector-sidebar__section inspector-sidebar__reuse-section">
+          <DesktopButton
+            type="button"
+            size="small"
+            className="inspector-sidebar__reuse"
+            onClick={() => onReuseGeneration(imageRecord)}
+          >
+            {generateImageIcon}
+            <span>{copy.workbench.reuse}</span>
+          </DesktopButton>
+        </section>
       )}
 
       {isImage && imageRecord && (
@@ -448,6 +434,20 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = ({
                         </dd>
                       </div>
                     )}
+                    {isDesktop && projectPath && onRevealPath && (
+                      <div className="image-inspector__detail-item image-inspector__detail-item--wide">
+                        <DesktopButton
+                          type="button"
+                          size="small"
+                          onClick={() =>
+                            onRevealPath(`${projectPath}/${imageRecord.assetPath}`)
+                          }
+                        >
+                          {revealProjectIcon}
+                          <span>在访达中显示</span>
+                        </DesktopButton>
+                      </div>
+                    )}
                   </dl>
                 </div>
               </details>
@@ -523,17 +523,6 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = ({
                     </div>
                   )}
                 </dl>
-
-                {onReuseGeneration && imageRecord.prompt && (
-                  <DesktopButton
-                    type="button"
-                    className="inspector-sidebar__reuse"
-                    onClick={() => onReuseGeneration(imageRecord)}
-                  >
-                    {generateImageIcon}
-                    <span>复用参数重新生成</span>
-                  </DesktopButton>
-                )}
               </section>
             )}
 

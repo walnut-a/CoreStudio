@@ -229,6 +229,9 @@ export const App: React.FC = () => {
   const [selectedIds, setSelectedIds] = useState<string[]>([]);
   const [fitSignal, setFitSignal] = useState(0);
   const [exportSignal, setExportSignal] = useState(0);
+  const [gridToggleSignal, setGridToggleSignal] = useState(0);
+  const [helpSignal, setHelpSignal] = useState(0);
+  const [isImageCropping, setIsImageCropping] = useState(false);
   const [tabOrder, setTabOrder] = useState<string[]>([]);
   const appRootRef = useRef<HTMLDivElement | null>(null);
   const [shapeInspectorHost, setShapeInspectorHost] =
@@ -497,6 +500,19 @@ export const App: React.FC = () => {
     [workspaceState.panes, ws],
   );
 
+  // Global ⌘, shortcut opens Settings cleanly on desktop
+  useEffect(() => {
+    if (ws.host?.mode !== "desktop") return;
+    const onKeyDown = (e: KeyboardEvent) => {
+      if ((e.metaKey || e.ctrlKey) && e.key === ",") {
+        e.preventDefault();
+        setSettingsTab((prev) => (prev ? null : "general"));
+      }
+    };
+    window.addEventListener("keydown", onKeyDown);
+    return () => window.removeEventListener("keydown", onKeyDown);
+  }, [ws.host?.mode]);
+
   // Spacebar opens Quick Look for selected image/HTML/Markdown card (when not editing text)
   useEffect(() => {
     if (!ws.snapshot || quickLookState || selectedIds.length !== 1) return;
@@ -729,7 +745,14 @@ export const App: React.FC = () => {
             projectName={ws.snapshot.meta.name}
             navigationToggle={navToggle}
             onFit={() => setFitSignal((s) => s + 1)}
+            onToggleGrid={() => setGridToggleSignal((s) => s + 1)}
             onExport={() => setExportSignal((s) => s + 1)}
+            onRevealProject={
+              ws.host.native && ws.snapshot.projectPath
+                ? () => void ws.host!.native!.revealInFinder(ws.snapshot!.projectPath!)
+                : undefined
+            }
+            onShowHelp={() => setHelpSignal((s) => s + 1)}
             onCopyForAgent={() =>
               void copyTextWithNotice(ws.snapshot!.boardUrl, "内嵌画布链接")
             }
@@ -876,7 +899,12 @@ export const App: React.FC = () => {
                   locateSignal={ws.locateSignal}
                   fitSignal={fitSignal}
                   exportSignal={exportSignal}
+                  gridToggleSignal={gridToggleSignal}
+                  helpSignal={helpSignal}
+                  composerOpen={composerOpen}
                   shapeInspectorHost={shapeInspectorHost}
+                  onImageRecordAdded={ws.upsertImageRecord}
+                  onCroppingChange={setIsImageCropping}
                   onToggleComposer={() => setComposerOpen((v) => !v)}
                   onInspect={() => setInspectorDockOpen(true)}
                   onSceneChange={ws.scheduleSceneSave}
@@ -911,7 +939,7 @@ export const App: React.FC = () => {
               )}
 
               {/* Authentic v1 Floating Top-Left Canvas Inspector Card */}
-              {inspectorDockOpen && !composerOpen && (
+              {inspectorDockOpen && !composerOpen && !isImageCropping && (
                 <section
                   className="canvas-inspector"
                   aria-label={copy.workbench.inspect}

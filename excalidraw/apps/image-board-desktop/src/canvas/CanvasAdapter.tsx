@@ -19,6 +19,7 @@ import type {
 import type { KernelHttpClient } from "../client/kernelClient";
 import type {
   ClientViewportState,
+  ImageRecord,
   ImageRecordMap,
   ProjectSnapshotPayload,
   SceneElement,
@@ -201,7 +202,12 @@ export interface CanvasAdapterProps {
   } | null;
   fitSignal?: number;
   exportSignal?: number;
+  gridToggleSignal?: number;
+  helpSignal?: number;
+  composerOpen?: boolean;
   shapeInspectorHost: HTMLDivElement | null;
+  onImageRecordAdded?: (record: ImageRecord) => void;
+  onCroppingChange?: (cropping: boolean) => void;
   onToggleComposer: () => void;
   onInspect: () => void;
   onSceneChange: (
@@ -230,7 +236,12 @@ export const CanvasAdapter: React.FC<CanvasAdapterProps> = ({
   locateSignal,
   fitSignal = 0,
   exportSignal = 0,
+  gridToggleSignal = 0,
+  helpSignal = 0,
+  composerOpen = false,
   shapeInspectorHost,
+  onImageRecordAdded,
+  onCroppingChange,
   onToggleComposer,
   onInspect,
   onSceneChange,
@@ -252,6 +263,8 @@ export const CanvasAdapter: React.FC<CanvasAdapterProps> = ({
   const [editingMarkdownId, setEditingMarkdownId] = useState<string | null>(null);
   const [interactingHtmlId, setInteractingHtmlId] = useState<string | null>(null);
   const [htmlViewports, setHtmlViewports] = useState<Record<string, HtmlViewportMode>>({});
+  const [isImageCropping, setIsImageCropping] = useState(false);
+  const [fileSelected, setFileSelected] = useState(false);
   const [hudState, setHudState] = useState<{
     items: ReturnType<typeof extractCanvasFileOverlayItems>;
     viewport: CanvasViewportSnapshot | null;
@@ -353,6 +366,39 @@ export const CanvasAdapter: React.FC<CanvasAdapterProps> = ({
     });
   }, [exportSignal]);
 
+  // Grid mode toggle trigger from WorkbenchTopbar menu
+  useEffect(() => {
+    if (gridToggleSignal <= 0) return;
+    const api = apiRef.current;
+    if (!api) return;
+    const cur = Boolean(api.getAppState().gridModeEnabled);
+    api.updateScene({
+      appState: { gridModeEnabled: !cur },
+      captureUpdate: CaptureUpdateAction.NEVER,
+    });
+  }, [gridToggleSignal]);
+
+  // Help / Shortcuts dialog trigger from WorkbenchTopbar menu
+  useEffect(() => {
+    if (helpSignal <= 0) return;
+    const api = apiRef.current;
+    if (!api) return;
+    api.updateScene({
+      appState: { openDialog: { name: "help" } },
+      captureUpdate: CaptureUpdateAction.NEVER,
+    });
+  }, [helpSignal]);
+
+  const finishImageCropping = useCallback(() => {
+    const api = apiRef.current;
+    if (!api?.getAppState().croppingElementId) return;
+    api.updateScene({
+      appState: { croppingElementId: null },
+      captureUpdate: CaptureUpdateAction.IMMEDIATELY,
+    });
+    setIsImageCropping(false);
+  }, []);
+
   // Smart anti-shake locate: avoid jittering viewport if target is already comfortably in view
   useEffect(() => {
     if (!locateSignal) return;
@@ -406,9 +452,33 @@ export const CanvasAdapter: React.FC<CanvasAdapterProps> = ({
     (elements: readonly ExcalidrawElement[], appState: AppState) => {
       const sceneEls = elements as unknown as SceneElement[];
       const nextZoom = appState.zoom?.value || 1;
+      const nextCropping = Boolean(appState.croppingElementId);
+      setIsImageCropping((prev) => {
+        if (prev !== nextCropping) {
+          onCroppingChange?.(nextCropping);
+        }
+        return nextCropping;
+      });
+
       const selectedIds = Object.keys(appState.selectedElementIds || {}).filter(
         (id) => appState.selectedElementIds[id],
       );
+      const nextFileSelected =
+        selectedIds.length > 0 &&
+        selectedIds.every((id) => {
+          const el = sceneEls.find((e) => !e.isDeleted && e.id === id);
+          if (!el) return false;
+          if (el.type === "image" && typeof el.fileId === "string") return true;
+          if (el.type === "embeddable") {
+            const link = String(el.link ?? "");
+            return link.startsWith(PRESENTATION_PREFIX) || link === NOTE_LINK;
+          }
+          return false;
+        });
+      setFileSelected((prev) =>
+        prev === nextFileSelected ? prev : nextFileSelected,
+      );
+
       const selKey = selectedIds.join(",");
       if (selKey !== lastSelectionKeyRef.current) {
         lastSelectionKeyRef.current = selKey;
@@ -508,9 +578,10 @@ export const CanvasAdapter: React.FC<CanvasAdapterProps> = ({
         ...recordsRef.current,
         [record.fileId]: record,
       };
+      onImageRecordAdded?.(record);
       return record.fileId;
     },
-    [client, snapshot.projectId],
+    [client, onImageRecordAdded, snapshot.projectId],
   );
 
   const prepareImageExportFiles = useCallback(
@@ -802,7 +873,7 @@ export const CanvasAdapter: React.FC<CanvasAdapterProps> = ({
 
   const renderSelectedShapeActions = useCallback(
     ({
-      selectedShapeActions,
+      fullSelectedShapeActions,
       shouldRenderSelectedShapeActions,
     }: {
       selectedShapeActions: React.ReactNode;
@@ -812,19 +883,26 @@ export const CanvasAdapter: React.FC<CanvasAdapterProps> = ({
       if (
         !shapeInspectorHost ||
         !shouldRenderSelectedShapeActions ||
-        !selectedShapeActions
+        !fullSelectedShapeActions
       ) {
         return null;
       }
       return createPortal(
         <div className="excalidraw v2-shape-inspector-portal">
-          {selectedShapeActions}
+          {fullSelectedShapeActions}
         </div>,
         shapeInspectorHost,
       );
     },
     [shapeInspectorHost],
   );
+
+  // Authentic v1 rule: let Excalidraw's FULL native left editing/property panel render
+  // whenever drawing tools or non-media shapes are active OR during image cropping!
+  // Only hijack renderSelectedShapeActions when a media file (image/HTML/MD) is selected
+  // (where `.canvas-inspector` hosts `fullSelectedShapeActions` inside collapsible "元素操作").
+  const useNativeShapeActions =
+    (!fileSelected && !composerOpen) || isImageCropping;
 
   const uiOptions = useMemo(
     () => ({
@@ -862,7 +940,9 @@ export const CanvasAdapter: React.FC<CanvasAdapterProps> = ({
         onCopyAsPng={prepareImageExportFiles}
         generateIdForFile={handleGenerateIdForFile}
         renderEmbeddable={renderEmbeddable}
-        renderSelectedShapeActions={renderSelectedShapeActions}
+        renderSelectedShapeActions={
+          useNativeShapeActions ? undefined : renderSelectedShapeActions
+        }
         validateEmbeddable={(url) =>
           url.startsWith(PRESENTATION_PREFIX) || url === NOTE_LINK
         }
@@ -880,6 +960,18 @@ export const CanvasAdapter: React.FC<CanvasAdapterProps> = ({
         />
         <ExcalidrawThemeTokenBridge targetRef={appRootRef} />
       </Excalidraw>
+
+      {isImageCropping && (
+        <div className="v2-crop-finish-bar" role="toolbar" aria-label={copy.elementActions.finishCrop}>
+          <button
+            type="button"
+            className="image-board-button image-board-button--primary image-board-button--small"
+            onClick={finishImageCropping}
+          >
+            {copy.elementActions.finishCrop}
+          </button>
+        </div>
+      )}
 
       <CanvasFileHudOverlay
         items={hudState.items}

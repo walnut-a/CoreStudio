@@ -13,6 +13,7 @@ import {
   resolveHostContext,
   type ClientViewportState,
   type HostContext,
+  type ImageRecord,
   type LinkedDirectorySnapshot,
   type ProjectSnapshotPayload,
   type ProjectSummary,
@@ -487,6 +488,20 @@ export function useWorkspace() {
     [activeProjectId, client, triggerLocate],
   );
 
+  const upsertImageRecord = useCallback((record: ImageRecord) => {
+    setSnapshot((prev) =>
+      prev
+        ? {
+            ...prev,
+            imageRecords: {
+              ...prev.imageRecords,
+              [record.fileId]: record,
+            },
+          }
+        : prev,
+    );
+  }, []);
+
   return {
     host,
     client,
@@ -507,6 +522,7 @@ export function useWorkspace() {
     dismissDeliveryNotice: () => setDeliveryNotice(null),
     clearError: () => setError(null),
     showNotice,
+    upsertImageRecord,
     refreshProjects,
     refreshProviders: () => refreshProviders(activeProjectId ?? undefined),
     refreshLinked: () => (activeProjectId ? refreshLinked(activeProjectId) : Promise.resolve()),

@@ -281,7 +281,8 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = ({
       element.type === "embeddable" &&
       element.link === "corestudio-note://markdown",
   );
-  const isMediaCard = isImage || isHtml || isMd;
+  const isSingleMediaCard =
+    selectedCount === 1 && (isImage || isHtml || isMd);
   const hasSelection = selectedCount > 0;
 
   // Generation lineage: ancestors (parentFileId / referenceFileIds) & descendants
@@ -326,21 +327,24 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = ({
 
   return (
     <div className="inspector-sidebar" aria-label={copy.workbench.inspect}>
-      {/* Portal host for Excalidraw selected shape actions (hidden for single image/HTML/MD cards) */}
-      <div
-        ref={shapeSlotRef}
-        className={`inspector-sidebar__section inspector-sidebar__section--actions ${
-          isMediaCard ? "v2-inspector__shape-slot is-hidden" : ""
-        }`}
-      />
-
-      {!hasSelection && (
-        <p className="inspector-sidebar__empty" style={{ paddingTop: 14 }}>
-          {copy.inspector.selectElementHint}
-        </p>
+      {/* For multi-selection or non-media shapes, render Excalidraw editing controls directly at top */}
+      {!isSingleMediaCard && (
+        <section className="inspector-sidebar__section inspector-sidebar__section--actions">
+          <header className="inspector-sidebar__section-header">
+            <h3>{copy.elementActions.title}</h3>
+          </header>
+          <div className="inspector-sidebar__section-body">
+            <div ref={shapeSlotRef} />
+            {!hasSelection && (
+              <p className="inspector-sidebar__empty">
+                {copy.inspector.selectElementHint}
+              </p>
+            )}
+          </div>
+        </section>
       )}
 
-      {isImage && imageRecord && onReuseGeneration && imageRecord.prompt && (
+      {isSingleMediaCard && isImage && imageRecord && onReuseGeneration && imageRecord.prompt && (
         <section className="inspector-sidebar__section inspector-sidebar__reuse-section">
           <DesktopButton
             type="button"
@@ -664,7 +668,7 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = ({
         </section>
       )}
 
-      {isMd && element && (
+      {isSingleMediaCard && isMd && element && (
         <section className="image-inspector">
           <div className="image-inspector__scroll">
             <section className="image-inspector__group">
@@ -683,6 +687,18 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = ({
               </dl>
             </section>
           </div>
+        </section>
+      )}
+
+      {/* Authentic v1 collapsible "元素操作" section (Crop, Roundness, Opacity, Layers, Delete) for single image/HTML/MD cards */}
+      {isSingleMediaCard && (
+        <section className="inspector-sidebar__section inspector-sidebar__section--tools">
+          <details className="image-inspector__disclosure inspector-sidebar__tools" open>
+            <summary>{copy.elementActions.title}</summary>
+            <div className="inspector-sidebar__tools-body">
+              <div ref={shapeSlotRef} />
+            </div>
+          </details>
         </section>
       )}
     </div>

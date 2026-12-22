@@ -1158,6 +1158,37 @@ body,
   overflow: visible;
 }
 
+.image-board-canvas .v2-shape-inspector-portal .selected-shape-actions {
+  position: static !important;
+  width: 100% !important;
+  box-sizing: border-box !important;
+  max-height: none !important;
+  box-shadow: none !important;
+  background: transparent !important;
+  padding: 4px 16px 16px !important;
+}
+
+.image-board-canvas .v2-shape-inspector-portal .Island {
+  position: static !important;
+  width: 100% !important;
+  max-height: none !important;
+  box-shadow: none !important;
+  background: transparent !important;
+  padding: 0 !important;
+}
+
+.v2-crop-finish-bar {
+  position: absolute;
+  top: 12px;
+  left: 50%;
+  transform: translateX(-50%);
+  z-index: 30;
+  padding: 4px;
+  border-radius: 10px;
+  background: var(--island-bg-color);
+  box-shadow: 0 0 0 1px var(--toolbar-line), 0 6px 20px rgba(0, 0, 0, 0.14);
+}
+
 .v2-inspector {
   width: 268px;
   flex-shrink: 0;

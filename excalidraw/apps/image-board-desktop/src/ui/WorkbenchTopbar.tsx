@@ -6,6 +6,8 @@ import {
   agentBridgeIcon,
   exportImageIcon,
   fitImageIcon,
+  gridViewIcon,
+  revealProjectIcon,
   settingsGearIcon,
 } from "./CoreStudioIcons";
 import { WorkspaceTools } from "./Workspace";
@@ -17,6 +19,9 @@ interface WorkbenchTopbarProps {
   onFit: () => void;
   onExport?: () => void;
   exportLabel?: string;
+  onToggleGrid?: () => void;
+  onRevealProject?: () => void;
+  onShowHelp?: () => void;
   onCopyForAgent?: () => void;
   onSettings: () => void;
   children?: ReactNode;
@@ -28,6 +33,9 @@ export function WorkbenchTopbar({
   onFit,
   onExport,
   exportLabel = copy.menu.exportImage,
+  onToggleGrid,
+  onRevealProject,
+  onShowHelp,
   onCopyForAgent,
   onSettings,
   children,
@@ -119,13 +127,16 @@ export function WorkbenchTopbar({
           {open && (
             <div role="menu" aria-label={copy.workbench.menu}>
               {item(fitImageIcon, copy.workbench.fitCanvas, onFit)}
+              {item(gridViewIcon, "切换画布网格", onToggleGrid)}
               {item(exportImageIcon, exportLabel, onExport)}
+              {item(revealProjectIcon, "在访达中显示项目", onRevealProject)}
               {item(
                 agentBridgeIcon,
                 copy.applicationSettings.agentPage.copyToAgent,
                 onCopyForAgent,
               )}
               <hr />
+              {item(settingsGearIcon, "快捷键与帮助 (?)", onShowHelp)}
               {item(
                 settingsGearIcon,
                 copy.workbench.projectSettings,

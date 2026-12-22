@@ -24,6 +24,13 @@ export function createSyncKernel(options: SyncKernelOptions) {
   const lifecycle = createAgentProjectLifecycle({
     getProjectByStableBoardId: options.getProjectByStableBoardId,
     openRoom: (projectPath) => roomService.openProject(projectPath),
+    isRoomOpen: async (projectPath) =>
+      Boolean(await roomService.findOpenRoom(projectPath)),
+    closeOrphanRoom: async (room) => {
+      await roomService.closeProjectPath(room.identity.canonicalProjectPath, {
+        reason: "project-closed",
+      });
+    },
     getRoom: (projectId) => roomService.manager.get(projectId),
     readProject: options.readProject,
     claimPage: options.claimPage,

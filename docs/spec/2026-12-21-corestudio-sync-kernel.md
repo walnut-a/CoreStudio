@@ -55,7 +55,7 @@
 - 提供无头纯 Node 单测 `electron/kernel/syncKernel.test.ts`，证明脱离 Electron GUI 可独立完成会话签发、项目房间打开、资产写入与断线恢复。
 
 ### 阶段 2（本轮落地）：打通投递链路流畅度
-- **MCP 会话记忆**：`mcpServer.ts` 在当前 stdio 进程内自动记住 `agent_connect` 返回的 `sessionRef`，`board_claim` / `read_context` / `read_image_paths` / `deliver_artifact` 等工具的 `sessionRef` 变为可选（缺省复用当前会话），减少长对话忘参失败。
+- **MCP 会话记忆与 11 工具正交瘦身**：`mcpServer.ts` 在当前会话内自动记住 `sessionRef`（遇到 `AUTH_REQUIRED` 自动重连），将工具收口为 `list_projects` / `bind_project` / `board_claim` / `read_workspace` / `read_preview` / `deliver` / `write_diagram` / `write_html` / `write_markdown` / `write_image` / `locate_canvas` 共 11 个正交工具，并支持 `corestudio://` Resources 与 Streamable HTTP `/mcp`。
 - **桌面端与内嵌页平权提示**：`AgentDeliveryNotice` 放开给桌面端项目视图，Agent 在视野外投递新产物时桌面端同样弹出轻量「查看新产物」定位条。
 - **放宽单文件投递上限与本地直传**：
   - 将单文件投递上限放宽至 HTML `128 MiB`、Markdown `16 MiB`、图片 `64 MiB`，并在 `localBridgeServer` 中统一放开 `payloadLimit`。

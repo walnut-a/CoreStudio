@@ -306,9 +306,11 @@ export function createSyncKernelBridgeBindings(
             code: "NOT_FOUND",
           });
         }
+        const actorId = options.ticketStore?.getGrantedActorId(resumeToken);
         return {
           projectPath: room.identity.canonicalProjectPath,
           asset,
+          ...(actorId ? { actorId } : {}),
         };
       }
     : undefined;

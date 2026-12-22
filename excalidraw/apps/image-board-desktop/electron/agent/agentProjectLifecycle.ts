@@ -17,6 +17,8 @@ export const createAgentProjectLifecycle = (input: {
     id: string,
   ) => Promise<Omit<AgentBoundProject, "projectId"> | null>;
   openRoom: (projectPath: string) => Promise<ProjectRoom>;
+  isRoomOpen?: (projectPath: string) => Promise<boolean>;
+  closeOrphanRoom?: (room: ProjectRoom) => Promise<void>;
   getRoom: (projectId: string) => ProjectRoom | null;
   readProject: Parameters<typeof createAgentTargetResolver>[0]["readProject"];
   claimPage: (input: ClaimInput) => void;
@@ -180,9 +182,15 @@ export const createAgentProjectLifecycle = (input: {
     }) {
       const claim = Symbol();
       if (active) pendingClaims.set(bindInput.actorId, claim);
+      let openedRoom: ProjectRoom | null = null;
+      let wasAlreadyOpen = true;
       try {
         assertCurrent(bindInput.actorId, claim);
+        wasAlreadyOpen = input.isRoomOpen
+          ? await input.isRoomOpen(bindInput.project.projectPath)
+          : true;
         const room = await input.openRoom(bindInput.project.projectPath);
+        openedRoom = room;
         assertCurrent(bindInput.actorId, claim);
         if (room.lifecycle === "closed" || room.lifecycle === "closing")
           throw Object.assign(
@@ -206,6 +214,18 @@ export const createAgentProjectLifecycle = (input: {
         observeRoom(room);
         input.onChanged();
         return bound;
+      } catch (error) {
+        if (
+          openedRoom &&
+          !wasAlreadyOpen &&
+          openedRoom.getSnapshot().participants.length === 0 &&
+          !bindings
+            .list()
+            .some((b) => b.roomId === openedRoom!.identity.roomId)
+        ) {
+          void input.closeOrphanRoom?.(openedRoom).catch(() => {});
+        }
+        throw error;
       } finally {
         if (pendingClaims.get(bindInput.actorId) === claim)
           pendingClaims.delete(bindInput.actorId);

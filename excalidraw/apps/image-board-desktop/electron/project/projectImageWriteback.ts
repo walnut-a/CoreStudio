@@ -608,7 +608,10 @@ export const beginProjectImageWriteback = async ({
       const record = nextRecords[file.fileId];
       const targetPath = resolveAssetPath(projectPath, record.assetPath);
       if (file.localSourcePath) {
-        await copyFileAtomic(file.localSourcePath, targetPath);
+        await copyFileAtomic(file.localSourcePath, targetPath, {
+          expectedSha256: file.localContentHash,
+          maxBytes: 64 * 1024 * 1024,
+        });
       } else {
         await writeBufferAtomic(
           targetPath,

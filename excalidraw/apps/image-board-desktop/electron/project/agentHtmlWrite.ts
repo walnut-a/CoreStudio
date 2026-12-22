@@ -83,7 +83,10 @@ export async function applyHtmlWrite<T>(
           details: { asset: write.asset, currentVersion },
         });
       if (hasSourcePath) {
-        await copyFileAtomic(write.sourcePath!, file);
+        await copyFileAtomic(write.sourcePath!, file, {
+          expectedSha256: write.sourceHash,
+          maxBytes: 128 * 1024 * 1024,
+        });
       } else {
         await writeTextAtomic(file, write.source!);
       }
@@ -116,7 +119,10 @@ export async function applyHtmlWrite<T>(
       }
     }
     if (hasSourcePath) {
-      await copyFileExclusive(write.sourcePath!, file);
+      await copyFileExclusive(write.sourcePath!, file, {
+        expectedSha256: write.sourceHash,
+        maxBytes: 128 * 1024 * 1024,
+      });
     } else {
       await fs.writeFile(file, write.source!, { flag: "wx" });
     }

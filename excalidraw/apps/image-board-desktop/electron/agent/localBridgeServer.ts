@@ -264,7 +264,7 @@ export interface LocalBridgeServerOptions {
   resolveProjectRoomPresentation?: (input: {
     resumeToken: string;
     asset: string;
-  }) => Promise<{ projectPath: string; asset: string }>;
+  }) => Promise<{ projectPath: string; asset: string; actorId?: string }>;
   readProjectRoomLinkedDirectories?: (
     resumeToken: string,
   ) => Promise<LinkedDirectorySnapshot>;
@@ -1596,9 +1596,13 @@ export const createLocalBridgeServer = async (
   const MAX_PRESENTATION_TICKETS = 256;
   const presentationTickets = new Map<
     string,
-    { projectPath: string; asset: string; expiresAt: number }
+    { projectPath: string; asset: string; actorId?: string; expiresAt: number }
   >();
-  const issuePresentationTicket = (projectPath: string, asset: string) => {
+  const issuePresentationTicket = (
+    projectPath: string,
+    asset: string,
+    actorId?: string,
+  ) => {
     const now = Date.now();
     for (const [key, entry] of presentationTickets) {
       if (entry.expiresAt <= now) {
@@ -1614,6 +1618,7 @@ export const createLocalBridgeServer = async (
     presentationTickets.set(ticket, {
       projectPath,
       asset,
+      ...(actorId ? { actorId } : {}),
       expiresAt: now + PRESENTATION_TICKET_TTL_MS,
     });
     return ticket;
@@ -2505,6 +2510,7 @@ export const createLocalBridgeServer = async (
           const ticket = issuePresentationTicket(
             resolved.projectPath,
             resolved.asset,
+            resolved.actorId,
           );
           sendJson(
             response,
@@ -3167,8 +3173,14 @@ export const createLocalBridgeServer = async (
   let closePromise: Promise<void> | null = null;
 
   return {
-    disconnectAgent: (roomId, actorId) =>
-      projectRoomWebSocket?.disconnectActor(roomId, actorId),
+    disconnectAgent: (roomId, actorId) => {
+      for (const [ticket, entry] of presentationTickets) {
+        if (entry.actorId === actorId) {
+          presentationTickets.delete(ticket);
+        }
+      }
+      return projectRoomWebSocket?.disconnectActor(roomId, actorId);
+    },
     revokePresentationTickets: (projectPath) => {
       for (const [ticket, entry] of presentationTickets) {
         if (entry.projectPath === projectPath) {

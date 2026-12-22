@@ -348,6 +348,17 @@ function PaneTitle({
           {paneExpandIcon}
         </button>
       )}
+      {pane.kind === "grid" && state.solo === pane.id && (
+        <button
+          type="button"
+          className="workspace-heading__exit-solo"
+          aria-label={copy.htmlPresentation.exitFullScreen}
+          title={copy.htmlPresentation.exitFullScreen}
+          onClick={() => dispatch({ type: "solo", id: null })}
+        >
+          {paneCollapseIcon}
+        </button>
+      )}
       {!state.solo && (
         <button
           type="button"

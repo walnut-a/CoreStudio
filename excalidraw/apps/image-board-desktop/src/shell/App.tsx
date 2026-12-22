@@ -690,6 +690,7 @@ export const App: React.FC = () => {
         ws.snapshot ? "image-board-app--project-open" : "image-board-app--home",
         isDesktop ? "desktop-shell" : "",
         navCollapsed ? "image-board-app--nav-collapsed" : "",
+        workspaceState.solo === materialsId ? "image-board-app--immersive-gallery" : "",
       ]
         .filter(Boolean)
         .join(" ")}
@@ -748,25 +749,27 @@ export const App: React.FC = () => {
         </div>
       ) : (
         <WorkspaceProvider workspace={workspaceController}>
-          <WorkbenchTopbar
-            projectName={ws.snapshot.meta.name}
-            navigationToggle={navToggle}
-            onFit={() => setFitSignal((s) => s + 1)}
-            onToggleGrid={() => setGridToggleSignal((s) => s + 1)}
-            onExport={() => setExportSignal((s) => s + 1)}
-            onRevealProject={
-              ws.host.native && ws.snapshot.projectPath
-                ? () => void ws.host!.native!.revealInFinder(ws.snapshot!.projectPath!)
-                : undefined
-            }
-            onShowHelp={() => setHelpSignal((s) => s + 1)}
-            onCopyForAgent={() =>
-              void copyTextWithNotice(ws.snapshot!.boardUrl, "内嵌画布链接")
-            }
-            onSettings={() => setSettingsTab("general")}
-          >
-            {runtimeBadge}
-          </WorkbenchTopbar>
+          {workspaceState.solo !== materialsId && (
+            <WorkbenchTopbar
+              projectName={ws.snapshot.meta.name}
+              navigationToggle={navToggle}
+              onFit={() => setFitSignal((s) => s + 1)}
+              onToggleGrid={() => setGridToggleSignal((s) => s + 1)}
+              onExport={() => setExportSignal((s) => s + 1)}
+              onRevealProject={
+                ws.host.native && ws.snapshot.projectPath
+                  ? () => void ws.host!.native!.revealInFinder(ws.snapshot!.projectPath!)
+                  : undefined
+              }
+              onShowHelp={() => setHelpSignal((s) => s + 1)}
+              onCopyForAgent={() =>
+                void copyTextWithNotice(ws.snapshot!.boardUrl, "内嵌画布链接")
+              }
+              onSettings={() => setSettingsTab("general")}
+            >
+              {runtimeBadge}
+            </WorkbenchTopbar>
+          )}
 
           <WorkspaceRail
             onCanvasMove={() => {
@@ -845,6 +848,11 @@ export const App: React.FC = () => {
                     client={ws.client}
                     projectId={ws.snapshot.projectId}
                     isDesktop={isDesktop}
+                    navigationToggle={
+                      workspaceState.solo === materialsId && navCollapsed
+                        ? navToggle
+                        : undefined
+                    }
                     canvasItems={canvasItems}
                     imageRecords={ws.snapshot.imageRecords}
                     projectPath={ws.snapshot.projectPath}

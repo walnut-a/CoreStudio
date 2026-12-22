@@ -2040,16 +2040,14 @@ body,
 }
 
 .v2-split-pane .image-browse-original__frame,
-.v2-presentation-deck-overlay .image-browse-original__frame,
-.v2-gallery-detail-body .image-browse-original__frame {
+.v2-presentation-deck-overlay .image-browse-original__frame {
   background: transparent;
   box-shadow: none;
   border-radius: 8px;
 }
 
 .v2-split-pane .image-browse-original__image,
-.v2-presentation-deck-overlay .image-browse-original__image,
-.v2-gallery-detail-body .image-browse-original__image {
+.v2-presentation-deck-overlay .image-browse-original__image {
   border-radius: 8px;
   box-shadow: 0 8px 28px rgba(0, 0, 0, 0.14);
 }
@@ -2172,9 +2170,9 @@ body,
   inset: 0;
   z-index: 20;
   display: flex;
-  background: rgb(14 16 22 / 72%);
-  -webkit-backdrop-filter: blur(12px);
-  backdrop-filter: blur(12px);
+  background: rgb(14 16 22 / 78%);
+  -webkit-backdrop-filter: blur(14px);
+  backdrop-filter: blur(14px);
 }
 
 .v2-gallery-detail-shell {
@@ -2191,6 +2189,117 @@ body,
   flex: 1 1 auto;
   min-height: 0;
   padding-top: 40px;
+}
+
+.v2-gallery-detail-body--immersive {
+  padding-top: 0;
+}
+
+.v2-gallery-detail-body--immersive .image-browse-detail__stage {
+  padding: 28px 76px 76px;
+}
+
+.v2-lightbox-top-actions {
+  position: absolute;
+  top: 16px;
+  right: 16px;
+  z-index: 8;
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.v2-lightbox-circle-btn {
+  display: grid;
+  place-items: center;
+  width: 36px;
+  height: 36px;
+  padding: 0;
+  border: 1px solid rgb(255 255 255 / 16%);
+  border-radius: 999px;
+  background: rgb(24 26 34 / 72%);
+  -webkit-backdrop-filter: blur(14px);
+  backdrop-filter: blur(14px);
+  color: rgb(255 255 255 / 92%);
+  cursor: pointer;
+  box-shadow: 0 8px 24px rgb(0 0 0 / 28%);
+  transition: background-color 140ms ease, border-color 140ms ease,
+    transform 120ms ease;
+}
+
+.v2-lightbox-circle-btn:hover {
+  background: rgb(36 38 48 / 90%);
+  border-color: rgb(255 255 255 / 28%);
+  color: #ffffff;
+}
+
+.v2-lightbox-circle-btn:active {
+  transform: scale(0.95);
+}
+
+.v2-lightbox-circle-btn svg {
+  width: var(--ui-icon-size-md, 16px);
+  height: var(--ui-icon-size-md, 16px);
+  flex: none;
+}
+
+.v2-lightbox-nav {
+  position: absolute;
+  top: 50%;
+  transform: translateY(-50%);
+  z-index: 8;
+  display: grid;
+  place-items: center;
+  width: 40px;
+  height: 40px;
+  padding: 0;
+  border: 1px solid rgb(255 255 255 / 16%);
+  border-radius: 999px;
+  background: rgb(24 26 34 / 68%);
+  -webkit-backdrop-filter: blur(14px);
+  backdrop-filter: blur(14px);
+  color: rgb(255 255 255 / 92%);
+  cursor: pointer;
+  box-shadow: 0 8px 24px rgb(0 0 0 / 26%);
+  transition: background-color 140ms ease, border-color 140ms ease,
+    transform 120ms ease;
+}
+
+.v2-lightbox-nav:hover {
+  background: rgb(36 38 48 / 90%);
+  border-color: rgb(255 255 255 / 28%);
+  color: #ffffff;
+}
+
+.v2-lightbox-nav svg {
+  width: var(--side-dock-icon-size, 20px);
+  height: var(--side-dock-icon-size, 20px);
+  flex: none;
+}
+
+.v2-lightbox-nav--prev {
+  left: 16px;
+}
+
+.v2-lightbox-nav--next {
+  right: 16px;
+}
+
+/* Single-bar immersive Gallery Solo mode (collapses outer WorkbenchTopbar so no double bar stacks!) */
+.image-board-app--immersive-gallery .workspace-panel[data-solo="true"] > .workspace-heading {
+  height: var(--corestudio-topbar-height, 48px);
+  padding-inline: 16px 12px;
+  -webkit-app-region: drag;
+}
+
+.image-board-app--immersive-gallery.image-board-app--nav-collapsed
+  .workspace-panel[data-solo="true"] > .workspace-heading {
+  padding-inline-start: calc(var(--desktop-window-control-safe-left, 80px) + 12px);
+}
+
+.image-board-app--immersive-gallery
+  .workspace-panel[data-solo="true"] > .workspace-heading :is(button, input, select) {
+  -webkit-app-region: no-drag;
 }
 
 .v2-quicklook__chrome {

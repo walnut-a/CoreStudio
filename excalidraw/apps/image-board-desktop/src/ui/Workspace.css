@@ -58,9 +58,14 @@
   position: absolute;
   inset: 0;
   visibility: hidden;
+  opacity: 0;
+  z-index: -1;
   pointer-events: none;
   overflow: clip;
   max-width: 100%;
+}
+.workspace-panel[inert] * {
+  visibility: hidden !important;
 }
 .workspace-panel[inert] > .workspace-body {
   flex: none;

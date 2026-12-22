@@ -360,39 +360,45 @@ export const ImageDetailStage: React.FC<{
             setPanning(false);
           }}
         >
-          <div className="image-browse-original">
-            <div
-              className="image-browse-original__viewport"
-              data-panning={panning ? "true" : "false"}
-              data-zoom={transform.scale}
-              style={{
-                transform: `translate3d(${transform.x}px, ${transform.y}px, 0) scale(${transform.scale})`,
-              }}
-            >
+          <div
+            className="image-browse-detail__image"
+            data-zoomed={transform.scale > 1.01 ? "true" : "false"}
+            data-panning={panning ? "true" : "false"}
+          >
+            <div className="image-browse-original">
               <div
-                className="image-browse-original__frame"
-                style={
-                  {
-                    "--image-aspect-ratio": String(Math.max(0.01, aspect)),
-                  } as CSSProperties
-                }
+                className="image-browse-original__viewport"
+                data-panning={panning ? "true" : "false"}
+                data-zoom={transform.scale}
+                style={{
+                  transform: `translate3d(${transform.x}px, ${transform.y}px, 0) scale(${transform.scale})`,
+                }}
               >
-                {!fullUrl && thumbUrl && (
-                  <img
-                    className="image-browse-original__preview"
-                    src={thumbUrl}
-                    alt=""
-                    draggable={false}
-                  />
-                )}
-                {fullUrl && (
-                  <img
-                    className="image-browse-original__image"
-                    src={fullUrl}
-                    alt={title}
-                    draggable={false}
-                  />
-                )}
+                <div
+                  className="image-browse-original__frame"
+                  style={
+                    {
+                      "--image-aspect-ratio": String(Math.max(0.01, aspect)),
+                    } as CSSProperties
+                  }
+                >
+                  {!fullUrl && thumbUrl && (
+                    <img
+                      className="image-browse-original__preview"
+                      src={thumbUrl}
+                      alt=""
+                      draggable={false}
+                    />
+                  )}
+                  {fullUrl && (
+                    <img
+                      className="image-browse-original__image"
+                      src={fullUrl}
+                      alt={title}
+                      draggable={false}
+                    />
+                  )}
+                </div>
               </div>
             </div>
           </div>

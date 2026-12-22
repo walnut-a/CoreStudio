@@ -16,6 +16,8 @@ import type {
 } from "../client/types";
 import {
   addToCanvasIcon,
+  browseNextIcon,
+  browsePreviousIcon,
   browseUpIcon,
   checkIcon,
   closeIcon,
@@ -67,6 +69,7 @@ export interface MaterialsBrowserProps {
   client: KernelHttpClient;
   projectId: string;
   isDesktop: boolean;
+  navigationToggle?: React.ReactNode;
   canvasItems: CanvasMaterialItem[];
   imageRecords?: ImageRecordMap;
   projectPath?: string;
@@ -98,6 +101,7 @@ export const MaterialsBrowser: React.FC<MaterialsBrowserProps> = ({
   client,
   projectId,
   isDesktop,
+  navigationToggle,
   canvasItems,
   imageRecords,
   projectPath,
@@ -319,8 +323,58 @@ export const MaterialsBrowser: React.FC<MaterialsBrowserProps> = ({
     ? chosenCanvasItems.length
     : chosenLinkedFiles.length;
 
+  useEffect(() => {
+    if (!detailTarget) return;
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.isComposing || e.defaultPrevented) return;
+      const target = e.target as HTMLElement | null;
+      if (
+        target &&
+        (target.tagName === "INPUT" ||
+          target.tagName === "TEXTAREA" ||
+          target.isContentEditable)
+      ) {
+        return;
+      }
+      if (e.key === "Escape") {
+        e.preventDefault();
+        e.stopPropagation();
+        setDetailTarget(null);
+        return;
+      }
+      if (e.key === "ArrowLeft" || e.key === "ArrowRight") {
+        const delta = e.key === "ArrowLeft" ? -1 : 1;
+        if (detailTarget.source === "canvas") {
+          const imgs = filteredCanvas.filter(
+            (i) => i.kind === "image" && Boolean(i.fileId),
+          );
+          const idx = imgs.findIndex((i) => i.id === detailTarget.item.id);
+          const next = idx + delta;
+          if (idx >= 0 && next >= 0 && next < imgs.length) {
+            e.preventDefault();
+            e.stopPropagation();
+            setDetailTarget({ source: "canvas", item: imgs[next]! });
+          }
+        } else {
+          const imgs = directFiles.filter((f) => f.kind === "image");
+          const idx = imgs.findIndex((f) => f.id === detailTarget.file.id);
+          const next = idx + delta;
+          if (idx >= 0 && next >= 0 && next < imgs.length) {
+            e.preventDefault();
+            e.stopPropagation();
+            setDetailTarget({ source: "linked", file: imgs[next]! });
+          }
+        }
+      }
+    };
+    window.addEventListener("keydown", onKeyDown, true);
+    return () => window.removeEventListener("keydown", onKeyDown, true);
+  }, [detailTarget, directFiles, filteredCanvas]);
+
   const headerNode = (
-    <MaterialsHeader
+    <>
+      {navigationToggle}
+      <MaterialsHeader
       sources={sources}
       source={source}
       choose={chooseSource}
@@ -405,6 +459,7 @@ export const MaterialsBrowser: React.FC<MaterialsBrowserProps> = ({
         )
       }
     />
+    </>
   );
 
   const galleryRatios = useMemo(() => {
@@ -1146,113 +1201,154 @@ export const MaterialsBrowser: React.FC<MaterialsBrowserProps> = ({
           </div>
         )}
 
-        {/* Authentic v1 in-pane translucent backdrop ImageDetail when clicking a Gallery tile */}
-        {detailTarget && (
-          <div
-            className="image-browse-detail-backdrop v2-gallery-detail-backdrop"
-            role="dialog"
-            aria-label={
-              detailTarget.source === "canvas"
-                ? detailTarget.item.title
-                : detailTarget.file.name
+        {/* Authentic immersive frosted-glass Lightbox (no top header bar — floating top-right close + prev/next arrows) */}
+        {detailTarget && (() => {
+          const canvasImages = filteredCanvas.filter(
+            (i) => i.kind === "image" && Boolean(i.fileId),
+          );
+          const linkedImages = directFiles.filter((f) => f.kind === "image");
+          const currentIndex =
+            detailTarget.source === "canvas"
+              ? canvasImages.findIndex((i) => i.id === detailTarget.item.id)
+              : linkedImages.findIndex((f) => f.id === detailTarget.file.id);
+          const totalCount =
+            detailTarget.source === "canvas"
+              ? canvasImages.length
+              : linkedImages.length;
+          const stepDetail = (delta: number) => {
+            const nextIdx = currentIndex + delta;
+            if (nextIdx < 0 || nextIdx >= totalCount) return;
+            if (detailTarget.source === "canvas") {
+              setDetailTarget({ source: "canvas", item: canvasImages[nextIdx]! });
+            } else {
+              setDetailTarget({ source: "linked", file: linkedImages[nextIdx]! });
             }
-            tabIndex={-1}
-            onKeyDown={(e) => {
-              e.stopPropagation();
-              if (e.key === "Escape") {
-                e.preventDefault();
-                setDetailTarget(null);
+          };
+
+          return (
+            <div
+              className="image-browse-detail-backdrop v2-gallery-detail-backdrop"
+              role="dialog"
+              aria-modal="true"
+              aria-label={
+                detailTarget.source === "canvas"
+                  ? detailTarget.item.title
+                  : detailTarget.file.name
               }
-            }}
-            onClick={(e) => {
-              if (e.target === e.currentTarget) setDetailTarget(null);
-            }}
-          >
-            <div className="v2-gallery-detail-shell">
-              <div className="file-view-heading">
-                <span>
-                  {detailTarget.source === "canvas"
-                    ? detailTarget.item.title
-                    : detailTarget.file.name}
-                </span>
-                <button
-                  type="button"
-                  title={copy.workspace.add}
-                  aria-label={copy.workspace.add}
-                  onClick={() => {
-                    if (detailTarget.source === "canvas") {
-                      onSplitCanvasItems([detailTarget.item]);
-                    } else {
-                      onSplitLinkedFiles([detailTarget.file]);
-                    }
-                    setDetailTarget(null);
-                  }}
-                >
-                  {openAlongsideIcon}
-                </button>
-                <button
-                  type="button"
-                  title={copy.htmlPresentation.deck.exit}
-                  aria-label={copy.htmlPresentation.deck.exit}
-                  onClick={() => setDetailTarget(null)}
-                >
-                  {closeIcon}
-                </button>
-              </div>
-              <div className="v2-gallery-detail-body">
-                <Suspense fallback={null}>
-                  {detailTarget.source === "canvas" &&
-                    detailTarget.item.fileId && (
+              tabIndex={-1}
+              onClick={(e) => {
+                if (e.target === e.currentTarget) setDetailTarget(null);
+              }}
+            >
+              <div className="v2-gallery-detail-shell v2-gallery-detail-shell--immersive">
+                {/* Floating top-right circular glass controls (exact 5e71e710 craft) */}
+                <div className="v2-lightbox-top-actions">
+                  <button
+                    type="button"
+                    className="v2-lightbox-circle-btn"
+                    title={copy.workspace.add}
+                    aria-label={copy.workspace.add}
+                    onClick={() => {
+                      if (detailTarget.source === "canvas") {
+                        onSplitCanvasItems([detailTarget.item]);
+                      } else {
+                        onSplitLinkedFiles([detailTarget.file]);
+                      }
+                      setDetailTarget(null);
+                    }}
+                  >
+                    {openAlongsideIcon}
+                  </button>
+                  <button
+                    type="button"
+                    className="v2-lightbox-circle-btn"
+                    title={copy.htmlPresentation.deck.close}
+                    aria-label={copy.htmlPresentation.deck.close}
+                    onClick={() => setDetailTarget(null)}
+                  >
+                    {closeIcon}
+                  </button>
+                </div>
+
+                {currentIndex > 0 && (
+                  <button
+                    type="button"
+                    className="v2-lightbox-nav v2-lightbox-nav--prev"
+                    aria-label="上一张"
+                    title="上一张 (←)"
+                    onClick={() => stepDetail(-1)}
+                  >
+                    {browsePreviousIcon}
+                  </button>
+                )}
+
+                {currentIndex >= 0 && currentIndex < totalCount - 1 && (
+                  <button
+                    type="button"
+                    className="v2-lightbox-nav v2-lightbox-nav--next"
+                    aria-label="下一张"
+                    title="下一张 (→)"
+                    onClick={() => stepDetail(1)}
+                  >
+                    {browseNextIcon}
+                  </button>
+                )}
+
+                <div className="v2-gallery-detail-body v2-gallery-detail-body--immersive">
+                  <Suspense fallback={null}>
+                    {detailTarget.source === "canvas" &&
+                      detailTarget.item.fileId && (
+                        <LazyImageDetailStage
+                          client={client}
+                          projectId={projectId}
+                          source="canvas"
+                          fileId={detailTarget.item.fileId}
+                          title={detailTarget.item.title}
+                          elementId={detailTarget.item.elementId}
+                          imageRecord={
+                            imageRecords?.[detailTarget.item.fileId] ?? null
+                          }
+                          allImageRecords={imageRecords}
+                          projectPath={projectPath}
+                          isDesktop={isDesktop}
+                          onQuickLook={() => {
+                            const targetItem = detailTarget.item;
+                            setDetailTarget(null);
+                            onQuickLookCanvasItem(targetItem);
+                          }}
+                          onLocate={() => {
+                            onLocateCanvasItem(detailTarget.item);
+                          }}
+                          onLocateFileId={onLocateFileId}
+                          onCopyText={onCopyText}
+                          onRevealPath={onRevealPath}
+                          onReuseGeneration={onReuseGeneration}
+                        />
+                      )}
+                    {detailTarget.source === "linked" && (
                       <LazyImageDetailStage
                         client={client}
                         projectId={projectId}
-                        source="canvas"
-                        fileId={detailTarget.item.fileId}
-                        title={detailTarget.item.title}
-                        elementId={detailTarget.item.elementId}
-                        imageRecord={
-                          imageRecords?.[detailTarget.item.fileId] ?? null
-                        }
-                        allImageRecords={imageRecords}
-                        projectPath={projectPath}
+                        source="linked"
+                        fileId={detailTarget.file.id}
+                        title={detailTarget.file.name}
                         isDesktop={isDesktop}
                         onQuickLook={() => {
-                          const targetItem = detailTarget.item;
+                          const targetFile = detailTarget.file;
                           setDetailTarget(null);
-                          onQuickLookCanvasItem(targetItem);
+                          onQuickLookLinkedFile(targetFile);
                         }}
-                        onLocate={() => {
-                          onLocateCanvasItem(detailTarget.item);
+                        onPlaceLinked={() => {
+                          onPlaceLinkedFiles([detailTarget.file]);
                         }}
-                        onLocateFileId={onLocateFileId}
-                        onCopyText={onCopyText}
-                        onRevealPath={onRevealPath}
-                        onReuseGeneration={onReuseGeneration}
                       />
                     )}
-                  {detailTarget.source === "linked" && (
-                    <LazyImageDetailStage
-                      client={client}
-                      projectId={projectId}
-                      source="linked"
-                      fileId={detailTarget.file.id}
-                      title={detailTarget.file.name}
-                      isDesktop={isDesktop}
-                      onQuickLook={() => {
-                        const targetFile = detailTarget.file;
-                        setDetailTarget(null);
-                        onQuickLookLinkedFile(targetFile);
-                      }}
-                      onPlaceLinked={() => {
-                        onPlaceLinkedFiles([detailTarget.file]);
-                      }}
-                    />
-                  )}
-                </Suspense>
+                  </Suspense>
+                </div>
               </div>
             </div>
-          </div>
-        )}
+          );
+        })()}
       </div>
     </WorkspacePanel>
   );

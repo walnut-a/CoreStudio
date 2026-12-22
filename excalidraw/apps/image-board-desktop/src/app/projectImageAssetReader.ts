@@ -81,12 +81,14 @@ export const createProjectImageAssetReader = (
         const key = keyOf(fileId);
         const itemPromise = batchPromise
           .then((byId) => byId.get(fileId) ?? null)
-          .catch(() => null)
           .finally(() => {
             if (inFlight.get(key) === itemPromise) {
               inFlight.delete(key);
             }
           });
+        // Prevent unhandled rejection warnings for sibling keys if a batch fails
+        // before every key is awaited, while preserving rejection for callers.
+        itemPromise.catch(() => {});
         inFlight.set(key, itemPromise);
       }
     }

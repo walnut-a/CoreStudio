@@ -8,6 +8,14 @@
   ],
   "sharedPaths": [
     {
+      "path": "packages/excalidraw/components/Actions.tsx",
+      "groups": [
+        "arrange-grid",
+        "host-ui-action-policy"
+      ],
+      "reason": "Actions renders Arrange Into Grid in the alignment fieldset and exports ZoomMenu for the CoreStudio desktop canvas toolbar."
+    },
+    {
       "path": "packages/excalidraw/components/App.tsx",
       "groups": [
         "clipboard-and-images",
@@ -26,14 +34,21 @@
       "reason": "The help dialog exposes Arrange Into Grid and must also hide actions disabled by host UI policy."
     },
     {
+      "path": "packages/excalidraw/components/LayerUI.tsx",
+      "groups": [
+        "host-ui-action-policy",
+        "inspector-integration"
+      ],
+      "reason": "LayerUI mounts the CoreStudio inspector host slot and honors UIOptions.defaultToolbar and UIOptions.defaultSidebar."
+    },
+    {
       "path": "packages/excalidraw/index.tsx",
       "groups": [
         "clipboard-and-images",
-        "footer-right-host-actions",
         "inspector-integration",
         "trackpad-wheel-zoom"
       ],
-      "reason": "The package entry forwards active inspector, clipboard, footer, and wheel zoom host APIs."
+      "reason": "The package entry forwards active inspector, clipboard, and wheel zoom host APIs."
     },
     {
       "path": "packages/excalidraw/tests/corestudioCompatibility.test.tsx",
@@ -55,15 +70,7 @@
         "inspector-integration",
         "trackpad-wheel-zoom"
       ],
-      "reason": "The public type surface declares file replacement, clipboard, inspector, default sidebar, and wheel zoom host APIs."
-    },
-    {
-      "path": "packages/excalidraw/tests/excalidraw.test.tsx",
-      "groups": [
-        "footer-right-host-actions",
-        "i18n-module-compatibility"
-      ],
-      "reason": "该文件覆盖多个仍在使用的宿主合同。"
+      "reason": "The public type surface declares file replacement, clipboard, inspector, default sidebar/toolbar, and wheel zoom host APIs."
     }
   ],
   "patchGroups": [
@@ -81,9 +88,10 @@
     },
     {
       "id": "file-replacement",
-      "purpose": "Replace existing image files and invalidate image caches without duplicating records.",
+      "purpose": "Replace existing image files atomically off-screen and invalidate image caches without duplicating records.",
       "disposition": "keep-core-patch",
       "corePaths": [
+        "packages/excalidraw/components/App.fileReplacement.ts",
         "packages/excalidraw/components/App.tsx",
         "packages/excalidraw/types.ts"
       ],
@@ -106,11 +114,13 @@
     },
     {
       "id": "host-ui-action-policy",
-      "purpose": "Honor the host's canvas action policy and allow host resources above the native help shortcuts.",
+      "purpose": "Honor the host's canvas action policy, allow hiding default toolbar/footer chrome via defaultToolbar, export ZoomMenu for host toolbars, and allow host resources above native help shortcuts.",
       "disposition": "keep-core-patch",
       "corePaths": [
+        "packages/excalidraw/components/Actions.tsx",
         "packages/excalidraw/components/App.tsx",
         "packages/excalidraw/components/HelpDialog.tsx",
+        "packages/excalidraw/components/LayerUI.tsx",
         "packages/excalidraw/components/main-menu/MainMenu.tsx",
         "packages/excalidraw/types.ts"
       ],
@@ -299,21 +309,6 @@
         "scripts/upstreamBaseline.test.ts",
         "upstream-baseline.json",
         "packages/excalidraw/tests/hostAbstraction.test.tsx"
-      ]
-    },
-    {
-      "id": "footer-right-host-actions",
-      "purpose": "保留右下角宿主操作入口；小地图与缩放直接采用上游实现。",
-      "disposition": "keep-core-patch",
-      "corePaths": [
-        "packages/excalidraw/components/footer/FooterRight.tsx",
-        "packages/excalidraw/index.tsx",
-        "packages/excalidraw/context/tunnels.ts",
-        "packages/excalidraw/components/footer/Footer.tsx"
-      ],
-      "contractTests": [
-        "packages/excalidraw/tests/excalidraw.test.tsx",
-        "packages/excalidraw/tests/__snapshots__/excalidraw.test.tsx.snap"
       ]
     }
   ],

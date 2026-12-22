@@ -19,6 +19,7 @@ import {
   type ImageRenditionRuntime,
 } from "./imageRenditionScheduler";
 import {
+  imageRenditionRevision,
   planImageRenditions,
   takeImageRenditionBatch,
 } from "./imageRenditionPolicy";
@@ -472,6 +473,7 @@ export interface VisibleImageRenditionLoadRendererActions {
   ) => ImageRenditionLoadScheduleResult;
   markLoaded: (
     assets: readonly ProjectAssetPayload[],
+    imageRecords?: DesktopProjectBundle["imageRecords"],
   ) => ImageRenditionFileIdState;
   clearTimer: () => ReturnType<typeof clearTimerRefAction>;
   resetTracking: () => ImageRenditionTrackingSets;
@@ -497,14 +499,30 @@ export const createVisibleImageRenditionLoadRendererActions = <
     setLoadedOriginalFileIds,
     setLoadingOriginalFileIds,
   } = options;
-  const markLoaded = (assets: readonly ProjectAssetPayload[]) =>
-    applyLoadedImageRenditionAssetsState({
+  const markLoaded = (
+    assets: readonly ProjectAssetPayload[],
+    imageRecords?: DesktopProjectBundle["imageRecords"],
+  ) => {
+    const records = imageRecords ?? options.getProject()?.imageRecords;
+    if (records) {
+      for (const asset of assets) {
+        const record = records[asset.fileId];
+        if (record) {
+          runtime.loadedRevisions.set(
+            asset.fileId,
+            imageRenditionRevision(record),
+          );
+        }
+      }
+    }
+    return applyLoadedImageRenditionAssetsState({
       assets,
       sets: {
         previewFileIds: getLoadedPreviewFileIds(),
         originalFileIds: getLoadedOriginalFileIds(),
       },
     });
+  };
   const load = (scene: ImageRenditionSceneSnapshot) =>
     loadAdaptiveImageRenditions(options, scene, runtime, markLoaded);
 

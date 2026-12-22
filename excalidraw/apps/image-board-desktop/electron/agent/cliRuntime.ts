@@ -103,7 +103,7 @@ const bridgeUnavailableEnvelope = () =>
     "BRIDGE_UNAVAILABLE",
     "CoreStudio is not running or Agent Bridge is not enabled.",
     {
-      hint: "启动 CoreStudio 客户端并确认设置中的 Agent Bridge 已开启，或启动无头 SyncKernel 后重试。",
+      hint: "启动 CoreStudio 客户端并确认设置中的 Agent Bridge 已开启后重试。",
     },
   );
 

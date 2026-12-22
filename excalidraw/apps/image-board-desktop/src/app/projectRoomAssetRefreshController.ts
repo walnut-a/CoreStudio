@@ -61,5 +61,8 @@ export const createProjectRoomAssetRefreshRendererActions = <
       }
       scheduleVisibleImageRenditionLoad(scene);
     },
+    reset: () => {
+      bufferedRecords = null;
+    },
   };
 };

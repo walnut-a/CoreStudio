@@ -264,3 +264,134 @@ it("routes room imageRecords updates through the adaptive scheduler and buffers 
   expect(project.imageRecords.a).toBeDefined();
   expect(scheduleVisibleImageRenditionLoad).toHaveBeenCalledTimes(2);
 });
+
+it("seeds loadedRevisions via markLoaded so pre-schedule record updates trigger reloads, and propagates reader failures", async () => {
+  const { createProjectImageAssetReader } = await import(
+    "./projectImageAssetReader"
+  );
+  const failingReader = createProjectImageAssetReader(async () => {
+    throw new Error("IPC_DOWN");
+  });
+  await expect(
+    failingReader(
+      { projectPath: "/p", imageRecords: {} } as DesktopProjectBundle,
+      ["a"],
+      "thumbnail",
+    ),
+  ).rejects.toThrow("IPC_DOWN");
+
+  const loadedPreview = new Set<string>();
+  const loadedOriginal = new Set<string>();
+  const liveFiles: Record<string, any> = {
+    a: { id: "a", dataURL: "old-thumb" },
+  };
+  let project = {
+    projectPath: "/p",
+    imageRecords: {
+      a: {
+        fileId: "a",
+        assetPath: "assets/a.png",
+        contentHash: "hash-v1",
+        width: 1000,
+        height: 1000,
+      } as any,
+    },
+  } as unknown as DesktopProjectBundle;
+  const readAssets = vi.fn(async ({ fileIds, rendition }) =>
+    fileIds.map((fileId: string) => ({
+      fileId,
+      rendition,
+      mimeType: "image/jpeg",
+      dataBase64: "new-thumb",
+      width: 320,
+      height: 320,
+      createdAt: "2026-01-01T00:00:00.000Z",
+    })),
+  );
+  const reader = {
+    getSceneElementsIncludingDeleted: () => [
+      {
+        id: "img-a",
+        type: "image",
+        fileId: "a",
+        x: 0,
+        y: 0,
+        width: 200,
+        height: 200,
+        isDeleted: false,
+      } as any,
+    ],
+    getAppState: () => ({
+      scrollX: 0,
+      scrollY: 0,
+      zoom: { value: 1 as any },
+      width: 800,
+      height: 600,
+    }),
+    getFiles: () => liveFiles,
+  };
+  const actions = createVisibleImageRenditionLoadRendererActions({
+    getProject: () => project,
+    getSceneReader: () => reader,
+    getLatestScene: () => null,
+    getDevicePixelRatio: () => 1,
+    delayMs: 0,
+    getTimerId: () => null,
+    clearTimer: () => {},
+    setTimerId: () => {},
+    scheduleTimeout: () => 1,
+    getLoadedPreviewFileIds: () => loadedPreview,
+    getLoadingPreviewFileIds: () => new Set(),
+    getLoadedOriginalFileIds: () => loadedOriginal,
+    getLoadingOriginalFileIds: () => new Set(),
+    setLoadedPreviewFileIds: () => {},
+    setLoadingPreviewFileIds: () => {},
+    setLoadedOriginalFileIds: () => {},
+    setLoadingOriginalFileIds: () => {},
+    setLatestScene: () => {},
+    readAssets,
+    applyAssetsToScene: (_p, assets) => {
+      for (const a of assets) liveFiles[a.fileId] = { id: a.fileId, dataURL: a.dataBase64 };
+      return true;
+    },
+  });
+
+  // Initial open seeds loadedRevisions with v1 BEFORE any scheduler run.
+  actions.markLoaded(
+    [
+      {
+        fileId: "a",
+        rendition: "thumbnail",
+        mimeType: "image/jpeg",
+        dataBase64: "old-thumb",
+        width: 320,
+        height: 320,
+        createdAt: "2026-01-01T00:00:00.000Z",
+      },
+    ],
+    project.imageRecords,
+  );
+  // Record bumps to v2 BEFORE first scheduler run.
+  project = {
+    ...project,
+    imageRecords: {
+      a: {
+        ...project.imageRecords.a,
+        contentHash: "hash-v2",
+      } as any,
+    },
+  };
+  await actions.load({
+    elements: [],
+    appState: {
+      scrollX: 0,
+      scrollY: 0,
+      zoom: { value: 1 },
+      width: 800,
+      height: 600,
+    } as any,
+    files: liveFiles,
+  });
+  expect(readAssets).toHaveBeenCalled();
+  expect(liveFiles.a.dataURL).toBe("new-thumb");
+});

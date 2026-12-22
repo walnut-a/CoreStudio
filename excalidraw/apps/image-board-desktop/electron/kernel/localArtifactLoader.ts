@@ -1,6 +1,6 @@
 import { createHash, randomUUID } from "node:crypto";
 import { isUtf8 } from "node:buffer";
-import type fs from "node:fs/promises";
+import fs from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
 import { safeOpenRegularFile } from "../project/safeFileAccess";
@@ -21,23 +21,50 @@ const LOCAL_IMAGE_BATCH_CONCURRENCY = 4;
 const ALLOWED_HTML_EXTENSIONS = new Set([".html", ".htm"]);
 const ALLOWED_MARKDOWN_EXTENSIONS = new Set([".md", ".markdown", ".txt"]);
 
-const isSensitiveSourcePath = (targetPath: string): boolean => {
-  const normalized = path.resolve(targetPath);
-  const home = os.homedir();
-  const sensitiveRoots = [
-    path.join(home, ".ssh"),
-    path.join(home, ".aws"),
-    path.join(home, ".gnupg"),
-    path.join(home, ".kube"),
-    path.join(home, "Library", "Keychains"),
+const buildSensitiveRoots = (homes: string[]): string[] => {
+  const roots = new Set<string>([
     "/etc",
     "/private/etc",
     "/var/db",
     "/private/var/db",
-  ];
-  return sensitiveRoots.some(
+  ]);
+  for (const home of homes) {
+    if (!home) continue;
+    roots.add(path.join(home, ".ssh"));
+    roots.add(path.join(home, ".aws"));
+    roots.add(path.join(home, ".gnupg"));
+    roots.add(path.join(home, ".kube"));
+    roots.add(path.join(home, "Library", "Keychains"));
+  }
+  return [...roots];
+};
+
+const matchesSensitiveRoots = (targetPath: string, roots: string[]): boolean => {
+  const normalized = path.resolve(targetPath);
+  return roots.some(
     (root) => normalized === root || normalized.startsWith(root + path.sep),
   );
+};
+
+const isSensitiveSourcePath = async (targetPath: string): Promise<boolean> => {
+  const rawHome = os.homedir();
+  const realHome = await fs.realpath(rawHome).catch(() => rawHome);
+  const sensitiveRoots = buildSensitiveRoots(
+    rawHome === realHome ? [rawHome] : [rawHome, realHome],
+  );
+  if (matchesSensitiveRoots(targetPath, sensitiveRoots)) {
+    return true;
+  }
+  const resolvedParent = await fs
+    .realpath(path.dirname(targetPath))
+    .catch(() => null);
+  if (resolvedParent) {
+    const resolvedTarget = path.join(resolvedParent, path.basename(targetPath));
+    if (matchesSensitiveRoots(resolvedTarget, sensitiveRoots)) {
+      return true;
+    }
+  }
+  return false;
 };
 
 const readHandleBounded = async (
@@ -191,7 +218,7 @@ export async function hydrateLocalArtifactBody(
   if (!path.isAbsolute(sourcePath)) {
     throw badRequest("投递的本地文件路径必须为绝对路径。");
   }
-  if (isSensitiveSourcePath(sourcePath)) {
+  if (await isSensitiveSourcePath(sourcePath)) {
     throw badRequest("不允许从敏感系统或凭据目录直接投递本地文件。");
   }
   const format = body.format;

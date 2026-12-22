@@ -864,7 +864,10 @@ export const runProjectBundleOpenSuccessAction = <
   latestScene: Scene;
   resetImageRenditionState: () => void;
   setThumbnailMaintenance: (maintenance: ThumbnailMaintenance) => void;
-  markImageAssetRenditionsLoaded: (assets: Asset[]) => void;
+  markImageAssetRenditionsLoaded: (
+    assets: Asset[],
+    imageRecords?: DesktopProjectBundle["imageRecords"],
+  ) => void;
   projectRenderNonceRef: CurrentProjectMutableRef<number>;
   editorApiRef: CurrentProjectClearableRef<unknown>;
   updateEditorInitializing: (initializing: true, renderNonce: number) => void;
@@ -882,7 +885,7 @@ export const runProjectBundleOpenSuccessAction = <
 }): number => {
   resetImageRenditionState();
   setThumbnailMaintenance(thumbnailMaintenance);
-  markImageAssetRenditionsLoaded(assets);
+  markImageAssetRenditionsLoaded(assets, project.imageRecords);
 
   const nextRenderNonce = projectRenderNonceRef.current + 1;
   projectRenderNonceRef.current = nextRenderNonce;
@@ -965,7 +968,10 @@ export interface CurrentProjectBundleOpenRendererActionsInput {
   setThumbnailMaintenance: (
     maintenance: ProjectThumbnailMaintenanceResult,
   ) => void;
-  markImageAssetRenditionsLoaded: (assets: ProjectAssetPayload[]) => void;
+  markImageAssetRenditionsLoaded: (
+    assets: ProjectAssetPayload[],
+    imageRecords?: DesktopProjectBundle["imageRecords"],
+  ) => void;
   applyInitialImageAssetThumbnails?: (
     projectPath: string,
     assets: ProjectAssetPayload[],

@@ -1478,7 +1478,8 @@ const handleWriteCommand = async (
         }
       } else if (
         config.command === "scene.addPrompt" &&
-        sanitizedBody.format === "html" &&
+        (sanitizedBody.format === "html" ||
+          sanitizedBody.format === "markdown") &&
         typeof sanitizedBody.sourcePath === "string" &&
         sanitizedBody.text === undefined
       ) {
@@ -1487,8 +1488,8 @@ const handleWriteCommand = async (
           effectivePayload = createRendererPayload(
             effectiveBody,
             currentProject.projectPath,
-            false,
-            null,
+            sanitizedBody.dryRun === true,
+            runtimeState ? buildAgentBoardCommandContext(runtimeState) : null,
           );
         }
       } else if (config.command === "scene.addImage") {

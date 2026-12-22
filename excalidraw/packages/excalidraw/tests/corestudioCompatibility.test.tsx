@@ -54,6 +54,20 @@ describe("CoreStudio Excalidraw compatibility", () => {
     expect(container.querySelector(".sidebar")).toBeNull();
   });
 
+  it("hides default drawing toolbar, main menu, and footer when defaultToolbar is false", async () => {
+    const { container } = await render(
+      <Excalidraw
+        UIOptions={{ defaultSidebar: false, defaultToolbar: false }}
+      />,
+    );
+
+    expect(container.querySelector(".App-toolbar")).toBeNull();
+    expect(
+      container.querySelector('[data-testid="main-menu-trigger"]'),
+    ).toBeNull();
+    expect(container.querySelector(".layer-ui__wrapper__footer")).toBeNull();
+  });
+
   it("shows the host's help header alongside the canvas shortcuts", async () => {
     await render(
       <Excalidraw
@@ -187,6 +201,77 @@ describe("CoreStudio Excalidraw compatibility", () => {
     });
 
     expect(h.app.api.getFiles()[fileId]).toEqual(replacementFile);
+  });
+
+  it("atomically swaps cached images on replaceFiles and reverts metadata on decode failure", async () => {
+    await render(<Excalidraw />);
+
+    const fileId = "atomic-swap-file" as FileId;
+    const originalFile: BinaryFileData = {
+      id: fileId,
+      mimeType: MIME_TYPES.png,
+      dataURL: "data:image/png;base64,original" as DataURL,
+      created: 1,
+    };
+    const replacementFile: BinaryFileData = {
+      ...originalFile,
+      dataURL: "data:image/png;base64,replacement" as DataURL,
+      created: 2,
+    };
+    const brokenFile: BinaryFileData = {
+      ...originalFile,
+      dataURL: "data:image/png;base64,broken" as DataURL,
+      created: 3,
+    };
+
+    const existingImage = document.createElement("img");
+    h.app.imageCache.set(fileId, {
+      image: existingImage,
+      mimeType: MIME_TYPES.png,
+    });
+    h.app.files = { [fileId]: originalFile };
+
+    const createImageSpy = vi
+      .spyOn(h.app.renderEnvironment, "createImage")
+      .mockImplementation(() => {
+        const img = document.createElement("img");
+        let currentSrc = "";
+        Object.defineProperty(img, "src", {
+          get: () => currentSrc,
+          set: (value: string) => {
+            currentSrc = value;
+            queueMicrotask(() => {
+              if (value.includes("broken")) {
+                img.onerror?.(new Event("error"));
+              } else {
+                img.onload?.(new Event("load"));
+              }
+            });
+          },
+        });
+        return img;
+      });
+
+    try {
+      act(() => {
+        h.app.api.replaceFiles([replacementFile]);
+      });
+      await waitFor(() => {
+        expect(h.app.imageCache.get(fileId)?.image).not.toBe(existingImage);
+      });
+      expect(h.app.api.getFiles()[fileId]).toEqual(replacementFile);
+
+      const swappedImage = h.app.imageCache.get(fileId)?.image;
+      act(() => {
+        h.app.api.replaceFiles([brokenFile]);
+      });
+      await waitFor(() => {
+        expect(h.app.api.getFiles()[fileId]).toEqual(replacementFile);
+      });
+      expect(h.app.imageCache.get(fileId)?.image).toBe(swappedImage);
+    } finally {
+      createImageSpy.mockRestore();
+    }
   });
 
   it("does not expose the legacy scrollToContent imperative API", async () => {

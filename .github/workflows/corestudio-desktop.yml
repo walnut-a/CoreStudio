@@ -40,6 +40,9 @@ jobs:
       - name: Typecheck
         run: corepack yarn test:typecheck
 
+      - name: Excalidraw compatibility & host contracts
+        run: corepack yarn vitest run scripts/syncUpstream.test.ts packages/excalidraw/tests/corestudioCompatibility.test.tsx packages/excalidraw/tests/hostAbstraction.test.tsx packages/excalidraw/tests/excalidraw.test.tsx
+
       - name: Desktop tests
         run: corepack yarn test:desktop:ci
 

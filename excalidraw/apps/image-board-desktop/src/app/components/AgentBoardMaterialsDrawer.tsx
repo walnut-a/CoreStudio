@@ -124,6 +124,10 @@ export const AgentBoardMaterialsDrawer = ({
   const [loadedCanvasLimit, setLoadedCanvasLimit] = useState(40);
   const linkedRequestSeqRef = useRef(0);
   const lastLinkedRefreshKeyRef = useRef(0);
+  const hasLoadedLinkedRef = useRef(false);
+  const lastLinkedReaderRef = useRef(readLinkedDirectories);
+  const prevOpenRef = useRef(false);
+  const prevTabRef = useRef(tab);
   const mountedRef = useRef(true);
   useEffect(() => {
     mountedRef.current = true;
@@ -156,6 +160,7 @@ export const AgentBoardMaterialsDrawer = ({
 
   const loadLinkedDirectories = useCallback(async () => {
     if (!readLinkedDirectories) return;
+    hasLoadedLinkedRef.current = true;
     const seq = ++linkedRequestSeqRef.current;
     setLinkedLoading(true);
     setLinkedError(null);
@@ -178,20 +183,31 @@ export const AgentBoardMaterialsDrawer = ({
   }, [readLinkedDirectories]);
 
   useEffect(() => {
+    const readerChanged = lastLinkedReaderRef.current !== readLinkedDirectories;
+    if (readerChanged) {
+      lastLinkedReaderRef.current = readLinkedDirectories;
+      hasLoadedLinkedRef.current = false;
+    }
+    const wasOpen = prevOpenRef.current;
+    const wasTab = prevTabRef.current;
+    prevOpenRef.current = open;
+    prevTabRef.current = tab;
+
     if (!open || !readLinkedDirectories) return;
     const refreshAdvanced = refreshKey > lastLinkedRefreshKeyRef.current;
-    if (tab === "linked" || linkedSnapshot === null || refreshAdvanced) {
-      lastLinkedRefreshKeyRef.current = refreshKey;
+    const enteredLinkedTab =
+      tab === "linked" && (wasTab !== "linked" || !wasOpen);
+    if (
+      !hasLoadedLinkedRef.current ||
+      enteredLinkedTab ||
+      refreshAdvanced
+    ) {
+      if (refreshAdvanced) {
+        lastLinkedRefreshKeyRef.current = refreshKey;
+      }
       void loadLinkedDirectories();
     }
-  }, [
-    linkedSnapshot,
-    loadLinkedDirectories,
-    open,
-    readLinkedDirectories,
-    refreshKey,
-    tab,
-  ]);
+  }, [loadLinkedDirectories, open, readLinkedDirectories, refreshKey, tab]);
 
   // Silently refresh linked folders when the user switches back from another window.
   useEffect(() => {

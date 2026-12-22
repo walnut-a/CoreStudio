@@ -308,12 +308,13 @@ export function createAgentMcpServer(options: KernelClientOptions = {}) {
       annotations: READ_ONLY_ANNOTATIONS,
     },
     async (input) => {
+      const resolvedSession = resolveSession(input.sessionRef);
       const res = await client.readPreview({
         ...input,
-        sessionRef: resolveSession(input.sessionRef),
+        sessionRef: resolvedSession,
       });
       if (!res.ok) {
-        return toToolResult(res);
+        return toTrackedToolResult(res, resolvedSession);
       }
       const content: CallToolResult["content"] = [
         { type: "text", text: JSON.stringify(res) },
@@ -398,7 +399,7 @@ export function createAgentMcpServer(options: KernelClientOptions = {}) {
         });
       }
       if (input.file) {
-        return toToolResult(
+        return toTrackedToolResult(
           await client.deliverArtifact({
             file: input.file,
             task: input.task,
@@ -409,10 +410,11 @@ export function createAgentMcpServer(options: KernelClientOptions = {}) {
             referenceElementIds: input.referenceElementIds,
             sessionRef: resolvedSession,
           }),
+          resolvedSession,
         );
       }
       const progressToken = extra._meta?.progressToken;
-      return toToolResult(
+      return toTrackedToolResult(
         await client.deliverArtifacts({
           files: input.files!,
           task: input.task,
@@ -437,6 +439,7 @@ export function createAgentMcpServer(options: KernelClientOptions = {}) {
                 }
               : undefined,
         }),
+        resolvedSession,
       );
     },
   );
@@ -596,13 +599,16 @@ export function createAgentMcpServer(options: KernelClientOptions = {}) {
       },
       annotations: LOCAL_WRITE_ANNOTATIONS,
     },
-    async (input) =>
-      toToolResult(
+    async (input) => {
+      const resolvedSession = resolveSession(input.sessionRef);
+      return toTrackedToolResult(
         await client.locateCanvas({
           ...input,
-          sessionRef: resolveSession(input.sessionRef),
+          sessionRef: resolvedSession,
         }),
-      ),
+        resolvedSession,
+      );
+    },
   );
 
   return server;

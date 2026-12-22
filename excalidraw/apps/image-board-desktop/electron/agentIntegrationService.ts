@@ -120,14 +120,9 @@ async function migrateAliases(
   }
   return warnings;
 }
-export const buildMcpClientConfig = (
-  cliPath: string,
-  options: { mcpUrl?: string } = {},
-) => ({
+export const buildMcpClientConfig = (cliPath: string) => ({
   mcpServers: {
-    corestudio: options.mcpUrl
-      ? { url: options.mcpUrl }
-      : { command: cliPath, args: [...contract.mcp.args] },
+    corestudio: { command: cliPath, args: [...contract.mcp.args] },
   },
 });
 

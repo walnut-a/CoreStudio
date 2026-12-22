@@ -19,6 +19,7 @@ import {
   readLocalImagePayload,
 } from "../agent/localImagePayload";
 import { getAgentSessionPath } from "../agent/sessionPaths";
+import { safeOpenRegularFile } from "../project/safeFileAccess";
 
 export interface KernelBridgeConnection {
   baseUrl: string;
@@ -53,7 +54,7 @@ export interface KernelClientOptions {
 
 const RECOVERY_HINTS: Record<string, string> = {
   BRIDGE_UNAVAILABLE:
-    "Start CoreStudio (or headless SyncKernel daemon) and ensure Agent Bridge is enabled, then retry.",
+    "Start CoreStudio and ensure Agent Bridge is enabled, then retry.",
   AGENT_TARGET_REQUIRED:
     "Call bind_project() (or list_projects() then bind_project(project=...)) to bind this conversation to a CoreStudio project directly, or call board_claim(stableBoardId, pageNonce) if using an embedded browser Board.",
   ACTOR_CLAIM_REQUIRED:
@@ -476,15 +477,33 @@ export class KernelClient {
   }
 
   private async readTextFile(filePath: string, maxBytes: number, label: string) {
-    const bytes = await fsReadFile(filePath);
-    if (bytes.length > maxBytes) {
-      throw new Error(`${label} source file exceeds limit.`);
+    const { handle, stat } = await safeOpenRegularFile(filePath);
+    try {
+      if (Number(stat.size) > maxBytes) {
+        throw new Error(`${label} source file exceeds limit.`);
+      }
+      const chunks: Buffer[] = [];
+      let total = 0;
+      const chunkSize = Math.min(256 * 1024, maxBytes + 1);
+      const scratch = Buffer.allocUnsafe(chunkSize);
+      while (true) {
+        const { bytesRead } = await handle.read(scratch, 0, chunkSize, null);
+        if (bytesRead === 0) break;
+        total += bytesRead;
+        if (total > maxBytes) {
+          throw new Error(`${label} source file exceeds limit.`);
+        }
+        chunks.push(Buffer.from(scratch.subarray(0, bytesRead)));
+      }
+      const bytes = chunks.length === 1 ? chunks[0] : Buffer.concat(chunks, total);
+      const text = new TextDecoder("utf-8", { fatal: true }).decode(bytes);
+      if (!text.trim()) {
+        throw new Error(`${label} source file must not be empty.`);
+      }
+      return text;
+    } finally {
+      await handle.close().catch(() => {});
     }
-    const text = new TextDecoder("utf-8", { fatal: true }).decode(bytes);
-    if (!text.trim()) {
-      throw new Error(`${label} source file must not be empty.`);
-    }
-    return text;
   }
 
   private async deliverSingleWithRoom(
@@ -754,6 +773,13 @@ export class KernelClient {
         }
         results.push({ file, ok: true, data: res.data });
       } else {
+        if (
+          res.error.code === "AUTH_REQUIRED" ||
+          res.error.code === "ROOM_CLOSED" ||
+          res.error.code === "BRIDGE_UNAVAILABLE"
+        ) {
+          return res;
+        }
         failed += 1;
         results.push({ file, ok: false, error: res.error });
       }
@@ -884,7 +910,11 @@ export class KernelClient {
         ),
       );
     }
-    let text = input.source;
+    const body: Record<string, unknown> = {
+      format: "markdown",
+      requestId: input.requestId ?? (this.options.randomId ?? randomUUID)(),
+      ...(input.dryRun ? { dryRun: true } : {}),
+    };
     if (input.file) {
       if (!path.isAbsolute(input.file)) {
         return enrichError(
@@ -894,31 +924,37 @@ export class KernelClient {
           ),
         );
       }
-      try {
-        text = await this.readTextFile(
-          path.resolve(input.file),
-          MAX_MARKDOWN_ARTIFACT_BYTES,
-          "Markdown",
-        );
-      } catch (error) {
-        return enrichError(
-          createAgentError(
-            "COMMAND_FAILED",
-            error instanceof Error ? error.message : String(error),
-          ),
-        );
+      const resolvedFile = path.resolve(input.file);
+      const status = await this.readStatus(input.sessionRef);
+      if (!status.ok) return status;
+      if (status.data.localFileTransfer === true) {
+        this.localFileTransferSupported = true;
+        body.sourcePath = resolvedFile;
+      } else {
+        this.localFileTransferSupported = false;
+        try {
+          body.text = await this.readTextFile(
+            resolvedFile,
+            MAX_MARKDOWN_ARTIFACT_BYTES,
+            "Markdown",
+          );
+        } catch (error) {
+          return enrichError(
+            createAgentError(
+              "COMMAND_FAILED",
+              error instanceof Error ? error.message : String(error),
+            ),
+          );
+        }
       }
+    } else {
+      body.text = input.source;
     }
     return this.request<Record<string, unknown>>(
       "POST",
       AGENT_HTTP_ROUTES.sceneAddPrompt,
       {
-        body: {
-          format: "markdown",
-          text,
-          requestId: input.requestId ?? (this.options.randomId ?? randomUUID)(),
-          ...(input.dryRun ? { dryRun: true } : {}),
-        },
+        body,
         sessionRef: input.sessionRef,
       },
     );

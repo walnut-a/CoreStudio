@@ -68,6 +68,7 @@ const FALLBACK_STORE_CACHE_LIMIT = 16;
 interface CachedFallbackStore {
   store: LinkedDirectoryStore;
   lastScannedAt: number;
+  manifestSig: string;
 }
 
 // Unified SyncKernel bridge bindings consumed by both Electron desktop host and
@@ -82,6 +83,16 @@ export function createSyncKernelBridgeBindings(
   const canonicalPath = async (projectPath: string) =>
     fs.realpath(projectPath).catch(() => projectPath);
 
+  const readManifestSignature = async (realProject: string): Promise<string> => {
+    const manifestPath = path.join(realProject, "linked-directories.json");
+    try {
+      const stat = await fs.stat(manifestPath, { bigint: true });
+      return `${stat.dev}:${stat.ino}:${stat.size}:${stat.mtimeNs}:${stat.ctimeNs}`;
+    } catch {
+      return "missing";
+    }
+  };
+
   const getLinkedStoreForProject = async (
     projectPath: string,
     { refreshIfStale }: { refreshIfStale: boolean },
@@ -89,10 +100,12 @@ export function createSyncKernelBridgeBindings(
     const realProject = await canonicalPath(projectPath);
     const runtime = findLinkedDirectoryRuntime(realProject);
     if (runtime && !runtime.isClosed) {
+      fallbackStores.delete(realProject);
       return runtime.store;
     }
+    const manifestSig = await readManifestSignature(realProject);
     const existing = fallbackStores.get(realProject);
-    if (existing) {
+    if (existing && existing.manifestSig === manifestSig) {
       fallbackStores.delete(realProject);
       fallbackStores.set(realProject, existing);
       if (
@@ -101,8 +114,12 @@ export function createSyncKernelBridgeBindings(
       ) {
         await existing.store.scan().catch(() => undefined);
         existing.lastScannedAt = Date.now();
+        existing.manifestSig = await readManifestSignature(realProject);
       }
       return existing.store;
+    }
+    if (existing) {
+      fallbackStores.delete(realProject);
     }
     const store = await LinkedDirectoryStore.open(
       realProject,
@@ -114,6 +131,7 @@ export function createSyncKernelBridgeBindings(
     fallbackStores.set(realProject, {
       store,
       lastScannedAt: refreshIfStale ? Date.now() : 0,
+      manifestSig: await readManifestSignature(realProject),
     });
     while (fallbackStores.size > FALLBACK_STORE_CACHE_LIMIT) {
       const oldest = fallbackStores.keys().next().value;
@@ -121,14 +139,6 @@ export function createSyncKernelBridgeBindings(
       fallbackStores.delete(oldest);
     }
     return store;
-  };
-
-  const invalidateLinkedStoreCache = async (projectPath: string) => {
-    const realProject = await canonicalPath(projectPath);
-    const entry = fallbackStores.get(realProject);
-    if (entry) {
-      entry.lastScannedAt = 0;
-    }
   };
 
   const evictProjectCache = async (projectPath: string) => {
@@ -170,7 +180,7 @@ export function createSyncKernelBridgeBindings(
       profileDirectory: settingsDirectory,
       sourcePath,
     });
-    await invalidateLinkedStoreCache(project.projectPath);
+    await evictProjectCache(project.projectPath);
     return linked;
   };
 

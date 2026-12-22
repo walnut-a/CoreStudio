@@ -491,6 +491,22 @@ it("lists available projects and binds closed or unregistered projects directly 
     );
     expect(previewCall?.body).toEqual({ selectionOnly: true });
 
+    // Verify write_markdown({ file }) routes through localArtifactLoader guards
+    // (rejects disallowed extensions and parent-directory symlinks into /etc)
+    const badExtFile = path.join(root, "secret.key");
+    await fs.writeFile(badExtFile, "not-markdown", "utf8");
+    const badExtRes = await callJson("write_markdown", { file: badExtFile });
+    expect(badExtRes.ok).toBe(false);
+    expect(badExtRes.error?.code).toBe("BAD_REQUEST");
+
+    const etcLinkDir = path.join(root, "etc-link");
+    await fs.symlink("/etc", etcLinkDir);
+    const symlinkSensitiveRes = await callJson("write_markdown", {
+      file: path.join(etcLinkDir, "hosts.txt"),
+    });
+    expect(symlinkSensitiveRes.ok).toBe(false);
+    expect(symlinkSensitiveRes.error?.code).toBe("BAD_REQUEST");
+
     // Verify relative path is rejected upfront with BAD_REQUEST
     const relErr = await callJson("deliver", {
       file: "relative-only.md",

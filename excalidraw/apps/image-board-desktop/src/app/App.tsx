@@ -590,11 +590,11 @@ const App = ({
   const [initialData, setInitialData] =
     useState<ExcalidrawInitialDataState | null>(null);
   const [deliveredIds, setDeliveredIds] = useState<string[]>([]);
-  const pushDeliveredId = useCallback(
-    (id: string) =>
-      setDeliveredIds((prev) => (prev.includes(id) ? prev : [...prev, id])),
-    [],
-  );
+  const [deliveryRefreshSeq, setDeliveryRefreshSeq] = useState(0);
+  const pushDeliveredId = useCallback((id: string) => {
+    setDeliveredIds((prev) => (prev.includes(id) ? prev : [...prev, id]));
+    setDeliveryRefreshSeq((seq) => seq + 1);
+  }, []);
   const dismissDelivery = useCallback(() => setDeliveredIds([]), []);
   const [agentBoardSelectionReference, setAgentBoardSelectionReference] =
     useState<GenerationReferencePayload | null>(null);
@@ -2441,6 +2441,11 @@ const App = ({
         sceneJson,
       });
       if (!disposed) {
+        if (latestSceneRef.current) {
+          projectRoomAssetRefreshRendererActions.applyAuthoritativeScene(
+            latestSceneRef.current,
+          );
+        }
         hasJoinedStableRoom = true;
         setProjectRoomReady(true);
         setProjectRoomError(null);
@@ -2461,6 +2466,7 @@ const App = ({
       }
       setAgentBrowserRoomResumeToken(null);
       setDeliveredIds([]);
+      projectRoomAssetRefreshRendererActions.reset();
       delete document.documentElement.dataset.corestudioStableBoardId;
       delete document.documentElement.dataset.corestudioPageNonce;
       setProjectRoomParticipants([]);
@@ -3717,6 +3723,12 @@ const App = ({
       throw new Error(copy.workbench.fileUnavailable);
     }
     const collected = await collect(file.id);
+    if (
+      excalidrawAPIRef.current !== api ||
+      currentProjectRef.current?.projectPath !== active.projectPath
+    ) {
+      return;
+    }
     const appState = api.getAppState();
     const zoom = appState.zoom.value || 1;
     const centerX = -appState.scrollX + appState.width / (2 * zoom);
@@ -3757,6 +3769,12 @@ const App = ({
         await hydrateImageRecords(mergedProject, [collected.fileId]).catch(
           () => undefined,
         );
+      }
+      if (
+        excalidrawAPIRef.current !== api ||
+        currentProjectRef.current?.projectPath !== active.projectPath
+      ) {
+        return;
       }
     } else if (collected.kind === "html") {
       const { width, height } = defaultCardSizeForAsset(
@@ -3851,7 +3869,7 @@ const App = ({
       onPlaceLinkedFile={
         desktopBridge.collectRoomLinkedFile ? placeRoomLinkedFile : undefined
       }
-      refreshKey={deliveredIds.length}
+      refreshKey={deliveryRefreshSeq}
     />
   );
   const assetSidebar = (

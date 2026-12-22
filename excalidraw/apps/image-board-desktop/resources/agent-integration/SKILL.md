@@ -5,7 +5,7 @@ description: 当用户要打开、读取或修改本机 CoreStudio 项目，任�
 
 # CoreStudio MCP 协作指南
 
-CoreStudio 以 **MCP（Model Context Protocol）** 作为 Agent 协作的一等入口，支持标准 stdio（`corestudio mcp`）与原生 Streamable HTTP（`http://127.0.0.1:<port>/mcp`），直连本地 `SyncKernel`，不依赖桌面界面焦点。
+CoreStudio 以 **MCP（Model Context Protocol）** 作为 Agent 协作的一等入口，默认通过标准 stdio（`corestudio mcp`）直连本地 `SyncKernel`，不依赖桌面界面焦点；也提供同机受鉴权的 Streamable HTTP 端点（`http://127.0.0.1:<port>/mcp`，需携带 `agent-session.json` 中的动态 `Authorization: Bearer <participantIssuerToken>`）。
 
 ## 核心工作流（4 步闭环）
 
@@ -44,7 +44,7 @@ CoreStudio 以 **MCP（Model Context Protocol）** 作为 Agent 协作的一等�
 
 ## 讲解图写入与预览
 
-简单流程和时序图用 Mermaid。图文引线、对比板、矩阵、时间线和概念图用 skeleton。先用 read image-paths --selection 读取已登记的 fileId，替换示例中的占位符并保持原图比例。用 roughness: 0、1.5–2 像素线宽和无衬线字体，标题、正文和注释按层级排布，留出中文换行和引线空间。用 write diagram --format skeleton 写入，再用 read preview --diagram-id 检查 PNG。需要修正时，带同一 diagramId 和新的 requestId 执行 write diagram --replace。每一步沿用已认领项目的 --agent-session。
+简单流程和时序图用 Mermaid。图文引线、对比板、矩阵、时间线和概念图用 skeleton。先用 `read_workspace()` 读取已登记的 `fileId`，替换示例中的占位符并保持原图比例。用 `roughness: 0`、1.5–2 像素线宽和无衬线字体，标题、正文和注释按层级排布，留出中文换行和引线空间。用 `write_diagram({ format: "skeleton", elements: [...] })` 写入，再用 `read_preview({ diagramId })` 检查内联 PNG。需要修正时，带同一 `diagramId`、`replace: true` 和新的 `requestId` 再次调用 `write_diagram`。
 
 #### 图文引线
 

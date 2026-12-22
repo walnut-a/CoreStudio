@@ -30,8 +30,7 @@ const Footer = ({
   /** whether the minimap (when toggled on) and its toggle are rendered */
   minimapUIEnabled: boolean;
 }) => {
-  const { FooterCenterTunnel, FooterRightTunnel, WelcomeScreenHelpHintTunnel } =
-    useTunnels();
+  const { FooterCenterTunnel, WelcomeScreenHelpHintTunnel } = useTunnels();
   const app = useApp();
 
   return (
@@ -86,7 +85,6 @@ const Footer = ({
             },
           )}
         >
-          <FooterRightTunnel.Out />
           <div style={{ position: "relative" }}>
             {renderWelcomeScreen && <WelcomeScreenHelpHintTunnel.Out />}
             {defaultUIEnabled && (

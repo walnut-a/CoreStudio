@@ -141,11 +141,13 @@ describe("AgentBoardMaterialsDrawer", () => {
     );
   });
 
-  it("loads linked directories, refreshes on window focus, and places a file onto the canvas", async () => {
-    const readLinkedDirectories = vi.fn().mockResolvedValue(linkedSnapshot);
+  it("loads linked directories without looping on fresh JSON snapshots, refreshes on window focus and refreshKey, and places a file onto the canvas", async () => {
+    const readLinkedDirectories = vi.fn(() =>
+      Promise.resolve(structuredClone(linkedSnapshot)),
+    );
     const onPlaceLinkedFile = vi.fn().mockResolvedValue(undefined);
 
-    render(
+    const { rerender } = render(
       <AgentBoardMaterialsDrawer
         open={true}
         onOpenChange={vi.fn()}
@@ -154,8 +156,13 @@ describe("AgentBoardMaterialsDrawer", () => {
         onLocateItem={vi.fn()}
         readLinkedDirectories={readLinkedDirectories}
         onPlaceLinkedFile={onPlaceLinkedFile}
+        refreshKey={0}
       />,
     );
+
+    await waitFor(() => {
+      expect(readLinkedDirectories).toHaveBeenCalledTimes(1);
+    });
 
     fireEvent.click(screen.getByRole("tab", { name: /关联目录/ }));
 
@@ -164,12 +171,29 @@ describe("AgentBoardMaterialsDrawer", () => {
       expect(screen.getByText("concept-v2.html")).toBeTruthy();
     });
 
-    const callsBeforeFocus = readLinkedDirectories.mock.calls.length;
+    // Give React several ticks to prove the Linked tab does NOT loop on fresh snapshot objects.
+    await new Promise((resolve) => setTimeout(resolve, 40));
+    expect(readLinkedDirectories).toHaveBeenCalledTimes(2);
+
     fireEvent(window, new Event("focus"));
     await waitFor(() => {
-      expect(readLinkedDirectories.mock.calls.length).toBeGreaterThan(
-        callsBeforeFocus,
-      );
+      expect(readLinkedDirectories).toHaveBeenCalledTimes(3);
+    });
+
+    rerender(
+      <AgentBoardMaterialsDrawer
+        open={true}
+        onOpenChange={vi.fn()}
+        items={makeCanvasItems()}
+        onBoardImageFileIds={new Set(["img-on-board"])}
+        onLocateItem={vi.fn()}
+        readLinkedDirectories={readLinkedDirectories}
+        onPlaceLinkedFile={onPlaceLinkedFile}
+        refreshKey={1}
+      />,
+    );
+    await waitFor(() => {
+      expect(readLinkedDirectories).toHaveBeenCalledTimes(4);
     });
 
     fireEvent.click(screen.getByRole("button", { name: "放上画布" }));

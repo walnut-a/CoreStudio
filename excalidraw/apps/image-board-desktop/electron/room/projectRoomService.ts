@@ -144,6 +144,13 @@ export class ProjectRoomService {
   }
 
   public async openProject(projectPath: string) {
+    return this.openProjectInternal(projectPath, false);
+  }
+
+  private async openProjectInternal(
+    projectPath: string,
+    captureInitialBundle: boolean,
+  ) {
     const aliasId = this.projectIdByPath.get(projectPath);
     const aliased = aliasId ? this.manager.get(aliasId) : null;
     if (aliased) {
@@ -180,23 +187,26 @@ export class ProjectRoomService {
       return pending;
     }
 
-    const opening = this.openCanonicalProject(canonicalProjectPath).finally(
-      () => {
-        if (this.openingByPath.get(canonicalProjectPath) === opening) {
-          this.openingByPath.delete(canonicalProjectPath);
-        }
-      },
-    );
+    const opening = this.openCanonicalProject(
+      canonicalProjectPath,
+      captureInitialBundle,
+    ).finally(() => {
+      if (this.openingByPath.get(canonicalProjectPath) === opening) {
+        this.openingByPath.delete(canonicalProjectPath);
+      }
+    });
     this.openingByPath.set(canonicalProjectPath, opening);
     return opening;
   }
 
   public async openProjectWithBundle(projectPath: string) {
-    const room = await this.openProject(projectPath);
+    const room = await this.openProjectInternal(projectPath, true);
     const initialBundle = this.initialBundleByRoom.get(room);
     if (initialBundle) {
       this.initialBundleByRoom.delete(room);
-      return { room, bundle: initialBundle };
+      if (room.sequence === 0) {
+        return { room, bundle: initialBundle };
+      }
     }
     return {
       room,
@@ -420,7 +430,10 @@ export class ProjectRoomService {
     await room.flushPersistence();
   }
 
-  private async openCanonicalProject(canonicalProjectPath: string) {
+  private async openCanonicalProject(
+    canonicalProjectPath: string,
+    captureInitialBundle = false,
+  ) {
     // Finder can reopen a renamed folder before the next layout check. Only
     // the same on-disk directory may reuse a room, never a copy of project.json.
     const rooms = this.manager
@@ -477,7 +490,9 @@ export class ProjectRoomService {
       }
       this.lastEpochByProjectId.set(projectId, sessionEpoch);
       this.projectIdByPath.set(canonicalProjectPath, projectId);
-      this.initialBundleByRoom.set(room, bundle);
+      if (captureInitialBundle) {
+        this.initialBundleByRoom.set(room, bundle);
+      }
       try {
         this.locations.set(
           room,

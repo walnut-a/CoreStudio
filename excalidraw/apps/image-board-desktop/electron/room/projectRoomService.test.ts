@@ -202,3 +202,37 @@ it("reopens a renamed project immediately without reusing an active room for a c
     await fs.rm(root, { recursive: true, force: true });
   }
 });
+
+it("reads a fresh bundle when Desktop opens a project already opened by an Agent", async () => {
+  let currentRecords: Record<string, any> = {};
+  const readProjectBundle = vi.fn(async (dir: string) => ({
+    ...bundle("agent-first", dir),
+    imageRecords: { ...currentRecords },
+  }));
+  const service = createProjectRoomService({
+    canonicalizeProjectPath: async (dir) => dir,
+    readProjectBundle,
+    writeProjectScene: vi.fn(),
+  });
+
+  // Agent opens the room while Desktop has not opened the project yet.
+  const room = await service.openProject("/projects/agent-first");
+  currentRecords = {
+    "img-delivered": {
+      fileId: "img-delivered",
+      fileName: "deliver.png",
+      mimeType: "image/png",
+      assetPath: "assets/img-delivered.png",
+      width: 512,
+      height: 512,
+      createdAt: "2026-12-22T00:00:00.000Z",
+    },
+  };
+
+  // Desktop opens the same project later -> must NOT receive stale T0 bundle.
+  const opened = await service.openProjectWithBundle("/projects/agent-first");
+  expect(opened.room).toBe(room);
+  expect(opened.bundle.imageRecords).toHaveProperty("img-delivered");
+  expect(readProjectBundle).toHaveBeenCalledTimes(2);
+  await service.closeProject("agent-first", { force: true });
+});

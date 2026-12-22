@@ -578,8 +578,15 @@ const validateProjectRoomOperationAssets = async (
     fileIds: unknownFileIds,
     rendition: "original",
   });
+  const loadedAssetFileIds = new Set(
+    payloads
+      .filter(
+        (payload): payload is NonNullable<typeof payload> => payload !== null,
+      )
+      .map((payload) => payload.fileId),
+  );
   const missingAssetFileIds = unknownFileIds.filter(
-    (_fileId, index) => payloads[index] === null,
+    (fileId) => !loadedAssetFileIds.has(fileId),
   );
   if (missingAssetFileIds.length > 0) {
     throw new ProjectRoomError(
@@ -1951,11 +1958,14 @@ const startLocalBridge = async () => {
         };
 
         if (command === "scene.board") {
-          const assetPayloads = await readProjectAssetPayloads({
-            projectPath: room.identity.canonicalProjectPath,
-            fileIds: collectProjectRoomAgentImageFileIds(snapshot),
-            rendition: "preview",
-          });
+          const assetPayloads = await readProjectAssetPayloads(
+            {
+              projectPath: room.identity.canonicalProjectPath,
+              fileIds: collectProjectRoomAgentImageFileIds(snapshot),
+              rendition: "preview",
+            },
+            { createIntakeThumbnail },
+          );
           return readProjectRoomAgentScene({
             command,
             project: projectBundle,
@@ -4341,6 +4351,11 @@ app.on("will-quit", (event) => {
   }
 
   void stopLocalBridge({ final: true })
+    .then(() =>
+      syncKernel.closeAllRooms("app-closed").catch((error) => {
+        console.error("[desktop:kernel-room-cleanup-failed]", error);
+      }),
+    )
     .then(() => agentReferenceImages.dispose())
     .then(() =>
       removeDesktopStartupIdentity(desktopIdentityPath, process.pid).catch(

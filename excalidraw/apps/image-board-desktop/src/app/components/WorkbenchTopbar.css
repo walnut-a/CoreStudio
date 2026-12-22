@@ -21,6 +21,16 @@
   padding-left: var(--corestudio-nav-toggle-left);
 }
 
+/* The native layer already animates. Before its first measurement, assume
+   the project touches the window edge, including during a reload. */
+html.image-board-desktop-project-renderer .workbench-topbar {
+  padding-left: max(
+    16px,
+    var(--corestudio-nav-toggle-left) - var(--desktop-project-view-left, 0px)
+  );
+  transition: none;
+}
+
 /* Electron hit-tests window drag regions even underneath a top-layer popover. */
 .image-board-app:has(.html-presentation:popover-open) .workbench-topbar {
   -webkit-app-region: no-drag;

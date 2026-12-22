@@ -1,6 +1,5 @@
 import { randomBytes } from "node:crypto";
-import { constants } from "node:fs";
-import fs from "node:fs/promises";
+import type fs from "node:fs/promises";
 import http from "node:http";
 import type { AddressInfo } from "node:net";
 import path from "node:path";
@@ -9,6 +8,8 @@ import { previewMimeForFile } from "../src/shared/projectDocumentAsset";
 import { resolveDocument } from "./project/documentAssets";
 import { sourceIdFromAsset } from "../src/shared/linkedDirectories";
 import { getLinkedStore } from "./project/linkedDirectories";
+import { safeOpenRegularFile } from "./project/safeFileAccess";
+import { onViewDestroyed } from "./projectViewLifecycle";
 
 const resolveMedia = (project: string, asset: string) => {
   const id = sourceIdFromAsset(asset);
@@ -100,12 +101,9 @@ function ensureMediaServer() {
       let streaming = false;
       try {
         const target = await resolveMedia(entry.projectPath, entry.asset);
-        handle = await fs.open(
-          target,
-          constants.O_RDONLY | constants.O_NOFOLLOW,
-        );
-        const info = await handle.stat();
-        const total = info.size;
+        const opened = await safeOpenRegularFile(target);
+        handle = opened.handle;
+        const total = Number(opened.stat.size);
         const baseHeaders: Record<string, string> = {
           ...corsHeaders,
           "Content-Type": entry.mime,
@@ -115,7 +113,8 @@ function ensureMediaServer() {
             : "private, max-age=60",
         };
         if (req.method === "HEAD") {
-          res.writeHead(200, {
+          if (res.destroyed) return;
+        res.writeHead(200, {
             ...baseHeaders,
             "Content-Length": String(total),
           });
@@ -134,6 +133,7 @@ function ensureMediaServer() {
           return;
         }
         if (parsed) {
+          if (res.destroyed) return;
           const length = parsed.end - parsed.start + 1;
           res.writeHead(206, {
             ...baseHeaders,
@@ -155,6 +155,7 @@ function ensureMediaServer() {
           stream.pipe(res);
           return;
         }
+        if (res.destroyed) return;
         res.writeHead(200, {
           ...baseHeaders,
           "Content-Length": String(total),
@@ -201,6 +202,7 @@ export async function openProjectMediaUrl(
   const mime = previewMimeForFile(resolved);
   if (!mime) throw new Error("该文件不支持内嵌媒体预览");
   const { port } = await ensureMediaServer();
+  if (owner.isDestroyed?.()) throw new Error("窗口已关闭");
   const compositeKey = `${owner.id}\0${projectPath}\0${asset}`;
   let token = tokenByOwnerAsset.get(compositeKey);
   if (!token) {
@@ -216,7 +218,7 @@ export async function openProjectMediaUrl(
   if (!cleanupBound.has(owner)) {
     cleanupBound.add(owner);
     const ownerId = owner.id;
-    owner.once("destroyed", () => {
+    onViewDestroyed(owner, () => {
       for (const [key, item] of entriesByToken) {
         if (item.contentsId === ownerId) entriesByToken.delete(key);
       }

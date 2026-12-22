@@ -29,6 +29,7 @@ export const createImageRenditionRuntime = () => ({
   running: null as Promise<VisibleImageRenditionLoadRendererResult> | null,
   // A missing/unsupported rendition must not trigger a read/decode loop.
   unavailable: new Map<string, { key: string; retryAfter: number }>(),
+  loadedRevisions: new Map<string, string>(),
 });
 export type ImageRenditionRuntime = ReturnType<
   typeof createImageRenditionRuntime
@@ -87,14 +88,39 @@ export const loadAdaptiveImageRenditions = <TProject extends Project>(
         options.getLatestScene()?.files ??
         scene.files,
     });
-    const plan = () =>
-      planImageRenditions({
-        ...snapshot(),
-        imageRecords: options.getProject()!.imageRecords,
+    const readLiveFiles = () => options.getSceneReader()?.getFiles?.();
+    const getStaleFileIds = (
+      liveFiles: Record<string, unknown> | undefined,
+      records: Project["imageRecords"],
+    ) => {
+      if (!liveFiles) return undefined;
+      const stale = new Set<string>();
+      for (const [id, record] of Object.entries(records)) {
+        const rev = imageRenditionRevision(record);
+        const loadedRev = runtime.loadedRevisions.get(id);
+        if (loadedRev && loadedRev !== rev && liveFiles[id]) {
+          stale.add(id);
+        } else if (!loadedRev && liveFiles[id]) {
+          runtime.loadedRevisions.set(id, rev);
+        }
+      }
+      return stale.size > 0 ? stale : undefined;
+    };
+    const plan = () => {
+      const currentSnap = snapshot();
+      const liveFiles = readLiveFiles();
+      const records = options.getProject()!.imageRecords;
+      return planImageRenditions({
+        elements: currentSnap.elements,
+        appState: currentSnap.appState,
+        files: liveFiles,
+        staleFileIds: getStaleFileIds(liveFiles, records),
+        imageRecords: records,
         loadedPreviewFileIds: options.getLoadedPreviewFileIds(),
         loadedOriginalFileIds: options.getLoadedOriginalFileIds(),
         devicePixelRatio: options.getDevicePixelRatio(),
       });
+    };
     let count = 0;
     let discarded = false;
     options.setLatestScene(snapshot());
@@ -113,22 +139,27 @@ export const loadAdaptiveImageRenditions = <TProject extends Project>(
             runtime.unavailable.delete(id);
           }
         }
-        runtime.getDiagnostics = () => ({
-          desired: Object.fromEntries(planned.desired),
-          current: Object.fromEntries(
-            [...planned.desired.keys()].map((id) => [
-              id,
-              options.getLoadedOriginalFileIds().has(id)
-                ? "original"
-                : options.getLoadedPreviewFileIds().has(id)
-                ? "preview"
-                : "thumbnail",
-            ]),
-          ),
-          unavailable: [...runtime.unavailable.keys()],
-          estimatedBytes: planned.estimatedBytes,
-          overBudgetBytes: planned.overBudgetBytes,
-        });
+        runtime.getDiagnostics = () => {
+          const liveFiles = readLiveFiles();
+          return {
+            desired: Object.fromEntries(planned.desired),
+            current: Object.fromEntries(
+              [...planned.desired.keys()].map((id) => [
+                id,
+                liveFiles && !liveFiles[id]
+                  ? "missing"
+                  : options.getLoadedOriginalFileIds().has(id)
+                  ? "original"
+                  : options.getLoadedPreviewFileIds().has(id)
+                  ? "preview"
+                  : "thumbnail",
+              ]),
+            ),
+            unavailable: [...runtime.unavailable.keys()],
+            estimatedBytes: planned.estimatedBytes,
+            overBudgetBytes: planned.overBudgetBytes,
+          };
+        };
         const requests = takeImageRenditionBatch(
           planned.requests.filter(
             (request) => !runtime.unavailable.has(request.fileId),
@@ -192,27 +223,45 @@ export const loadAdaptiveImageRenditions = <TProject extends Project>(
             const payload = accepted.find(
               (asset) => asset.fileId === request.fileId,
             );
+            const fulfilledSmallOriginal =
+              payload &&
+              payload.rendition === "original" &&
+              request.rendition === "thumbnail" &&
+              Math.max(
+                records[request.fileId].width,
+                records[request.fileId].height,
+              ) <= 320;
+            const permanentOriginalFallback =
+              Boolean(payload && payload.rendition === "original") &&
+              (request.rendition === "preview" ||
+                (request.rendition === "thumbnail" &&
+                  (records[request.fileId].mimeType === "image/svg+xml" ||
+                    Math.max(
+                      records[request.fileId].width,
+                      records[request.fileId].height,
+                    ) <= 320)));
             if (
               latest.desired.get(request.fileId) === request.rendition &&
+              !fulfilledSmallOriginal &&
               (!payload || payload.rendition !== request.rendition)
             ) {
               runtime.unavailable.set(request.fileId, {
                 key: `${revisions.get(request.fileId)}:${request.rendition}`,
-                retryAfter:
-                  payload &&
-                  request.rendition === "preview" &&
-                  Math.max(
-                    records[request.fileId].width,
-                    records[request.fileId].height,
-                  ) <= 1280
-                    ? Infinity
-                    : Date.now() + 10_000,
+                retryAfter: permanentOriginalFallback
+                  ? Infinity
+                  : Date.now() + 10_000,
               });
             }
           }
           if (accepted.length) {
             if (!options.applyAssetsToScene(currentProject, accepted)) {
               return { status: "skipped", reason: "stale-scene" };
+            }
+            for (const asset of accepted) {
+              const rev = revisions.get(asset.fileId);
+              if (rev) {
+                runtime.loadedRevisions.set(asset.fileId, rev);
+              }
             }
             markLoaded(accepted);
             count += accepted.length;

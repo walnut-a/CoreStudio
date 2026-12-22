@@ -36,7 +36,7 @@ export function LinkedDirectoryBrowser({
   ) => ReactNode;
 }) {
   const labels = copy.linked;
-  const { snapshot, view, placements } = linked;
+  const { snapshot, view } = linked;
   const { bridge, project } = linked;
   const readImage = useCallback(
     async (id: string) => {
@@ -73,12 +73,12 @@ export function LinkedDirectoryBrowser({
           .join("/"),
         change: row.file?.change,
         revision: row.file?.revision,
-        onBoard: !!placements.get(row.key)?.length,
+        onBoard: false,
         unavailable: sourceStatus(row.file?.status ?? row.root.status),
         title: row.name,
         sizeLabel: row.file ? formatFileSize(row.file.size) : "",
       })),
-    [rows, placements],
+    [rows],
   );
   const gridScroll = useMemo(() => {
     const position = linked.browserMemory.current.grid;
@@ -213,7 +213,6 @@ export function LinkedDirectoryBrowser({
     readImage,
     preview: (items, id) => linked.preview.current?.(items, id),
     open: (id) => open(index.get(id)!),
-    locate: linked.locate,
     add: (ids) => {
       const batch = ids.map((id) => index.get(id)!);
       return linked.addFromPreview(filesOf(batch), foldersOf(batch));

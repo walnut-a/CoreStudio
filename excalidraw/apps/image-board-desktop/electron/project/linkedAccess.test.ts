@@ -39,12 +39,10 @@ afterEach(async () => {
   stop();
   await fs.rm(root, { recursive: true, force: true });
 });
-it("requires a placed reference to collect, serving the real source until a successful copy", async () => {
+it("copies an authorized linked file into the project independently of the live source", async () => {
   const id = pick("a.md");
   const deps = { copyImage: vi.fn(), confirmLarge: async () => true };
   expect(await readLinkedText(store, id)).toEqual("original");
-  await expect(collectLinkedFile(store, id, deps)).rejects.toThrow();
-  await store.pin([id]);
   const copy = await collectLinkedFile(store, id, deps);
   if (copy.kind !== "document") throw Error("expected a document");
   await fs.writeFile(path.join(source, "a.md"), "new");

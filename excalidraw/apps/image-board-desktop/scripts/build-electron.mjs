@@ -30,6 +30,7 @@ export const createElectronBuildOptions = () => ({
     "electron/agent/cliRuntime.ts",
     "electron/agent/mcpServer.ts",
     "electron/agentIntegrationSetup.ts",
+    "electron/kernel/daemonEntry.ts",
   ],
   bundle: true,
   platform: "node",

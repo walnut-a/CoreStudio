@@ -398,6 +398,11 @@ export const runPendingGenerationSlotReplacementCanvasAction = ({
       asset,
     });
   if (!replacementSceneUpdate) {
+    applyGenerationTaskMapWithoutSlotState({
+      generationTasks,
+      slot,
+      setGenerationTasks,
+    });
     return { kind: "skipped" };
   }
 

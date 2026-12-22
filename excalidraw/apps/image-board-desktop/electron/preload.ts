@@ -29,6 +29,15 @@ const getAgentErrorDetails = (error: unknown) =>
     ? error.details
     : undefined;
 
+if (process.platform === "darwin") {
+  ipcRenderer.on(IPC_CHANNELS.projectViewLeft, (_event, left: number) => {
+    document.documentElement.style.setProperty(
+      "--desktop-project-view-left",
+      `${left}px`,
+    );
+  });
+}
+
 const markHiddenDesktopTitlebar = () => {
   if (process.platform !== "darwin") {
     return;

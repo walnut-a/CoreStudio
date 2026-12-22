@@ -99,7 +99,7 @@ corestudio write artifact --file ./review.md --task "支架评审" --request-id 
 
 - 兼容 Bridge 协议 7。`read capabilities` 的 `autoDelivery.formats` 列出支持的格式。只有当前会话的 `read status` 返回 `autoDelivery.active: true` 才能自动投递。旧版没有此字段时停用。保留普通写入原有的项目绑定规则。
 - CLI 先确认页面在线，锁定 `currentProject.agentRoomId`，再读取一个本地文件。专用入口 `POST /v1/scene/deliver-artifact` 校验同一 actor、同一房间与页面在线状态。每次传递 `roomId`、`task`、`artifactId`、`requestId`、`format` 及成品内容。只收单图或一份非空 UTF-8 Markdown / HTML（各不超过 256 KiB）。请求不接受指定元素替换、批量文件或试写。图片沿用生成来源 `agent-board`，支持 `--prompt`、`--reference-file-ids`、`--reference-element-ids`。
-- MCP 工具 `deliver_artifact` 接受 `sessionRef`、`file`（本地绝对路径）、`task` 及可选的 `artifactId`、`requestId`、`prompt`、`referenceFileIds`、`referenceElementIds`。不通过网页或文件系统监听发送。
+- MCP 工具 `deliver`（替代早期单文件 `deliver_artifact`）接受 `file` 或 `files`（1–32 个本机绝对路径）、`task` 及可选的 `sessionRef`、`artifactId`、`requestId`、`prompt`、`referenceFileIds`、`referenceElementIds`，并自动绑定产物所在目录。不通过网页或文件系统监听发送。
 - `--task` 是 1 至 80 个字符的单行标题，同一对话中同标题共享 Frame。`--artifact-id` 最长 128 个字符，缺省用源路径的摘要。新版本沿用原标识，新方案另取标识。会话或房间重建后不靠文件名猜已有卡片。
 - 在原回执上补充 `elementId`、`frameId`（移出框后可为空）、`updated`。相同图片重复投递可返回 `unchanged: true`。新版本另用请求 ID，网络失败重试沿用原 ID。仅 `persisted: true` 表示已落盘。页面关闭或目标改变时返回 `AGENT_TARGET_REQUIRED` 并停止投递。手动编辑、锁定、移除或版本冲突时保留原内容。不要改用普通写入绕过限制。
 

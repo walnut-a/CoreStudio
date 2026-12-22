@@ -114,7 +114,28 @@ export function buildLinkedBatch(
   }
   return result;
 }
-const cardSize = (file: LinkedFile) => {
+const fitImageDimensions = (width: number, height: number): [number, number] => {
+  const maxEdge = 360;
+  const scale = Math.min(1, maxEdge / Math.max(width, height));
+  return [
+    Math.max(48, Math.round(width * scale)),
+    Math.max(48, Math.round(height * scale)),
+  ];
+};
+const cardSize = (
+  file: LinkedFile,
+  collected?: ReadonlyMap<string, CollectedFile>,
+): [number, number] => {
+  const copied = collected?.get(file.id);
+  if (
+    copied?.kind === "image" &&
+    copied.width &&
+    copied.height &&
+    copied.width > 0 &&
+    copied.height > 0
+  ) {
+    return fitImageDimensions(copied.width, copied.height);
+  }
   switch (file.kind) {
     case "image":
       return [336, 252];
@@ -131,10 +152,17 @@ const cardSize = (file: LinkedFile) => {
       return [360, 238];
   }
 };
-function layoutGroup(group: BatchGroup) {
+function layoutGroup(
+  group: BatchGroup,
+  collected?: ReadonlyMap<string, CollectedFile>,
+) {
   return {
     ...group,
-    ...arrangeGalleryFiles(group.files, cardSize, group.name ? 30 : 0),
+    ...arrangeGalleryFiles(
+      group.files,
+      (file) => cardSize(file, collected),
+      group.name ? 30 : 0,
+    ),
   };
 }
 
@@ -144,8 +172,9 @@ export function placeLinkedBatch(
   point: { x: number; y: number },
   preferredBounds?: SceneBounds,
   atPointer = false,
+  collected?: ReadonlyMap<string, CollectedFile>,
 ) {
-  const blocks = batch.map(layoutGroup);
+  const blocks = batch.map((group) => layoutGroup(group, collected));
   if (!blocks.length) return [...existing];
   // Native frames cannot be nested. Place each generation in its own column,
   // and keep the parent frame id for hierarchy without fighting canvas edits.
@@ -201,20 +230,37 @@ export function placeLinkedBatch(
       : undefined;
     if (frame && group.key) frameIds.set(group.key, frame.id);
     for (const { file, x, y, width, height } of group.items) {
-      appended.push(
-        newEmbeddableElement({
-          type: "embeddable",
-          x: position.x + x,
-          y: position.y + y,
-          width,
-          height,
-          frameId: frame?.id ?? null,
-          strokeColor: "transparent",
-          roughness: 0,
-          link: sourceLink(file.id),
-          customData: { presentationName: sourceName(file), size: file.size },
-        }),
-      );
+      const copied = collected?.get(file.id);
+      const base = newEmbeddableElement({
+        type: "embeddable",
+        x: position.x + x,
+        y: position.y + y,
+        width,
+        height,
+        frameId: frame?.id ?? null,
+        strokeColor: "transparent",
+        roughness: 0,
+        link: copied
+          ? copied.kind === "image"
+            ? null
+            : copied.kind === "html"
+            ? PRESENTATION_LINK_PREFIX + encodeURIComponent(copied.asset)
+            : documentLink(copied.asset)
+          : sourceLink(file.id),
+        customData: { presentationName: sourceName(file), size: file.size },
+      });
+      if (copied?.kind === "image") {
+        appended.push({
+          ...base,
+          type: "image",
+          fileId: copied.fileId as FileId,
+          status: "saved",
+          scale: [1, 1],
+          crop: null,
+        });
+      } else {
+        appended.push(base);
+      }
     }
     if (frame) appended.push(frame);
   }

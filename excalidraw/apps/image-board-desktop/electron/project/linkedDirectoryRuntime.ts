@@ -6,6 +6,11 @@ import {
 } from "../../src/shared/linkedDirectories";
 import type { ProjectRoom } from "../room/projectRoom";
 
+const activeRuntimes = new Map<string, LinkedDirectoryRuntime>();
+export function findLinkedDirectoryRuntime(project: string) {
+  return activeRuntimes.get(project) ?? null;
+}
+
 export class LinkedDirectoryRuntime {
   private stopped = false;
   private listeners = new Map<string, { folder: string; watcher: FSWatcher }>();
@@ -20,8 +25,21 @@ export class LinkedDirectoryRuntime {
   private unbind: () => void;
   private detachRoom?: () => void;
   private previous: LinkedDirectorySnapshot;
+  get isClosed() {
+    return this.stopped;
+  }
   get store() {
     return this.activeStore;
+  }
+  private bindStore(store: LinkedDirectoryStore) {
+    const unbindStore = registerLinkedStore(store);
+    activeRuntimes.set(store.project, this);
+    return () => {
+      unbindStore();
+      if (activeRuntimes.get(store.project) === this) {
+        activeRuntimes.delete(store.project);
+      }
+    };
   }
   private constructor(
     private activeStore: LinkedDirectoryStore,
@@ -31,7 +49,7 @@ export class LinkedDirectoryRuntime {
     ) => void,
     private report: (error: unknown) => void,
   ) {
-    this.unbind = registerLinkedStore(activeStore);
+    this.unbind = this.bindStore(activeStore);
     this.previous = activeStore.snapshot();
     this.watchRoots();
   }
@@ -118,11 +136,12 @@ export class LinkedDirectoryRuntime {
         // the read grants for this exact location, just like a cold open.
         void this.run(async (store) => {
           if (project === store.project) return;
-          this.unbind();
           const next = await LinkedDirectoryStore.open(project, store.profile);
           if (this.stopped) return;
+          this.unbind();
           this.activeStore = next;
-          this.unbind = registerLinkedStore(next);
+          this.unbind = this.bindStore(next);
+          this.pendingChanges.clear();
         }).catch((error) => {
           this.report(error);
           this.close();

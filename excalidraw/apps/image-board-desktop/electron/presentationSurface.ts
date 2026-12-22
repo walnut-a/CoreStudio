@@ -15,6 +15,7 @@ import {
 } from "./htmlPresentationProtocol";
 import { guardDesktopNavigation } from "./desktopNavigation";
 import { PresentationDock } from "./presentationDock";
+import { onDocumentReset, onViewDestroyed } from "./projectViewLifecycle";
 import { sourceIdFromAsset } from "../src/shared/linkedDirectories";
 import { resolvePlaybackEntry } from "./project/htmlPresentations";
 import {
@@ -168,9 +169,12 @@ export async function updatePresentationAccess(
 const parents = new WeakMap<WebContents, View>();
 export function registerPresentationParent(owner: WebContents, parent: View) {
   parents.set(owner, parent);
-  owner.once("destroyed", () => {
-    for (const [url, s] of surfaces) if (s.owner === owner) stop(url, s);
-    for (const [key, entry] of popouts) {
+  const stopSurfaces = () => {
+    for (const [url, s] of [...surfaces]) if (s.owner === owner) stop(url, s);
+  };
+  onDocumentReset(owner, stopSurfaces);
+  onViewDestroyed(owner, () => {
+    for (const [key, entry] of [...popouts]) {
       if (entry.owner === owner) {
         popouts.delete(key);
         if (!entry.window.isDestroyed()) entry.window.destroy();

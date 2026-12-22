@@ -24,11 +24,23 @@ export async function readLinkedText(
     constants.O_RDONLY | constants.O_NOFOLLOW,
   );
   try {
-    const buffer = Buffer.alloc(limit);
-    const { bytesRead } = await handle.read(buffer, 0, limit, 0);
+    const stat = await handle.stat();
+    const allocSize = Math.min(stat.size, limit);
+    const buffer = Buffer.allocUnsafe(allocSize);
+    let offset = 0;
+    while (offset < allocSize) {
+      const { bytesRead } = await handle.read(
+        buffer,
+        offset,
+        allocSize - offset,
+        offset,
+      );
+      if (!bytesRead) break;
+      offset += bytesRead;
+    }
     return (
-      new TextDecoder().decode(buffer.subarray(0, bytesRead)) +
-      ((await handle.stat()).size > limit ? "\n…" : "")
+      new TextDecoder().decode(buffer.subarray(0, offset)) +
+      (stat.size > limit ? "\n…" : "")
     );
   } finally {
     await handle.close();
@@ -62,7 +74,15 @@ export async function linkedPreview(
     file.kind === "text" || file.kind === "markdown"
       ? await readLinkedText(store, id, 2048)
       : await render(await store.resolve(id), file.kind);
-  if (file.pinned && value && store.get(id).file.revision === file.revision) {
+  let currentRevision: string | undefined;
+  if (file.pinned && value) {
+    try {
+      currentRevision = store.get(id).file.revision;
+    } catch {
+      currentRevision = undefined;
+    }
+  }
+  if (currentRevision === file.revision) {
     await writeTextAtomic(
       cached,
       JSON.stringify({ revision: file.revision, value }),
@@ -72,21 +92,28 @@ export async function linkedPreview(
   return value;
 }
 
+export type CopiedLinkedImage =
+  | string
+  | { fileId: string; width?: number; height?: number };
+
 export async function collectLinkedFile(
   store: LinkedDirectoryStore,
   id: string,
   deps: {
-    copyImage: (path: string) => Promise<string>;
+    copyImage: (path: string) => Promise<CopiedLinkedImage>;
     confirmLarge: (name: string, size: number) => Promise<boolean>;
   },
 ): Promise<CollectedFile> {
   const { file } = store.get(id);
-  if (!file.pinned) throw new Error("只能收集画布引用的文件");
   const target = await store.resolve(id);
-  if (file.kind === "image")
-    return { kind: "image", fileId: await deps.copyImage(target) };
+  if (file.kind === "image") {
+    const copied = await deps.copyImage(target);
+    return typeof copied === "string"
+      ? { kind: "image", fileId: copied }
+      : { kind: "image", ...copied };
+  }
   if (file.kind === "html") return collectPresentation(store, linkedAsset(id));
   const asset = await importDocument(store.project, target, deps.confirmLarge);
-  if (!asset) throw new Error("已取消复制，保留外部引用");
+  if (!asset) throw new Error("已取消复制");
   return { kind: "document", asset };
 }

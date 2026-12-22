@@ -275,7 +275,7 @@ test("local installation and read-only website tools are vendor independent", as
     const guide = getIntegrationGuide({locale});
     assert.equal(guide.artifacts[0].path, "~/" + contract.skillDirectory + "/SKILL.md");
     assert.match(guide.installCommand, /setup\.sh"$/);
-    assert.deepEqual(contract.mcp, {args:["mcp"],transport:"stdio"});
+    assert.deepEqual(contract.mcp, {args:["mcp"],transport:"stdio",httpEndpoint:"/mcp"});
     for(const tool of createWebMcpToolDefinitions(locale)) assert.equal(tool.inputSchema.properties.host, undefined);
   }
 });

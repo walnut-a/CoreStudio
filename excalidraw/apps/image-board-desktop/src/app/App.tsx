@@ -1,8 +1,11 @@
 import {
+  defaultCardSizeForAsset,
   documentAssetFromLink,
   markdownTitle,
   noteLink,
 } from "../shared/projectDocumentAsset";
+import { AgentBoardMaterialsDrawer } from "./components/AgentBoardMaterialsDrawer";
+import type { LinkedFile } from "../shared/linkedDirectories";
 import { ProjectFileCard, SvgSource } from "./components/ProjectFileCard";
 import { NavigationToggle } from "./components/ProjectNavigation";
 import { WorkspaceProvider, WorkspaceRail } from "./components/Workspace";
@@ -23,11 +26,11 @@ import { routeProjectFileDrop } from "./projectFileDrop";
 import { dropHtmlPresentations } from "./htmlPresentationDrop";
 import {
   isHtmlFile,
+  PRESENTATION_LINK_PREFIX,
   presentationAssetFromLink,
 } from "../shared/htmlPresentation";
 import { useStableCallback } from "@excalidraw/excalidraw/hooks/useStableCallback";
 import { createImageRenditionRuntime } from "./imageRenditionScheduler";
-import { predecodeImageRenditionAssets } from "./imageRenditionPredecode";
 import {
   Suspense,
   lazy,
@@ -38,10 +41,12 @@ import {
   useState,
 } from "react";
 
-import type { ExcalidrawElement } from "@excalidraw/element/types";
+import type { ExcalidrawElement, FileId } from "@excalidraw/element/types";
 import {
   CaptureUpdateAction,
   newElementWith,
+  newEmbeddableElement,
+  newImageElement,
   normalizeSVG,
 } from "@excalidraw/element";
 
@@ -519,6 +524,10 @@ const App = ({
   );
   const removedSelectionReferenceSignatureRef = useRef<string | null>(null);
   const agentBoardSelectionSignatureRef = useRef<string | null>(null);
+  const agentBoardSelectedIdsSignatureRef = useRef<string>("");
+  const [agentBoardSelectedIds, setAgentBoardSelectedIds] = useState<
+    Readonly<Record<string, boolean>>
+  >({});
   const generationTaskByElementIdRef = useRef<
     Map<string, GenerationTaskRecord>
   >(new Map());
@@ -580,8 +589,13 @@ const App = ({
   );
   const [initialData, setInitialData] =
     useState<ExcalidrawInitialDataState | null>(null);
-  const [deliveredId, setDeliveredId] = useState<string | null>(null);
-  const dismissDelivery = useCallback(() => setDeliveredId(null), []);
+  const [deliveredIds, setDeliveredIds] = useState<string[]>([]);
+  const pushDeliveredId = useCallback(
+    (id: string) =>
+      setDeliveredIds((prev) => (prev.includes(id) ? prev : [...prev, id])),
+    [],
+  );
+  const dismissDelivery = useCallback(() => setDeliveredIds([]), []);
   const [agentBoardSelectionReference, setAgentBoardSelectionReference] =
     useState<GenerationReferencePayload | null>(null);
   const [providerConfiguration, setProviderConfiguration] =
@@ -975,12 +989,12 @@ const App = ({
         loadingImageAssetThumbnailKeysRef.current.add(key),
       );
       try {
-        const assets = await desktopBridge.readProjectAssetPayloads({
-          projectPath,
-          fileIds: fileIdsToLoad,
-          rendition: "thumbnail",
-          thumbnailMode: "read-through",
-        });
+        const assets = await readProjectImageAssets(
+          project,
+          fileIdsToLoad,
+          "thumbnail",
+          "read-through",
+        );
         applyImageAssetThumbnailPayloads(projectPath, assets);
       } catch (error) {
         console.warn("[image-assets:thumbnail-load-failed]", error);
@@ -990,7 +1004,11 @@ const App = ({
         );
       }
     },
-    [applyImageAssetThumbnailPayloads, desktopBridge, imageAssetThumbnailStore],
+    [
+      applyImageAssetThumbnailPayloads,
+      imageAssetThumbnailStore,
+      readProjectImageAssets,
+    ],
   );
 
   const generationTrackingRendererActions =
@@ -1035,7 +1053,7 @@ const App = ({
   );
   const projectAssetItems = useMemo(
     () =>
-      isDesktopProjectRenderer
+      isDesktopProjectRenderer || isAgentBrowserRoute
         ? buildProjectAssetList(
             imageAssetItems,
             presentations.cards,
@@ -1047,6 +1065,7 @@ const App = ({
       presentations.cards,
       presentations.files,
       isDesktopProjectRenderer,
+      isAgentBrowserRoute,
     ],
   );
 
@@ -1396,7 +1415,6 @@ const App = ({
     () =>
       createVisibleImageRenditionLoadRendererActions({
         runtime: imageRenditionRuntime,
-        prepareAssets: predecodeImageRenditionAssets,
         delayMs: IMAGE_HIGH_RES_LOAD_DEBOUNCE_MS,
         getProject: () => currentProjectRef.current,
         getSceneReader: () => excalidrawAPIRef.current,
@@ -1430,9 +1448,20 @@ const App = ({
         },
         readAssets: ({ project, rendition, fileIds }) =>
           readProjectImageAssets(project, fileIds, rendition),
-        applyAssetsToScene: projectAssetSceneApplyRendererAction,
+        applyAssetsToScene: (project, assets) => {
+          const thumbnails = assets.filter(
+            (asset) =>
+              asset.rendition === "thumbnail" ||
+              asset.rendition === "placeholder",
+          );
+          if (thumbnails.length > 0) {
+            applyImageAssetThumbnailPayloads(project.projectPath, thumbnails);
+          }
+          return projectAssetSceneApplyRendererAction(project, assets);
+        },
       }),
     [
+      applyImageAssetThumbnailPayloads,
       imageRenditionRuntime,
       readProjectImageAssets,
       projectAssetSceneApplyRendererAction,
@@ -1932,6 +1961,17 @@ const App = ({
       setLatestScene: (scene) => {
         latestSceneRef.current = scene;
         presentations.update(scene.elements, scene.appState.selectedElementIds);
+        if (isAgentBrowserRoute) {
+          const nextIds = scene.appState.selectedElementIds ?? {};
+          const sig = Object.keys(nextIds)
+            .filter((key) => nextIds[key])
+            .sort()
+            .join(",");
+          if (sig !== agentBoardSelectedIdsSignatureRef.current) {
+            agentBoardSelectedIdsSignatureRef.current = sig;
+            setAgentBoardSelectedIds({ ...nextIds });
+          }
+        }
       },
       updateSceneImageFileIds: sceneImageFileIdsRendererActions.update,
       scheduleVisibleImageRenditionLoad:
@@ -1981,8 +2021,15 @@ const App = ({
     const assets = await readProjectImageAssets(
       project,
       missingFileIds,
-      "preview",
+      missingFileIds.length <= 4 ? "preview" : "thumbnail",
     );
+    const thumbnails = assets.filter(
+      (asset) =>
+        asset.rendition === "thumbnail" || asset.rendition === "placeholder",
+    );
+    if (thumbnails.length > 0) {
+      applyImageAssetThumbnailPayloads(project.projectPath, thumbnails);
+    }
     const applied = projectAssetSceneApplyRendererAction(project, assets);
     if (!applied) {
       return fileIds.filter((fileId) => !missingFileIds.includes(fileId));
@@ -2052,15 +2099,17 @@ const App = ({
     setGenerationSession(null);
     setInspectorDockOpen(true);
   };
-  const projectRoomAssetRefreshRendererActions =
-    createProjectRoomAssetRefreshRendererActions({
-      getProject: () => currentProjectRef.current,
-      getLatestScene: () => latestSceneRef.current,
-      updateProject: updateCurrentProject,
-      hydrateImageRecords,
-      scheduleVisibleImageRenditionLoad:
-        visibleImageRenditionLoadRendererActions.schedule,
-    });
+  const projectRoomAssetRefreshRendererActions = useMemo(
+    () =>
+      createProjectRoomAssetRefreshRendererActions({
+        getProject: () => currentProjectRef.current,
+        getLatestScene: () => latestSceneRef.current,
+        updateProject: updateCurrentProject,
+        scheduleVisibleImageRenditionLoad:
+          visibleImageRenditionLoadRendererActions.schedule,
+      }),
+    [updateCurrentProject, visibleImageRenditionLoadRendererActions],
+  );
 
   useEffect(() => {
     const projectPath = desktopProjectPath ?? currentProject?.projectPath;
@@ -2098,6 +2147,7 @@ const App = ({
           captureUpdate: CaptureUpdateAction.NEVER,
         });
       },
+      onArtifactDelivered: pushDeliveredId,
       onImageRecords: (imageRecords) => {
         const project = currentProjectRef.current;
         if (!project || project.projectPath !== projectPath) {
@@ -2309,7 +2359,7 @@ const App = ({
         sessionId: crypto.randomUUID(),
         transport,
         applyParticipants: setProjectRoomParticipants,
-        onArtifactDelivered: setDeliveredId,
+        onArtifactDelivered: pushDeliveredId,
         applyImageRecords:
           projectRoomAssetRefreshRendererActions.applyImageRecords,
         ensureAssetsForElements: ensureProjectRoomAssetsForElements,
@@ -2410,7 +2460,7 @@ const App = ({
         window.clearTimeout(reconnectTimer);
       }
       setAgentBrowserRoomResumeToken(null);
-      setDeliveredId(null);
+      setDeliveredIds([]);
       delete document.documentElement.dataset.corestudioStableBoardId;
       delete document.documentElement.dataset.corestudioPageNonce;
       setProjectRoomParticipants([]);
@@ -2702,7 +2752,9 @@ const App = ({
       return;
     }
     agentBoardSelectionSignatureRef.current = null;
+    agentBoardSelectedIdsSignatureRef.current = "";
     setAgentBoardSelectionReference(null);
+    setAgentBoardSelectedIds({});
   }, [currentProject?.projectPath, isAgentBrowserRoute]);
 
   const clearAgentBoardSelection = () => {
@@ -3567,7 +3619,7 @@ const App = ({
   );
   const panels = (
     <>
-      {isDesktopProjectRenderer && (
+      {(isDesktopProjectRenderer || isAgentBrowserRoute) && (
         <PresentationDeck
           images={presentationImageOptions}
           key={currentProject.projectPath}
@@ -3577,13 +3629,17 @@ const App = ({
           registerLinkedPreview={(fn) => {
             linked.preview.current = fn;
           }}
-          directoryActions={{
-            files: linked.files,
-            manage: openDirectorySettings,
-            locate: linked.locate,
-            add: linked.addFromPreview,
-            placements: linked.placements,
-          }}
+          directoryActions={
+            isDesktopProjectRenderer
+              ? {
+                  files: linked.files,
+                  manage: openDirectorySettings,
+                  locate: linked.locate,
+                  add: linked.addFromPreview,
+                  placements: linked.placements,
+                }
+              : undefined
+          }
           registerQuickLook={(fn) => {
             openQuickLookRef.current = fn;
           }}
@@ -3652,6 +3708,151 @@ const App = ({
             ),
         )}
     </>
+  );
+  const placeRoomLinkedFile = async (file: LinkedFile) => {
+    const collect = desktopBridge.collectRoomLinkedFile;
+    const api = excalidrawAPIRef.current;
+    const active = currentProjectRef.current;
+    if (!collect || !api || !active) {
+      throw new Error(copy.workbench.fileUnavailable);
+    }
+    const collected = await collect(file.id);
+    const appState = api.getAppState();
+    const zoom = appState.zoom.value || 1;
+    const centerX = -appState.scrollX + appState.width / (2 * zoom);
+    const centerY = -appState.scrollY + appState.height / (2 * zoom);
+    let nextElement: ExcalidrawElement;
+    if (collected.kind === "image") {
+      const latest = currentProjectRef.current;
+      const mergedProject =
+        latest && latest.projectPath === active.projectPath
+          ? {
+              ...latest,
+              imageRecords: {
+                ...latest.imageRecords,
+                ...collected.imageRecords,
+              },
+            }
+          : null;
+      if (mergedProject) {
+        updateCurrentProject(mergedProject);
+      }
+      const maxEdge = 480;
+      const rawW = collected.width || 360;
+      const rawH = collected.height || 360;
+      const scale = Math.min(1, maxEdge / Math.max(rawW, rawH));
+      const width = Math.max(1, Math.round(rawW * scale));
+      const height = Math.max(1, Math.round(rawH * scale));
+      nextElement = newImageElement({
+        type: "image",
+        fileId: collected.fileId as FileId,
+        status: "saved",
+        scale: [1, 1],
+        x: Math.round(centerX - width / 2),
+        y: Math.round(centerY - height / 2),
+        width,
+        height,
+      });
+      if (mergedProject) {
+        await hydrateImageRecords(mergedProject, [collected.fileId]).catch(
+          () => undefined,
+        );
+      }
+    } else if (collected.kind === "html") {
+      const { width, height } = defaultCardSizeForAsset(
+        collected.asset,
+        collected.name,
+      );
+      nextElement = newEmbeddableElement({
+        type: "embeddable",
+        x: Math.round(centerX - width / 2),
+        y: Math.round(centerY - height / 2),
+        width,
+        height,
+        strokeColor: "transparent",
+        roughness: 0,
+        link: PRESENTATION_LINK_PREFIX + encodeURIComponent(collected.asset),
+        customData: {
+          presentationName: collected.name,
+          size: collected.size,
+        },
+      });
+    } else {
+      const width = 420;
+      const height = 320;
+      nextElement = newEmbeddableElement({
+        type: "embeddable",
+        x: Math.round(centerX - width / 2),
+        y: Math.round(centerY - height / 2),
+        width,
+        height,
+        strokeColor: "transparent",
+        roughness: 0,
+        link: noteLink,
+        customData: {
+          markdown: collected.text,
+        },
+      });
+    }
+    api.updateScene({
+      elements: appendElementsWithSyncedIndices(
+        api.getSceneElementsIncludingDeleted(),
+        [nextElement],
+      ),
+      appState: {
+        selectedElementIds: { [nextElement.id]: true },
+      },
+      captureUpdate: CaptureUpdateAction.IMMEDIATELY,
+    });
+    projectNoticeRendererActions.show(
+      copy.agentBoard.materials.placedNotice(collected.name),
+    );
+  };
+  const agentBoardMaterialsDrawer = (
+    <AgentBoardMaterialsDrawer
+      rootRef={imageAssetDockRef}
+      open={assetDockOpen}
+      onOpenChange={setAssetDockOpen}
+      items={projectAssetItems}
+      onBoardImageFileIds={onCanvasImages}
+      selectedFileId={selectedRecord?.fileId}
+      selectedElementIds={agentBoardSelectedIds}
+      thumbnailProjectPath={currentProject.projectPath}
+      thumbnailStore={imageAssetThumbnailStore}
+      onVisibleFileIdsChange={loadVisibleImageAssetThumbnails}
+      onLocateItem={(item) => {
+        if ("fileId" in item) {
+          const record = currentProject.imageRecords[item.fileId];
+          if (record) {
+            setSelectedRecord(record);
+            setSelectedTask(null);
+          }
+          void imageRecordLocatorRendererActions.locateImageRecord(item.fileId);
+        } else if (item.elementIds[0]) {
+          locateElement(item.elementIds[0]);
+        }
+      }}
+      onQuickLookItem={(item) => {
+        if ("fileId" in item) {
+          const liveImage = excalidrawAPIRef.current
+            ?.getSceneElements()
+            .find(
+              (el) =>
+                !el.isDeleted && el.type === "image" && el.fileId === item.fileId,
+            );
+          if (liveImage) {
+            openQuickLookRef.current?.([liveImage.id]);
+          }
+        } else if (item.elementIds[0]) {
+          openQuickLookRef.current?.([item.elementIds[0]]);
+        }
+      }}
+      readLinkedDirectories={desktopBridge.readRoomLinkedDirectories}
+      onPlaceLinkedFile={
+        desktopBridge.collectRoomLinkedFile ? placeRoomLinkedFile : undefined
+      }
+      refreshKey={deliveredIds.length}
+    />
   );
   const assetSidebar = (
     <ImageAssetSidebar
@@ -3792,7 +3993,7 @@ const App = ({
             ref={canvasContainerRef}
             onDoubleClickCapture={(event) => {
               if (
-                !isDesktopProjectRenderer ||
+                !(isDesktopProjectRenderer || isAgentBrowserRoute) ||
                 !(
                   event.target instanceof
                   event.currentTarget.ownerDocument.defaultView!
@@ -3952,7 +4153,10 @@ const App = ({
                             : undefined)
                         }
                         inline={inline}
-                        editable={isDesktopProjectRenderer}
+                        editable={
+                          isDesktopProjectRenderer ||
+                          (!doc && element.link === noteLink)
+                        }
                         externalHud={isDesktopProjectRenderer}
                         bridge={desktopBridge}
                         onSnapshot={(bitmap) =>
@@ -4290,15 +4494,19 @@ const App = ({
                 <ExcalidrawThemeTokenBridge targetRef={appRootRef} />
               </LazyExcalidraw>
             </Suspense>
-            {isAgentBrowserRoute &&
+            {(isAgentBrowserRoute || isDesktopProjectRenderer) &&
               projectRoomReady &&
-              deliveredId &&
+              deliveredIds.length > 0 &&
               excalidrawAPIRef.current && (
                 <AgentDeliveryNotice
-                  key={deliveredId}
                   api={excalidrawAPIRef.current}
-                  elementId={deliveredId}
-                  hidden={!!agentBoardSelectionReference}
+                  elementId={deliveredIds[deliveredIds.length - 1]}
+                  elementIds={deliveredIds}
+                  hidden={false}
+                  raised={
+                    isAgentBrowserRoute &&
+                    Boolean(agentBoardSelectionReference)
+                  }
                   onDismiss={dismissDelivery}
                 />
               )}
@@ -4330,7 +4538,11 @@ const App = ({
                 onQuickLook={(ids) => openQuickLookRef.current?.(ids)}
               />
             ) : null}
-            {isDesktopProjectRenderer ? generationPanel : assetSidebar}
+            {isDesktopProjectRenderer
+              ? generationPanel
+              : isAgentBrowserRoute
+              ? agentBoardMaterialsDrawer
+              : assetSidebar}
           </div>
         </WorkspaceRail>
       </ProjectRenderBoundary>

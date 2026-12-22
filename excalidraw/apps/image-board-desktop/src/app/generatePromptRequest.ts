@@ -268,9 +268,26 @@ export function buildGenerationReuseRequest(
     settings,
   );
   const retry = "retryRequest" in source && source.retryRequest;
+  const restoredRetry = retry
+    ? {
+        ...retry,
+        ...(retry.promptReferences
+          ? {
+              promptReferences: retry.promptReferences.map((ref) => ({
+                ...ref,
+                thumbnailDataUrl:
+                  ref.thumbnailDataUrl ??
+                  (ref.image
+                    ? toDataUri(ref.image.mimeType, ref.image.dataBase64)
+                    : undefined),
+              })),
+            }
+          : {}),
+      }
+    : undefined;
   return normalizeGenerationRequest(
     {
-      ...(retry || {
+      ...(restoredRetry || {
         ...buildGenerationRequestFromSelection({ provider, model }, settings),
         prompt: source.prompt ?? "",
         negativePrompt: source.negativePrompt ?? undefined,

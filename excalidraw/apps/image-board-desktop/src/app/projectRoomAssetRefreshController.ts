@@ -11,94 +11,55 @@ export const createProjectRoomAssetRefreshRendererActions = <
   getProject,
   getLatestScene,
   updateProject,
-  hydrateImageRecords,
   scheduleVisibleImageRenditionLoad,
 }: {
   getProject: () => Project | null;
   getLatestScene: () => Scene | null;
   updateProject: (project: Project) => void;
-  hydrateImageRecords: (
-    project: Project,
-    fileIds: string[],
-  ) => Promise<readonly string[]>;
   scheduleVisibleImageRenditionLoad: (scene: Scene) => void;
 }) => {
-  const pendingImageRecords: ImageRecordMap = {};
-  let hydrationInFlight = false;
-  let hydrationRetryRequested = false;
+  // Buffer assets.updated records that arrive during Agent Board bootstrap
+  // before currentProjectRef is populated, then flush on the next ready tick.
+  let bufferedRecords: ImageRecordMap | null = null;
 
-  const hydratePendingImageRecords = async () => {
-    if (hydrationInFlight) {
-      hydrationRetryRequested = true;
-      return;
-    }
+  const mergeRecordsIntoProject = (records: ImageRecordMap) => {
     const project = getProject();
-    const fileIds = Object.keys(pendingImageRecords);
-    if (!project || fileIds.length === 0) {
-      return;
+    if (!project) {
+      bufferedRecords = { ...(bufferedRecords ?? {}), ...records };
+      return false;
     }
-
-    hydrationInFlight = true;
-    try {
-      const hydratedFileIds = await hydrateImageRecords(
-        {
-          ...project,
-          imageRecords: {
-            ...project.imageRecords,
-            ...pendingImageRecords,
-          },
+    const combined = bufferedRecords
+      ? { ...bufferedRecords, ...records }
+      : records;
+    bufferedRecords = null;
+    const hasChanges = Object.entries(combined).some(
+      ([fileId, record]) => project.imageRecords[fileId] !== record,
+    );
+    if (hasChanges) {
+      updateProject({
+        ...project,
+        imageRecords: {
+          ...project.imageRecords,
+          ...combined,
         },
-        fileIds,
-      );
-      for (const fileId of hydratedFileIds) {
-        delete pendingImageRecords[fileId];
-      }
-    } catch {
-      // Keep the file IDs queued. The authoritative scene event retries after
-      // the room operation arrives, when the scoped asset token is available.
-    } finally {
-      hydrationInFlight = false;
-      const shouldRetry = hydrationRetryRequested;
-      hydrationRetryRequested = false;
-      if (
-        shouldRetry ||
-        Object.keys(pendingImageRecords).some(
-          (fileId) => !fileIds.includes(fileId),
-        )
-      ) {
-        void hydratePendingImageRecords();
-      }
+      });
     }
+    return true;
   };
 
   return {
     applyImageRecords: (imageRecords: ImageRecordMap) => {
-      Object.assign(pendingImageRecords, imageRecords);
-      const project = getProject();
-      if (project) {
-        const hasChanges = Object.entries(imageRecords).some(
-          ([fileId, record]) => project.imageRecords[fileId] !== record,
-        );
-        if (hasChanges) {
-          updateProject({
-            ...project,
-            imageRecords: {
-              ...project.imageRecords,
-              ...imageRecords,
-            },
-          });
-        }
-      }
-      void hydratePendingImageRecords();
-
+      mergeRecordsIntoProject(imageRecords);
       const scene = getLatestScene();
       if (scene) {
         scheduleVisibleImageRenditionLoad(scene);
       }
     },
     applyAuthoritativeScene: (scene: Scene) => {
+      if (bufferedRecords) {
+        mergeRecordsIntoProject({});
+      }
       scheduleVisibleImageRenditionLoad(scene);
-      void hydratePendingImageRecords();
     },
   };
 };

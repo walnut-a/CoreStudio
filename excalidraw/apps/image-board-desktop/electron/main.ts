@@ -11,6 +11,8 @@ import { readLinkedText } from "./project/linkedAccess";
 import { getLinkedStore } from "./project/linkedDirectories";
 import { sourceIdFromAsset } from "../src/shared/linkedDirectories";
 import { openProjectMediaUrl } from "./projectMediaProtocol";
+import { trackProjectTitlebar } from "./projectTitlebar";
+import { onDocumentReset } from "./projectViewLifecycle";
 import {
   navigationWidth,
   projectNavigationBounds,
@@ -173,8 +175,9 @@ import {
   updateAgentAccessSettings,
 } from "./agent/agentAccessStore";
 import { createAgentImageGenerationService } from "./agent/agentImageGenerationService";
-import { createLocalAgentSessionStore } from "./agent/localAgentSessionStore";
-import { createAgentProjectLifecycle } from "./agent/agentProjectLifecycle";
+import { createSyncKernel } from "./kernel/syncKernel";
+import { createSyncKernelBridgeBindings } from "./kernel/kernelBridgeBindings";
+import type { AgentAvailableProject } from "./kernel/projectDiscovery";
 import { createPrepareAgentWriterCommand } from "./agent/prepareAgentWriterCommand";
 import { createAgentDiagramRenderer } from "./agent/agentDiagramRenderer";
 import { buildDesktopAgentActiveProjects } from "./agent/agentActiveProjects";
@@ -229,7 +232,6 @@ import { createCanvasInteractionSettingsController } from "./canvasInteractionSe
 import { createAppUpdateService } from "./appUpdateService";
 import type { DesktopCanvasInteractionSettings } from "../src/shared/canvasInteractionSettings";
 import type { DesktopAppUpdateAvailability } from "../src/shared/appUpdate";
-import { createProjectRoomService } from "./room/projectRoomService";
 import { createProjectProcessLeaseRegistry } from "./room/projectProcessLease";
 import { executeProjectRoomAgentWriterCommand } from "./room/projectRoomAgentWriter";
 import { createProjectRoomIpcController } from "./room/projectRoomIpcController";
@@ -339,7 +341,6 @@ protocol.registerSchemesAsPrivileged([
 ]);
 
 const participantIssuerToken = randomUUID();
-const localAgentSessionStore = createLocalAgentSessionStore();
 const projectRoomTicketStore = createProjectRoomTicketStore();
 const stableBoardSessionClaimStore = createStableBoardSessionClaimStore();
 let stableBoardActorResumeTokenService: StableBoardActorResumeTokenService | null =
@@ -387,51 +388,80 @@ const imageIntakeRuntime = createExternalImageIntakeRuntime({
 const projectLayoutRuntime = createProjectLayoutRuntime((room) =>
   projectRoomService.reconcileProjectPath(room),
 );
-const projectRoomService = createProjectRoomService({
-  onProjectRelocated: (room, previousPath) => {
-    projectViewRegistry?.relocate(
-      previousPath,
-      room.identity.canonicalProjectPath,
-    );
-    void readProjectBundle(room.identity.canonicalProjectPath)
-      .then((bundle) =>
-        rememberRecentProject(
-          room.identity.canonicalProjectPath,
-          bundle.project.name,
-        ),
-      )
-      .catch((error) => console.warn("[project-relocation]", error));
-    void imageIntakeRuntime
-      .stop(room)
-      .then(() => {
-        if (room.lifecycle === "active" || room.lifecycle === "storage-error")
-          imageIntakeRuntime.attach(room);
-      })
-      .catch((error) => console.warn("[project-relocation]", error));
-  },
-  prepareProject: async (projectPath) => {
-    try {
-      await migrateProjectDocument(projectPath);
-      await synchronizeProjectLayout(projectPath);
-    } catch (error) {
-      console.warn(
-        "[project-prepare]",
-        error instanceof Error ? error.message : error,
+let activeKernelBridgeBindings: ReturnType<
+  typeof createSyncKernelBridgeBindings
+> | null = null;
+const syncKernel = createSyncKernel({
+  room: {
+    onProjectRelocated: (room, previousPath) => {
+      localBridgeHandle?.revokePresentationTickets(previousPath);
+      activeKernelBridgeBindings?.evictProjectCache(previousPath);
+      projectViewRegistry?.relocate(
+        previousPath,
+        room.identity.canonicalProjectPath,
       );
-    }
+      void readProjectBundle(room.identity.canonicalProjectPath)
+        .then((bundle) =>
+          rememberRecentProject(
+            room.identity.canonicalProjectPath,
+            bundle.project.name,
+          ),
+        )
+        .catch((error) => console.warn("[project-relocation]", error));
+      void imageIntakeRuntime
+        .stop(room)
+        .then(() => {
+          if (room.lifecycle === "active" || room.lifecycle === "storage-error")
+            imageIntakeRuntime.attach(room);
+        })
+        .catch((error) => console.warn("[project-relocation]", error));
+    },
+    prepareProject: async (projectPath) => {
+      try {
+        await migrateProjectDocument(projectPath);
+        await synchronizeProjectLayout(projectPath);
+      } catch (error) {
+        console.warn(
+          "[project-prepare]",
+          error instanceof Error ? error.message : error,
+        );
+      }
+    },
+    onRoomOpened: (room) => {
+      imageIntakeRuntime.attach(room);
+      projectLayoutRuntime.attach(room);
+    },
+    beforeRoomClosed: async (room) => {
+      localBridgeHandle?.revokePresentationTickets(
+        room.identity.canonicalProjectPath,
+      );
+      await activeKernelBridgeBindings?.evictProjectCache(
+        room.identity.canonicalProjectPath,
+      );
+      await projectLayoutRuntime.stop(room);
+      await imageIntakeRuntime.stop(room);
+    },
+    readProjectBundle,
+    writeProjectScene,
+    projectProcessLeaseRegistry,
   },
-  onRoomOpened: (room) => {
-    imageIntakeRuntime.attach(room);
-    projectLayoutRuntime.attach(room);
+  getProjectByStableBoardId: (id) => getAgentProjectByStableBoardId(id),
+  readProject: readProjectManifestSnapshot,
+  claimPage: (input) => stableBoardSessionClaimStore.claim(input),
+  onLifecycleChanged: () => publishAgentActiveProjects(),
+  onActorRevoked: (actorId) => {
+    stableBoardSessionClaimStore.revokeActor(actorId);
+    projectRoomTicketStore.revokeActor(actorId);
   },
-  beforeRoomClosed: async (room) => {
-    await projectLayoutRuntime.stop(room);
-    await imageIntakeRuntime.stop(room);
+  disconnectAgentFromRoom: (roomId, actorId) => {
+    localBridgeHandle?.disconnectAgent(roomId, actorId);
   },
-  readProjectBundle,
-  writeProjectScene,
-  projectProcessLeaseRegistry,
 });
+const {
+  roomService: projectRoomService,
+  sessionStore: localAgentSessionStore,
+  lifecycle: agentProjectLifecycle,
+} = syncKernel;
 const diagramRenderer = createAgentDiagramRenderer({
   createWindow: () =>
     new BrowserWindow({
@@ -993,86 +1023,15 @@ const publishAgentActiveProjects = () => {
   }
 };
 
-const agentProjectLifecycle = createAgentProjectLifecycle({
-  getProjectByStableBoardId: (id) => getAgentProjectByStableBoardId(id),
-  openRoom: (projectPath) => projectRoomService.openProject(projectPath),
-  getRoom: (projectId) => projectRoomService.manager.get(projectId),
-  readProject: readProjectManifestSnapshot,
-  claimPage: (input) => stableBoardSessionClaimStore.claim(input),
-  onChanged: publishAgentActiveProjects,
-});
 const observeAgentProjectRoom = agentProjectLifecycle.observeRoom;
 
 let lastNavigationCollapsed = false;
-let navigationBoundsAnimationTimer: ReturnType<typeof setInterval> | null =
-  null;
-let currentAnimatedNavigationWidth: number | null = null;
-const NAVIGATION_TRANSITION_MS = 200;
 
-const cancelNavigationBoundsAnimation = () => {
-  if (navigationBoundsAnimationTimer) {
-    clearInterval(navigationBoundsAnimationTimer);
-    navigationBoundsAnimationTimer = null;
-  }
-  currentAnimatedNavigationWidth = null;
-};
-
-const animateProjectViewNavigationBounds = (
-  targetWindow: BrowserWindow,
-  collapsed: boolean,
-) => {
-  if (
-    isPackagedSmoke ||
-    !targetWindow.isVisible() ||
-    hasFullscreenPresentation(targetWindow) ||
-    !projectViewRegistry?.snapshot().activeProjectPath
-  ) {
-    cancelNavigationBoundsAnimation();
-    projectViewRegistry?.setBounds(getProjectViewBounds(targetWindow));
+const applyProjectViewNavigationBounds = (targetWindow: BrowserWindow) => {
+  if (targetWindow.isDestroyed() || hasFullscreenPresentation(targetWindow)) {
     return;
   }
-  const expandedWidth = navigationWidth(targetWindow.getContentBounds().width);
-  const fromWidth =
-    currentAnimatedNavigationWidth ??
-    (lastNavigationCollapsed ? 0 : expandedWidth);
-  const toWidth = collapsed ? 0 : expandedWidth;
-  if (fromWidth === toWidth) {
-    cancelNavigationBoundsAnimation();
-    projectViewRegistry?.setBounds(getProjectViewBounds(targetWindow));
-    return;
-  }
-  cancelNavigationBoundsAnimation();
-  const startedAt = Date.now();
-  const applyInterpolatedBounds = (navWidth: number) => {
-    if (targetWindow.isDestroyed() || hasFullscreenPresentation(targetWindow)) {
-      cancelNavigationBoundsAnimation();
-      return;
-    }
-    const { width, height } = targetWindow.getContentBounds();
-    const clampedX = Math.max(0, Math.min(width, Math.round(navWidth)));
-    currentAnimatedNavigationWidth = clampedX;
-    projectViewRegistry?.setBounds({
-      x: clampedX,
-      y: 0,
-      width: Math.max(0, width - clampedX),
-      height: Math.max(0, height),
-    });
-  };
-  navigationBoundsAnimationTimer = setInterval(() => {
-    const progress = Math.min(
-      1,
-      (Date.now() - startedAt) / NAVIGATION_TRANSITION_MS,
-    );
-    const eased = 1 - Math.pow(1 - progress, 3);
-    if (progress >= 1) {
-      cancelNavigationBoundsAnimation();
-      if (!targetWindow.isDestroyed()) {
-        projectViewRegistry?.setBounds(getProjectViewBounds(targetWindow));
-      }
-      return;
-    }
-    applyInterpolatedBounds(fromWidth + (toWidth - fromWidth) * eased);
-  }, 16);
+  projectViewRegistry?.setBounds(getProjectViewBounds(targetWindow));
 };
 
 const forEachDesktopRenderer = (visit: (target: WebContents) => void) => {
@@ -1103,7 +1062,7 @@ const publishCanvasInteractionSettings = (
     target.send(IPC_CHANNELS.canvasInteractionSettingsChanged, settings);
   });
   if (navigationChanged && mainWindow && !mainWindow.isDestroyed()) {
-    animateProjectViewNavigationBounds(mainWindow, collapsed);
+    applyProjectViewNavigationBounds(mainWindow);
     if (mainWindow.isFocused()) {
       const state = projectViewRegistry?.snapshot();
       const active = state?.projects.find(
@@ -1501,6 +1460,83 @@ const createMainRendererCommandBridge = () => {
   });
 };
 
+const listDesktopAvailableProjects = async (): Promise<
+  AgentAvailableProject[]
+> => {
+  const canonicalize = (target: string) =>
+    fs.realpath(target).catch(() => path.resolve(target));
+  const activePath = currentProject?.projectPath
+    ? await canonicalize(currentProject.projectPath)
+    : null;
+  const openRooms = syncKernel.listOpenRooms();
+  const byPath = new Map<string, AgentAvailableProject>();
+
+  for (const room of openRooms) {
+    const p = await canonicalize(room.identity.canonicalProjectPath);
+    const manifest = await readProjectManifestSnapshot(p).catch(() => null);
+    byPath.set(p, {
+      projectId: room.identity.projectId,
+      name: manifest?.name ?? path.basename(p),
+      projectPath: p,
+      ...(manifest?.stableBoardId
+        ? { stableBoardId: manifest.stableBoardId }
+        : {}),
+      open: true,
+      active: p === activePath,
+    });
+  }
+
+  for (const view of projectViewRegistry?.snapshot().projects ?? []) {
+    const p = await canonicalize(view.projectPath);
+    const existing = byPath.get(p);
+    if (existing) {
+      existing.open = true;
+      if (p === activePath) existing.active = true;
+      continue;
+    }
+    const manifest = await readProjectManifestSnapshot(p).catch(() => null);
+    byPath.set(p, {
+      projectId: manifest?.projectId ?? null,
+      name: manifest?.name ?? view.name ?? path.basename(p),
+      projectPath: p,
+      ...(manifest?.stableBoardId
+        ? { stableBoardId: manifest.stableBoardId }
+        : {}),
+      open: true,
+      active: p === activePath,
+    });
+  }
+
+  const recent = await loadRecentProjects().catch(() => []);
+  for (const entry of recent) {
+    const p = await canonicalize(entry.projectPath);
+    const existing = byPath.get(p);
+    if (existing) {
+      existing.lastOpenedAt = entry.lastOpenedAt;
+      continue;
+    }
+    const manifest = await readProjectManifestSnapshot(p).catch(() => null);
+    if (!manifest) continue;
+    byPath.set(p, {
+      projectId: manifest.projectId ?? entry.projectId ?? null,
+      name: manifest.name || entry.name || path.basename(p),
+      projectPath: p,
+      ...(manifest.stableBoardId
+        ? { stableBoardId: manifest.stableBoardId }
+        : {}),
+      open: false,
+      active: p === activePath,
+      lastOpenedAt: entry.lastOpenedAt,
+    });
+  }
+
+  return [...byPath.values()].sort((a, b) => {
+    if (a.active !== b.active) return a.active ? -1 : 1;
+    if (a.open !== b.open) return a.open ? -1 : 1;
+    return (b.lastOpenedAt ?? "").localeCompare(a.lastOpenedAt ?? "");
+  });
+};
+
 const startLocalBridge = async () => {
   if (localBridgeHandle) {
     return;
@@ -1509,6 +1545,41 @@ const startLocalBridge = async () => {
   rendererCommandBridge = createMainRendererCommandBridge();
   agentProjectLifecycle.start();
   let bridge: LocalBridgeServerHandle | null = null;
+  const kernelBridgeBindings = createSyncKernelBridgeBindings({
+    kernel: syncKernel,
+    settingsDirectory: desktopRuntime.settingsDirectory,
+    listAvailableProjects: listDesktopAvailableProjects,
+    ensureProjectForBinding: async (projectPath) => {
+      const ensured = await ensureProjectStableBoardId(projectPath);
+      return {
+        projectPath,
+        name: ensured.project.name,
+        stableBoardId: ensured.stableBoardId,
+        agentAccess: ensured.project.agentAccess,
+      };
+    },
+    resolveActorId: ({ actorId, sessionRef }) =>
+      resolveAgentActorId({ actorId, threadId: sessionRef }),
+    ticketStore: projectRoomTicketStore,
+    readProjectAssetPayloads: (assetInput) =>
+      readProjectAssetPayloads(assetInput, { createIntakeThumbnail }),
+    copyLinkedImage: async (projectPath, targetPath, mimeType) => {
+      const { record, imageRecords } = await copyDroppedImage(
+        projectPath,
+        targetPath,
+        mimeType,
+        intakeDecoder.decode,
+      );
+      await publishProjectImageRecords(projectPath, imageRecords);
+      return {
+        fileId: record.fileId,
+        width: record.width,
+        height: record.height,
+        imageRecords,
+      };
+    },
+  });
+  activeKernelBridgeBindings = kernelBridgeBindings;
   try {
     bridge = await createLocalBridgeServer({
       preferredPort: desktopRuntime.bridgePort,
@@ -1577,6 +1648,11 @@ const startLocalBridge = async () => {
       resolveAgentSession: (sessionRef) =>
         localAgentSessionStore.resolve(sessionRef),
       isAgentBoardLive: agentProjectLifecycle.isBoardLive,
+      onArtifactDelivered: kernelBridgeBindings.onArtifactDelivered,
+      getProjectLinkedDirectories:
+        kernelBridgeBindings.getProjectLinkedDirectories,
+      listAvailableProjects: kernelBridgeBindings.listAvailableProjects,
+      bindAgentProject: kernelBridgeBindings.bindAgentProject,
       resolveAgentProject: async (identity) => {
         return agentProjectLifecycle.resolveTarget(
           resolveAgentActorId({
@@ -1839,29 +1915,13 @@ const startLocalBridge = async () => {
           },
         };
       },
-      readProjectRoomAssets: async ({ resumeToken, fileIds, rendition }) => {
-        const grantedIdentity = projectRoomTicketStore.getGrantedIdentity({
-          launchTicket: null,
-          resumeToken,
-        });
-        const room = projectRoomService.manager.get(grantedIdentity.projectId);
-        if (!room) {
-          throw new ProjectRoomError(
-            "ROOM_CLOSED",
-            "The project room is no longer active.",
-          );
-        }
-        projectRoomTicketStore.authorizeResumeToken(resumeToken, room.identity);
-        const payloads = await readProjectAssetPayloads({
-          projectPath: room.identity.canonicalProjectPath,
-          fileIds,
-          rendition,
-        });
-        return payloads.filter(
-          (payload): payload is NonNullable<typeof payloads[number]> =>
-            payload !== null,
-        );
-      },
+      readProjectRoomAssets: kernelBridgeBindings.readProjectRoomAssets,
+      resolveProjectRoomPresentation:
+        kernelBridgeBindings.resolveProjectRoomPresentation,
+      readProjectRoomLinkedDirectories:
+        kernelBridgeBindings.readProjectRoomLinkedDirectories,
+      collectProjectRoomLinkedFile:
+        kernelBridgeBindings.collectProjectRoomLinkedFile,
       openProjectCapability: AGENT_OPEN_PROJECT_CAPABILITY,
       getProjectRoomStatus: async (projectPath) => {
         const room = await projectRoomService.findOpenRoom(projectPath);
@@ -1998,6 +2058,7 @@ const stopLocalBridge = async ({ final = false } = {}) => {
   }
   const bridge = localBridgeHandle;
   localBridgeHandle = null;
+  activeKernelBridgeBindings = null;
 
   rendererCommandBridge?.dispose();
   rendererCommandBridge = null;
@@ -2634,22 +2695,7 @@ const registerIpcHandlers = () => {
       requireShellSender(event.sender);
       if (typeof actorId !== "string" || !actorId.trim())
         throw new Error("An Agent identity is required.");
-      const binding = agentProjectLifecycle
-        .listBindings()
-        .find((candidate) => candidate.actorId === actorId);
-      if (!binding) return getAgentActiveProjects();
-      agentProjectLifecycle.end(actorId);
-      localAgentSessionStore.revokeActor(actorId);
-      stableBoardSessionClaimStore.revokeActor(actorId);
-      projectRoomTicketStore.revokeActor(actorId);
-      for (const room of projectRoomService.manager.list()) {
-        localBridgeHandle?.disconnectAgent(room.identity.roomId, actorId);
-        for (const participant of room.getSnapshot().participants) {
-          if (participant.actorId === actorId)
-            room.leave(participant.sessionId);
-        }
-      }
-      publishAgentActiveProjects();
+      syncKernel.endActor(actorId);
       return getAgentActiveProjects();
     },
   );
@@ -3017,7 +3063,7 @@ const registerIpcHandlers = () => {
         event.sender,
         input.projectPath,
       ).projectPath;
-      return readProjectAssetPayloads(input);
+      return readProjectAssetPayloads(input, { createIntakeThumbnail });
     },
   );
 
@@ -3258,7 +3304,11 @@ const registerIpcHandlers = () => {
         intakeDecoder.decode,
       );
       await publishProjectImageRecords(project, imageRecords);
-      return record.fileId;
+      return {
+        fileId: record.fileId,
+        width: record.width,
+        height: record.height,
+      };
     },
   });
   ipcMain.handle(IPC_CHANNELS.importDocument, async (event, project, source) =>
@@ -3770,6 +3820,9 @@ const createProjectViewRegistryForWindow = (targetWindow: BrowserWindow) =>
       registerPresentationParent(view.webContents, projectLayer);
       const projectWebContents = view.webContents;
       const projectWebContentsId = projectWebContents.id;
+      if (process.platform === "darwin") {
+        trackProjectTitlebar(projectLayer, projectWebContents);
+      }
       // Only this project's main frame may expand its layer. A reload also
       // discards the React modal, even if its cleanup never ran.
       const showSettings = (open: boolean) => {
@@ -3795,12 +3848,6 @@ const createProjectViewRegistryForWindow = (targetWindow: BrowserWindow) =>
           projectViewRegistry?.markCrashed(webContentsId);
         },
       });
-      // A full document navigation replaces the renderer without destroying
-      // its WebContents. Release the old document's sessions once per view.
-      projectWebContents.on("did-navigate", () => {
-        projectRendererLifecycle.release();
-        showSettings(false);
-      });
       guardDesktopNavigation(projectWebContents);
       configureProjectRendererPermissions(projectWebContents);
       void watchPresentationFiles(
@@ -3814,8 +3861,16 @@ const createProjectViewRegistryForWindow = (targetWindow: BrowserWindow) =>
           projectViewRegistry?.setBounds(getProjectViewBounds(targetWindow));
         }
       };
-      projectWebContents.on("render-process-gone", leavePresentation);
-      projectWebContents.once("destroyed", leavePresentation);
+      const releaseOverlays = () => {
+        showSettings(false);
+        leavePresentation();
+      };
+      // The old document's cleanup may not run on reload or crash. Release both
+      // full-width overlays before revealing the next project's top bar.
+      projectWebContents.on("did-navigate", () => {
+        projectRendererLifecycle.release();
+      });
+      onDocumentReset(projectWebContents, releaseOverlays);
       registerDesktopEditShortcuts(projectWebContents);
       projectLayer.setVisible(false);
       setProjectBounds(getProjectViewBounds(targetWindow));
@@ -4031,7 +4086,6 @@ const createWindow = async () => {
     if (!mainWindow || mainWindow.isDestroyed()) {
       return;
     }
-    cancelNavigationBoundsAnimation();
     projectViewRegistry?.setBounds(getProjectViewBounds(mainWindow));
   });
   mainWindow.on("page-title-updated", (event) => {

@@ -63,7 +63,12 @@ const fixture = () => {
   const prepareAssets = vi.fn(
     async (assets: readonly ProjectAssetPayload[]) => assets,
   );
-  const applyAssetsToScene = vi.fn(() => true);
+  const applyAssetsToScene = vi.fn(
+    (
+      _project: DesktopProjectBundle,
+      _assets: readonly ProjectAssetPayload[],
+    ) => true,
+  );
   const reader = { getAppState: () => scene.appState };
   const readerRef = { current: reader as typeof reader | null };
   const actions = createVisibleImageRenditionLoadRendererActions({
@@ -163,4 +168,99 @@ it("does not spin when a thumbnail request falls back to an original", async () 
   } finally {
     clock.mockRestore();
   }
+});
+
+it("hydrates missing thumbnails from live editor files in viewport batches", async () => {
+  const f = fixture();
+  f.scene.appState.zoom = { value: 0.1 } as AppState["zoom"];
+  const liveFiles: Record<string, unknown> = {
+    a: { id: "a", mimeType: "image/png", dataURL: "data:image/png;base64,a", created: 1 },
+  };
+  f.readerRef.current = {
+    getAppState: () => f.scene.appState,
+    getFiles: () => liveFiles as any,
+  } as any;
+  f.applyAssetsToScene.mockImplementation((_proj, assets) => {
+    for (const item of assets) {
+      liveFiles[item.fileId] = {
+        id: item.fileId,
+        mimeType: item.mimeType,
+        dataURL: `data:${item.mimeType};base64,${item.dataBase64}`,
+        created: 1,
+      };
+    }
+    return true;
+  });
+  await expect(f.actions.load(f.scene)).resolves.toEqual({
+    status: "applied",
+    assetCount: 4,
+  });
+  expect(f.readAssets).toHaveBeenCalledTimes(1);
+  expect(f.readAssets.mock.calls[0][0]).toMatchObject({
+    rendition: "thumbnail",
+    fileIds: ["b", "c", "d", "e"],
+  });
+  expect(Object.keys(liveFiles).sort()).toEqual(["a", "b", "c", "d", "e"]);
+});
+
+it("deduplicates concurrent asset reads for the same project and rendition", async () => {
+  const { createProjectImageAssetReader } = await import(
+    "./projectImageAssetReader"
+  );
+  const readPayloads = vi.fn(
+    async ({
+      fileIds,
+      rendition = "original",
+    }: {
+      projectPath: string;
+      fileIds: string[];
+      rendition?: string;
+    }) => {
+      await new Promise((resolve) => setTimeout(resolve, 10));
+      return fileIds.map((fileId) => ({
+        fileId,
+        rendition: rendition as any,
+        mimeType: "image/png",
+        dataBase64: fileId,
+        width: 320,
+        height: 320,
+        createdAt: "2026-01-01T00:00:00.000Z",
+      }));
+    },
+  );
+  const reader = createProjectImageAssetReader(readPayloads);
+  const project = { projectPath: "/p", imageRecords: {} } as DesktopProjectBundle;
+  const [first, second] = await Promise.all([
+    reader(project, ["a", "b"], "thumbnail"),
+    reader(project, ["b", "c"], "thumbnail"),
+  ]);
+  expect(readPayloads).toHaveBeenCalledTimes(2);
+  expect(readPayloads.mock.calls[0][0].fileIds).toEqual(["a", "b"]);
+  expect(readPayloads.mock.calls[1][0].fileIds).toEqual(["c"]);
+  expect(first.map((x) => x.fileId)).toEqual(["a", "b"]);
+  expect(second.map((x) => x.fileId)).toEqual(["b", "c"]);
+});
+
+it("routes room imageRecords updates through the adaptive scheduler and buffers bootstrap updates", async () => {
+  const { createProjectRoomAssetRefreshRendererActions } = await import(
+    "./projectRoomAssetRefreshController"
+  );
+  let project: { imageRecords: Record<string, any> } | null = null;
+  const scheduleVisibleImageRenditionLoad = vi.fn();
+  const actions = createProjectRoomAssetRefreshRendererActions({
+    getProject: () => project,
+    getLatestScene: () => ({ elements: [], appState: {}, files: {} }),
+    updateProject: (next) => {
+      project = next;
+    },
+    scheduleVisibleImageRenditionLoad,
+  });
+  // Arrives before project is ready -> buffered, not dropped!
+  actions.applyImageRecords({
+    a: { fileId: "a", assetPath: "assets/a.png", width: 1000, height: 1000 } as any,
+  });
+  project = { imageRecords: {} };
+  actions.applyAuthoritativeScene({ elements: [], appState: {}, files: {} });
+  expect(project.imageRecords.a).toBeDefined();
+  expect(scheduleVisibleImageRenditionLoad).toHaveBeenCalledTimes(2);
 });

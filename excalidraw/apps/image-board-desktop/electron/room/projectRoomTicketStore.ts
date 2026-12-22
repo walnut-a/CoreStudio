@@ -147,6 +147,10 @@ export class ProjectRoomTicketStore {
     return structuredClone(grant.identity);
   }
 
+  public getGrantedActorId(resumeToken: string): string | undefined {
+    return this.resumeTokens.get(resumeToken)?.actorId;
+  }
+
   public getGrantedIdentity(input: {
     launchTicket: string | null;
     resumeToken: string | null;

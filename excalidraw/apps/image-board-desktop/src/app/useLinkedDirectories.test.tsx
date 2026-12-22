@@ -141,7 +141,7 @@ it("copies only the selected placement, keeps the reference on hydration failure
   expect(next[0]).toMatchObject({ type: "image", fileId: "copy" });
   expect(sourceIdFromLink(next[1].link)).toBe(file.id);
 });
-it("freezes a folder at drag start, ignores unknown drag tokens and pins only the selected sources", async () => {
+it("freezes a folder at drag start, ignores unknown drag tokens and copies only the selected sources into the project", async () => {
   const { hook, api, bridge, change } = setup();
   await waitFor(() =>
     expect(hook.result.current.snapshot.files).toHaveLength(1),
@@ -167,12 +167,16 @@ it("freezes a folder at drag start, ignores unknown drag tokens and pins only th
     expect(hook.result.current.acceptDrop(drag, { x: 0, y: 0 })).toBe(true);
   });
   await waitFor(() => expect(api.updateScene).toHaveBeenCalledTimes(1));
-  expect(bridge.linkedDirectories).toHaveBeenCalledWith(
+  expect(bridge.collectLinkedFile).toHaveBeenCalledTimes(1);
+  expect(bridge.collectLinkedFile).toHaveBeenCalledWith("/p", file.id);
+  expect(bridge.linkedDirectories).not.toHaveBeenCalledWith(
     "/p",
-    { type: "pin", ids: [file.id] },
+    expect.objectContaining({ type: "pin" }),
     undefined,
   );
-  expect(api.updateScene.mock.calls[0][0].elements).toHaveLength(4);
+  const placed = api.updateScene.mock.calls[0][0].elements;
+  expect(placed).toHaveLength(4);
+  expect(placed[2]).toMatchObject({ type: "image", fileId: "copy" });
   expect(api.setViewport).toHaveBeenCalledWith(
     expect.objectContaining({
       offsets: expect.objectContaining({ right: 336 }),
@@ -241,7 +245,7 @@ function Browser({
     </WorkspaceProvider>
   );
 }
-it("browses before placement, previews on Space and cycles the placements from the sidebar", async () => {
+it("browses linked directories without binding canvas location and previews on Space", async () => {
   const { hook, elements } = setup();
   await waitFor(() =>
     expect(hook.result.current.snapshot.files).toHaveLength(1),
@@ -269,8 +273,7 @@ it("browses before placement, previews on Space and cycles the placements from t
     file.id,
   );
   expect(add).not.toHaveBeenCalled();
-  expect(locate).toHaveBeenCalledWith(file.id);
-  expect(view.queryByRole("button", { name: "添加到画布" })).toBeNull();
+  expect(locate).not.toHaveBeenCalled();
   expect(view.queryByText(/已选/)).toBeNull();
   expect(elements).toHaveLength(2);
 });
@@ -522,7 +525,7 @@ it("reports skipped locked references when collecting a mixed canvas", async () 
   );
 });
 
-it("keeps the grid in place while adding from preview and does not add the same source twice", async () => {
+it("keeps the grid in place while adding independent copies from preview", async () => {
   const { hook, api, elements, bridge } = setup();
   await waitFor(() =>
     expect(hook.result.current.snapshot.files).toHaveLength(1),
@@ -534,12 +537,16 @@ it("keeps the grid in place while adding from preview and does not add the same 
   });
   expect(api.updateScene).toHaveBeenCalledTimes(1);
   expect(api.setViewport).not.toHaveBeenCalled();
+  expect(api.updateScene.mock.calls[0][0].elements[0]).toMatchObject({
+    type: "image",
+    fileId: "copy",
+  });
   empty.push(...api.updateScene.mock.calls[0][0].elements);
   await act(async () => {
     expect(await hook.result.current.addFromPreview([file.id])).toBe(true);
   });
-  expect(api.updateScene).toHaveBeenCalledTimes(1);
-  expect(bridge.linkedDirectories).toHaveBeenCalledTimes(2);
+  expect(api.updateScene).toHaveBeenCalledTimes(2);
+  expect(bridge.collectLinkedFile).toHaveBeenCalledTimes(2);
 });
 function SettingsHarness({
   linked,

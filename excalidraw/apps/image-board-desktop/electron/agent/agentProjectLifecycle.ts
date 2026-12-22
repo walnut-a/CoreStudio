@@ -17,6 +17,8 @@ export const createAgentProjectLifecycle = (input: {
     id: string,
   ) => Promise<Omit<AgentBoundProject, "projectId"> | null>;
   openRoom: (projectPath: string) => Promise<ProjectRoom>;
+  isRoomOpen?: (projectPath: string) => Promise<boolean>;
+  closeOrphanRoom?: (room: ProjectRoom) => Promise<void>;
   getRoom: (projectId: string) => ProjectRoom | null;
   readProject: Parameters<typeof createAgentTargetResolver>[0]["readProject"];
   claimPage: (input: ClaimInput) => void;
@@ -107,7 +109,7 @@ export const createAgentProjectLifecycle = (input: {
         room.identity.sessionEpoch === binding.sessionEpoch &&
         room.lifecycle !== "closed" &&
         room.lifecycle !== "closing" &&
-        room.hasLiveBoard(actorId)
+        (binding.direct === true || room.hasLiveBoard(actorId))
       );
     },
     async resolveTarget(actorId: string) {
@@ -169,6 +171,64 @@ export const createAgentProjectLifecycle = (input: {
       } finally {
         if (pendingClaims.get(claimInput.actorId) === claim)
           pendingClaims.delete(claimInput.actorId);
+      }
+    },
+    async bindDirect(bindInput: {
+      actorId: string;
+      sessionRef: string;
+      displayLabel: string;
+      stableBoardId: string;
+      project: Omit<AgentBoundProject, "projectId">;
+    }) {
+      const claim = Symbol();
+      if (active) pendingClaims.set(bindInput.actorId, claim);
+      let openedRoom: ProjectRoom | null = null;
+      let wasAlreadyOpen = true;
+      try {
+        assertCurrent(bindInput.actorId, claim);
+        wasAlreadyOpen = input.isRoomOpen
+          ? await input.isRoomOpen(bindInput.project.projectPath)
+          : true;
+        const room = await input.openRoom(bindInput.project.projectPath);
+        openedRoom = room;
+        assertCurrent(bindInput.actorId, claim);
+        if (room.lifecycle === "closed" || room.lifecycle === "closing")
+          throw Object.assign(
+            new Error("The target project room has closed."),
+            { code: "ROOM_CLOSED" },
+          );
+        const bound = bindings.bind({
+          actorId: bindInput.actorId,
+          sessionRef: bindInput.sessionRef,
+          displayLabel: bindInput.displayLabel,
+          stableBoardId: bindInput.stableBoardId,
+          direct: true,
+          project: {
+            ...bindInput.project,
+            projectPath: room.identity.canonicalProjectPath,
+            projectId: room.identity.projectId,
+          },
+          roomId: room.identity.roomId,
+          sessionEpoch: room.identity.sessionEpoch,
+        });
+        observeRoom(room);
+        input.onChanged();
+        return bound;
+      } catch (error) {
+        if (
+          openedRoom &&
+          !wasAlreadyOpen &&
+          openedRoom.getSnapshot().participants.length === 0 &&
+          !bindings
+            .list()
+            .some((b) => b.roomId === openedRoom!.identity.roomId)
+        ) {
+          void input.closeOrphanRoom?.(openedRoom).catch(() => {});
+        }
+        throw error;
+      } finally {
+        if (pendingClaims.get(bindInput.actorId) === claim)
+          pendingClaims.delete(bindInput.actorId);
       }
     },
   };

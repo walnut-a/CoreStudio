@@ -36,6 +36,7 @@ export interface CreateDesktopProjectRuntimeInput {
     files: Record<string, unknown>,
   ) => Promise<ImageRecordMap | void>;
   onParticipants: (participants: ProjectRoomParticipant[]) => void;
+  onArtifactDelivered?: (elementId: string) => void;
   onImageRecords: (imageRecords: ImageRecordMap) => void;
   onScene: (scene: DesktopProjectScene) => void;
   onReadyChange: (ready: boolean) => void;
@@ -58,6 +59,7 @@ export class DesktopProjectRuntime {
       transport: input.transport,
       ensureAssetsForElements: input.ensureAssetsForElements,
       applyParticipants: input.onParticipants,
+      onArtifactDelivered: input.onArtifactDelivered,
       applyImageRecords: input.onImageRecords,
       onSyncStateChange: (state, error) => {
         if (error) {

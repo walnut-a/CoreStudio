@@ -79,7 +79,7 @@ export type LinkedDirectoryResult = LinkedDirectorySnapshot & {
   chosenId?: string;
 };
 export type CollectedFile =
-  | { kind: "image"; fileId: string }
+  | { kind: "image"; fileId: string; width?: number; height?: number }
   | { kind: "html" | "document"; asset: string; needsNetwork?: boolean };
 export type SourceAccessAction =
   | "thumbnail"

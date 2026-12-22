@@ -12,7 +12,9 @@ import {
 } from "./agentBoardAssets";
 import { matchesBridgeToken } from "./bridgeToken";
 import http from "node:http";
+import fs, { constants as fsConstants } from "node:fs/promises";
 import { randomUUID } from "node:crypto";
+import { pipeline } from "node:stream/promises";
 
 import {
   AGENT_BRIDGE_PROTOCOL_VERSION,
@@ -39,8 +41,18 @@ import type {
 
   LocalAgentSession,
   AgentRendererCommandName,
+  RoomCollectedLinkedFile,
   StableBoardIntegrationStatus,
 } from "../../src/shared/agentBridgeTypes";
+import { isPresentationAsset } from "../../src/shared/htmlPresentation";
+import {
+  isSourceId,
+  type LinkedDirectorySnapshot,
+} from "../../src/shared/linkedDirectories";
+import {
+  presentationPolicy,
+  resolvePresentationAsset,
+} from "../project/htmlPresentations";
 import type {
   PersistedImageAssetInput,
   ProjectAssetPayload,
@@ -59,6 +71,18 @@ import {
   parseAgentWriteRequest,
   parseArtifactWriteRequest,
 } from "./agentWriteRequest";
+import {
+  hydrateLocalArtifactBody,
+  hydrateLocalImageBatchBody,
+} from "../kernel/localArtifactLoader";
+import type {
+  AgentAvailableProject,
+  ProjectBindingQuery,
+} from "../kernel/projectDiscovery";
+import {
+  createMcpHttpEndpoint,
+  type McpHttpEndpointHandle,
+} from "../kernel/mcpHttpEndpoint";
 import type { AgentWriteRequest } from "../room/projectRoomAgentWriter";
 import {
   attachProjectRoomWebSocketServer,
@@ -134,6 +158,38 @@ export interface LocalBridgeServerOptions {
   }) => LocalAgentSession | Promise<LocalAgentSession>;
   resolveAgentSession?: (sessionRef: string) => LocalAgentSession;
   isAgentBoardLive?: (actorId: string, roomId: string) => boolean;
+  onArtifactDelivered?: (input: {
+    project: LocalBridgeCurrentProject;
+    sourcePath: string;
+  }) => Promise<{ linked?: boolean; directory?: string } | void>;
+  listAvailableProjects?: () => Promise<AgentAvailableProject[]>;
+  bindAgentProject?: (
+    input: ProjectBindingQuery & {
+      actorId: string;
+      sessionRef: string;
+      displayLabel: string;
+    },
+  ) => Promise<{
+    bound: true;
+    project: {
+      projectId: string;
+      name: string;
+      projectPath: string;
+      stableBoardId: string;
+    };
+    roomId: string;
+    autoDelivery: { active: boolean };
+  }>;
+  getProjectLinkedDirectories?: (projectPath: string) => Promise<
+    Array<{
+      id: string;
+      name: string;
+      path?: string;
+      status: string;
+      fileCount: number;
+    }>
+  >;
+  enableMcpEndpoint?: boolean;
   resolveAgentProject?: (
     identity:
       | LocalAgentSession
@@ -205,6 +261,17 @@ export interface LocalBridgeServerOptions {
     resumeToken: string;
     files: PersistedImageAssetInput[];
   }) => Promise<ImageRecordMap>;
+  resolveProjectRoomPresentation?: (input: {
+    resumeToken: string;
+    asset: string;
+  }) => Promise<{ projectPath: string; asset: string; actorId?: string }>;
+  readProjectRoomLinkedDirectories?: (
+    resumeToken: string,
+  ) => Promise<LinkedDirectorySnapshot>;
+  collectProjectRoomLinkedFile?: (input: {
+    resumeToken: string;
+    sourceId: string;
+  }) => Promise<RoomCollectedLinkedFile>;
   withAgentWriterCommand?: (
     input: {
       project: LocalBridgeCurrentProject;
@@ -300,9 +367,11 @@ const responseContexts = new WeakMap<http.ServerResponse, ResponseContext>();
 
 export interface LocalBridgeServerHandle {
   disconnectAgent(roomId: string, actorId: string): void;
+  revokePresentationTickets(projectPath: string): void;
   host: "127.0.0.1";
   port: number;
   baseUrl: string;
+  mcpUrl: string;
   close: () => Promise<void>;
 }
 
@@ -319,6 +388,7 @@ const RENDERER_STATUS_BY_CODE: Partial<Record<AgentErrorCode, number>> = {
   IMAGE_GENERATION_FAILED: 502,
   IMAGE_MODEL_CAPABILITY_UNSUPPORTED: 409,
   IMAGE_PROVIDER_NOT_CONFIGURED: 409,
+  NOT_FOUND: 404,
   PROJECT_MISMATCH: 409,
   PROJECT_OPEN_IN_ANOTHER_APP: 409,
   PROJECT_REQUIRED: 409,
@@ -339,6 +409,82 @@ const DEFAULT_MAX_REQUEST_BODY_BYTES = 128 * 1024 * 1024;
 const CORS_ALLOW_HEADERS =
   "Authorization, Content-Type, Accept, X-CoreStudio-Agent-Session";
 const CORS_ALLOW_METHODS = "GET, POST, OPTIONS";
+const stripServerOnlyArtifactFields = (
+  body: JsonBody,
+): JsonBody => {
+  const {
+    localArtifact: _localArtifact,
+    localSourcePath: _localSourcePath,
+    localContentHash: _localContentHash,
+    contentHash: _contentHash,
+    ...rest
+  } = body;
+  if (Array.isArray(rest.files)) {
+    rest.files = rest.files.map((item) => {
+      if (!item || typeof item !== "object" || Array.isArray(item)) {
+        return item;
+      }
+      const {
+        localArtifact: _itemLocalArtifact,
+        localSourcePath: _itemLocalSourcePath,
+        localContentHash: _itemLocalContentHash,
+        contentHash: _itemContentHash,
+        ...itemRest
+      } = item as Record<string, unknown>;
+      return itemRest;
+    });
+  }
+  return rest;
+};
+
+const isAllowedLoopbackHost = (
+  request: http.IncomingMessage,
+): boolean => {
+  const hostHeader = request.headers.host;
+  if (typeof hostHeader !== "string" || !hostHeader.trim()) {
+    return false;
+  }
+  const normalized = hostHeader.trim().toLowerCase();
+  const localPort = request.socket?.localPort;
+  if (!localPort) {
+    return (
+      normalized === "127.0.0.1" ||
+      normalized.startsWith("127.0.0.1:") ||
+      normalized === "localhost" ||
+      normalized.startsWith("localhost:") ||
+      normalized === "[::1]" ||
+      normalized.startsWith("[::1]:")
+    );
+  }
+  return (
+    normalized === `127.0.0.1:${localPort}` ||
+    normalized === `localhost:${localPort}` ||
+    normalized === `[::1]:${localPort}`
+  );
+};
+
+const isAuthorizedBridgeIssuerRequest = (
+  request: http.IncomingMessage,
+  options: LocalBridgeServerOptions,
+): boolean => {
+  if (!options.participantIssuerToken) {
+    return true;
+  }
+  const bearer = getBearerToken(request);
+  if (bearer && matchesBridgeToken(bearer, options.participantIssuerToken)) {
+    return true;
+  }
+  const issuerHeader = getSingleHeader(request, PARTICIPANT_ISSUER_HEADER);
+  if (
+    issuerHeader &&
+    matchesBridgeToken(issuerHeader, options.participantIssuerToken)
+  ) {
+    return true;
+  }
+  return false;
+};
+
+const MAX_ROOM_ASSET_REQUEST_IDS = 64;
 const PARTICIPANT_ISSUER_HEADER = "x-corestudio-participant-issuer";
 const PARTICIPANT_THREAD_HEADER = "x-corestudio-participant-thread";
 const PARTICIPANT_LABEL_HEADER = "x-corestudio-participant-label";
@@ -1297,45 +1443,126 @@ const handleWriteCommand = async (
           { code: "CAPABILITY_UNAVAILABLE" },
         );
       }
+      const assertDeliveryActive = () => {
+        if (
+          !trustedParticipant.actorId ||
+          trustedParticipant.actorId !== currentProject.agentActorId ||
+          body.roomId !== currentProject.agentRoomId ||
+          !isAutoDeliveryActive(options, currentProject)
+        ) {
+          throw Object.assign(
+            new Error("当前对话没有在线的内嵌画布，自动投递已停止。"),
+            { code: "AGENT_TARGET_REQUIRED" },
+          );
+        }
+      };
+      const sanitizedBody = stripServerOnlyArtifactFields(body);
+      let effectiveBody = sanitizedBody;
+      let effectivePayload = createRendererPayload(
+        sanitizedBody,
+        currentProject.projectPath,
+        sanitizedBody.dryRun === true,
+        runtimeState ? buildAgentBoardCommandContext(runtimeState) : null,
+      );
+      if (delivering) {
+        // Verify authorization before reading any local sourcePath from disk.
+        assertDeliveryActive();
+        effectiveBody = await hydrateLocalArtifactBody(sanitizedBody);
+        if (effectiveBody !== sanitizedBody) {
+          effectivePayload = createRendererPayload(
+            effectiveBody,
+            currentProject.projectPath,
+            false,
+            null,
+          );
+        }
+      } else if (
+        config.command === "scene.addPrompt" &&
+        sanitizedBody.format === "html" &&
+        typeof sanitizedBody.sourcePath === "string" &&
+        sanitizedBody.text === undefined
+      ) {
+        effectiveBody = await hydrateLocalArtifactBody(sanitizedBody);
+        if (effectiveBody !== sanitizedBody) {
+          effectivePayload = createRendererPayload(
+            effectiveBody,
+            currentProject.projectPath,
+            false,
+            null,
+          );
+        }
+      } else if (config.command === "scene.addImage") {
+        effectiveBody = await hydrateLocalImageBatchBody(sanitizedBody);
+        if (effectiveBody !== sanitizedBody) {
+          effectivePayload = createRendererPayload(
+            effectiveBody,
+            currentProject.projectPath,
+            sanitizedBody.dryRun === true,
+            runtimeState ? buildAgentBoardCommandContext(runtimeState) : null,
+          );
+        }
+      }
       result = await options.withAgentWriterCommand(
         {
           project: currentProject,
           ...trustedParticipant,
           request: delivering
             ? parseArtifactWriteRequest(
-                body,
+                effectiveBody,
                 runtimeState?.scene?.viewport,
-                () => {
-                  if (
-                    !trustedParticipant.actorId ||
-                    trustedParticipant.actorId !==
-                      currentProject.agentActorId ||
-                    body.roomId !== currentProject.agentRoomId ||
-                    !isAutoDeliveryActive(options, currentProject)
-                  ) {
-                    throw Object.assign(
-                      new Error("当前对话没有在线的内嵌画布，自动投递已停止。"),
-                      { code: "AGENT_TARGET_REQUIRED" },
-                    );
-                  }
-                },
+                assertDeliveryActive,
               )
-            : parseAgentWriteRequest(config.command, body),
-          ...(body.dryRun === true ? { dryRun: true } : {}),
+            : parseAgentWriteRequest(config.command, effectiveBody),
+          ...(effectiveBody.dryRun === true ? { dryRun: true } : {}),
         },
         (context) =>
           options.prepareAgentWriterCommand
             ? options.prepareAgentWriterCommand({
                 command: config.command,
                 project: currentProject,
-                payload,
+                payload: effectivePayload,
                 context,
               })
             : options.renderer.request(config.command, {
-                ...payload,
+                ...effectivePayload,
                 projectRoomAgentWriter: context,
               }),
       );
+      if (
+        delivering &&
+        typeof effectiveBody.sourcePath === "string" &&
+        options.onArtifactDelivered &&
+        !(
+          result &&
+          typeof result === "object" &&
+          !Array.isArray(result) &&
+          (result as { unchanged?: unknown }).unchanged === true
+        )
+      ) {
+        try {
+          const linked = await options.onArtifactDelivered({
+            project: currentProject,
+            sourcePath: effectiveBody.sourcePath,
+          });
+          if (
+            linked?.directory &&
+            result &&
+            typeof result === "object" &&
+            !Array.isArray(result)
+          ) {
+            result = {
+              ...(result as Record<string, unknown>),
+              linkedDirectory: linked.directory,
+              directoryLinked: !!linked.linked,
+            };
+          }
+        } catch (linkError) {
+          console.warn(
+            "[agent-delivery] Failed to auto-link source directory",
+            linkError,
+          );
+        }
+      }
     } else {
       result = await options.renderer.request(config.command, payload);
     }
@@ -1349,13 +1576,135 @@ export const createLocalBridgeServer = async (
   options: LocalBridgeServerOptions,
 ): Promise<LocalBridgeServerHandle> => {
   let projectRoomWebSocket: ProjectRoomWebSocketServerHandle | null = null;
+  let bridgeBaseUrl = "";
+  const mcpEndpoint: McpHttpEndpointHandle | null =
+    options.enableMcpEndpoint === false
+      ? null
+      : createMcpHttpEndpoint(() => ({
+          baseUrl: bridgeBaseUrl,
+          // Keep projectToken empty so HTTP MCP sessions always isolate strictly
+          // by their own bound sessionRef and never inherit desktop tab focus.
+          projectToken: "",
+          ...(options.participantIssuerToken
+            ? { participantIssuerToken: options.participantIssuerToken }
+            : {}),
+        }));
   const payloadLimit =
     options.maxRequestBodyBytes ?? DEFAULT_MAX_REQUEST_BODY_BYTES;
   const controlLimit = Math.min(payloadLimit, 1024 * 1024);
+  const PRESENTATION_TICKET_TTL_MS = 30 * 60 * 1000;
+  const MAX_PRESENTATION_TICKETS = 256;
+  const presentationTickets = new Map<
+    string,
+    { projectPath: string; asset: string; actorId?: string; expiresAt: number }
+  >();
+  const issuePresentationTicket = (
+    projectPath: string,
+    asset: string,
+    actorId?: string,
+  ) => {
+    const now = Date.now();
+    for (const [key, entry] of presentationTickets) {
+      if (entry.expiresAt <= now) {
+        presentationTickets.delete(key);
+      }
+    }
+    while (presentationTickets.size >= MAX_PRESENTATION_TICKETS) {
+      const oldest = presentationTickets.keys().next().value;
+      if (!oldest) break;
+      presentationTickets.delete(oldest);
+    }
+    const ticket = randomUUID();
+    presentationTickets.set(ticket, {
+      projectPath,
+      asset,
+      ...(actorId ? { actorId } : {}),
+      expiresAt: now + PRESENTATION_TICKET_TTL_MS,
+    });
+    return ticket;
+  };
   const server = http.createServer((request, response) => {
     initializeResponse(request, response, options.onRequestError);
     void (async () => {
+      if (!isAllowedLoopbackHost(request)) {
+        sendError(response, 403, "FORBIDDEN", "Forbidden host header");
+        return;
+      }
       const url = new URL(request.url ?? "/", "http://127.0.0.1");
+      if (
+        request.method === "GET" &&
+        url.pathname === AGENT_HTTP_ROUTES.roomPresentationServe
+      ) {
+        const ticket = url.searchParams.get("ticket")?.trim() ?? "";
+        const entry = ticket ? presentationTickets.get(ticket) : undefined;
+        if (!entry || entry.expiresAt <= Date.now()) {
+          if (ticket) {
+            presentationTickets.delete(ticket);
+          }
+          sendError(
+            response,
+            403,
+            "TOKEN_EXPIRED",
+            "Presentation playback ticket is invalid or expired.",
+          );
+          return;
+        }
+        try {
+          const targetPath = await resolvePresentationAsset(
+            entry.projectPath,
+            entry.asset,
+          );
+          const handle = await fs.open(
+            targetPath,
+            fsConstants.O_RDONLY |
+              fsConstants.O_NOFOLLOW |
+              fsConstants.O_NONBLOCK,
+          );
+          let streamOpened = false;
+          try {
+            const stats = await handle.stat();
+            if (!stats.isFile()) {
+              throw Object.assign(
+                new Error("Presentation asset is not a file."),
+                { code: "NOT_FOUND" },
+              );
+            }
+            if (response.destroyed || response.closed) {
+              return;
+            }
+            // HTTP room presentations share the bridge origin with Agent Board;
+            // NEVER grant allow-same-origin here so the iframe gets an opaque null origin.
+            const opaqueCsp = presentationPolicy({
+              local: false,
+              network: false,
+              wasm: false,
+            }).replace(/\ballow-same-origin\b/g, "").replace(/\s+/g, " ").trim();
+            response.writeHead(200, {
+              "Content-Type": "text/html; charset=utf-8",
+              "Content-Length": String(stats.size),
+              "Cache-Control": "no-store",
+              "Referrer-Policy": "no-referrer",
+              "X-Content-Type-Options": "nosniff",
+              "Permissions-Policy": "fullscreen=()",
+              "Content-Security-Policy": opaqueCsp,
+            });
+            const stream = handle.createReadStream({ autoClose: true });
+            streamOpened = true;
+            await pipeline(stream, response).catch((err) => {
+              if (!response.destroyed && !response.closed) {
+                reportRequestError(response, err, "response-stream");
+              }
+            });
+          } finally {
+            if (!streamOpened) {
+              await handle.close().catch(() => {});
+            }
+          }
+        } catch (error) {
+          sendRendererError(response, error);
+        }
+        return;
+      }
       if (
         request.method === "GET" &&
         ((await serveAgentBoardAsset(
@@ -1391,6 +1740,151 @@ export const createLocalBridgeServer = async (
 
       if (request.method === "OPTIONS") {
         sendCorsPreflight(response);
+        return;
+      }
+
+      if (url.pathname === "/mcp" && mcpEndpoint) {
+        if (!options.isAgentAccessEnabled()) {
+          sendError(response, 403, "FORBIDDEN", "Agent access is disabled");
+          return;
+        }
+        if (requestOrigin) {
+          sendError(
+            response,
+            403,
+            "FORBIDDEN",
+            "Browser Origin requests are not allowed on /mcp",
+          );
+          return;
+        }
+        if (!isAuthorizedBridgeIssuerRequest(request, options)) {
+          sendError(
+            response,
+            401,
+            "AUTH_REQUIRED",
+            "Valid Authorization Bearer token is required for /mcp.",
+          );
+          return;
+        }
+        await mcpEndpoint.handleRequest(request, response);
+        return;
+      }
+
+      if (
+        request.method === "GET" &&
+        url.pathname === AGENT_HTTP_ROUTES.agentLinkedDirectories
+      ) {
+        const currentProject = await authenticateProjectRequest(
+          request,
+          response,
+          options,
+        );
+        if (!currentProject) {
+          return;
+        }
+        try {
+          const directories = options.getProjectLinkedDirectories
+            ? await options.getProjectLinkedDirectories(
+                currentProject.projectPath,
+              )
+            : [];
+          sendJson(response, 200, createAgentOk({ directories }));
+        } catch (error) {
+          sendRendererError(response, error);
+        }
+        return;
+      }
+
+      if (
+        request.method === "GET" &&
+        url.pathname === AGENT_HTTP_ROUTES.agentProjects
+      ) {
+        if (!options.isAgentAccessEnabled()) {
+          sendError(response, 403, "FORBIDDEN", "Agent access is disabled");
+          return;
+        }
+        const authorizedByIssuer = isAuthorizedBridgeIssuerRequest(
+          request,
+          options,
+        );
+        const authorizedBySession =
+          !authorizedByIssuer &&
+          Boolean(getTrustedParticipantIdentity(request, options));
+        if (!authorizedByIssuer && !authorizedBySession) {
+          sendError(
+            response,
+            401,
+            "AUTH_REQUIRED",
+            "Valid agent authentication is required to list projects.",
+          );
+          return;
+        }
+        if (!options.listAvailableProjects) {
+          sendError(
+            response,
+            409,
+            "CAPABILITY_UNAVAILABLE",
+            "Project discovery is unavailable.",
+          );
+          return;
+        }
+        try {
+          const projects = await options.listAvailableProjects();
+          sendJson(response, 200, createAgentOk({ projects }));
+        } catch (error) {
+          sendRendererError(response, error);
+        }
+        return;
+      }
+
+      if (
+        request.method === "POST" &&
+        url.pathname === AGENT_HTTP_ROUTES.agentProjectBind
+      ) {
+        if (!options.isAgentAccessEnabled()) {
+          sendError(response, 403, "FORBIDDEN", "Agent access is disabled");
+          return;
+        }
+        const trustedParticipant = getTrustedParticipantIdentity(
+          request,
+          options,
+        );
+        if (
+          !trustedParticipant ||
+          !trustedParticipant.actorId ||
+          !options.bindAgentProject
+        ) {
+          sendError(
+            response,
+            403,
+            "FORBIDDEN",
+            "Direct project binding requires an active Agent session.",
+          );
+          return;
+        }
+        try {
+          const body = await readRequestBody(request, controlLimit);
+          const result = await options.bindAgentProject({
+            actorId: trustedParticipant.actorId,
+            sessionRef: trustedParticipant.threadId,
+            displayLabel: trustedParticipant.displayLabel,
+            ...(typeof body.project === "string"
+              ? { project: body.project }
+              : {}),
+            ...(typeof body.projectPath === "string"
+              ? { projectPath: body.projectPath }
+              : {}),
+            ...(typeof body.projectId === "string"
+              ? { projectId: body.projectId }
+              : {}),
+            ...(typeof body.stableBoardId === "string"
+              ? { stableBoardId: body.stableBoardId }
+              : {}),
+          });
+          sendJson(response, 200, createAgentOk(result));
+        } catch (error) {
+          sendRendererError(response, error);
+        }
         return;
       }
 
@@ -1893,10 +2387,20 @@ export const createLocalBridgeServer = async (
           );
           return;
         }
+        const uniqueFileIds = [...new Set(body.fileIds as string[])];
+        if (uniqueFileIds.length > MAX_ROOM_ASSET_REQUEST_IDS) {
+          sendError(
+            response,
+            400,
+            "BAD_REQUEST",
+            `Room asset request cannot exceed ${MAX_ROOM_ASSET_REQUEST_IDS} unique fileIds.`,
+          );
+          return;
+        }
         try {
           const payloads = await options.readProjectRoomAssets({
             resumeToken,
-            fileIds: body.fileIds as string[],
+            fileIds: uniqueFileIds,
             rendition,
           });
           sendJson(response, 200, createAgentOk(payloads));
@@ -1947,11 +2451,136 @@ export const createLocalBridgeServer = async (
           return;
         }
         try {
+          const allowlistedFiles: PersistedImageAssetInput[] = (
+            body.files as Array<Record<string, unknown>>
+          ).map((file) => ({
+            fileId: file.fileId as string,
+            mimeType: file.mimeType as string,
+            dataBase64: file.dataBase64 as string,
+            width: file.width as number,
+            height: file.height as number,
+            createdAt: file.createdAt as string,
+            sourceType: "imported",
+            ...(typeof file.sourceFileName === "string" &&
+            file.sourceFileName.trim()
+              ? { sourceFileName: file.sourceFileName.trim().slice(0, 255) }
+              : {}),
+          }));
           const imageRecords = await options.persistProjectRoomAssets({
             resumeToken,
-            files: body.files as unknown as PersistedImageAssetInput[],
+            files: allowlistedFiles,
           });
           sendJson(response, 200, createAgentOk(imageRecords));
+        } catch (error) {
+          sendRendererError(response, error);
+        }
+        return;
+      }
+
+      if (
+        request.method === "POST" &&
+        url.pathname === AGENT_HTTP_ROUTES.roomPresentationOpen
+      ) {
+        const resumeToken = getBearerToken(request);
+        if (!resumeToken || !options.resolveProjectRoomPresentation) {
+          sendError(
+            response,
+            401,
+            "AUTH_REQUIRED",
+            "A valid project room resume token is required.",
+          );
+          return;
+        }
+        const body = await readRequestBody(request, controlLimit);
+        const asset = typeof body.asset === "string" ? body.asset.trim() : "";
+        if (!asset || !isPresentationAsset(asset)) {
+          sendError(
+            response,
+            400,
+            "BAD_REQUEST",
+            "Room presentation playback requires a valid project HTML asset name.",
+          );
+          return;
+        }
+        try {
+          const resolved = await options.resolveProjectRoomPresentation({
+            resumeToken,
+            asset,
+          });
+          const ticket = issuePresentationTicket(
+            resolved.projectPath,
+            resolved.asset,
+            resolved.actorId,
+          );
+          sendJson(
+            response,
+            200,
+            createAgentOk({
+              url: `${AGENT_HTTP_ROUTES.roomPresentationServe}?ticket=${encodeURIComponent(ticket)}`,
+            }),
+          );
+        } catch (error) {
+          sendRendererError(response, error);
+        }
+        return;
+      }
+
+      if (
+        request.method === "GET" &&
+        url.pathname === AGENT_HTTP_ROUTES.roomLinkedDirectories
+      ) {
+        const resumeToken = getBearerToken(request);
+        if (!resumeToken || !options.readProjectRoomLinkedDirectories) {
+          sendError(
+            response,
+            401,
+            "AUTH_REQUIRED",
+            "A valid project room resume token is required.",
+          );
+          return;
+        }
+        try {
+          const snapshot =
+            await options.readProjectRoomLinkedDirectories(resumeToken);
+          sendJson(response, 200, createAgentOk(snapshot));
+        } catch (error) {
+          sendRendererError(response, error);
+        }
+        return;
+      }
+
+      if (
+        request.method === "POST" &&
+        url.pathname === AGENT_HTTP_ROUTES.roomLinkedFileCollect
+      ) {
+        const resumeToken = getBearerToken(request);
+        if (!resumeToken || !options.collectProjectRoomLinkedFile) {
+          sendError(
+            response,
+            401,
+            "AUTH_REQUIRED",
+            "A valid project room resume token is required.",
+          );
+          return;
+        }
+        const body = await readRequestBody(request, controlLimit);
+        const sourceId =
+          typeof body.sourceId === "string" ? body.sourceId.trim() : "";
+        if (!isSourceId(sourceId)) {
+          sendError(
+            response,
+            400,
+            "BAD_REQUEST",
+            "Room linked file placement requires a valid sourceId.",
+          );
+          return;
+        }
+        try {
+          const collected = await options.collectProjectRoomLinkedFile({
+            resumeToken,
+            sourceId,
+          });
+          sendJson(response, 200, createAgentOk(collected));
         } catch (error) {
           sendRendererError(response, error);
         }
@@ -1975,6 +2604,7 @@ export const createLocalBridgeServer = async (
           200,
           createAgentOk({
             ready: true,
+            localFileTransfer: true,
             autoDelivery: {
               active:
                 !!getSingleHeader(request, AGENT_SESSION_HEADER) &&
@@ -2032,6 +2662,14 @@ export const createLocalBridgeServer = async (
               "persistence-confirmation",
             ],
             autoDelivery: { formats: ["image", "markdown", "html"] },
+            ...(mcpEndpoint
+              ? {
+                  mcp: {
+                    endpoint: "/mcp",
+                    transport: "streamable-http",
+                  },
+                }
+              : {}),
             diagrams: {
               formats: ["mermaid", "skeleton"],
               replace: true,
@@ -2249,6 +2887,7 @@ export const createLocalBridgeServer = async (
               request,
               isDelivery ||
                 writeRoute?.command === "scene.addImage" ||
+                writeRoute?.command === "scene.addPrompt" ||
                 isDesktopBridgeRoute
                 ? payloadLimit
                 : controlLimit,
@@ -2426,20 +3065,36 @@ export const createLocalBridgeServer = async (
             body,
             currentProject.projectPath,
           );
-          const result =
+          let result: unknown;
+          if (
             currentProject.agentRoomId &&
             currentProject.agentActorId &&
             projectRoomWebSocket
-              ? await projectRoomWebSocket.requestAgentBoardCommand({
-                  roomId: currentProject.agentRoomId,
-                  actorId: currentProject.agentActorId,
-                  command: projectCommandRoute.command,
-                  payload,
-                })
-              : await options.renderer.request(
-                  projectCommandRoute.command,
-                  payload,
-                );
+          ) {
+            try {
+              result = await projectRoomWebSocket.requestAgentBoardCommand({
+                roomId: currentProject.agentRoomId,
+                actorId: currentProject.agentActorId,
+                command: projectCommandRoute.command,
+                payload,
+              });
+            } catch (wsError) {
+              if (getErrorCode(wsError) !== "CAPABILITY_UNAVAILABLE") {
+                throw wsError;
+              }
+              // Fall back to the desktop renderer when an agent used bind_project
+              // directly without an open browser Agent Board tab.
+              result = await options.renderer.request(
+                projectCommandRoute.command,
+                payload,
+              );
+            }
+          } else {
+            result = await options.renderer.request(
+              projectCommandRoute.command,
+              payload,
+            );
+          }
           sendJson(response, 200, createAgentOk(result));
         } catch (error) {
           sendRendererError(response, error);
@@ -2513,18 +3168,34 @@ export const createLocalBridgeServer = async (
     await new Promise<void>((resolve) => server.close(() => resolve()));
     throw new Error("Local bridge server did not receive a TCP port");
   }
+  bridgeBaseUrl = `http://127.0.0.1:${address.port}`;
 
   let closePromise: Promise<void> | null = null;
 
   return {
-    disconnectAgent: (roomId, actorId) =>
-      projectRoomWebSocket?.disconnectActor(roomId, actorId),
+    disconnectAgent: (roomId, actorId) => {
+      for (const [ticket, entry] of presentationTickets) {
+        if (entry.actorId === actorId) {
+          presentationTickets.delete(ticket);
+        }
+      }
+      return projectRoomWebSocket?.disconnectActor(roomId, actorId);
+    },
+    revokePresentationTickets: (projectPath) => {
+      for (const [ticket, entry] of presentationTickets) {
+        if (entry.projectPath === projectPath) {
+          presentationTickets.delete(ticket);
+        }
+      }
+    },
     host: "127.0.0.1",
     port: address.port,
-    baseUrl: `http://127.0.0.1:${address.port}`,
+    baseUrl: bridgeBaseUrl,
+    mcpUrl: `${bridgeBaseUrl}/mcp`,
     close: () => {
       if (!closePromise) {
         closePromise = (async () => {
+          await mcpEndpoint?.close();
           await projectRoomWebSocket?.close();
           await new Promise<void>((resolve, reject) => {
             if (!server.listening) {

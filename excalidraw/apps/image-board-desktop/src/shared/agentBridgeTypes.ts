@@ -1,4 +1,5 @@
 import type { PersistedImageAssetInput } from "./desktopBridgeTypes";
+import type { ImageRecordMap } from "./projectTypes";
 import type {
   ProjectRoomIdentity,
   ProjectRoomScene,
@@ -33,6 +34,9 @@ export const AGENT_HTTP_ROUTES = {
   status: "/v1/status",
   capabilities: "/v1/agent/capabilities",
   agentSession: "/v1/agent/session",
+  agentProjects: "/v1/agent/projects",
+  agentProjectBind: "/v1/agent/project/bind",
+  agentLinkedDirectories: "/v1/agent/linked-directories",
   imageGeneration: "/v1/agent/image-generation",
   authorize: "/v1/agent/authorize",
   boardSession: "/v1/board/session",
@@ -45,6 +49,10 @@ export const AGENT_HTTP_ROUTES = {
   roomTicket: "/v1/room/ticket",
   roomAssets: "/v1/room/assets",
   roomPersistAssets: "/v1/room/assets/persist",
+  roomPresentationOpen: "/v1/room/presentation/open",
+  roomPresentationServe: "/v1/room/presentation",
+  roomLinkedDirectories: "/v1/room/linked-directories",
+  roomLinkedFileCollect: "/v1/room/linked-file/collect",
   desktopBridge: "/v1/desktop-bridge",
   context: "/v1/agent/context",
   projectCurrent: "/v1/project/current",
@@ -122,7 +130,15 @@ export interface AgentWriterCommandContext {
 
 export interface PreparedAgentWriterCommand {
   type: "agent-writer.prepared";
-  htmlWrite?: { asset: string; source: string; expectedVersion?: string };
+  htmlWrite?: {
+    asset: string;
+    source?: string;
+    sourcePath?: string;
+    sourceHash?: string;
+    byteLength?: number;
+    name?: string;
+    expectedVersion?: string;
+  };
   elements: ProjectRoomSceneElement[];
   files?: PersistedImageAssetInput[];
   result?: Record<string, unknown>;
@@ -147,6 +163,27 @@ export interface AgentImageGenerationInput {
   referenceFileIds: string[];
   referenceElementIds: string[];
 }
+
+export type RoomCollectedLinkedFile =
+  | {
+      kind: "image";
+      fileId: string;
+      width: number;
+      height: number;
+      name: string;
+      imageRecords: ImageRecordMap;
+    }
+  | {
+      kind: "html";
+      asset: string;
+      name: string;
+      size: number;
+    }
+  | {
+      kind: "markdown";
+      name: string;
+      text: string;
+    };
 
 export const AGENT_PERMISSIONS = ["read-context", "write-board"] as const;
 
@@ -214,6 +251,7 @@ export const AGENT_ERROR_CODES = [
   "IMAGE_GENERATION_FAILED",
   "IMAGE_MODEL_CAPABILITY_UNSUPPORTED",
   "IMAGE_PROVIDER_NOT_CONFIGURED",
+  "NOT_FOUND",
   "PROJECT_MISMATCH",
   "PROJECT_REQUIRED",
   "PROJECT_OPEN_IN_ANOTHER_APP",

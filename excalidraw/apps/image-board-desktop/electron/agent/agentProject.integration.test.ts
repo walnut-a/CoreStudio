@@ -1118,28 +1118,23 @@ it("connects a standard MCP client, writes and previews a native diagram using t
       }[];
       return { reply: JSON.parse(content[0].text!), content };
     };
-    const { reply: connected } = await call("agent_connect", {});
-    const sessionRef = connected.data.sessionRef;
-    expect(h.sessions.resolve(sessionRef).actorId).not.toContain(sessionRef);
-    expect(
-      (await call("read_context", { sessionRef, view: "project" })).reply.ok,
-    ).toBe(false);
     const { reply: claim } = await call("board_claim", {
-      sessionRef,
       stableBoardId: h.projects[0].stableBoardId,
       pageNonce: randomUUID(),
     });
     expect(claim.ok).toBe(true);
+    const sessionRef = claim.data.sessionRef as string;
+    expect(h.sessions.resolve(sessionRef).actorId).not.toContain(sessionRef);
     const closeBoard = h.openBoard(sessionRef);
     const artifactPath = path.join(h.root, "提案.md");
     await fs.writeFile(artifactPath, "# 提案");
     const artifact = { file: artifactPath, sessionRef, task: "提案" };
-    expect((await call("deliver_artifact", artifact)).reply).toMatchObject({
+    expect((await call("deliver", artifact)).reply).toMatchObject({
       ok: true,
       data: { persisted: true, updated: false },
     });
     closeBoard();
-    expect((await call("deliver_artifact", artifact)).reply).toMatchObject({
+    expect((await call("deliver", artifact)).reply).toMatchObject({
       ok: false,
       error: { code: "AGENT_TARGET_REQUIRED" },
     });
@@ -1210,7 +1205,7 @@ it("connects a standard MCP client, writes and previews a native diagram using t
         })
       ).reply,
     ).toMatchObject({ ok: true, data: { diagramId, replacedElementCount: 1 } });
-    const other = (await call("agent_connect", {})).reply.data.sessionRef;
+    const other = h.sessions.issue({ displayLabel: "Other" }).sessionRef;
     expect(
       (await call("read_preview", { sessionRef: other, diagramId })).reply.ok,
     ).toBe(false);

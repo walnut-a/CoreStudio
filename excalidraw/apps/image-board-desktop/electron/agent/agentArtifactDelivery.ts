@@ -90,8 +90,8 @@ const updateArtifact = (
     if (asset && typeof version === "string" && prepared.htmlWrite) {
       // Reuse the normal HTML transaction, including its on-disk version check.
       prepared.htmlWrite = {
+        ...prepared.htmlWrite,
         asset,
-        source: prepared.htmlWrite.source,
         expectedVersion: version,
       };
       prepared.result = { ...prepared.result, asset };
@@ -138,21 +138,33 @@ export function prepareArtifactDelivery(
         ))
     )
       return conflict("已投递的产物被移除、锁定或编辑，已保留画布上的改动。");
-    if (
-      target.type === "image" &&
-      incoming.type === "image" &&
-      previous.fingerprint === delivery.fingerprint
-    ) {
-      prepared.elements = [];
-      delete prepared.files;
-      prepared.result = {
-        elementId: target.id,
-        frameId: target.frameId,
-        fileIds: [target.fileId],
-        unchanged: true,
-        updated: false,
-      };
-      return;
+    if (previous.fingerprint === delivery.fingerprint) {
+      if (target.type === "image" && incoming.type === "image") {
+        prepared.elements = [];
+        delete prepared.files;
+        prepared.result = {
+          elementId: target.id,
+          frameId: target.frameId,
+          fileIds: [target.fileId],
+          unchanged: true,
+          updated: false,
+        };
+        return;
+      }
+      if (target.type === "embeddable" && incoming.type === "embeddable") {
+        const asset = presentationAssetFromLink(target.link);
+        prepared.elements = [];
+        delete prepared.htmlWrite;
+        prepared.result = {
+          ...prepared.result,
+          ...(asset ? { asset } : {}),
+          elementId: target.id,
+          frameId: target.frameId,
+          unchanged: true,
+          updated: false,
+        };
+        return;
+      }
     }
     card = updateArtifact(target, incoming, prepared);
     prepared.elements = [card];
@@ -161,6 +173,7 @@ export function prepareArtifactDelivery(
     if (
       target.type === "image" &&
       incoming.type === "image" &&
+      incoming.fileId !== target.fileId &&
       !existing.some(
         (el) =>
           el.id !== target.id &&

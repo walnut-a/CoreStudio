@@ -172,3 +172,23 @@ it("keeps a readable frame for a parent that contains only child folders", () =>
   expect(parent.width).toBeGreaterThan(160);
   expect(parent.height).toBeGreaterThan(90);
 });
+
+it("preserves original image aspect ratio when placing collected copies", () => {
+  const pic = source.files[0];
+  const batch = buildLinkedBatch(source, [pic.id], []);
+  const placed = placeLinkedBatch(
+    [],
+    batch,
+    { x: 100, y: 100 },
+    undefined,
+    true,
+    new Map([[pic.id, { kind: "image", fileId: "portrait", width: 1080, height: 1920 }]]),
+  );
+  expect(placed).toHaveLength(1);
+  expect(placed[0]).toMatchObject({
+    type: "image",
+    fileId: "portrait",
+    width: 203,
+    height: 360,
+  });
+});

@@ -28,6 +28,7 @@ class DockLayer {
     const contents = this.layer.webContents;
     guardDesktopNavigation(contents);
     this.ready = contents.loadURL("about:blank");
+    this.ready.catch(() => {});
     if (kind === "hint") return;
     contents.on("before-mouse-event", (event, input) => {
       event.preventDefault();

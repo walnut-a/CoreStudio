@@ -15,6 +15,7 @@ export interface AgentProjectBinding {
 
   displayLabel: string;
   stableBoardId: string;
+  direct?: boolean;
   project: AgentBoundProject;
   roomId: string;
   sessionEpoch: number;

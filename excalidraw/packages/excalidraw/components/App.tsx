@@ -149,6 +149,7 @@ import {
   getEmbedLink,
   getInitializedImageElements,
   normalizeSVG,
+  loadHTMLImageElement,
   updateImageCache as _updateImageCache,
   getBoundTextElement,
   getContainerCenter,
@@ -4944,19 +4945,107 @@ class App extends React.Component<AppProps, AppState> {
 
   public replaceFiles: ExcalidrawImperativeAPI["replaceFiles"] =
     withBatchedUpdates((files) => {
+      const previousFiles = this.files;
       const nextFiles = { ...this.files };
-      const replacedFiles: BinaryFiles = {};
+      const brandNewFiles: BinaryFiles = {};
+      const atomicSwapFiles: BinaryFiles = {};
 
-      for (const fileData of files) {
-        replacedFiles[fileData.id] = fileData;
+      for (const rawFileData of files) {
+        let fileData = rawFileData;
+        if (fileData.mimeType === MIME_TYPES.svg) {
+          try {
+            const restoredDataURL = getDataURL_sync(
+              normalizeSVG(dataURLToString(fileData.dataURL)),
+              MIME_TYPES.svg,
+            );
+            if (fileData.dataURL !== restoredDataURL) {
+              fileData = { ...fileData, dataURL: restoredDataURL };
+            }
+          } catch {
+            // Keep original dataURL if SVG normalization fails.
+          }
+        }
         nextFiles[fileData.id] = fileData;
+        const cached = this.imageCache.get(fileData.id);
+        if (cached && !(cached.image instanceof Promise)) {
+          atomicSwapFiles[fileData.id] = fileData;
+        } else {
+          brandNewFiles[fileData.id] = fileData;
+        }
       }
 
       this.files = nextFiles;
-      this.clearImageShapeCache(replacedFiles);
-      this.scene.triggerUpdate();
-      this.addNewImagesToImageCache();
+
+      if (Object.keys(brandNewFiles).length > 0) {
+        this.clearImageShapeCache(brandNewFiles);
+        this.scene.triggerUpdate();
+        this.addNewImagesToImageCache();
+      }
+
+      if (Object.keys(atomicSwapFiles).length > 0) {
+        void this.replaceCachedImagesAtomically(atomicSwapFiles, previousFiles);
+      }
     });
+
+  /** Decodes replacement bitmaps off-screen while keeping the previous
+   *  HTMLImageElement painted, then swaps imageCache atomically with zero flash. */
+  private replaceCachedImagesAtomically = async (
+    replacedFiles: BinaryFiles,
+    previousFiles: BinaryFiles,
+  ) => {
+    const entries = Object.values(replacedFiles);
+    const swappedFileIds = new Set<FileId>();
+
+    await Promise.all(
+      entries.map(async (fileData) => {
+        if (fileData.mimeType === MIME_TYPES.binary) {
+          return;
+        }
+        try {
+          const image = await loadHTMLImageElement(fileData.dataURL, () =>
+            this.renderEnvironment.createImage(),
+          );
+          if (typeof image.decode === "function") {
+            await image.decode().catch(() => undefined);
+          }
+          if (this.unmounted || this.files[fileData.id] !== fileData) {
+            return;
+          }
+          this.imageCache.set(fileData.id, {
+            image,
+            mimeType: fileData.mimeType,
+          });
+          swappedFileIds.add(fileData.id);
+        } catch {
+          // Revert this.files to keep metadata synchronized with the preserved bitmap.
+          if (
+            !this.unmounted &&
+            this.files[fileData.id] === fileData &&
+            previousFiles[fileData.id]
+          ) {
+            this.files = {
+              ...this.files,
+              [fileData.id]: previousFiles[fileData.id],
+            };
+          }
+        }
+      }),
+    );
+
+    if (this.unmounted || swappedFileIds.size === 0) {
+      return;
+    }
+
+    this.scene.getNonDeletedElements().forEach((element) => {
+      if (
+        isInitializedImageElement(element) &&
+        swappedFileIds.has(element.fileId)
+      ) {
+        ShapeCache.delete(element);
+      }
+    });
+    this.scene.triggerUpdate();
+  };
 
   private addMissingFiles = (
     files: BinaryFiles | BinaryFileData[],

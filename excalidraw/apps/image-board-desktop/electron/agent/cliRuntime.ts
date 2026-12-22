@@ -14,9 +14,15 @@ import {
 import { AGENT_INTEGRATION_VERSION } from "../../src/shared/agentIntegrationContract";
 import { getPersistedImageAssetIntegrityError } from "../../src/shared/projectRecordIntegrity";
 import { DESKTOP_APP_VERSION } from "../appVersion";
-import { readLocalImagePayload } from "./localImagePayload";
+import {
+  inspectImageDimensions,
+  readLocalImagePayload,
+} from "./localImagePayload";
+import {
+  MAX_HTML_ARTIFACT_BYTES,
+  MAX_MARKDOWN_ARTIFACT_BYTES,
+} from "./agentWriteRequest";
 import { getAgentSessionPath } from "./sessionPaths";
-import { validateExternalImageHeader } from "../project/externalImageHeader";
 
 import type { AgentEnvelope } from "../../src/shared/agentBridgeTypes";
 import type { ImportedImagePayload } from "../../src/shared/desktopBridgeTypes";
@@ -96,6 +102,9 @@ const bridgeUnavailableEnvelope = () =>
   createAgentError(
     "BRIDGE_UNAVAILABLE",
     "CoreStudio is not running or Agent Bridge is not enabled.",
+    {
+      hint: "启动 CoreStudio 客户端并确认设置中的 Agent Bridge 已开启，或启动无头 SyncKernel 后重试。",
+    },
   );
 
 const discoveredBridgeUnavailableEnvelope = (
@@ -626,6 +635,7 @@ const parseCommand = (
       body: {
         format,
         task,
+        sourcePath: path.resolve(file),
         artifactId:
           parsed.flags["--artifact-id"] ??
           createHash("sha256").update(path.resolve(file)).digest("hex"),
@@ -767,49 +777,69 @@ const parseCommand = (
     return badRequestEnvelope("generate requires: image.");
   }
 
-  if (tool === "write" && (target === "markdown" || target === "html")) {
+  if (tool === "write" && target === "html") {
     const parsed = parseArgs(argv.slice(2), {
-      valueFlags:
-        target === "html"
-          ? [
-              "--file",
-              "--request-id",
-              "--name",
-              "--element-id",
-              "--expected-version",
-            ]
-          : ["--file", "--request-id"],
+      valueFlags: [
+        "--file",
+        "--request-id",
+        "--name",
+        "--element-id",
+        "--expected-version",
+      ],
       boolFlags: ["--dry-run"],
     });
     if (isEnvelope(parsed)) return parsed;
-    const error = expectNoPositionals("write " + target, parsed);
+    const error = expectNoPositionals("write html", parsed);
     if (error) return error;
     const file = requiredString(
       parsed.flags["--file"],
-      "write " + target + " requires --file.",
+      "write html requires --file.",
     );
     if (typeof file !== "string") return file;
     if (
-      target === "html" &&
-      (!parsed.flags["--request-id"] ||
-        !!parsed.flags["--element-id"] !== !!parsed.flags["--expected-version"])
+      !parsed.flags["--request-id"] ||
+      !!parsed.flags["--element-id"] !== !!parsed.flags["--expected-version"]
     )
       return badRequestEnvelope(
         "HTML writes require --request-id. Updates require --element-id and --expected-version together.",
       );
+    const isLocalFile = file !== "<mcp>";
     return {
       route: AGENT_HTTP_ROUTES.sceneAddPrompt,
       method: "POST",
       markdownSourcePath: file,
       body: {
-        format: target,
-        ...(target === "html"
-          ? {
-              name: parsed.flags["--name"],
-              elementId: parsed.flags["--element-id"],
-              expectedVersion: parsed.flags["--expected-version"],
-            }
-          : {}),
+        format: "html",
+        ...(isLocalFile ? { sourcePath: path.resolve(file) } : {}),
+        name:
+          parsed.flags["--name"] ??
+          (isLocalFile ? path.basename(file) : undefined),
+        elementId: parsed.flags["--element-id"],
+        expectedVersion: parsed.flags["--expected-version"],
+        requestId: parsed.flags["--request-id"],
+        ...(parsed.boolFlags.has("--dry-run") ? { dryRun: true } : {}),
+      },
+    };
+  }
+  if (tool === "write" && target === "markdown") {
+    const parsed = parseArgs(argv.slice(2), {
+      valueFlags: ["--file", "--request-id"],
+      boolFlags: ["--dry-run"],
+    });
+    if (isEnvelope(parsed)) return parsed;
+    const error = expectNoPositionals("write markdown", parsed);
+    if (error) return error;
+    const file = requiredString(
+      parsed.flags["--file"],
+      "write markdown requires --file.",
+    );
+    if (typeof file !== "string") return file;
+    return {
+      route: AGENT_HTTP_ROUTES.sceneAddPrompt,
+      method: "POST",
+      markdownSourcePath: file,
+      body: {
+        format: "markdown",
         ...(parsed.flags["--request-id"]
           ? { requestId: parsed.flags["--request-id"] }
           : {}),
@@ -1074,216 +1104,6 @@ const extractAgentSessionFlag = (
   return { argv: nextArgv, ...(sessionRef ? { sessionRef } : {}) };
 };
 
-const assertDimensions = (width: number, height: number, format: string) => {
-  if (
-    !Number.isFinite(width) ||
-    !Number.isFinite(height) ||
-    width <= 0 ||
-    height <= 0
-  ) {
-    throw new Error(`Unable to inspect ${format} dimensions.`);
-  }
-
-  return { width, height };
-};
-
-const inspectPngDimensions = (buffer: Buffer) => {
-  const signature = Buffer.from([
-    0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a,
-  ]);
-  if (
-    buffer.length < 24 ||
-    !buffer.subarray(0, 8).equals(signature) ||
-    buffer.toString("ascii", 12, 16) !== "IHDR"
-  ) {
-    throw new Error("Unable to inspect PNG dimensions.");
-  }
-
-  return assertDimensions(
-    buffer.readUInt32BE(16),
-    buffer.readUInt32BE(20),
-    "PNG",
-  );
-};
-
-const isJpegStartOfFrameMarker = (marker: number) =>
-  (marker >= 0xc0 && marker <= 0xc3) ||
-  (marker >= 0xc5 && marker <= 0xc7) ||
-  (marker >= 0xc9 && marker <= 0xcb) ||
-  (marker >= 0xcd && marker <= 0xcf);
-
-const isJpegStandaloneMarker = (marker: number) =>
-  marker === 0xd8 || marker === 0xd9 || (marker >= 0xd0 && marker <= 0xd7);
-
-const inspectJpegDimensions = (buffer: Buffer) => {
-  if (buffer.length < 4 || buffer[0] !== 0xff || buffer[1] !== 0xd8) {
-    throw new Error("Unable to inspect JPEG dimensions.");
-  }
-
-  let offset = 2;
-  while (offset < buffer.length) {
-    while (offset < buffer.length && buffer[offset] === 0xff) {
-      offset++;
-    }
-
-    if (offset >= buffer.length) {
-      break;
-    }
-
-    const marker = buffer[offset++];
-    if (isJpegStandaloneMarker(marker)) {
-      continue;
-    }
-
-    if (offset + 2 > buffer.length) {
-      break;
-    }
-
-    const segmentLength = buffer.readUInt16BE(offset);
-    if (segmentLength < 2 || offset + segmentLength > buffer.length) {
-      break;
-    }
-
-    const payloadOffset = offset + 2;
-    if (isJpegStartOfFrameMarker(marker)) {
-      if (segmentLength < 7 || payloadOffset + 5 > buffer.length) {
-        break;
-      }
-      return assertDimensions(
-        buffer.readUInt16BE(payloadOffset + 3),
-        buffer.readUInt16BE(payloadOffset + 1),
-        "JPEG",
-      );
-    }
-
-    offset += segmentLength;
-  }
-
-  throw new Error("Unable to inspect JPEG dimensions.");
-};
-
-const inspectWebpDimensions = (buffer: Buffer) => {
-  if (
-    buffer.length < 20 ||
-    buffer.toString("ascii", 0, 4) !== "RIFF" ||
-    buffer.toString("ascii", 8, 12) !== "WEBP"
-  ) {
-    throw new Error("Unable to inspect WebP dimensions.");
-  }
-
-  const chunkType = buffer.toString("ascii", 12, 16);
-  if (chunkType === "VP8X" && buffer.length >= 30) {
-    return assertDimensions(
-      buffer.readUIntLE(24, 3) + 1,
-      buffer.readUIntLE(27, 3) + 1,
-      "WebP",
-    );
-  }
-
-  if (chunkType === "VP8L" && buffer.length >= 25 && buffer[20] === 0x2f) {
-    const bits = buffer.readUInt32LE(21);
-    return assertDimensions(
-      (bits & 0x3fff) + 1,
-      ((bits >>> 14) & 0x3fff) + 1,
-      "WebP",
-    );
-  }
-
-  if (
-    chunkType === "VP8 " &&
-    buffer.length >= 30 &&
-    buffer[23] === 0x9d &&
-    buffer[24] === 0x01 &&
-    buffer[25] === 0x2a
-  ) {
-    return assertDimensions(
-      buffer.readUInt16LE(26) & 0x3fff,
-      buffer.readUInt16LE(28) & 0x3fff,
-      "WebP",
-    );
-  }
-
-  throw new Error("Unable to inspect WebP dimensions.");
-};
-
-const getSvgAttribute = (source: string, attribute: string) => {
-  const match = source.match(
-    new RegExp(`${attribute}\\s*=\\s*(?:"([^"]+)"|'([^']+)'|([^\\s>]+))`, "i"),
-  );
-  return match?.[1] ?? match?.[2] ?? match?.[3] ?? null;
-};
-
-const parseSvgNumber = (value: string | null) => {
-  if (!value || value.trim().endsWith("%")) {
-    return null;
-  }
-  const match = value
-    .trim()
-    .match(/^([+-]?(?:\d+\.?\d*|\.\d+)(?:e[+-]?\d+)?)/i);
-  if (!match) {
-    return null;
-  }
-  const number = Number(match[1]);
-  return Number.isFinite(number) && number > 0 ? number : null;
-};
-
-const inspectSvgDimensions = (buffer: Buffer) => {
-  const source = buffer.toString("utf8");
-  const svgMatch = source.match(/<svg\b([^>]*)>/i);
-  if (!svgMatch) {
-    throw new Error("Unable to inspect SVG dimensions.");
-  }
-
-  const svgAttributes = svgMatch[1];
-  const width = parseSvgNumber(getSvgAttribute(svgAttributes, "width"));
-  const height = parseSvgNumber(getSvgAttribute(svgAttributes, "height"));
-  if (width && height) {
-    return assertDimensions(width, height, "SVG");
-  }
-
-  const viewBox = getSvgAttribute(svgAttributes, "viewBox");
-  const viewBoxValues = viewBox
-    ?.trim()
-    .split(/[\s,]+/)
-    .map((value) => Number(value));
-  if (
-    viewBoxValues?.length === 4 &&
-    viewBoxValues.every((value) => Number.isFinite(value))
-  ) {
-    return assertDimensions(viewBoxValues[2], viewBoxValues[3], "SVG");
-  }
-
-  throw new Error("Unable to inspect SVG dimensions.");
-};
-
-const inspectImageDimensions: NonNullable<
-  LocalImagePayloadOptions["inspectImage"]
-> = ({ buffer, mimeType }) => {
-  switch (mimeType) {
-    case "image/png":
-      return inspectPngDimensions(buffer);
-    case "image/jpeg":
-    case "image/jfif":
-      return inspectJpegDimensions(buffer);
-    case "image/webp":
-      return inspectWebpDimensions(buffer);
-    case "image/svg+xml":
-      return inspectSvgDimensions(buffer);
-    case "image/avif":
-    case "image/gif":
-    case "image/bmp":
-    case "image/x-icon": {
-      const dimensions = validateExternalImageHeader(buffer, mimeType);
-      if (!dimensions) {
-        throw new Error(`Unable to inspect ${mimeType} dimensions.`);
-      }
-      return dimensions;
-    }
-    default:
-      throw new Error(`Unsupported image mime type: ${mimeType}`);
-  }
-};
-
 const defaultReadImagePayload = async (
   filePath: string,
   options: CliRuntimeOptions,
@@ -1423,6 +1243,18 @@ const prepareRequestBody = async (
         : command.markdownSourcePath
         ? "Markdown"
         : "Diagram";
+    const isHtmlSource = type === "HTML";
+    const isMarkdownSource = type === "Markdown";
+    const maxBytes = isHtmlSource
+      ? MAX_HTML_ARTIFACT_BYTES
+      : isMarkdownSource
+      ? MAX_MARKDOWN_ARTIFACT_BYTES
+      : 256 * 1024;
+    const maxLabel = isHtmlSource
+      ? "128 MiB"
+      : isMarkdownSource
+      ? "16 MiB"
+      : "256 KiB";
     let source: string;
     try {
       if (command.markdownSourcePath && options.markdownSource !== undefined)
@@ -1433,9 +1265,9 @@ const prepareRequestBody = async (
         source = await options.readFile(sourcePath, "utf8");
       else {
         const bytes = await fsReadFile(sourcePath);
-        if (bytes.length > 256 * 1024)
+        if (bytes.length > maxBytes)
           return badRequestEnvelope(
-            `${type} source file exceeds the 256 KiB limit.`,
+            `${type} source file exceeds the ${maxLabel} limit.`,
           );
         try {
           source = new TextDecoder("utf-8", { fatal: true }).decode(bytes);
@@ -1457,9 +1289,9 @@ const prepareRequestBody = async (
     if (!source.trim()) {
       return badRequestEnvelope(`${type} source file must not be empty.`);
     }
-    if (Buffer.byteLength(source, "utf8") > 256 * 1024) {
+    if (Buffer.byteLength(source, "utf8") > maxBytes) {
       return badRequestEnvelope(
-        `${type} source file exceeds the 256 KiB limit.`,
+        `${type} source file exceeds the ${maxLabel} limit.`,
       );
     }
     return {
@@ -1715,6 +1547,7 @@ export const runCli = async (
     return 0;
   }
 
+  const env = options.env ?? process.env;
   const extractedAgentSession = extractAgentSessionFlag(argv);
   if (isEnvelope(extractedAgentSession)) {
     return finishWithEnvelope(
@@ -1724,6 +1557,152 @@ export const runCli = async (
       options.stderr,
     );
   }
+  const effectiveSessionRef =
+    extractedAgentSession.sessionRef ??
+    (env.CORESTUDIO_AGENT_SESSION?.trim() || undefined);
+
+  // Batch artifact delivery: `write artifact --task "..." file1 file2 ...`
+  // or repeated `--file` flags. Single-file invocations fall through unchanged.
+  if (
+    extractedAgentSession.argv[0] === "write" &&
+    extractedAgentSession.argv[1] === "artifact"
+  ) {
+    const tokens = extractedAgentSession.argv.slice(2);
+    const files: string[] = [];
+    const passthrough: string[] = [];
+    let hasSingleOnlyFlag = false;
+    const valueFlags = new Set([
+      "--file",
+      "--task",
+      "--artifact-id",
+      "--request-id",
+      "--prompt",
+      "--reference-file-ids",
+      "--reference-element-ids",
+    ]);
+    for (let i = 0; i < tokens.length; i += 1) {
+      const token = tokens[i];
+      if (token === "--json" || token === "--jsonl") continue;
+      if (token === "--file") {
+        const value = tokens[i + 1];
+        if (value && !value.startsWith("--")) {
+          files.push(value);
+          i += 1;
+        }
+        continue;
+      }
+      if (token.startsWith("--")) {
+        if (token === "--artifact-id" || token === "--request-id") {
+          hasSingleOnlyFlag = true;
+        }
+        passthrough.push(token);
+        if (valueFlags.has(token) && i + 1 < tokens.length) {
+          passthrough.push(tokens[++i]);
+        }
+        continue;
+      }
+      files.push(token);
+    }
+    if (files.length > 1) {
+      if (files.length > 32) {
+        return finishWithEnvelope(
+          badRequestEnvelope("批量投递单次最多支持 32 个文件。"),
+          mode,
+          options.stdout,
+          options.stderr,
+        );
+      }
+      if (hasSingleOnlyFlag) {
+        return finishWithEnvelope(
+          badRequestEnvelope(
+            "批量投递多个文件时不能指定单个 --artifact-id 或 --request-id。",
+          ),
+          mode,
+          options.stdout,
+          options.stderr,
+        );
+      }
+      const results: Array<{
+        file: string;
+        ok: boolean;
+        data?: unknown;
+        error?: unknown;
+      }> = [];
+      let delivered = 0;
+      let unchanged = 0;
+      let failed = 0;
+      let frameId: string | undefined;
+      const linkedDirectories = new Set<string>();
+      for (const file of files) {
+        let itemOut = "";
+        await runCli(
+          [
+            "write",
+            "artifact",
+            "--file",
+            file,
+            ...passthrough,
+            ...(effectiveSessionRef
+              ? ["--agent-session", effectiveSessionRef]
+              : []),
+            "--json",
+          ],
+          {
+            ...options,
+            stdout: {
+              write: (chunk) => {
+                itemOut += chunk;
+              },
+            },
+            stderr: {
+              write: (chunk) => {
+                itemOut += chunk;
+              },
+            },
+          },
+        );
+        const parsedItem = JSON.parse(itemOut) as AgentEnvelope<
+          Record<string, unknown>
+        >;
+        if (parsedItem.ok) {
+          if (parsedItem.data?.unchanged === true) unchanged += 1;
+          else delivered += 1;
+          if (typeof parsedItem.data?.frameId === "string") {
+            frameId = parsedItem.data.frameId;
+          }
+          if (typeof parsedItem.data?.linkedDirectory === "string") {
+            linkedDirectories.add(parsedItem.data.linkedDirectory);
+          }
+          results.push({ file, ok: true, data: parsedItem.data });
+        } else {
+          failed += 1;
+          results.push({ file, ok: false, error: parsedItem.error });
+        }
+      }
+      const summary = {
+        total: files.length,
+        delivered,
+        unchanged,
+        failed,
+        ...(frameId ? { frameId } : {}),
+        linkedDirectories: [...linkedDirectories],
+        results,
+      };
+      return finishWithEnvelope(
+        failed === 0
+          ? createAgentOk(summary)
+          : createAgentError(
+              "COMMAND_FAILED",
+              `批量投递部分失败：成功 ${delivered + unchanged}/${files.length}，失败 ${failed}。`,
+              summary,
+            ),
+        mode,
+        options.stdout,
+        options.stderr,
+      );
+    }
+  }
+
   const command = parseCommand(extractedAgentSession.argv);
   if (isEnvelope(command)) {
     return finishWithEnvelope(command, mode, options.stdout, options.stderr);
@@ -1773,10 +1752,13 @@ export const runCli = async (
   // Never read a candidate file for a closed page or an older Bridge. Pin
   // the target across the file read, even if the agent changes projects.
   if (command.route === AGENT_HTTP_ROUTES.sceneDeliverArtifact) {
-    const sessionRef = extractedAgentSession.sessionRef;
+    const sessionRef = effectiveSessionRef;
     const inactive = createAgentError(
       "AGENT_TARGET_REQUIRED",
-      "当前对话没有在线的内嵌画布，自动投递已停止。",
+      "当前对话尚未绑定项目，请先绑定项目后再投递。",
+      {
+        hint: "请先通过 MCP 调用 bind_project（或 board_claim），或传入 --agent-session / 设置 CORESTUDIO_AGENT_SESSION。",
+      },
     );
     if (!sessionRef)
       return finishWithEnvelope(inactive, mode, options.stdout, options.stderr);
@@ -1790,6 +1772,7 @@ export const runCli = async (
     if (!status.ok)
       return finishWithEnvelope(status, mode, options.stdout, options.stderr);
     const data = status.data as {
+      localFileTransfer?: boolean;
       autoDelivery?: { active?: boolean };
       currentProject?: { agentRoomId?: string };
     };
@@ -1797,6 +1780,39 @@ export const runCli = async (
     if (data?.autoDelivery?.active !== true || !roomId)
       return finishWithEnvelope(inactive, mode, options.stdout, options.stderr);
     command.body = { ...command.body, roomId };
+    // Fast-path: let the local SyncKernel read directly from disk instead of
+    // inflating multi-megabyte files into HTTP JSON/Base64 payloads.
+    if (
+      data.localFileTransfer === true &&
+      !options.readFile &&
+      options.markdownSource === undefined &&
+      !options.readImageFile &&
+      !options.readImagePayload
+    ) {
+      delete command.imagePaths;
+      delete command.markdownSourcePath;
+    }
+  } else if (
+    command.route === AGENT_HTTP_ROUTES.sceneAddPrompt &&
+    command.body?.format === "html" &&
+    typeof command.body.sourcePath === "string" &&
+    !options.readFile &&
+    options.markdownSource === undefined
+  ) {
+    const status = await requestBridge(
+      { method: "GET", route: AGENT_HTTP_ROUTES.status },
+      bridge,
+      fetchImpl,
+      undefined,
+      effectiveSessionRef ? { sessionRef: effectiveSessionRef } : undefined,
+    ).catch(() => null);
+    if (
+      status?.ok &&
+      (status.data as { localFileTransfer?: boolean } | null)
+        ?.localFileTransfer === true
+    ) {
+      delete command.markdownSourcePath;
+    }
   }
 
   let body = await prepareRequestBody(command, options);
@@ -1814,19 +1830,17 @@ export const runCli = async (
       requestId: body.requestId ?? (options.randomId ?? randomUUID)(),
     };
   }
-  const env = options.env ?? process.env;
   const threadId = env.CODEX_THREAD_ID?.trim();
-  const participant: CliParticipant | undefined =
-    extractedAgentSession.sessionRef
-      ? { sessionRef: extractedAgentSession.sessionRef }
-      : threadId && bridge.participantIssuerToken
-      ? {
-          threadId,
-          displayLabel: env.CODEX_TASK_TITLE?.trim()
-            ? `Codex · ${env.CODEX_TASK_TITLE.trim()}`
-            : `Codex Agent · ${threadId.slice(0, 8)}`,
-        }
-      : undefined;
+  const participant: CliParticipant | undefined = effectiveSessionRef
+    ? { sessionRef: effectiveSessionRef }
+    : threadId && bridge.participantIssuerToken
+    ? {
+        threadId,
+        displayLabel: env.CODEX_TASK_TITLE?.trim()
+          ? `Codex · ${env.CODEX_TASK_TITLE.trim()}`
+          : `Codex Agent · ${threadId.slice(0, 8)}`,
+      }
+    : undefined;
   if (
     command.route === AGENT_HTTP_ROUTES.boardSession ||
     command.route === AGENT_HTTP_ROUTES.stableBoardSessionClaim

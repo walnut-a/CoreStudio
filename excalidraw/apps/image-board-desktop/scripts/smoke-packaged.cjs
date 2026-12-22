@@ -262,9 +262,11 @@ const runIntegrationSmoke = async ({ executablePath }) => {
       );
       const { tools } = await client.listTools();
       for (const name of [
-        "agent_connect",
+        "list_projects",
+        "bind_project",
         "board_claim",
-        "read_context",
+        "read_workspace",
+        "deliver",
         "write_diagram",
         "write_markdown",
         "read_preview",

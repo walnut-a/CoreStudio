@@ -1,5 +1,6 @@
 import {
   chooseAuthoritativeRoomElement,
+  isValidRoomOrderKey,
   orderRoomSceneElements,
   type RoomSceneElement,
 } from "./roomElementReconciliation";
@@ -102,6 +103,7 @@ export class ProjectRoom {
   public projectRevision: string;
 
   private elements: RoomSceneElement[];
+  private elementIndexById = new Map<string, number>();
   private sharedSceneConfig: Record<string, unknown>;
   private readonly participants = new Map<string, ProjectRoomParticipant>();
   private readonly participantListeners = new Map<
@@ -127,6 +129,7 @@ export class ProjectRoom {
   constructor(input: CreateProjectRoomInput) {
     this.identity = clone(input.identity);
     this.elements = orderRoomSceneElements(input.initialScene.elements);
+    this.rebuildElementIndex();
     this.sharedSceneConfig = clone(input.initialScene.sharedSceneConfig);
     this.persistedSequence = input.persistedSequence;
     this.projectRevision = input.projectRevision;
@@ -146,17 +149,35 @@ export class ProjectRoom {
     this.broadcastParticipants();
   }
 
-  public join(
+  private rebuildElementIndex() {
+    this.elementIndexById.clear();
+    for (let i = 0; i < this.elements.length; i += 1) {
+      this.elementIndexById.set(this.elements[i].id, i);
+    }
+  }
+
+  public joinParticipant(
     participant: ProjectRoomParticipant,
     listener?: ProjectRoomListener,
-  ): ProjectRoomSnapshot {
+  ): void {
     this.assertActive();
     this.participants.set(participant.sessionId, clone(participant));
     this.broadcastParticipants();
     if (listener) {
       this.participantListeners.set(participant.sessionId, listener);
     }
+  }
+
+  public join(
+    participant: ProjectRoomParticipant,
+    listener?: ProjectRoomListener,
+  ): ProjectRoomSnapshot {
+    this.joinParticipant(participant, listener);
     return this.getSnapshot();
+  }
+
+  public getParticipants(): ProjectRoomParticipant[] {
+    return [...this.participants.values()].map(clone);
   }
 
   public leave(sessionId: string) {
@@ -306,6 +327,22 @@ export class ProjectRoom {
         sharedSceneConfig: clone(this.sharedSceneConfig),
       },
       participants: [...this.participants.values()].map(clone),
+    };
+  }
+
+  // Internal trusted fast-path: elements inside ProjectRoom are treated as
+  // immutable (never mutated in place), so read-only callers avoid cloning N
+  // elements on every single command.
+  public getReadOnlyScene(): {
+    sequence: number;
+    scene: ProjectRoomScene;
+  } {
+    return {
+      sequence: this.sequence,
+      scene: {
+        elements: [...this.elements],
+        sharedSceneConfig: this.sharedSceneConfig,
+      },
     };
   }
 
@@ -476,34 +513,116 @@ export class ProjectRoom {
       return clone(result);
     }
 
-    const elementsById = new Map(
-      this.elements.map((element) => [element.id, element]),
-    );
     const acceptedElementIds: string[] = [];
     const supersededElementIds: string[] = [];
+    const inPlaceUpdates: Array<{ idx: number; element: RoomSceneElement }> = [];
+    const appendedElements: RoomSceneElement[] = [];
+    const pendingById = new Map<string, RoomSceneElement>();
     let orderChanged = false;
+    let existingReindexed = false;
 
     for (const incomingElement of operation.elements) {
-      const currentElement = elementsById.get(incomingElement.id);
+      const pending = pendingById.get(incomingElement.id);
+      const existingIdx = this.elementIndexById.get(incomingElement.id);
+      const currentElement =
+        pending ?? (existingIdx !== undefined ? this.elements[existingIdx] : undefined);
       const authoritativeElement = chooseAuthoritativeRoomElement(
         currentElement,
         incomingElement,
       );
       if (authoritativeElement === incomingElement) {
-        // Existing room elements are already normalized and ordered. Moving or
-        // styling one element must not clone and sort the entire scene.
-        orderChanged ||=
-          !currentElement || currentElement.index !== incomingElement.index;
-        elementsById.set(incomingElement.id, clone(incomingElement));
+        const cloned = clone(incomingElement);
+        pendingById.set(incomingElement.id, cloned);
+        if (existingIdx !== undefined) {
+          if (currentElement!.index !== incomingElement.index) {
+            orderChanged = true;
+            existingReindexed = true;
+          }
+          inPlaceUpdates.push({ idx: existingIdx, element: cloned });
+        } else {
+          orderChanged = true;
+          appendedElements.push(cloned);
+        }
         acceptedElementIds.push(incomingElement.id);
       } else {
         supersededElementIds.push(incomingElement.id);
       }
     }
 
-    const elementIdentitiesBeforeOrdering = orderChanged
-      ? new Map(
-          [...elementsById.values()].map((element) => [
+    const broadcastElementIds = new Set(
+      operation.elements.map((element) => element.id),
+    );
+    let authoritativeOperationElements: RoomSceneElement[];
+
+    if (!orderChanged) {
+      // O(K) in-place update: existing order is completely unchanged.
+      for (const update of inPlaceUpdates) {
+        this.elements[update.idx] = update.element;
+      }
+      const indices: number[] = [];
+      for (const id of broadcastElementIds) {
+        const idx = this.elementIndexById.get(id);
+        if (idx !== undefined) indices.push(idx);
+      }
+      indices.sort((a, b) => a - b);
+      authoritativeOperationElements = indices.map((idx) => this.elements[idx]);
+    } else {
+      // Deduplicate appended elements if the same new id appeared twice in one operation.
+      const uniqueAppends: RoomSceneElement[] = [];
+      if (appendedElements.length) {
+        const seenAppend = new Set<string>();
+        for (const el of appendedElements) {
+          if (seenAppend.has(el.id)) continue;
+          seenAppend.add(el.id);
+          uniqueAppends.push(pendingById.get(el.id)!);
+        }
+      }
+
+      // O(K) tail-append fast-path: no existing element changed index, and all
+      // newly appended elements have strictly increasing valid order keys > tail.
+      let canAppendTail = !existingReindexed && uniqueAppends.length > 0;
+      if (canAppendTail) {
+        let prevKey: string | null =
+          this.elements.length > 0
+            ? (this.elements[this.elements.length - 1].index as string)
+            : null;
+        for (const el of uniqueAppends) {
+          if (
+            !isValidRoomOrderKey(el.index) ||
+            (prevKey !== null && !(prevKey < el.index))
+          ) {
+            canAppendTail = false;
+            break;
+          }
+          prevKey = el.index;
+        }
+      }
+
+      if (canAppendTail) {
+        for (const update of inPlaceUpdates) {
+          this.elements[update.idx] = update.element;
+        }
+        for (const el of uniqueAppends) {
+          this.elementIndexById.set(el.id, this.elements.length);
+          this.elements.push(el);
+        }
+        const indices: number[] = [];
+        for (const id of broadcastElementIds) {
+          const idx = this.elementIndexById.get(id);
+          if (idx !== undefined) indices.push(idx);
+        }
+        indices.sort((a, b) => a - b);
+        authoritativeOperationElements = indices.map((idx) => this.elements[idx]);
+      } else {
+        // General fallback: reorder full scene without cloning untouched elements.
+        for (const update of inPlaceUpdates) {
+          this.elements[update.idx] = update.element;
+        }
+        for (const el of uniqueAppends) {
+          this.elements.push(el);
+        }
+        const elementIdentitiesBeforeOrdering = new Map(
+          this.elements.map((element) => [
             element.id,
             {
               index: element.index,
@@ -511,30 +630,27 @@ export class ProjectRoom {
               versionNonce: element.versionNonce,
             },
           ]),
-        )
-      : null;
-    this.elements = orderChanged
-      ? orderRoomSceneElements([...elementsById.values()])
-      : [...elementsById.values()];
-    const broadcastElementIds = new Set(
-      operation.elements.map((element) => element.id),
-    );
-    if (elementIdentitiesBeforeOrdering) {
-      for (const element of this.elements) {
-        const previous = elementIdentitiesBeforeOrdering.get(element.id);
-        if (
-          previous &&
-          (previous.index !== element.index ||
-            previous.version !== element.version ||
-            previous.versionNonce !== element.versionNonce)
-        ) {
-          broadcastElementIds.add(element.id);
+        );
+        this.elements = orderRoomSceneElements(this.elements, {
+          cloneElements: false,
+        });
+        this.rebuildElementIndex();
+        for (const element of this.elements) {
+          const previous = elementIdentitiesBeforeOrdering.get(element.id);
+          if (
+            previous &&
+            (previous.index !== element.index ||
+              previous.version !== element.version ||
+              previous.versionNonce !== element.versionNonce)
+          ) {
+            broadcastElementIds.add(element.id);
+          }
         }
+        authoritativeOperationElements = this.elements.filter((element) =>
+          broadcastElementIds.has(element.id),
+        );
       }
     }
-    const authoritativeOperationElements = this.elements.filter((element) =>
-      broadcastElementIds.has(element.id),
-    );
     if (sharedSceneConfigChanged && operation.sharedSceneConfig !== undefined) {
       this.sharedSceneConfig = clone(operation.sharedSceneConfig);
     }

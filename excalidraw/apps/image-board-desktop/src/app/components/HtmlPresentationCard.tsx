@@ -630,7 +630,11 @@ export function HtmlPresentationCard({
               title={name}
               src={url}
               onLoad={onPlaybackReady}
-              sandbox={PRESENTATION_SANDBOX}
+              sandbox={
+                url.startsWith("corestudio-demo:")
+                  ? PRESENTATION_SANDBOX
+                  : "allow-scripts"
+              }
               tabIndex={0}
               referrerPolicy="no-referrer"
             />

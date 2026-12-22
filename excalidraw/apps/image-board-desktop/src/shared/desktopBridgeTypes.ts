@@ -119,6 +119,7 @@ export const IPC_CHANNELS = {
   saveNavigationCollapsed: "image-board:save-navigation-collapsed",
   openAppSettings: "image-board:open-app-settings",
   projectSettingsVisibility: "image-board:project-settings-visibility",
+  projectViewLeft: "image-board:project-view-left",
   saveTrackpadZoomSpeed: "image-board:save-trackpad-zoom-speed",
   saveCanvasPreferences: "image-board:save-canvas-preferences",
   canvasInteractionSettingsChanged:
@@ -422,6 +423,8 @@ export interface CleanProjectCacheResult {
 
 export interface PersistedImageAssetInput extends ProjectAssetPayload {
   contentHash?: string;
+  localSourcePath?: string;
+  localContentHash?: string;
   sourceFileName?: string;
   sourceType: ImageSourceType;
   generationOrigin?: ImageGenerationOrigin;
@@ -607,6 +610,12 @@ export interface DesktopBridgeApi {
     projectPath: string,
     id: string,
   ): Promise<import("./linkedDirectories").CollectedFile>;
+  readRoomLinkedDirectories?(): Promise<
+    import("./linkedDirectories").LinkedDirectorySnapshot
+  >;
+  collectRoomLinkedFile?(
+    sourceId: string,
+  ): Promise<import("./agentBridgeTypes").RoomCollectedLinkedFile>;
   importDocument?(projectPath: string, file: File): Promise<string | null>;
   accessDocument?(
     projectPath: string,

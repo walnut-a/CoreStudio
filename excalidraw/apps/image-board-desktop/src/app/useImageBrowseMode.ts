@@ -84,26 +84,28 @@ export const useImageBrowseMode = (
     return () => observer.disconnect();
   }, [canvasRef, apiRef, projectPath, split, state.order, browsing]);
 
+  const sessionRef = useRef(session);
+  sessionRef.current = session;
   const dispatch = useCallback(
     (action: WorkspaceAction) => {
       const api = apiRef.current;
-      const hidesCanvas =
-        (action.type === "solo" &&
-          action.id !== null &&
-          action.id !== "canvas") ||
-        (action.type === "hide" && action.id === "canvas") ||
-        (action.type === "open" && action.replace === "canvas");
-      if (hidesCanvas && api && projectPath && !selectionRef.current) {
-        const { selectedElementIds, selectedGroupIds, editingGroupId } =
-          api.getAppState();
-        selectionRef.current = {
-          projectPath,
-          selection: {
-            selectedElementIds: { ...selectedElementIds },
-            selectedGroupIds: { ...selectedGroupIds },
-            editingGroupId,
-          },
-        };
+      const current = sessionRef.current;
+      if (current.projectPath === projectPath) {
+        const nextState = updateWorkspace(current.state, action);
+        const wasHidden = workspaceLayout(current.state).panes[0].hidden;
+        const willHide = workspaceLayout(nextState).panes[0].hidden;
+        if (!wasHidden && willHide && api && projectPath && !selectionRef.current) {
+          const { selectedElementIds, selectedGroupIds, editingGroupId } =
+            api.getAppState();
+          selectionRef.current = {
+            projectPath,
+            selection: {
+              selectedElementIds: { ...selectedElementIds },
+              selectedGroupIds: { ...selectedGroupIds },
+              editingGroupId,
+            },
+          };
+        }
       }
       setSession((previous) =>
         previous.projectPath === projectPath
@@ -151,7 +153,15 @@ export const useImageBrowseMode = (
           },
           captureUpdate: CaptureUpdateAction.NEVER,
         });
-        api.setViewport({ target, fit: "scale-down", animation: false });
+        const reduceMotion =
+          canvasRef?.current?.ownerDocument.defaultView?.matchMedia?.(
+            "(prefers-reduced-motion: reduce)",
+          )?.matches ?? false;
+        api.setViewport({
+          target,
+          fit: "scale-down",
+          animation: reduceMotion ? false : { duration: 280 },
+        });
         return;
       }
       const ids = new Set(elements.map((element) => element.id));
@@ -187,8 +197,18 @@ export const useImageBrowseMode = (
   const restoreCanvas = () => dispatch({ type: "restore", id: "canvas" });
   const locate = (target: { locateFileId: string } | { locateId: string }) => {
     if (browsing) {
-      const saved = selectionRef.current;
-      if (!saved || saved.projectPath !== projectPath) return;
+      if (!projectPath) return;
+      const saved =
+        selectionRef.current?.projectPath === projectPath
+          ? selectionRef.current
+          : (selectionRef.current = {
+              projectPath,
+              selection: {
+                selectedElementIds: {},
+                selectedGroupIds: {},
+                editingGroupId: null,
+              },
+            });
       Object.assign(saved, target);
       restoreCanvas();
       return;
@@ -202,7 +222,37 @@ export const useImageBrowseMode = (
           : el.type === "image" && el.fileId === target.locateFileId,
       );
     if (!api || !element) return;
-    if (split) dispatch({ type: "restore", id: "canvas" });
+    const canvasPanel =
+      canvasRef?.current?.closest<HTMLElement>(".workspace-panel");
+    const rail = canvasPanel?.parentElement;
+    if (canvasPanel && rail && rail.scrollWidth > rail.clientWidth) {
+      const box = canvasPanel.getBoundingClientRect();
+      const bounds = rail.getBoundingClientRect();
+      const visibleWidth =
+        Math.min(box.right, bounds.right) - Math.max(box.left, bounds.left);
+      if (visibleWidth < 160) {
+        const nextLeft =
+          box.left < bounds.left
+            ? rail.scrollLeft + box.left - bounds.left
+            : box.right > bounds.right
+            ? rail.scrollLeft + box.right - bounds.right
+            : rail.scrollLeft;
+        if (nextLeft !== rail.scrollLeft) {
+          const reduceMotion =
+            rail.ownerDocument.defaultView?.matchMedia?.(
+              "(prefers-reduced-motion: reduce)",
+            )?.matches ?? false;
+          if (typeof rail.scrollTo === "function") {
+            rail.scrollTo({
+              left: nextLeft,
+              behavior: reduceMotion ? "auto" : "smooth",
+            });
+          } else {
+            rail.scrollLeft = nextLeft;
+          }
+        }
+      }
+    }
     runCanvasElementsLocateAction({
       elements: [element],
       updateScene: api.updateScene,

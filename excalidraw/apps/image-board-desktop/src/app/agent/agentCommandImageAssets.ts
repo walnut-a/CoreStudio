@@ -186,16 +186,28 @@ const toAgentImageAsset = (
   const fileId = payload.fileId;
   const mimeType = payload.mimeType;
   const dataBase64 = payload.dataBase64;
+  const localSourcePath =
+    typeof payload.localSourcePath === "string" && payload.localSourcePath.trim()
+      ? payload.localSourcePath.trim()
+      : undefined;
+  const localContentHash =
+    typeof payload.localContentHash === "string" &&
+    payload.localContentHash.trim()
+      ? payload.localContentHash.trim()
+      : undefined;
   const width = payload.width;
   const height = payload.height;
+
+  const hasBinarySource =
+    (typeof dataBase64 === "string" && dataBase64.trim().length > 0) ||
+    Boolean(localSourcePath && localContentHash);
 
   if (
     typeof fileId !== "string" ||
     !fileId.trim() ||
     typeof mimeType !== "string" ||
     !mimeType.trim() ||
-    typeof dataBase64 !== "string" ||
-    !dataBase64.trim() ||
+    !hasBinarySource ||
     typeof width !== "number" ||
     !Number.isFinite(width) ||
     width <= 0 ||
@@ -263,7 +275,9 @@ const toAgentImageAsset = (
   return {
     fileId: createAgentImageFileId(),
     mimeType,
-    dataBase64,
+    dataBase64: typeof dataBase64 === "string" ? dataBase64 : "",
+    ...(localSourcePath ? { localSourcePath } : {}),
+    ...(localContentHash ? { localContentHash } : {}),
     width,
     height,
     createdAt:

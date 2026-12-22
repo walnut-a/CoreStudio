@@ -12,6 +12,7 @@ import type {
   PresentationChange,
 } from "../../src/shared/htmlPresentation";
 import { writeJsonAtomic } from "./atomicProjectFile";
+import { safeWalkDirectory } from "./safeFileAccess";
 import { withProjectWritebackLock } from "./projectImageWriteback";
 import {
   projectAssetsDirectory,
@@ -62,27 +63,21 @@ export function resourceMime(file: string) {
 type BundleManifest = Record<string, string>;
 async function bundleManifest(root: string, external = false) {
   const result: BundleManifest = Object.create(null);
-  async function visit(dir: string) {
-    for (const entry of await fs.readdir(dir, { withFileTypes: true })) {
-      if (
-        entry.name.startsWith(".") ||
-        (external && ["node_modules", "__MACOSX"].includes(entry.name))
-      )
-        continue;
-      const file = path.join(dir, entry.name);
-      if (entry.isDirectory()) await visit(file);
-      else if (entry.isFile() && resourceMime(entry.name)) {
-        const st = await fs.stat(file, { bigint: true });
-        result[path.relative(root, file).replaceAll(path.sep, "/")] = [
-          st.dev,
-          st.ino,
-          st.size,
-          st.ctimeNs,
-        ].join("-");
-      }
-    }
-  }
-  await visit(root);
+  await safeWalkDirectory(
+    root,
+    {
+      maxDepth: 16,
+      maxFiles: 2000,
+      ignoreExternalDirs: external,
+      tolerateEntryErrors: external,
+      shouldIncludeFile: (name) => !!resourceMime(name),
+    },
+    ({ relative, stat }) => {
+      result[relative] = [stat.dev, stat.ino, stat.size, stat.ctimeNs].join(
+        "-",
+      );
+    },
+  );
   return result;
 }
 async function bundleUnchanged(
@@ -114,7 +109,12 @@ async function bundleUnchanged(
         saved[relative] === [st.dev, st.ino, st.size, st.ctimeNs].join("-"))
     );
   }
-  const actual = await bundleManifest(root, external);
+  let actual: BundleManifest;
+  try {
+    actual = await bundleManifest(root, external);
+  } catch {
+    return false;
+  }
   return (
     Object.keys(actual).length === Object.keys(saved).length &&
     Object.entries(actual).every(
@@ -259,7 +259,7 @@ export async function presentationAccess(
   asset: string,
   change?: PresentationChange,
   source?: string,
-  requestPath?: string,
+  requestPath?: string | null,
   entrySubdirectory?: string,
 ): Promise<PresentationAccess> {
   const entry = await resolvePlaybackEntry(project, asset);
@@ -297,7 +297,16 @@ export async function presentationAccess(
       )
         throw error;
     }
-    const bundled = !!bundle && (await hasBundle(bundle));
+    let bundled = false;
+    if (bundle) {
+      try {
+        bundled = await hasBundle(bundle);
+      } catch (error) {
+        if (!linked) throw error;
+        bundled = false;
+        local = false;
+      }
+    }
     if (
       linked &&
       (!manifest ||
@@ -305,7 +314,7 @@ export async function presentationAccess(
         !validExternalFolder(project, linked, entry, bundle))
     )
       local = false;
-    if (local && bundled && manifest)
+    if (local && bundled && manifest && requestPath !== null)
       local = await bundleUnchanged(bundle, manifest, requestPath, !!linked);
     return {
       local: local && bundled,

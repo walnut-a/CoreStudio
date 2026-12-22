@@ -1,4 +1,12 @@
-import React, { Suspense, lazy, useEffect, useMemo, useRef, useState } from "react";
+import React, {
+  Suspense,
+  lazy,
+  useEffect,
+  useLayoutEffect,
+  useMemo,
+  useRef,
+  useState,
+} from "react";
 import type { KernelHttpClient } from "../client/kernelClient";
 import type {
   ImageRecord,
@@ -8,6 +16,7 @@ import type {
 } from "../client/types";
 import {
   addToCanvasIcon,
+  browseUpIcon,
   checkIcon,
   closeIcon,
   fileIcon,
@@ -20,12 +29,19 @@ import {
   toolImageIcon,
   toolTextIcon,
 } from "../ui/CoreStudioIcons";
+import { DesktopButton } from "../ui/DesktopButton";
 import { WorkspacePanel, useWorkspace } from "../ui/Workspace";
 import { copy } from "../ui/copy";
 import type { GridPane } from "../ui/workspaceState";
 import { AssetThumb } from "./AssetThumb";
+import {
+  adjacentTile,
+  buildBrowseLayout,
+  getBrowseWindow,
+} from "./browseLayout";
 import { MaterialsHeader, type MaterialSource } from "./MaterialsHeader";
 import "./MaterialsBrowser.css";
+import "./ImageBrowseView.css";
 
 const LazyImageDetailStage = lazy(async () => {
   const mod = await import("./SplitPaneViewer");
@@ -118,6 +134,12 @@ export const MaterialsBrowser: React.FC<MaterialsBrowserProps> = ({
     | null
   >(null);
   const anchorRef = useRef<string | null>(null);
+  const galleryScrollRef = useRef<HTMLDivElement | null>(null);
+  const [galleryViewport, setGalleryViewport] = useState({
+    width: 600,
+    height: 600,
+    scrollTop: 0,
+  });
 
   const isLocal = source === "project";
   const isList = !pane.gallery;
@@ -125,6 +147,31 @@ export const MaterialsBrowser: React.FC<MaterialsBrowserProps> = ({
   // Close in-pane gallery detail when switching back to List mode or changing source
   useEffect(() => {
     if (isList) setDetailTarget(null);
+  }, [isList, source]);
+
+  // Measure authentic v1 Gallery container width/height for justified horizontal rows
+  useLayoutEffect(() => {
+    if (isList) return;
+    const el = galleryScrollRef.current;
+    if (!el) return;
+    const measure = () => {
+      const style = window.getComputedStyle(el);
+      const padX =
+        (parseFloat(style.paddingLeft) || 0) +
+        (parseFloat(style.paddingRight) || 0);
+      const w = Math.max(180, el.clientWidth - padX);
+      const h = Math.max(200, el.clientHeight);
+      setGalleryViewport((prev) =>
+        Math.abs(prev.width - w) < 1 && Math.abs(prev.height - h) < 1
+          ? prev
+          : { ...prev, width: w, height: h },
+      );
+    };
+    measure();
+    if (typeof ResizeObserver === "undefined") return;
+    const obs = new ResizeObserver(measure);
+    obs.observe(el);
+    return () => obs.disconnect();
   }, [isList, source]);
   const activeRoots = useMemo(
     () => linked.roots.filter((r) => r.linked),
@@ -360,6 +407,39 @@ export const MaterialsBrowser: React.FC<MaterialsBrowserProps> = ({
     />
   );
 
+  const galleryRatios = useMemo(() => {
+    if (isList) return [];
+    if (isLocal) {
+      return filteredCanvas.map((item) =>
+        item.kind === "image" ? item.aspectRatio ?? 1 : 4 / 3,
+      );
+    }
+    return [
+      ...folders.map(() => 4 / 3),
+      ...directFiles.map(() => 4 / 3),
+    ];
+  }, [directFiles, filteredCanvas, folders, isList, isLocal]);
+
+  const galleryLayout = useMemo(
+    () =>
+      isList
+        ? null
+        : buildBrowseLayout(galleryRatios, galleryViewport.width),
+    [galleryRatios, galleryViewport.width, isList],
+  );
+
+  const galleryWindow = useMemo(
+    () =>
+      galleryLayout
+        ? getBrowseWindow(
+            galleryLayout,
+            galleryViewport.height,
+            galleryViewport.scrollTop,
+          )
+        : { start: 0, end: 0 },
+    [galleryLayout, galleryViewport.height, galleryViewport.scrollTop],
+  );
+
   const breadcrumbs = subDir ? subDir.split("/") : [];
   const canvasIdList = filteredCanvas.map((i) => i.id);
   const linkedIdList = directFiles.map((f) => f.id);
@@ -397,10 +477,315 @@ export const MaterialsBrowser: React.FC<MaterialsBrowserProps> = ({
           </div>
         )}
 
+        {!isList && galleryLayout ? (
+          <div
+            ref={galleryScrollRef}
+            className="image-browse-grid v2-gallery-wall"
+            onScroll={(e) => {
+              const top = e.currentTarget.scrollTop;
+              setGalleryViewport((prev) =>
+                Math.abs(prev.scrollTop - top) < 2 ? prev : { ...prev, scrollTop: top },
+              );
+            }}
+            onKeyDown={(e) => {
+              if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === "a") {
+                if ((e.target as HTMLElement)?.closest("input,textarea,select")) return;
+                e.preventDefault();
+                setChosenIds(isLocal ? canvasIdList : linkedIdList);
+                return;
+              }
+              if (e.key === "Escape" && chosenIds.length > 0) {
+                e.preventDefault();
+                setChosenIds([]);
+                return;
+              }
+              if (
+                ["ArrowUp", "ArrowDown", "ArrowLeft", "ArrowRight", "Home", "End"].includes(
+                  e.key,
+                )
+              ) {
+                const active = document.activeElement as HTMLElement | null;
+                const idxAttr = active?.dataset?.galleryIndex;
+                if (idxAttr == null) return;
+                const nextIdx = adjacentTile(galleryLayout, Number(idxAttr), e.key);
+                if (nextIdx >= 0) {
+                  e.preventDefault();
+                  const tile = galleryLayout.tiles[nextIdx];
+                  if (tile && galleryScrollRef.current) {
+                    const top = galleryScrollRef.current.scrollTop;
+                    const vh = galleryScrollRef.current.clientHeight;
+                    if (tile.top < top) galleryScrollRef.current.scrollTop = tile.top;
+                    else if (tile.top + tile.height > top + vh) {
+                      galleryScrollRef.current.scrollTop = tile.top + tile.height - vh + 24;
+                    }
+                  }
+                  requestAnimationFrame(() => {
+                    galleryScrollRef.current
+                      ?.querySelector<HTMLElement>(`[data-gallery-index="${nextIdx}"]`)
+                      ?.focus({ preventScroll: true });
+                  });
+                }
+              }
+            }}
+          >
+            {isLocal && filteredCanvas.length === 0 ? (
+              <div className="v2-materials-empty">
+                {fileIcon}
+                <p>
+                  {q || filteredActive
+                    ? "没有匹配的画布素材"
+                    : "画布暂无图片或卡片，拖入图片或按 ⌘G 开始生图"}
+                </p>
+              </div>
+            ) : !isLocal && folders.length === 0 && directFiles.length === 0 ? (
+              <div className="v2-materials-empty">
+                {projectFolderIcon}
+                <p>
+                  {activeRoots.length === 0
+                    ? "尚未关联本地目录，拖入文件夹或点击右上角菜单添加。"
+                    : "当前目录没有可展示的文件。"}
+                </p>
+              </div>
+            ) : (
+              <div
+                className="image-browse-grid__items"
+                style={{ height: `${galleryLayout.totalHeight}px` }}
+              >
+                {isLocal
+                  ? filteredCanvas
+                      .slice(galleryWindow.start, galleryWindow.end)
+                      .map((item, offset) => {
+                        const idx = galleryWindow.start + offset;
+                        const box = galleryLayout.tiles[idx];
+                        if (!box) return null;
+                        const isSel =
+                          selectedIds.includes(item.elementId) ||
+                          chosenIds.includes(item.id);
+                        return (
+                          <div
+                            key={item.id}
+                            data-source-row="true"
+                            data-gallery-index={idx}
+                            role="option"
+                            aria-selected={isSel}
+                            tabIndex={0}
+                            title={item.title}
+                            className={`image-browse-tile v2-gallery-photo ${
+                              isSel ? "is-selected" : ""
+                            }`}
+                            style={{
+                              left: `${box.left}px`,
+                              top: `${box.top}px`,
+                              width: `${box.width}px`,
+                              height: `${box.height}px`,
+                            }}
+                            onClick={(e) => {
+                              if (!applySelection(canvasIdList, item.id, e)) {
+                                if (item.kind === "image" && item.fileId) {
+                                  setDetailTarget({ source: "canvas", item });
+                                } else {
+                                  onQuickLookCanvasItem(item);
+                                }
+                              }
+                            }}
+                            onDoubleClick={() => onQuickLookCanvasItem(item)}
+                            onKeyDown={(e) => {
+                              if (e.key === " ") {
+                                e.preventDefault();
+                                onQuickLookCanvasItem(item);
+                              } else if (e.key === "Enter") {
+                                e.preventDefault();
+                                if (item.kind === "image" && item.fileId) {
+                                  setDetailTarget({ source: "canvas", item });
+                                } else {
+                                  onQuickLookCanvasItem(item);
+                                }
+                              }
+                            }}
+                          >
+                            <span className="image-browse-tile__image">
+                              {item.kind === "image" && item.fileId ? (
+                                <AssetThumb
+                                  client={client}
+                                  projectId={projectId}
+                                  fileId={item.fileId}
+                                  source="canvas"
+                                  revision={item.revision}
+                                  alt={item.title}
+                                />
+                              ) : (
+                                <div
+                                  className={`v2-thumb v2-thumb--kind v2-thumb--${item.kind}`}
+                                >
+                                  <span>
+                                    {item.kind === "html" ? "HTML" : "MD"}
+                                  </span>
+                                  <small>{item.title}</small>
+                                </div>
+                              )}
+                            </span>
+                            <div
+                              className="v2-gallery-photo__actions"
+                              onClick={(e) => e.stopPropagation()}
+                            >
+                              <button
+                                type="button"
+                                className="v2-row-icon-btn"
+                                title={copy.workspace.add}
+                                aria-label={copy.workspace.add}
+                                onClick={() => onSplitCanvasItems([item])}
+                              >
+                                {openAlongsideIcon}
+                              </button>
+                            </div>
+                          </div>
+                        );
+                      })
+                  : (() => {
+                      const combined = [
+                        ...folders.map((folder) => ({
+                          kind: "folder" as const,
+                          folder,
+                        })),
+                        ...directFiles.map((file) => ({
+                          kind: "file" as const,
+                          file,
+                        })),
+                      ];
+                      return combined
+                        .slice(galleryWindow.start, galleryWindow.end)
+                        .map((entry, offset) => {
+                          const idx = galleryWindow.start + offset;
+                          const box = galleryLayout.tiles[idx];
+                          if (!box) return null;
+                          if (entry.kind === "folder") {
+                            const folder = entry.folder;
+                            return (
+                              <div
+                                key={`folder:${folder}`}
+                                data-source-row="true"
+                                data-gallery-index={idx}
+                                role="button"
+                                tabIndex={0}
+                                className="image-browse-tile v2-gallery-folder"
+                                style={{
+                                  left: `${box.left}px`,
+                                  top: `${box.top}px`,
+                                  width: `${box.width}px`,
+                                  height: `${box.height}px`,
+                                }}
+                                onClick={() =>
+                                  setSubDir(subDir ? `${subDir}/${folder}` : folder)
+                                }
+                              >
+                                {projectFolderIcon}
+                                <span>{folder}</span>
+                              </div>
+                            );
+                          }
+                          const f = entry.file;
+                          const isSel = chosenIds.includes(f.id);
+                          return (
+                            <div
+                              key={f.id}
+                              data-source-row="true"
+                              data-gallery-index={idx}
+                              role="option"
+                              aria-selected={isSel}
+                              tabIndex={0}
+                              title={f.name}
+                              draggable
+                              onDragStart={(e) => {
+                                e.dataTransfer.setData(
+                                  "application/x-corestudio-linked-file",
+                                  f.id,
+                                );
+                                e.dataTransfer.effectAllowed = "copy";
+                              }}
+                              className={`image-browse-tile v2-gallery-photo ${
+                                isSel ? "is-selected" : ""
+                              }`}
+                              style={{
+                                left: `${box.left}px`,
+                                top: `${box.top}px`,
+                                width: `${box.width}px`,
+                                height: `${box.height}px`,
+                              }}
+                              onClick={(e) => {
+                                if (!applySelection(linkedIdList, f.id, e)) {
+                                  if (f.kind === "image") {
+                                    setDetailTarget({ source: "linked", file: f });
+                                  } else {
+                                    onSplitLinkedFiles([f]);
+                                  }
+                                }
+                              }}
+                              onDoubleClick={() => onQuickLookLinkedFile(f)}
+                            >
+                              <span className="image-browse-tile__image">
+                                {f.kind === "image" ? (
+                                  <AssetThumb
+                                    client={client}
+                                    projectId={projectId}
+                                    fileId={f.id}
+                                    source="linked"
+                                    revision={f.revision}
+                                    alt={f.name}
+                                  />
+                                ) : (
+                                  <div
+                                    className={`v2-thumb v2-thumb--kind v2-thumb--${f.kind}`}
+                                  >
+                                    <span>{f.kind.toUpperCase()}</span>
+                                    <small>{f.name}</small>
+                                  </div>
+                                )}
+                              </span>
+                              <div
+                                className="v2-gallery-photo__actions"
+                                onClick={(e) => e.stopPropagation()}
+                              >
+                                <button
+                                  type="button"
+                                  className="v2-row-icon-btn"
+                                  title="复制副本放上画布"
+                                  onClick={() => onPlaceLinkedFiles([f])}
+                                >
+                                  {addToCanvasIcon}
+                                </button>
+                                <button
+                                  type="button"
+                                  className="v2-row-icon-btn"
+                                  title={copy.workspace.add}
+                                  onClick={() => onSplitLinkedFiles([f])}
+                                >
+                                  {openAlongsideIcon}
+                                </button>
+                              </div>
+                            </div>
+                          );
+                        });
+                    })()}
+              </div>
+            )}
+
+            {galleryViewport.scrollTop > 480 && (
+              <DesktopButton
+                type="button"
+                size="small"
+                className="image-browse-back-to-top"
+                onClick={() =>
+                  galleryScrollRef.current?.scrollTo({ top: 0, behavior: "smooth" })
+                }
+              >
+                {browseUpIcon}
+                <span>回到顶部</span>
+              </DesktopButton>
+            )}
+          </div>
+        ) : (
         <div
-          className={`v2-materials-content ${
-            isList ? "v2-materials-content--list" : "v2-materials-content--grid"
-          }`}
+          className="v2-materials-content v2-materials-content--list"
           onKeyDown={(e) => {
             if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === "a") {
               if ((e.target as HTMLElement)?.closest("input,textarea,select")) return;
@@ -716,6 +1101,7 @@ export const MaterialsBrowser: React.FC<MaterialsBrowserProps> = ({
             </>
           )}
         </div>
+        )}
 
         {/* Multi-selection floating batch action bar (pair open alongside / batch place on canvas) */}
         {activeChosenCount > 0 && (

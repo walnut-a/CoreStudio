@@ -5,16 +5,19 @@
   width: max-content;
   height: 40px;
   box-sizing: border-box;
+  --lg-button-size: 32px;
+  --lg-icon-size: 18px;
   transform: translateX(-50%);
   z-index: 26;
   display: inline-flex;
   align-items: center;
-  gap: 3px;
+  gap: 4px;
   padding: 4px;
-  border-radius: 10px;
-  background: var(--bg-surface);
-  box-shadow: 0 0 0 1px var(--border-subtle), 0 8px 24px rgba(0, 0, 0, 0.1);
-  color: var(--text-primary);
+  border-radius: 9px;
+  background: var(--island-bg-color);
+  box-shadow: 0 0 0 1px var(--toolbar-line, var(--corestudio-chrome-border)),
+    0 6px 20px color-mix(in srgb, #000 10%, transparent);
+  color: var(--text-primary-color);
   user-select: none;
   pointer-events: auto;
 }
@@ -28,9 +31,9 @@
   height: 32px;
   padding: 0;
   border: 0;
-  border-radius: 7px;
+  border-radius: var(--toolbar-button-radius, 7px);
   background: transparent;
-  color: var(--text-secondary);
+  color: var(--corestudio-secondary-text-color);
   cursor: pointer;
   transition: background-color 0.12s ease, color 0.12s ease;
 }
@@ -41,63 +44,57 @@
 }
 
 .desktop-canvas-toolbar__btn:hover {
-  background: var(--bg-hover);
-  color: var(--text-primary);
+  background: var(
+    --toolbar-hover,
+    color-mix(in srgb, var(--text-primary-color) 7%, var(--island-bg-color))
+  );
+  color: var(--text-primary-color);
 }
 
 .desktop-canvas-toolbar__btn[aria-pressed="true"] {
-  background: var(--accent-soft);
-  color: var(--accent);
+  background: var(
+    --toolbar-selection,
+    color-mix(in srgb, var(--color-primary) 15%, var(--island-bg-color))
+  );
+  color: var(--color-primary-darkest);
 }
 
-.desktop-canvas-toolbar__btn--accent {
-  width: auto;
-  padding: 0 10px;
-  gap: 5px;
-  display: inline-flex;
-  align-items: center;
-  font-size: 12.5px;
-  font-weight: 500;
-  color: var(--text-primary);
-}
-
-.desktop-canvas-toolbar__btn--accent[aria-pressed="true"] {
-  background: var(--accent-soft);
-  color: var(--accent);
-}
-
-.desktop-canvas-toolbar__btn--zoom {
-  width: auto;
-  min-width: 48px;
-  padding: 0 7px;
-  font-size: 12px;
-  font-variant-numeric: tabular-nums;
-  font-weight: 500;
-  color: var(--text-secondary);
+.desktop-canvas-toolbar__btn:focus-visible,
+.desktop-canvas-toolbar__group-caret:focus-visible,
+.desktop-canvas-toolbar__menu-item:focus-visible {
+  outline: 2px solid var(--color-primary);
+  outline-offset: 1px;
 }
 
 .desktop-canvas-toolbar__divider {
   flex: none;
   width: 1px;
   height: 16px;
-  margin: 0 2px;
-  background: var(--border-subtle);
+  margin: 0;
+  background: var(--toolbar-line, var(--corestudio-chrome-border));
 }
 
+/* Split shape group */
 .desktop-canvas-toolbar__group {
   position: relative;
   display: inline-flex;
   align-items: center;
-  border-radius: 7px;
+  border-radius: var(--toolbar-button-radius, 7px);
   transition: background-color 0.12s ease;
 }
 
 .desktop-canvas-toolbar__group:hover {
-  background: var(--bg-hover);
+  background: var(
+    --toolbar-hover,
+    color-mix(in srgb, var(--text-primary-color) 6%, var(--island-bg-color))
+  );
 }
 
 .desktop-canvas-toolbar__group--active {
-  background: var(--accent-soft);
+  background: var(
+    --toolbar-selection,
+    color-mix(in srgb, var(--color-primary) 15%, var(--island-bg-color))
+  );
 }
 
 .desktop-canvas-toolbar__group-main {
@@ -109,7 +106,7 @@
 .desktop-canvas-toolbar__group--active .desktop-canvas-toolbar__group-main,
 .desktop-canvas-toolbar__group--active .desktop-canvas-toolbar__group-caret {
   background: transparent;
-  color: var(--accent);
+  color: var(--color-primary-darkest);
 }
 
 .desktop-canvas-toolbar__group-caret {
@@ -120,15 +117,24 @@
   height: 32px;
   padding: 0;
   border: 0;
-  border-radius: 3px 7px 7px 3px;
+  border-radius: 3px var(--toolbar-button-radius, 7px)
+    var(--toolbar-button-radius, 7px) 3px;
   background: transparent;
-  color: var(--text-secondary);
+  color: var(--corestudio-secondary-text-color);
   cursor: pointer;
+  transition: background-color 0.12s ease, color 0.12s ease;
+}
+
+.desktop-canvas-toolbar__group-caret:hover,
+.desktop-canvas-toolbar__group--open .desktop-canvas-toolbar__group-caret {
+  background: color-mix(in srgb, var(--text-primary-color) 8%, transparent);
+  color: var(--text-primary-color);
 }
 
 .desktop-canvas-toolbar__group-caret svg {
   width: 12px;
   height: 12px;
+  stroke-width: 1.8;
   transition: transform 0.14s ease;
 }
 
@@ -136,6 +142,7 @@
   transform: rotate(180deg);
 }
 
+/* More trigger & lock indicator */
 .desktop-canvas-toolbar__more-wrap {
   position: relative;
   display: inline-flex;
@@ -150,9 +157,10 @@
   width: 5px;
   height: 5px;
   border-radius: 999px;
-  background: var(--accent);
+  background: var(--color-primary);
 }
 
+/* Upward popover menu */
 .desktop-canvas-toolbar__popover {
   position: absolute;
   left: 0;
@@ -160,19 +168,33 @@
   z-index: 30;
   min-width: 184px;
   padding: 4px;
-  border: 1px solid var(--border-subtle);
+  gap: 4px;
+  border: 1px solid var(--corestudio-chrome-border);
   border-radius: 10px;
-  background: var(--bg-surface);
-  box-shadow: 0 12px 32px rgba(0, 0, 0, 0.14), 0 2px 6px rgba(0, 0, 0, 0.06);
+  background: var(--island-bg-color);
+  box-shadow: 0 12px 32px -6px rgb(15 23 42 / 14%), 0 2px 6px rgb(15 23 42 / 6%);
   display: flex;
   flex-direction: column;
   gap: 2px;
+  animation: desktop-canvas-toolbar-popover-in 120ms
+    cubic-bezier(0.25, 1, 0.5, 1) both;
 }
 
 .desktop-canvas-toolbar__popover--align-end {
   left: auto;
   right: 0;
-  min-width: 194px;
+  min-width: 198px;
+}
+
+@keyframes desktop-canvas-toolbar-popover-in {
+  from {
+    opacity: 0;
+    transform: translateY(4px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
 }
 
 .desktop-canvas-toolbar__menu-item {
@@ -181,34 +203,58 @@
   gap: 8px;
   width: 100%;
   height: 32px;
+  min-height: 32px;
   padding: 0 8px;
   border: 0;
   border-radius: 6px;
   background: transparent;
-  color: var(--text-primary);
+  color: var(--text-primary-color);
   font: inherit;
-  font-size: 12.5px;
+  font-size: var(--ui-text-size-md);
   text-align: left;
   cursor: pointer;
   white-space: nowrap;
+  transition: background-color 0.12s ease, color 0.12s ease;
 }
 
 .desktop-canvas-toolbar__menu-item:hover {
-  background: var(--bg-hover);
+  background: color-mix(in srgb, var(--text-primary-color) 6%, transparent);
 }
 
 .desktop-canvas-toolbar__menu-item--selected {
-  background: var(--accent-soft);
-  color: var(--accent);
-  font-weight: 500;
+  background: color-mix(
+    in srgb,
+    var(--color-primary) 12%,
+    var(--island-bg-color)
+  );
+  color: var(--color-primary-darkest);
+  font-weight: var(--font-weight-medium);
+}
+
+.desktop-canvas-toolbar__menu-item--selected:hover {
+  background: color-mix(
+    in srgb,
+    var(--color-primary) 16%,
+    var(--island-bg-color)
+  );
 }
 
 .desktop-canvas-toolbar__menu-icon {
   display: grid;
   place-items: center;
+  flex: none;
   width: 16px;
   height: 16px;
-  color: var(--text-secondary);
+  color: var(--corestudio-secondary-text-color);
+}
+
+.desktop-canvas-toolbar__menu-item:hover .desktop-canvas-toolbar__menu-icon {
+  color: var(--text-primary-color);
+}
+
+.desktop-canvas-toolbar__menu-item--selected
+  .desktop-canvas-toolbar__menu-icon {
+  color: var(--color-primary);
 }
 
 .desktop-canvas-toolbar__menu-icon svg {
@@ -216,50 +262,124 @@
   height: 16px;
 }
 
-.desktop-canvas-toolbar__menu-item--selected .desktop-canvas-toolbar__menu-icon {
-  color: var(--accent);
-}
-
 .desktop-canvas-toolbar__menu-label {
   flex: 1 1 auto;
+  min-width: 0;
 }
 
 .desktop-canvas-toolbar__menu-shortcut {
-  font-family: inherit;
-  font-size: 11px;
-  color: var(--text-muted);
+  flex: none;
+  font-family: var(--ui-font);
+  font-size: var(--ui-text-size-xs);
+  color: var(--corestudio-secondary-text-color);
+  opacity: 0.72;
 }
 
 .desktop-canvas-toolbar__menu-check {
   display: grid;
   place-items: center;
+  flex: none;
   width: 14px;
   height: 14px;
-  color: var(--accent);
+  color: var(--color-primary);
+}
+
+.desktop-canvas-toolbar__menu-check svg {
+  width: 14px;
+  height: 14px;
 }
 
 .desktop-canvas-toolbar__menu-sep {
   height: 1px;
   margin: 4px;
-  background: var(--border-subtle);
+  background: var(--corestudio-chrome-border);
 }
 
-.desktop-canvas-toolbar__running-dot {
-  width: 6px;
-  height: 6px;
-  border-radius: 999px;
-  background: var(--accent);
-  animation: v2-pulse 1.2s ease-in-out infinite;
-}
-
-@keyframes v2-pulse {
-  0%,
-  100% {
-    opacity: 1;
-    transform: scale(1);
+@media (prefers-reduced-motion: reduce) {
+  .desktop-canvas-toolbar,
+  .desktop-canvas-toolbar__popover {
+    transition: none;
+    animation: none;
   }
-  50% {
-    opacity: 0.45;
-    transform: scale(0.8);
+}
+
+/* Center the native minimap on its toggle (or More) inside this canvas. */
+.excalidraw .desktop-canvas-toolbar .toolbar-map {
+  --map-anchor: 80px;
+  inset-inline-start: clamp(
+    calc(50% - 50cqw + 16px),
+    calc(var(--map-anchor) - 100px),
+    calc(50% + 50cqw - 216px)
+  );
+}
+.excalidraw .desktop-canvas-toolbar .toolbar-map--more {
+  --map-anchor: calc(100% - 20px);
+}
+
+.excalidraw
+  .desktop-canvas-toolbar
+  :is(.zoom-actions, .undo-redo-buttons, .desktop-canvas-toolbar__overflow) {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  background: transparent;
+  box-shadow: none;
+  overflow: visible;
+}
+.excalidraw
+  .desktop-canvas-toolbar
+  :is(.zoom-actions, .undo-redo-buttons, .desktop-canvas-toolbar__overflow)
+  button:is(.ToolIcon, .zoom-menu-trigger) {
+  width: 32px;
+  height: 32px;
+  padding: 0;
+  border: 0 !important;
+  border-radius: 7px !important;
+  box-shadow: none;
+  background: transparent;
+  color: var(--corestudio-secondary-text-color);
+}
+.excalidraw .desktop-canvas-toolbar .zoom-actions button.zoom-menu-trigger {
+  width: 56px;
+  font-size: 12px;
+  color: var(--text-primary-color);
+}
+.excalidraw
+  .desktop-canvas-toolbar
+  :is(.zoom-actions, .undo-redo-buttons, .desktop-canvas-toolbar__overflow)
+  button:is(.ToolIcon, .zoom-menu-trigger):enabled:hover {
+  background: var(--toolbar-hover);
+}
+.excalidraw
+  .desktop-canvas-toolbar
+  .minimap-toggle-button[aria-pressed="true"] {
+  background: var(--toolbar-selection);
+  color: var(--color-primary);
+}
+.excalidraw .desktop-canvas-toolbar .desktop-canvas-toolbar__overflow {
+  justify-content: space-evenly;
+  border-bottom: 1px solid var(--toolbar-line);
+  padding-bottom: 4px;
+  margin-bottom: 4px;
+}
+.excalidraw .desktop-canvas-toolbar__popover > * {
+  flex-shrink: 0;
+}
+.excalidraw .desktop-canvas-toolbar__popover {
+  max-height: calc(100cqh - 84px);
+  overflow-y: auto;
+}
+@container (max-width: 383px) {
+  .excalidraw .desktop-canvas-toolbar .desktop-canvas-toolbar__btn {
+    width: 28px;
+  }
+  .excalidraw .desktop-canvas-toolbar .desktop-canvas-toolbar__divider {
+    display: none;
+  }
+  .excalidraw .desktop-canvas-toolbar .zoom-actions button.zoom-menu-trigger {
+    width: 40px;
+  }
+  .excalidraw .desktop-canvas-toolbar__group .desktop-canvas-toolbar__popover {
+    left: -48px;
   }
 }

@@ -1,25 +1,32 @@
-import React, { useEffect, useRef, useState } from "react";
+import { useEffect, useRef, useState, type ReactNode } from "react";
+
+import { copy } from "../ui/copy";
 import {
   checkIcon,
-  generateImageIcon,
   toolArrowIcon,
+  toolAutoShapeIcon,
+  toolbarCaretIcon,
+  toolBucketFillIcon,
   toolDiamondIcon,
   toolEllipseIcon,
+  toolEmbedIcon,
   toolEraserIcon,
   toolFrameIcon,
   toolFreedrawIcon,
   toolHandIcon,
   toolImageIcon,
   toolLaserIcon,
+  toolLassoIcon,
   toolLineIcon,
   toolLockIcon,
+  toolMermaidIcon,
   toolMoreIcon,
   toolRectangleIcon,
   toolSelectIcon,
   toolStickyNoteIcon,
   toolTextIcon,
-  toolbarCaretIcon,
-} from "../shell/CoreStudioIcons";
+} from "../ui/CoreStudioIcons";
+
 import "./DesktopCanvasToolbar.css";
 
 export type DesktopCanvasToolType =
@@ -36,92 +43,214 @@ export type DesktopCanvasToolType =
   | "image"
   | "stickynote"
   | "frame"
-  | "laser";
+  | "lasso"
+  | "laser"
+  | "bucketfill"
+  | "autoshape"
+  | "embeddable";
 
-type ShapeToolType = "rectangle" | "diamond" | "ellipse" | "arrow" | "line";
+export type DesktopShapeToolType =
+  | "rectangle"
+  | "diamond"
+  | "ellipse"
+  | "arrow"
+  | "line";
 
-const SHAPE_TOOLS: Array<{
-  type: ShapeToolType;
-  label: string;
-  shortcut: string;
-  icon: React.ReactNode;
-}> = [
-  { type: "rectangle", label: "矩形", shortcut: "R", icon: toolRectangleIcon },
-  { type: "diamond", label: "菱形", shortcut: "D", icon: toolDiamondIcon },
-  { type: "ellipse", label: "椭圆", shortcut: "O", icon: toolEllipseIcon },
-  { type: "arrow", label: "箭头", shortcut: "A", icon: toolArrowIcon },
-  { type: "line", label: "直线", shortcut: "L", icon: toolLineIcon },
-];
+export type DesktopExtraToolType =
+  | "image"
+  | "stickynote"
+  | "frame"
+  | "lasso"
+  | "laser"
+  | "bucketfill"
+  | "autoshape"
+  | "embeddable";
 
-const EXTRA_TOOLS: Array<{
+interface ToolMenuItem {
   type: DesktopCanvasToolType;
   label: string;
   shortcut?: string;
-  icon: React.ReactNode;
-}> = [
-  { type: "image", label: "插入图片", shortcut: "9", icon: toolImageIcon },
-  { type: "frame", label: "画框 Frame", shortcut: "F", icon: toolFrameIcon },
-  { type: "stickynote", label: "便利贴", shortcut: "S", icon: toolStickyNoteIcon },
-  { type: "laser", label: "激光笔", shortcut: "K", icon: toolLaserIcon },
-];
-
-export interface DesktopCanvasToolbarProps {
-  activeToolType: string;
-  toolLocked: boolean;
-  zoom: number;
-  composerOpen: boolean;
-  hasRunningJobs: boolean;
-  onToggleComposer: () => void;
-  onSelectTool: (type: DesktopCanvasToolType) => void;
-  onToggleToolLock: () => void;
-  onResetZoom: () => void;
-  onFitToContent: () => void;
+  icon: ReactNode;
 }
 
-export const DesktopCanvasToolbar: React.FC<DesktopCanvasToolbarProps> = ({
+export interface DesktopCanvasToolbarProps {
+  leadingTools?: ReactNode;
+  moreTools?: (close: () => void) => ReactNode;
+  activeToolType: string;
+  toolLocked: boolean;
+  onSelectTool: (type: DesktopCanvasToolType) => void;
+  onStickyNotePointerDown: (event: PointerEvent) => void;
+  onToggleToolLock: () => void;
+  onOpenMermaidDialog: () => void;
+}
+
+const SHAPE_TOOL_TYPES: readonly DesktopShapeToolType[] = [
+  "rectangle",
+  "diamond",
+  "ellipse",
+  "arrow",
+  "line",
+];
+
+const EXTRA_TOOL_TYPES: readonly DesktopExtraToolType[] = [
+  "image",
+  "stickynote",
+  "frame",
+  "lasso",
+  "laser",
+  "bucketfill",
+  "autoshape",
+  "embeddable",
+];
+
+const isShapeTool = (type: string): type is DesktopShapeToolType =>
+  (SHAPE_TOOL_TYPES as readonly string[]).includes(type);
+
+const isExtraTool = (type: string): type is DesktopExtraToolType =>
+  (EXTRA_TOOL_TYPES as readonly string[]).includes(type);
+
+const formatTitle = (label: string, shortcut?: string) =>
+  shortcut ? `${label} (${shortcut})` : label;
+
+export const DesktopCanvasToolbar = ({
+  leadingTools,
+  moreTools,
   activeToolType,
   toolLocked,
-  zoom,
-  composerOpen,
-  hasRunningJobs,
-  onToggleComposer,
   onSelectTool,
+  onStickyNotePointerDown,
   onToggleToolLock,
-  onResetZoom,
-  onFitToContent,
-}) => {
-  const [openMenu, setOpenMenu] = useState<"shapes" | "more" | "zoom" | null>(null);
-  const [lastShape, setLastShape] = useState<ShapeToolType>("rectangle");
+  onOpenMermaidDialog,
+}: DesktopCanvasToolbarProps) => {
+  const [openMenu, setOpenMenu] = useState<"shapes" | "more" | null>(null);
+  const [lastShapeTool, setLastShapeTool] =
+    useState<DesktopShapeToolType>("rectangle");
   const rootRef = useRef<HTMLDivElement | null>(null);
 
   useEffect(() => {
-    const found = SHAPE_TOOLS.find((t) => t.type === activeToolType);
-    if (found) setLastShape(found.type);
+    if (isShapeTool(activeToolType)) {
+      setLastShapeTool(activeToolType);
+    }
   }, [activeToolType]);
 
   useEffect(() => {
-    if (!openMenu) return;
-    const onPointerDown = (e: PointerEvent) => {
-      if (!rootRef.current?.contains(e.target as Node)) {
+    const ownerDocument = rootRef.current?.ownerDocument;
+    if (!openMenu || !ownerDocument) {
+      return;
+    }
+    const closeOutside = (event: Event) => {
+      const target = event.target as Node | null;
+      if (target && rootRef.current?.contains(target)) {
+        return;
+      }
+      setOpenMenu(null);
+    };
+    const handleKeyDown = (event: KeyboardEvent) => {
+      if (event.key === "Escape") {
+        event.stopPropagation();
         setOpenMenu(null);
       }
     };
-    const onKeyDown = (e: KeyboardEvent) => {
-      if (e.key === "Escape") setOpenMenu(null);
-    };
-    document.addEventListener("pointerdown", onPointerDown, true);
-    document.addEventListener("keydown", onKeyDown);
+    ownerDocument.addEventListener("pointerdown", closeOutside, true);
+    ownerDocument.addEventListener("focusin", closeOutside, true);
+    ownerDocument.addEventListener("keydown", handleKeyDown, true);
     return () => {
-      document.removeEventListener("pointerdown", onPointerDown, true);
-      document.removeEventListener("keydown", onKeyDown);
+      ownerDocument.removeEventListener("pointerdown", closeOutside, true);
+      ownerDocument.removeEventListener("focusin", closeOutside, true);
+      ownerDocument.removeEventListener("keydown", handleKeyDown, true);
     };
   }, [openMenu]);
 
-  const activeShapeItem =
-    SHAPE_TOOLS.find((s) => s.type === activeToolType) ??
-    SHAPE_TOOLS.find((s) => s.type === lastShape)!;
-  const isShapeActive = SHAPE_TOOLS.some((s) => s.type === activeToolType);
-  const activeExtraItem = EXTRA_TOOLS.find((t) => t.type === activeToolType);
+  const t = copy.workbench.toolbar;
+
+  const shapeItems: readonly (ToolMenuItem & { type: DesktopShapeToolType })[] =
+    [
+      {
+        type: "rectangle",
+        label: t.rectangle,
+        shortcut: "R",
+        icon: toolRectangleIcon,
+      },
+      {
+        type: "diamond",
+        label: t.diamond,
+        shortcut: "D",
+        icon: toolDiamondIcon,
+      },
+      {
+        type: "ellipse",
+        label: t.ellipse,
+        shortcut: "O",
+        icon: toolEllipseIcon,
+      },
+      {
+        type: "arrow",
+        label: t.arrow,
+        shortcut: "A",
+        icon: toolArrowIcon,
+      },
+      {
+        type: "line",
+        label: t.line,
+        shortcut: "L",
+        icon: toolLineIcon,
+      },
+    ];
+
+  const extraItems: readonly (ToolMenuItem & { type: DesktopExtraToolType })[] =
+    [
+      {
+        type: "image",
+        label: t.image,
+        shortcut: "9",
+        icon: toolImageIcon,
+      },
+      {
+        type: "stickynote",
+        label: t.stickyNote,
+        icon: toolStickyNoteIcon,
+      },
+      {
+        type: "frame",
+        label: t.frame,
+        shortcut: "F",
+        icon: toolFrameIcon,
+      },
+      {
+        type: "lasso",
+        label: t.lasso,
+        icon: toolLassoIcon,
+      },
+      {
+        type: "laser",
+        label: t.laser,
+        shortcut: "K",
+        icon: toolLaserIcon,
+      },
+      {
+        type: "bucketfill",
+        label: t.bucketfill,
+        shortcut: "B",
+        icon: toolBucketFillIcon,
+      },
+      {
+        type: "autoshape",
+        label: t.autoshape,
+        icon: toolAutoShapeIcon,
+      },
+      {
+        type: "embeddable",
+        label: t.embeddable,
+        icon: toolEmbedIcon,
+      },
+    ];
+
+  const currentShapeItem =
+    shapeItems.find((item) => item.type === lastShapeTool) ?? shapeItems[0]!;
+  const shapeGroupActive = isShapeTool(activeToolType);
+  const activeExtraItem = isExtraTool(activeToolType)
+    ? extraItems.find((item) => item.type === activeToolType) ?? null
+    : null;
 
   const selectAndClose = (type: DesktopCanvasToolType) => {
     onSelectTool(type);
@@ -133,29 +262,24 @@ export const DesktopCanvasToolbar: React.FC<DesktopCanvasToolbarProps> = ({
       ref={rootRef}
       className="desktop-canvas-toolbar"
       role="toolbar"
-      aria-label="画布工具栏"
+      aria-label={t.label}
+      data-prevent-outside-click="true"
     >
-      <button
-        type="button"
-        className="desktop-canvas-toolbar__btn desktop-canvas-toolbar__btn--accent"
-        aria-pressed={composerOpen}
-        title="AI 生图 (⌘G)"
-        onClick={onToggleComposer}
-      >
-        {generateImageIcon}
-        <span>生图</span>
-        {hasRunningJobs && <span className="desktop-canvas-toolbar__running-dot" />}
-      </button>
-
-      <span className="desktop-canvas-toolbar__divider" aria-hidden="true" />
-
+      {leadingTools}
       <button
         type="button"
         className="desktop-canvas-toolbar__btn"
-        aria-label="选择"
+        aria-label={t.selection}
         aria-pressed={activeToolType === "selection"}
-        title="选择 (V)"
-        onClick={() => selectAndClose("selection")}
+        title={formatTitle(t.selection, "V")}
+        data-testid="desktop-toolbar-selection"
+        onClick={(event) =>
+          selectAndClose(
+            activeToolType === "selection" && event.detail > 0
+              ? "lasso"
+              : "selection",
+          )
+        }
       >
         {toolSelectIcon}
       </button>
@@ -163,128 +287,63 @@ export const DesktopCanvasToolbar: React.FC<DesktopCanvasToolbarProps> = ({
       <button
         type="button"
         className="desktop-canvas-toolbar__btn"
-        aria-label="抓手平移"
+        aria-label={t.hand}
         aria-pressed={activeToolType === "hand"}
-        title="抓手平移 (H)"
+        title={formatTitle(t.hand, "H")}
+        data-testid="desktop-toolbar-hand"
         onClick={() => selectAndClose("hand")}
       >
         {toolHandIcon}
       </button>
 
+      <span className="desktop-canvas-toolbar__divider" aria-hidden="true" />
+
       <div
-        className={`desktop-canvas-toolbar__group ${
-          isShapeActive ? "desktop-canvas-toolbar__group--active" : ""
-        } ${openMenu === "shapes" ? "desktop-canvas-toolbar__group--open" : ""}`}
+        className={[
+          "desktop-canvas-toolbar__group",
+          shapeGroupActive ? "desktop-canvas-toolbar__group--active" : "",
+          openMenu === "shapes" ? "desktop-canvas-toolbar__group--open" : "",
+        ]
+          .filter(Boolean)
+          .join(" ")}
       >
         <button
           type="button"
           className="desktop-canvas-toolbar__btn desktop-canvas-toolbar__group-main"
-          aria-label={activeShapeItem.label}
-          aria-pressed={isShapeActive}
-          title={`${activeShapeItem.label} (${activeShapeItem.shortcut})`}
-          onClick={() => selectAndClose(activeShapeItem.type)}
+          aria-label={currentShapeItem.label}
+          aria-pressed={shapeGroupActive}
+          title={formatTitle(currentShapeItem.label, currentShapeItem.shortcut)}
+          data-testid="desktop-toolbar-shape-active"
+          onClick={() => selectAndClose(currentShapeItem.type)}
+          onContextMenu={(event) => {
+            event.preventDefault();
+            setOpenMenu((current) => (current === "shapes" ? null : "shapes"));
+          }}
         >
-          {activeShapeItem.icon}
+          {currentShapeItem.icon}
         </button>
         <button
           type="button"
           className="desktop-canvas-toolbar__group-caret"
-          aria-label="切换图形工具"
+          aria-label={t.shapes}
+          aria-haspopup="menu"
           aria-expanded={openMenu === "shapes"}
+          title={t.shapes}
+          data-testid="desktop-toolbar-shapes-toggle"
           onClick={() =>
-            setOpenMenu((cur) => (cur === "shapes" ? null : "shapes"))
+            setOpenMenu((current) => (current === "shapes" ? null : "shapes"))
           }
         >
           {toolbarCaretIcon}
         </button>
 
         {openMenu === "shapes" && (
-          <div className="desktop-canvas-toolbar__popover" role="menu">
-            {SHAPE_TOOLS.map((item) => {
-              const selected = activeToolType === item.type;
-              return (
-                <button
-                  key={item.type}
-                  type="button"
-                  role="menuitemradio"
-                  aria-checked={selected}
-                  className={`desktop-canvas-toolbar__menu-item ${
-                    selected ? "desktop-canvas-toolbar__menu-item--selected" : ""
-                  }`}
-                  onClick={() => selectAndClose(item.type)}
-                >
-                  <span className="desktop-canvas-toolbar__menu-icon">
-                    {item.icon}
-                  </span>
-                  <span className="desktop-canvas-toolbar__menu-label">
-                    {item.label}
-                  </span>
-                  <kbd className="desktop-canvas-toolbar__menu-shortcut">
-                    {item.shortcut}
-                  </kbd>
-                </button>
-              );
-            })}
-          </div>
-        )}
-      </div>
-
-      <button
-        type="button"
-        className="desktop-canvas-toolbar__btn"
-        aria-label="画笔"
-        aria-pressed={activeToolType === "freedraw"}
-        title="画笔 (P)"
-        onClick={() => selectAndClose("freedraw")}
-      >
-        {toolFreedrawIcon}
-      </button>
-
-      <button
-        type="button"
-        className="desktop-canvas-toolbar__btn"
-        aria-label="文字"
-        aria-pressed={activeToolType === "text"}
-        title="文字 (T)"
-        onClick={() => selectAndClose("text")}
-      >
-        {toolTextIcon}
-      </button>
-
-      <button
-        type="button"
-        className="desktop-canvas-toolbar__btn"
-        aria-label="橡皮擦"
-        aria-pressed={activeToolType === "eraser"}
-        title="橡皮擦 (E)"
-        onClick={() => selectAndClose("eraser")}
-      >
-        {toolEraserIcon}
-      </button>
-
-      <span className="desktop-canvas-toolbar__divider" aria-hidden="true" />
-
-      <div className="desktop-canvas-toolbar__more-wrap">
-        <button
-          type="button"
-          className={`desktop-canvas-toolbar__btn ${
-            toolLocked ? "desktop-canvas-toolbar__more-trigger--locked" : ""
-          }`}
-          aria-label={activeExtraItem?.label ?? "更多工具"}
-          aria-expanded={openMenu === "more"}
-          aria-pressed={Boolean(activeExtraItem)}
-          title={activeExtraItem?.label ?? "更多工具"}
-          onClick={() => setOpenMenu((cur) => (cur === "more" ? null : "more"))}
-        >
-          {activeExtraItem ? activeExtraItem.icon : toolMoreIcon}
-        </button>
-
-        {openMenu === "more" && (
           <div
-            className="desktop-canvas-toolbar__popover desktop-canvas-toolbar__popover--align-end"
+            className="desktop-canvas-toolbar__popover"
             role="menu"
+            aria-label={t.shapes}
           >
-            {EXTRA_TOOLS.map((item) => {
+            {shapeItems.map((item) => {
               const selected = activeToolType === item.type;
               return (
                 <button
@@ -292,9 +351,15 @@ export const DesktopCanvasToolbar: React.FC<DesktopCanvasToolbarProps> = ({
                   type="button"
                   role="menuitemradio"
                   aria-checked={selected}
-                  className={`desktop-canvas-toolbar__menu-item ${
-                    selected ? "desktop-canvas-toolbar__menu-item--selected" : ""
-                  }`}
+                  className={[
+                    "desktop-canvas-toolbar__menu-item",
+                    selected
+                      ? "desktop-canvas-toolbar__menu-item--selected"
+                      : "",
+                  ]
+                    .filter(Boolean)
+                    .join(" ")}
+                  data-testid={`desktop-toolbar-shape-${item.type}`}
                   onClick={() => selectAndClose(item.type)}
                 >
                   <span className="desktop-canvas-toolbar__menu-icon">
@@ -311,14 +376,160 @@ export const DesktopCanvasToolbar: React.FC<DesktopCanvasToolbarProps> = ({
                 </button>
               );
             })}
-            <div className="desktop-canvas-toolbar__menu-sep" />
+          </div>
+        )}
+      </div>
+
+      <button
+        type="button"
+        className="desktop-canvas-toolbar__btn"
+        aria-label={t.freedraw}
+        aria-pressed={activeToolType === "freedraw"}
+        title={formatTitle(t.freedraw, "P")}
+        data-testid="desktop-toolbar-freedraw"
+        onClick={() => selectAndClose("freedraw")}
+      >
+        {toolFreedrawIcon}
+      </button>
+
+      <button
+        type="button"
+        className="desktop-canvas-toolbar__btn"
+        aria-label={t.text}
+        aria-pressed={activeToolType === "text"}
+        title={formatTitle(t.text, "T")}
+        data-testid="desktop-toolbar-text"
+        onClick={() => selectAndClose("text")}
+      >
+        {toolTextIcon}
+      </button>
+
+      <button
+        type="button"
+        className="desktop-canvas-toolbar__btn"
+        aria-label={t.eraser}
+        aria-pressed={activeToolType === "eraser"}
+        title={formatTitle(t.eraser, "E")}
+        data-testid="desktop-toolbar-eraser"
+        onClick={() => selectAndClose("eraser")}
+      >
+        {toolEraserIcon}
+      </button>
+
+      <span className="desktop-canvas-toolbar__divider" aria-hidden="true" />
+
+      <div className="desktop-canvas-toolbar__more-wrap">
+        <button
+          type="button"
+          className={[
+            "desktop-canvas-toolbar__btn",
+            "desktop-canvas-toolbar__more-trigger",
+            toolLocked ? "desktop-canvas-toolbar__more-trigger--locked" : "",
+          ]
+            .filter(Boolean)
+            .join(" ")}
+          aria-label={activeExtraItem ? activeExtraItem.label : t.moreTools}
+          aria-haspopup="menu"
+          aria-expanded={openMenu === "more"}
+          aria-pressed={Boolean(activeExtraItem)}
+          title={
+            activeExtraItem
+              ? formatTitle(activeExtraItem.label, activeExtraItem.shortcut)
+              : t.moreTools
+          }
+          data-testid="desktop-toolbar-more-toggle"
+          onClick={() =>
+            setOpenMenu((current) => (current === "more" ? null : "more"))
+          }
+        >
+          {activeExtraItem ? activeExtraItem.icon : toolMoreIcon}
+        </button>
+
+        {openMenu === "more" && (
+          <div
+            className="desktop-canvas-toolbar__popover desktop-canvas-toolbar__popover--align-end"
+            role="menu"
+            aria-label={t.moreTools}
+          >
+            {moreTools?.(() => setOpenMenu(null))}
+            {extraItems.map((item) => {
+              const selected = activeToolType === item.type;
+              return (
+                <button
+                  key={item.type}
+                  type="button"
+                  role="menuitemradio"
+                  aria-checked={selected}
+                  className={[
+                    "desktop-canvas-toolbar__menu-item",
+                    selected
+                      ? "desktop-canvas-toolbar__menu-item--selected"
+                      : "",
+                  ]
+                    .filter(Boolean)
+                    .join(" ")}
+                  data-testid={`desktop-toolbar-extra-${item.type}`}
+                  onPointerDown={
+                    item.type === "stickynote"
+                      ? (event) => onStickyNotePointerDown(event.nativeEvent)
+                      : undefined
+                  }
+                  onClick={() => selectAndClose(item.type)}
+                >
+                  <span className="desktop-canvas-toolbar__menu-icon">
+                    {item.icon}
+                  </span>
+                  <span className="desktop-canvas-toolbar__menu-label">
+                    {item.label}
+                  </span>
+                  {item.shortcut && (
+                    <kbd className="desktop-canvas-toolbar__menu-shortcut">
+                      {item.shortcut}
+                    </kbd>
+                  )}
+                </button>
+              );
+            })}
+
+            <div
+              className="desktop-canvas-toolbar__menu-sep"
+              role="separator"
+            />
+
+            <button
+              type="button"
+              role="menuitem"
+              className="desktop-canvas-toolbar__menu-item"
+              data-testid="desktop-toolbar-mermaid"
+              onClick={() => {
+                setOpenMenu(null);
+                onOpenMermaidDialog();
+              }}
+            >
+              <span className="desktop-canvas-toolbar__menu-icon">
+                {toolMermaidIcon}
+              </span>
+              <span className="desktop-canvas-toolbar__menu-label">
+                {t.mermaid}
+              </span>
+            </button>
+
+            <div
+              className="desktop-canvas-toolbar__menu-sep"
+              role="separator"
+            />
+
             <button
               type="button"
               role="menuitemcheckbox"
               aria-checked={toolLocked}
-              className={`desktop-canvas-toolbar__menu-item ${
-                toolLocked ? "desktop-canvas-toolbar__menu-item--selected" : ""
-              }`}
+              className={[
+                "desktop-canvas-toolbar__menu-item",
+                toolLocked ? "desktop-canvas-toolbar__menu-item--selected" : "",
+              ]
+                .filter(Boolean)
+                .join(" ")}
+              data-testid="desktop-toolbar-lock"
               onClick={() => {
                 onToggleToolLock();
                 setOpenMenu(null);
@@ -328,65 +539,18 @@ export const DesktopCanvasToolbar: React.FC<DesktopCanvasToolbarProps> = ({
                 {toolLockIcon}
               </span>
               <span className="desktop-canvas-toolbar__menu-label">
-                锁定当前工具
+                {t.lockTool}
               </span>
               {toolLocked ? (
-                <span className="desktop-canvas-toolbar__menu-check">
+                <span
+                  className="desktop-canvas-toolbar__menu-check"
+                  aria-hidden="true"
+                >
                   {checkIcon}
                 </span>
               ) : (
                 <kbd className="desktop-canvas-toolbar__menu-shortcut">Q</kbd>
               )}
-            </button>
-          </div>
-        )}
-      </div>
-
-      <span className="desktop-canvas-toolbar__divider" aria-hidden="true" />
-
-      <div className="desktop-canvas-toolbar__more-wrap">
-        <button
-          type="button"
-          className="desktop-canvas-toolbar__btn desktop-canvas-toolbar__btn--zoom"
-          title="缩放视图"
-          aria-expanded={openMenu === "zoom"}
-          onClick={() => setOpenMenu((cur) => (cur === "zoom" ? null : "zoom"))}
-        >
-          {Math.round(zoom * 100)}%
-        </button>
-
-        {openMenu === "zoom" && (
-          <div
-            className="desktop-canvas-toolbar__popover desktop-canvas-toolbar__popover--align-end"
-            role="menu"
-          >
-            <button
-              type="button"
-              role="menuitem"
-              className="desktop-canvas-toolbar__menu-item"
-              onClick={() => {
-                onFitToContent();
-                setOpenMenu(null);
-              }}
-            >
-              <span className="desktop-canvas-toolbar__menu-label">
-                适应画布全部内容
-              </span>
-              <kbd className="desktop-canvas-toolbar__menu-shortcut">⇧1</kbd>
-            </button>
-            <button
-              type="button"
-              role="menuitem"
-              className="desktop-canvas-toolbar__menu-item"
-              onClick={() => {
-                onResetZoom();
-                setOpenMenu(null);
-              }}
-            >
-              <span className="desktop-canvas-toolbar__menu-label">
-                重置为 100%
-              </span>
-              <kbd className="desktop-canvas-toolbar__menu-shortcut">⌘0</kbd>
             </button>
           </div>
         )}

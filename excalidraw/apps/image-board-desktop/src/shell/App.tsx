@@ -5,6 +5,7 @@ import React, {
   useEffect,
   useMemo,
   useReducer,
+  useRef,
   useState,
 } from "react";
 import type { LinkedFileEntry } from "../client/types";
@@ -209,7 +210,9 @@ export const App: React.FC = () => {
   const [selectedIds, setSelectedIds] = useState<string[]>([]);
   const [search, setSearch] = useState("");
   const [fitSignal, setFitSignal] = useState(0);
+  const [exportSignal, setExportSignal] = useState(0);
   const [tabOrder, setTabOrder] = useState<string[]>([]);
+  const appRootRef = useRef<HTMLDivElement | null>(null);
   const [shapeInspectorHost, setShapeInspectorHost] =
     useState<HTMLDivElement | null>(null);
   const [quickLookState, setQuickLookState] = useState<{
@@ -395,21 +398,31 @@ export const App: React.FC = () => {
     [canvasTargets],
   );
 
-  const openQuickLookForElementId = useCallback(
-    (elementId: string) => {
-      const item = canvasItems.find((i) => i.elementId === elementId);
+  const openSplitElements = useCallback(
+    (elementIds: string[]) => {
+      const targets = elementIds
+        .map((id) => canvasItems.find((i) => i.elementId === id))
+        .filter((i): i is CanvasMaterialItem => Boolean(i))
+        .map(canvasItemToTarget)
+        .filter((t): t is PreviewTarget => t !== null);
+      if (!targets.length) return;
+      const slides = targets.map(targetToSlide);
+      workspaceDispatch({
+        type: "open",
+        files: slides,
+        ids: slides.map((s) => s.id),
+      });
+    },
+    [canvasItems],
+  );
+
+  const openQuickLookForElements = useCallback(
+    (elementIds: string[]) => {
+      if (!elementIds.length) return;
+      const item = canvasItems.find((i) => i.elementId === elementIds[0]);
       if (item) openQuickLookForCanvasItem(item);
     },
     [canvasItems, openQuickLookForCanvasItem],
-  );
-
-  const openSplitForElementId = useCallback(
-    (elementId: string) => {
-      const item = canvasItems.find((i) => i.elementId === elementId);
-      const target = item ? canvasItemToTarget(item) : null;
-      if (target) openSplit(target);
-    },
-    [canvasItems, openSplit],
   );
 
   // Locate element; if canvas pane is minimized in Workspace rail, restore it smoothly first!
@@ -590,6 +603,7 @@ export const App: React.FC = () => {
 
   return (
     <div
+      ref={appRootRef}
       className={[
         "image-board-app",
         "image-board-app--desktop-project",
@@ -659,6 +673,7 @@ export const App: React.FC = () => {
             projectName={ws.snapshot.meta.name}
             navigationToggle={navToggle}
             onFit={() => setFitSignal((s) => s + 1)}
+            onExport={() => setExportSignal((s) => s + 1)}
             onCopyForAgent={() =>
               void copyTextWithNotice(ws.snapshot!.boardUrl, "内嵌画布链接")
             }
@@ -783,18 +798,20 @@ export const App: React.FC = () => {
                   client={ws.client}
                   snapshot={ws.snapshot}
                   theme={theme}
+                  appRootRef={appRootRef}
                   remoteSceneVersion={ws.remoteSceneVersion}
                   locateSignal={ws.locateSignal}
                   fitSignal={fitSignal}
-                  composerOpen={composerOpen}
-                  hasRunningJobs={hasRunningJobs}
+                  exportSignal={exportSignal}
                   shapeInspectorHost={shapeInspectorHost}
                   onToggleComposer={() => setComposerOpen((v) => !v)}
+                  onInspect={() => setInspectorDockOpen(true)}
                   onSceneChange={ws.scheduleSceneSave}
                   onViewportChange={ws.reportViewport}
                   onSelectionChange={setSelectedIds}
-                  onQuickLookElement={openQuickLookForElementId}
-                  onSplitElement={openSplitForElementId}
+                  onQuickLookElements={openQuickLookForElements}
+                  onSplitElements={openSplitElements}
+                  onNotice={ws.showNotice}
                 />
               </Suspense>
 
@@ -838,11 +855,11 @@ export const App: React.FC = () => {
                       : undefined
                   }
                   onSplitOpen={() => {
-                    if (selectedElement) openSplitForElementId(selectedElement.id);
+                    if (selectedElement) openSplitElements([selectedElement.id]);
                   }}
                   onQuickLook={() => {
                     if (selectedElement)
-                      openQuickLookForElementId(selectedElement.id);
+                      openQuickLookForElements([selectedElement.id]);
                   }}
                   onClose={() => setInspectorDockOpen(false)}
                 />

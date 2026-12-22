@@ -1,9 +1,18 @@
-import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import React, {
+  useCallback,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+  type RefObject,
+} from "react";
 import { createPortal } from "react-dom";
 import { CaptureUpdateAction, Excalidraw } from "@excalidraw/excalidraw";
-import type { ExcalidrawElement } from "@excalidraw/element/types";
+import type { ExcalidrawElement, FileId } from "@excalidraw/element/types";
 import type {
   AppState,
+  BinaryFiles,
+  DataURL,
   ExcalidrawImperativeAPI,
   ExcalidrawInitialDataState,
 } from "@excalidraw/excalidraw/types";
@@ -14,17 +23,19 @@ import type {
   ProjectSnapshotPayload,
   SceneElement,
 } from "../client/types";
-import {
-  openAlongsideIcon,
-  quickLookIcon,
-  refreshIcon,
-} from "../shell/CoreStudioIcons";
 import { renderSafeMarkdown } from "../workspace/markdownRender";
 import { BinaryImageLoader } from "./binaryImageLoader";
 import {
-  DesktopCanvasToolbar,
-  type DesktopCanvasToolType,
-} from "./DesktopCanvasToolbar";
+  CanvasFileHudOverlay,
+  extractCanvasFileOverlayItems,
+  getSelectionOverlayBounds,
+  type CanvasViewportSnapshot,
+} from "./CanvasFileHudOverlay";
+import { ExcalidrawThemeTokenBridge } from "./ExcalidrawThemeTokenBridge";
+import ProjectCanvasToolbar from "./ProjectCanvasToolbar";
+import ProjectImageExportDialog, {
+  type SaveExportPayload,
+} from "./ProjectImageExportDialog";
 
 const PRESENTATION_PREFIX = "corestudio-presentation://";
 const NOTE_LINK = "corestudio-note://markdown";
@@ -32,68 +43,25 @@ const NOTE_LINK = "corestudio-note://markdown";
 const HtmlEmbedCard: React.FC<{
   title: string;
   src: string;
-  onQuickLook: () => void;
-  onSplitOpen: () => void;
-}> = ({ title, src, onQuickLook, onSplitOpen }) => {
-  const [reloadNonce, setReloadNonce] = useState(0);
-  return (
-    <div className="v2-html-card">
-      <div className="v2-html-card__bar">
-        <span className="v2-html-card__title" title={title}>
-          {title}
-        </span>
-        <div className="v2-html-card__btns">
-          <button
-            type="button"
-            title="重新加载"
-            onClick={(e) => {
-              e.stopPropagation();
-              setReloadNonce((n) => n + 1);
-            }}
-          >
-            {refreshIcon}
-          </button>
-          <button
-            type="button"
-            title="分栏打开"
-            onClick={(e) => {
-              e.stopPropagation();
-              onSplitOpen();
-            }}
-          >
-            {openAlongsideIcon}
-          </button>
-          <button
-            type="button"
-            title="全屏演示"
-            onClick={(e) => {
-              e.stopPropagation();
-              onQuickLook();
-            }}
-          >
-            {quickLookIcon}
-          </button>
-        </div>
-      </div>
-      <iframe
-        key={reloadNonce}
-        title={title}
-        src={src}
-        sandbox="allow-scripts allow-forms allow-popups"
-        className="v2-html-card__frame"
-      />
-    </div>
-  );
-};
+  reloadNonce: number;
+}> = ({ title, src, reloadNonce }) => (
+  <div className="v2-html-card v2-html-card--frameless">
+    <iframe
+      key={reloadNonce}
+      title={title}
+      src={src}
+      sandbox="allow-scripts allow-forms allow-popups"
+      className="v2-html-card__frame"
+    />
+  </div>
+);
 
 const MarkdownEmbedCard: React.FC<{
-  title: string;
   markdown: string;
-  onSaveMarkdown: (nextText: string) => void;
-  onQuickLook: () => void;
-  onSplitOpen: () => void;
-}> = ({ title, markdown, onSaveMarkdown, onQuickLook, onSplitOpen }) => {
-  const [editing, setEditing] = useState(false);
+  editing: boolean;
+  onStartEdit: () => void;
+  onFinishEdit: (nextText: string) => void;
+}> = ({ markdown, editing, onStartEdit, onFinishEdit }) => {
   const [draft, setDraft] = useState(markdown);
 
   useEffect(() => {
@@ -104,69 +72,23 @@ const MarkdownEmbedCard: React.FC<{
 
   return (
     <div
-      className="v2-note-card"
+      className="v2-note-card v2-note-card--frameless"
       onDoubleClick={(e) => {
         e.stopPropagation();
-        setEditing(true);
+        onStartEdit();
       }}
     >
-      <div className="v2-note-card__header">
-        <span className="v2-note-card__title" title={title}>
-          {title}
-        </span>
-        <div className="v2-html-card__btns">
-          <button
-            type="button"
-            className="v2-html-card__text-btn"
-            title={editing ? "完成编辑" : "编辑 Markdown"}
-            onClick={(e) => {
-              e.stopPropagation();
-              if (editing) {
-                onSaveMarkdown(draft);
-                setEditing(false);
-              } else {
-                setEditing(true);
-              }
-            }}
-          >
-            {editing ? "完成" : "编辑"}
-          </button>
-          <button
-            type="button"
-            title="分栏打开"
-            onClick={(e) => {
-              e.stopPropagation();
-              onSplitOpen();
-            }}
-          >
-            {openAlongsideIcon}
-          </button>
-          <button
-            type="button"
-            title="全屏预览"
-            onClick={(e) => {
-              e.stopPropagation();
-              onQuickLook();
-            }}
-          >
-            {quickLookIcon}
-          </button>
-        </div>
-      </div>
       {editing ? (
         <textarea
           className="v2-note-card__editor"
           value={draft}
           onChange={(e) => setDraft(e.target.value)}
-          onBlur={() => {
-            onSaveMarkdown(draft);
-            setEditing(false);
-          }}
+          onBlur={() => onFinishEdit(draft)}
           onKeyDown={(e) => {
             e.stopPropagation();
             if (e.key === "Escape") {
               setDraft(markdown);
-              setEditing(false);
+              onFinishEdit(markdown);
             }
           }}
           autoFocus
@@ -181,10 +103,21 @@ const MarkdownEmbedCard: React.FC<{
   );
 };
 
+async function blobToDataUrl(blob: Blob): Promise<DataURL> {
+  return new Promise((resolve, reject) => {
+    const reader = new FileReader();
+    reader.onload = () => resolve(reader.result as DataURL);
+    reader.onerror = () => reject(reader.error ?? new Error("Failed to read blob"));
+    reader.readAsDataURL(blob);
+  });
+}
+
 export interface CanvasAdapterProps {
   client: KernelHttpClient;
   snapshot: ProjectSnapshotPayload;
   theme: "light" | "dark";
+  appRootRef: RefObject<HTMLElement | null>;
+  wheelZoomSensitivity?: number;
   remoteSceneVersion: number;
   locateSignal: {
     seq: number;
@@ -193,40 +126,45 @@ export interface CanvasAdapterProps {
     force?: boolean;
   } | null;
   fitSignal?: number;
-  composerOpen: boolean;
-  hasRunningJobs: boolean;
+  exportSignal?: number;
   shapeInspectorHost: HTMLDivElement | null;
   onToggleComposer: () => void;
+  onInspect: () => void;
   onSceneChange: (
     elements: SceneElement[],
     appState?: Record<string, unknown>,
   ) => void;
   onViewportChange: (viewport: ClientViewportState) => void;
   onSelectionChange?: (selectedIds: string[]) => void;
-  onQuickLookElement?: (elementId: string) => void;
-  onSplitElement?: (elementId: string) => void;
+  onQuickLookElements?: (elementIds: string[]) => void;
+  onSplitElements?: (elementIds: string[]) => void;
+  onNotice?: (message: string) => void;
 }
 
 /**
- * The ONLY module in CoreStudio v2 allowed to import from `@excalidraw/*`.
- * Uses strictly public Excalidraw APIs (zero deep internal path coupling).
+ * The ONLY directory in CoreStudio v2 allowed to import from `@excalidraw/*`.
+ * Hosts native ProjectCanvasToolbar (ZoomMenu/UndoRedo/Minimap), ExcalidrawThemeTokenBridge,
+ * ProjectImageExportDialog, CanvasFileHudOverlay, and pure binary 3-tier image streaming.
  */
 export const CanvasAdapter: React.FC<CanvasAdapterProps> = ({
   client,
   snapshot,
   theme,
+  appRootRef,
+  wheelZoomSensitivity = 1,
   remoteSceneVersion,
   locateSignal,
   fitSignal = 0,
-  composerOpen,
-  hasRunningJobs,
+  exportSignal = 0,
   shapeInspectorHost,
   onToggleComposer,
+  onInspect,
   onSceneChange,
   onViewportChange,
   onSelectionChange,
-  onQuickLookElement,
-  onSplitElement,
+  onQuickLookElements,
+  onSplitElements,
+  onNotice,
 }) => {
   const apiRef = useRef<ExcalidrawImperativeAPI | null>(null);
   const loaderRef = useRef<BinaryImageLoader | null>(null);
@@ -235,9 +173,19 @@ export const CanvasAdapter: React.FC<CanvasAdapterProps> = ({
   const lastSignatureRef = useRef<string>("");
   const lastSelectionKeyRef = useRef<string>("");
 
-  const [activeToolType, setActiveToolType] = useState<string>("selection");
-  const [toolLocked, setToolLocked] = useState<boolean>(false);
-  const [zoom, setZoom] = useState<number>(1);
+  const [reloadNonces, setReloadNonces] = useState<Record<string, number>>({});
+  const [editingMarkdownId, setEditingMarkdownId] = useState<string | null>(null);
+  const [hudState, setHudState] = useState<{
+    items: ReturnType<typeof extractCanvasFileOverlayItems>;
+    viewport: CanvasViewportSnapshot | null;
+    selectedIds: string[];
+    selectionBounds: ReturnType<typeof getSelectionOverlayBounds>;
+  }>({
+    items: [],
+    viewport: null,
+    selectedIds: [],
+    selectionBounds: null,
+  });
 
   recordsRef.current = snapshot.imageRecords;
 
@@ -292,6 +240,42 @@ export const CanvasAdapter: React.FC<CanvasAdapterProps> = ({
     }
   }, [remoteSceneVersion, snapshot.scene.elements]);
 
+  // Fit-to-content trigger from WorkbenchTopbar menu
+  useEffect(() => {
+    if (fitSignal <= 0) return;
+    const api = apiRef.current;
+    if (!api) return;
+    const live = api.getSceneElements().filter((el) => !el.isDeleted);
+    if (live.length === 0) return;
+    let minX = Infinity;
+    let minY = Infinity;
+    let maxX = -Infinity;
+    let maxY = -Infinity;
+    for (const el of live) {
+      minX = Math.min(minX, el.x);
+      minY = Math.min(minY, el.y);
+      maxX = Math.max(maxX, el.x + el.width);
+      maxY = Math.max(maxY, el.y + el.height);
+    }
+    const pad = 64;
+    api.setViewport({
+      target: [minX - pad, minY - pad, maxX + pad, maxY + pad],
+      fit: "scale-down",
+      animation: { duration: 220 },
+    });
+  }, [fitSignal]);
+
+  // Image export dialog trigger from WorkbenchTopbar menu
+  useEffect(() => {
+    if (exportSignal <= 0) return;
+    const api = apiRef.current;
+    if (!api) return;
+    api.updateScene({
+      appState: { openDialog: { name: "imageExport" } },
+      captureUpdate: CaptureUpdateAction.NEVER,
+    });
+  }, [exportSignal]);
+
   // Smart anti-shake locate: avoid jittering viewport if target is already comfortably in view
   useEffect(() => {
     if (!locateSignal) return;
@@ -343,13 +327,8 @@ export const CanvasAdapter: React.FC<CanvasAdapterProps> = ({
 
   const handleChange = useCallback(
     (elements: readonly ExcalidrawElement[], appState: AppState) => {
-      const nextTool = appState.activeTool?.type || "selection";
-      setActiveToolType((prev) => (prev === nextTool ? prev : nextTool));
-      const nextLocked = Boolean(appState.activeTool?.locked);
-      setToolLocked((prev) => (prev === nextLocked ? prev : nextLocked));
+      const sceneEls = elements as unknown as SceneElement[];
       const nextZoom = appState.zoom?.value || 1;
-      setZoom((prev) => (Math.abs(prev - nextZoom) < 0.005 ? prev : nextZoom));
-
       const selectedIds = Object.keys(appState.selectedElementIds || {}).filter(
         (id) => appState.selectedElementIds[id],
       );
@@ -358,6 +337,24 @@ export const CanvasAdapter: React.FC<CanvasAdapterProps> = ({
         lastSelectionKeyRef.current = selKey;
         onSelectionChange?.(selectedIds);
       }
+
+      const items = extractCanvasFileOverlayItems(sceneEls);
+      const selectionBounds = getSelectionOverlayBounds(sceneEls, selectedIds);
+      const viewportSnap: CanvasViewportSnapshot = {
+        scrollX: appState.scrollX,
+        scrollY: appState.scrollY,
+        zoom: nextZoom,
+        offsetLeft: appState.offsetLeft || 0,
+        offsetTop: appState.offsetTop || 0,
+        width: appState.width || 1280,
+        height: appState.height || 800,
+      };
+      setHudState({
+        items,
+        viewport: viewportSnap,
+        selectedIds,
+        selectionBounds,
+      });
 
       onViewportChange({
         scrollX: appState.scrollX,
@@ -377,7 +374,7 @@ export const CanvasAdapter: React.FC<CanvasAdapterProps> = ({
       const sig = `${elements.length}:${versionSum}`;
       if (sig !== lastSignatureRef.current) {
         lastSignatureRef.current = sig;
-        onSceneChange(elements as unknown as SceneElement[], {
+        onSceneChange(sceneEls, {
           viewBackgroundColor: appState.viewBackgroundColor,
           gridModeEnabled: appState.gridModeEnabled,
         });
@@ -387,9 +384,31 @@ export const CanvasAdapter: React.FC<CanvasAdapterProps> = ({
     [onSceneChange, onSelectionChange, onViewportChange],
   );
 
-  const handleScrollChange = useCallback(() => {
-    loaderRef.current?.schedule(60);
-  }, []);
+  const handleScrollChange = useCallback(
+    (scrollX: number, scrollY: number, zoom: { value: number }) => {
+      loaderRef.current?.schedule(60);
+      const api = apiRef.current;
+      if (!api) return;
+      const appState = api.getAppState();
+      setHudState((prev) =>
+        prev.items.length || prev.selectionBounds
+          ? {
+              ...prev,
+              viewport: {
+                scrollX,
+                scrollY,
+                zoom: zoom.value,
+                offsetLeft: appState.offsetLeft || 0,
+                offsetTop: appState.offsetTop || 0,
+                width: appState.width || 1280,
+                height: appState.height || 800,
+              },
+            }
+          : prev,
+      );
+    },
+    [],
+  );
 
   const handleGenerateIdForFile = useCallback(
     async (file: File) => {
@@ -407,59 +426,67 @@ export const CanvasAdapter: React.FC<CanvasAdapterProps> = ({
     [client, snapshot.projectId],
   );
 
-  const handleSelectTool = useCallback((type: DesktopCanvasToolType) => {
-    const api = apiRef.current;
-    if (!api) return;
-    api.setActiveTool({ type: type as any });
-  }, []);
+  const prepareImageExportFiles = useCallback(
+    async (
+      elements: readonly ExcalidrawElement[],
+      existingFiles: BinaryFiles,
+    ): Promise<BinaryFiles> => {
+      const next: BinaryFiles = { ...existingFiles };
+      for (const el of elements) {
+        if (el.isDeleted || el.type !== "image" || !el.fileId) continue;
+        try {
+          const { blob, mimeType } = await client.fetchAssetBlob(
+            snapshot.projectId,
+            el.fileId,
+            "original",
+          );
+          const dataURL = await blobToDataUrl(blob);
+          next[el.fileId as FileId] = {
+            id: el.fileId as FileId,
+            mimeType: mimeType as BinaryFiles[string]["mimeType"],
+            dataURL,
+            created: Date.now(),
+          };
+        } catch {
+          // Keep existing loaded rendition if original unavailable
+        }
+      }
+      return next;
+    },
+    [client, snapshot.projectId],
+  );
 
-  const handleToggleToolLock = useCallback(() => {
-    const api = apiRef.current;
-    if (!api) return;
-    const cur = api.getAppState().activeTool;
-    api.setActiveTool({
-      type: (cur?.type || "selection") as any,
-      locked: !cur?.locked,
-    });
-  }, []);
-
-  const handleResetZoom = useCallback(() => {
-    const api = apiRef.current;
-    if (!api) return;
-    api.updateScene({
-      appState: { zoom: { value: 1 as AppState["zoom"]["value"] } },
-      captureUpdate: CaptureUpdateAction.NEVER,
-    });
-  }, []);
-
-  const handleFitToContent = useCallback(() => {
-    const api = apiRef.current;
-    if (!api) return;
-    const live = api.getSceneElements().filter((el) => !el.isDeleted);
-    if (live.length === 0) return;
-    let minX = Infinity;
-    let minY = Infinity;
-    let maxX = -Infinity;
-    let maxY = -Infinity;
-    for (const el of live) {
-      minX = Math.min(minX, el.x);
-      minY = Math.min(minY, el.y);
-      maxX = Math.max(maxX, el.x + el.width);
-      maxY = Math.max(maxY, el.y + el.height);
-    }
-    const pad = 64;
-    api.setViewport({
-      target: [minX - pad, minY - pad, maxX + pad, maxY + pad],
-      fit: "scale-down",
-      animation: { duration: 220 },
-    });
-  }, []);
-
-  useEffect(() => {
-    if (fitSignal > 0) {
-      handleFitToContent();
-    }
-  }, [fitSignal, handleFitToContent]);
+  const saveProjectImageExport = useCallback(
+    async ({ format, name, bytes }: SaveExportPayload) => {
+      const safeName = `${name || snapshot.meta.name || "corestudio"}.${format}`;
+      const native = window.corestudioHost;
+      if (native?.saveFile) {
+        const savedPath = await native.saveFile({
+          defaultName: safeName,
+          data: bytes,
+          filters: [
+            {
+              name: format.toUpperCase(),
+              extensions: [format],
+            },
+          ],
+        });
+        if (savedPath) onNotice?.(`已导出图片：${safeName}`);
+        return;
+      }
+      const url = URL.createObjectURL(
+        new Blob([bytes.slice()], {
+          type: format === "svg" ? "image/svg+xml" : "image/png",
+        }),
+      );
+      const a = document.createElement("a");
+      a.href = url;
+      a.download = safeName;
+      a.click();
+      setTimeout(() => URL.revokeObjectURL(url), 1000);
+    },
+    [onNotice, snapshot.meta.name],
+  );
 
   const updateMarkdownElement = useCallback((elementId: string, nextText: string) => {
     const api = apiRef.current;
@@ -501,8 +528,7 @@ export const CanvasAdapter: React.FC<CanvasAdapterProps> = ({
           <HtmlEmbedCard
             title={title}
             src={client.presentationUrl(snapshot.projectId, assetRef)}
-            onQuickLook={() => onQuickLookElement?.(element.id)}
-            onSplitOpen={() => onSplitElement?.(element.id)}
+            reloadNonce={reloadNonces[element.id] ?? 0}
           />
         );
       }
@@ -511,26 +537,23 @@ export const CanvasAdapter: React.FC<CanvasAdapterProps> = ({
           typeof element.customData?.markdown === "string"
             ? element.customData.markdown
             : "";
-        const title =
-          typeof element.customData?.title === "string"
-            ? element.customData.title
-            : "Markdown 笔记";
         return (
           <MarkdownEmbedCard
-            title={title}
             markdown={md}
-            onSaveMarkdown={(next) => updateMarkdownElement(element.id, next)}
-            onQuickLook={() => onQuickLookElement?.(element.id)}
-            onSplitOpen={() => onSplitElement?.(element.id)}
+            editing={editingMarkdownId === element.id}
+            onStartEdit={() => setEditingMarkdownId(element.id)}
+            onFinishEdit={(next) => {
+              updateMarkdownElement(element.id, next);
+              setEditingMarkdownId((cur) => (cur === element.id ? null : cur));
+            }}
           />
         );
       }
       return null;
     },
-    [client, onQuickLookElement, onSplitElement, snapshot.projectId, updateMarkdownElement],
+    [client, editingMarkdownId, reloadNonces, snapshot.projectId, updateMarkdownElement],
   );
 
-  // Render Excalidraw's native shape controls inside our right Inspector panel instead of floating on the left!
   const renderSelectedShapeActions = useCallback(
     ({
       selectedShapeActions,
@@ -576,7 +599,9 @@ export const CanvasAdapter: React.FC<CanvasAdapterProps> = ({
     <div className="v2-canvas-host">
       <Excalidraw
         key={snapshot.projectId}
+        name={snapshot.meta.name}
         theme={theme}
+        wheelZoomSensitivity={wheelZoomSensitivity}
         initialData={initialData}
         onExcalidrawAPI={(api) => {
           apiRef.current = api;
@@ -584,6 +609,7 @@ export const CanvasAdapter: React.FC<CanvasAdapterProps> = ({
         }}
         onChange={handleChange}
         onScrollChange={handleScrollChange}
+        onCopyAsPng={prepareImageExportFiles}
         generateIdForFile={handleGenerateIdForFile}
         renderEmbeddable={renderEmbeddable}
         renderSelectedShapeActions={renderSelectedShapeActions}
@@ -593,18 +619,33 @@ export const CanvasAdapter: React.FC<CanvasAdapterProps> = ({
         UIOptions={uiOptions}
         langCode="zh-CN"
         autoFocus
-      />
-      <DesktopCanvasToolbar
-        activeToolType={activeToolType}
-        toolLocked={toolLocked}
-        zoom={zoom}
-        composerOpen={composerOpen}
-        hasRunningJobs={hasRunningJobs}
-        onToggleComposer={onToggleComposer}
-        onSelectTool={handleSelectTool}
-        onToggleToolLock={handleToggleToolLock}
-        onResetZoom={handleResetZoom}
-        onFitToContent={handleFitToContent}
+      >
+        <ProjectCanvasToolbar onGenerate={onToggleComposer} />
+        <ProjectImageExportDialog
+          prepareFiles={prepareImageExportFiles}
+          save={saveProjectImageExport}
+          onError={(err) =>
+            onNotice?.(err instanceof Error ? err.message : String(err))
+          }
+        />
+        <ExcalidrawThemeTokenBridge targetRef={appRootRef} />
+      </Excalidraw>
+
+      <CanvasFileHudOverlay
+        items={hudState.items}
+        viewport={hudState.viewport}
+        selectedIds={hudState.selectedIds}
+        selectionBounds={hudState.selectionBounds}
+        editingMarkdownId={editingMarkdownId}
+        onQuickLook={(ids) => onQuickLookElements?.(ids)}
+        onOpenAlongside={(ids) => onSplitElements?.(ids)}
+        onReloadHtml={(id) =>
+          setReloadNonces((prev) => ({ ...prev, [id]: (prev[id] ?? 0) + 1 }))
+        }
+        onToggleEditMarkdown={(id) =>
+          setEditingMarkdownId((cur) => (cur === id ? null : id))
+        }
+        onInspect={onInspect}
       />
     </div>
   );

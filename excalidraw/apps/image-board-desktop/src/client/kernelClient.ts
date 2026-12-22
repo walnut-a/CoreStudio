@@ -189,6 +189,44 @@ export class KernelHttpClient {
     );
   }
 
+  public testGenerationProvider(
+    provider: ProviderId,
+    draft?: { apiKey?: string; baseUrl?: string },
+  ): Promise<{ reachable: boolean; status?: number; message: string }> {
+    return this.requestJson(
+      "POST",
+      `/api/generation/providers/${encodeURIComponent(provider)}/test`,
+      draft ?? {},
+    );
+  }
+
+  public async uploadHtmlPresentation(
+    projectId: string,
+    htmlSource: string,
+    fileName = "presentation.html",
+  ): Promise<{ assetRef: string; name: string; size: number; sha256: string }> {
+    const res = await fetch(
+      `${this.baseUrl}/api/projects/${encodeURIComponent(projectId)}/presentations/upload`,
+      {
+        method: "POST",
+        headers: this.authHeaders({
+          "Content-Type": "text/html; charset=utf-8",
+          "X-File-Name": encodeURIComponent(fileName),
+        }),
+        body: htmlSource,
+      },
+    );
+    const json = (await res.json()) as {
+      ok: boolean;
+      data?: { assetRef: string; name: string; size: number; sha256: string };
+      error?: { message?: string };
+    };
+    if (!res.ok || !json.ok || !json.data) {
+      throw new Error(json.error?.message || `HTML upload failed (${res.status})`);
+    }
+    return json.data;
+  }
+
   public listGenerationJobs(projectId: string): Promise<{ jobs: GenerationJob[] }> {
     return this.requestJson(
       "GET",

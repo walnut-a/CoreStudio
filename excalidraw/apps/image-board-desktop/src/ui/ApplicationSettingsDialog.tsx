@@ -1,5 +1,7 @@
 import React, { useEffect, useState } from "react";
+import { CUSTOM_MODEL_CAPABILITY_TEMPLATES } from "../../kernel/generation/providerCatalog";
 import type {
+  CustomModelCapabilityTemplateId,
   CustomProviderModel,
   ProviderId,
 } from "../../kernel/generation/providerTypes";
@@ -15,12 +17,19 @@ import {
   revealProjectIcon,
 } from "./CoreStudioIcons";
 import { DesktopButton } from "./DesktopButton";
-import { copy, DESKTOP_APP_NAME } from "./copy";
+import {
+  copy,
+  DESKTOP_APP_NAME,
+  DESKTOP_LANG_CODE,
+  setActiveDesktopLocale,
+} from "./copy";
+import type { DesktopLocale } from "./uiTypes";
 import "./ApplicationSettingsDialog.css";
 
 export type SettingsTab = "general" | "generation" | "agent" | "linked" | "about";
 export type ThemePreference = "system" | "light" | "dark";
 export type TrackpadZoomSpeed = "gentle" | "standard" | "fast";
+export type InputDeviceMode = "auto" | "trackpad" | "mouse";
 
 export const ZOOM_SPEED_MULTIPLIER: Record<TrackpadZoomSpeed, number> = {
   gentle: 0.65,
@@ -34,6 +43,8 @@ export interface ApplicationSettingsDialogProps {
   onThemePreferenceChange: (pref: ThemePreference) => void;
   trackpadZoomSpeed: TrackpadZoomSpeed;
   onTrackpadZoomSpeedChange: (speed: TrackpadZoomSpeed) => void;
+  inputDeviceMode?: InputDeviceMode;
+  onInputDeviceModeChange?: (mode: InputDeviceMode) => void;
   providerConfig: ProviderConfigSnapshot | null;
   onSaveProvider: (
     provider: ProviderId,
@@ -47,6 +58,10 @@ export interface ApplicationSettingsDialogProps {
     },
   ) => Promise<void>;
   onDeleteProvider: (provider: ProviderId) => Promise<void>;
+  onTestProvider?: (
+    provider: ProviderId,
+    draft?: { apiKey?: string; baseUrl?: string },
+  ) => Promise<{ reachable: boolean; status?: number; message: string }>;
   kernelBaseUrl: string;
   activeProjectName?: string;
   activeBoardUrl?: string;
@@ -67,9 +82,12 @@ export const ApplicationSettingsDialog: React.FC<ApplicationSettingsDialogProps>
   onThemePreferenceChange,
   trackpadZoomSpeed,
   onTrackpadZoomSpeedChange,
+  inputDeviceMode = "auto",
+  onInputDeviceModeChange,
   providerConfig,
   onSaveProvider,
   onDeleteProvider,
+  onTestProvider,
   kernelBaseUrl,
   activeProjectName,
   activeBoardUrl,
@@ -84,6 +102,8 @@ export const ApplicationSettingsDialog: React.FC<ApplicationSettingsDialogProps>
   onClose,
 }) => {
   const [tab, setTab] = useState<SettingsTab>(initialTab);
+  const [localeChoice, setLocaleChoice] = useState<DesktopLocale>(DESKTOP_LANG_CODE);
+  const [localeRestartHint, setLocaleRestartHint] = useState(false);
   const [selectedProvider, setSelectedProvider] = useState<ProviderId>(
     providerConfig?.defaultProvider ?? "gemini",
   );
@@ -92,9 +112,13 @@ export const ApplicationSettingsDialog: React.FC<ApplicationSettingsDialogProps>
   const [baseUrl, setBaseUrl] = useState("");
   const [model, setModel] = useState("");
   const [customModelInput, setCustomModelInput] = useState("");
+  const [customModelTemplate, setCustomModelTemplate] =
+    useState<CustomModelCapabilityTemplateId>("image-editing-aspect-ratio");
   const [customModels, setCustomModels] = useState<CustomProviderModel[]>([]);
   const [saving, setSaving] = useState(false);
+  const [testing, setTesting] = useState(false);
   const [message, setMessage] = useState<string | null>(null);
+  const [testResult, setTestResult] = useState<{ ok: boolean; text: string } | null>(null);
 
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
@@ -120,7 +144,28 @@ export const ApplicationSettingsDialog: React.FC<ApplicationSettingsDialogProps>
     setModel(activeProviderView.model ?? activeProviderView.models[0]?.id ?? "");
     setCustomModels(activeProviderView.customModels ?? []);
     setMessage(null);
+    setTestResult(null);
   }, [activeProviderView?.provider]);
+
+  const handleTestProvider = async () => {
+    if (!activeProviderView || !onTestProvider) return;
+    setTesting(true);
+    setTestResult(null);
+    try {
+      const res = await onTestProvider(activeProviderView.provider, {
+        ...(apiKeyDraft.trim() ? { apiKey: apiKeyDraft.trim() } : {}),
+        ...(baseUrl.trim() ? { baseUrl: baseUrl.trim() } : {}),
+      });
+      setTestResult({ ok: res.reachable, text: res.message });
+    } catch (err) {
+      setTestResult({
+        ok: false,
+        text: err instanceof Error ? err.message : String(err),
+      });
+    } finally {
+      setTesting(false);
+    }
+  };
 
   const handleSaveProvider = async (setAsDefault = false) => {
     if (!activeProviderView) return;
@@ -157,7 +202,7 @@ export const ApplicationSettingsDialog: React.FC<ApplicationSettingsDialogProps>
       {
         id: trimmed,
         label: trimmed,
-        capabilityTemplate: "image-editing-aspect-ratio",
+        capabilityTemplate: customModelTemplate,
       },
     ]);
     setModel(trimmed);
@@ -255,6 +300,55 @@ export const ApplicationSettingsDialog: React.FC<ApplicationSettingsDialogProps>
                       <option value="dark">深色</option>
                     </select>
                   </div>
+
+                  <div className="v2-settings-row">
+                    <div>
+                      <strong>界面语言 / Language</strong>
+                      <p className="v2-muted">
+                        {localeRestartHint
+                          ? "已保存语言偏好，刷新或重启后全部生效。"
+                          : "切换中文或英文工作台界面"}
+                      </p>
+                    </div>
+                    <select
+                      aria-label="界面语言"
+                      value={localeChoice}
+                      onChange={(e) => {
+                        const next = e.target.value as DesktopLocale;
+                        setLocaleChoice(next);
+                        setActiveDesktopLocale(next);
+                        try {
+                          localStorage.setItem("corestudio:locale", next);
+                        } catch {
+                          // ignore
+                        }
+                        setLocaleRestartHint(true);
+                      }}
+                    >
+                      <option value="zh-CN">简体中文</option>
+                      <option value="en">English</option>
+                    </select>
+                  </div>
+
+                  {onInputDeviceModeChange && (
+                    <div className="v2-settings-row">
+                      <div>
+                        <strong>输入设备</strong>
+                        <p className="v2-muted">自动区分触控板双指平移与鼠标滚轮缩放</p>
+                      </div>
+                      <select
+                        aria-label="输入设备"
+                        value={inputDeviceMode}
+                        onChange={(e) =>
+                          onInputDeviceModeChange(e.target.value as InputDeviceMode)
+                        }
+                      >
+                        <option value="auto">自动检测</option>
+                        <option value="trackpad">触控板优先</option>
+                        <option value="mouse">鼠标优先</option>
+                      </select>
+                    </div>
+                  )}
 
                   <div className="v2-settings-row">
                     <div>
@@ -380,11 +474,11 @@ export const ApplicationSettingsDialog: React.FC<ApplicationSettingsDialogProps>
                       </label>
 
                       <div className="v2-field">
-                        <span>自定义模型 ID</span>
+                        <span>自定义模型</span>
                         <div className="v2-inline-add">
                           <input
                             type="text"
-                            placeholder="添加自定义模型 ID，如 gpt-image-1.5"
+                            placeholder="模型 ID，如 gpt-image-1.5"
                             value={customModelInput}
                             onChange={(e) => setCustomModelInput(e.target.value)}
                             onKeyDown={(e) => {
@@ -394,6 +488,29 @@ export const ApplicationSettingsDialog: React.FC<ApplicationSettingsDialogProps>
                               }
                             }}
                           />
+                          <select
+                            aria-label="自定义模型能力模板"
+                            value={customModelTemplate}
+                            onChange={(e) =>
+                              setCustomModelTemplate(
+                                e.target.value as CustomModelCapabilityTemplateId,
+                              )
+                            }
+                            style={{ maxWidth: 168 }}
+                          >
+                            {(
+                              Object.entries(CUSTOM_MODEL_CAPABILITY_TEMPLATES) as Array<
+                                [
+                                  CustomModelCapabilityTemplateId,
+                                  { label: string; description: string },
+                                ]
+                              >
+                            ).map(([id, tpl]) => (
+                              <option key={id} value={id}>
+                                {tpl.label}
+                              </option>
+                            ))}
+                          </select>
                           <DesktopButton onClick={handleAddCustomModel}>
                             添加
                           </DesktopButton>
@@ -419,9 +536,28 @@ export const ApplicationSettingsDialog: React.FC<ApplicationSettingsDialogProps>
                         )}
                       </div>
 
+                      {testResult && (
+                        <div
+                          className={
+                            testResult.ok
+                              ? "dialog-card__notice"
+                              : "dialog-card__error"
+                          }
+                        >
+                          {testResult.text}
+                        </div>
+                      )}
                       {message && <div className="dialog-card__notice">{message}</div>}
 
                       <div className="v2-settings-modal__footer">
+                        {onTestProvider && (
+                          <DesktopButton
+                            disabled={testing || saving}
+                            onClick={() => void handleTestProvider()}
+                          >
+                            {testing ? "测试中…" : "测试连接"}
+                          </DesktopButton>
+                        )}
                         {activeProviderView.hasApiKey && (
                           <DesktopButton
                             onClick={async () => {

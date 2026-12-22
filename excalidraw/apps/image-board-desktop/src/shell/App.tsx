@@ -11,18 +11,23 @@ import React, {
 import type { LinkedFileEntry } from "../client/types";
 import { useWorkspace as useKernelWorkspace } from "../client/useWorkspace";
 import type { GenerationReuseDraft } from "../generation/GenerationComposer";
-import { InspectorPanel } from "../workspace/InspectorPanel";
 import {
   MaterialsBrowser,
   type CanvasMaterialItem,
 } from "../workspace/MaterialsBrowser";
 import type { PreviewTarget } from "../workspace/SplitPaneViewer";
-import {
-  ZOOM_SPEED_MULTIPLIER,
-  type SettingsTab,
-  type ThemePreference,
-  type TrackpadZoomSpeed,
+import type {
+  InputDeviceMode,
+  SettingsTab,
+  ThemePreference,
+  TrackpadZoomSpeed,
 } from "../ui/ApplicationSettingsDialog";
+
+const ZOOM_SPEED_MULTIPLIER: Record<TrackpadZoomSpeed, number> = {
+  gentle: 0.65,
+  standard: 1,
+  fast: 1.5,
+};
 import {
   NavigationToggle,
   ProjectNavigation,
@@ -61,6 +66,11 @@ const LazySplitPaneViewer = lazy(async () => {
 const LazyQuickLookModal = lazy(async () => {
   const mod = await import("../workspace/QuickLookModal");
   return { default: mod.QuickLookModal };
+});
+
+const LazyInspectorPanel = lazy(async () => {
+  const mod = await import("../workspace/InspectorPanel");
+  return { default: mod.InspectorPanel };
 });
 
 const LazyGenerationComposer = lazy(async () => {
@@ -243,6 +253,10 @@ export const App: React.FC = () => {
       return saved === "gentle" || saved === "fast" ? saved : "standard";
     },
   );
+  const [inputDeviceMode, setInputDeviceMode] = useState<InputDeviceMode>(() => {
+    const saved = window.localStorage.getItem("corestudio.v2.inputDevice");
+    return saved === "trackpad" || saved === "mouse" ? saved : "auto";
+  });
   const theme: "light" | "dark" =
     themePreference === "system"
       ? systemDark
@@ -904,57 +918,61 @@ export const App: React.FC = () => {
                 open={inspectorDockOpen && !composerOpen}
                 onOpenChange={setInspectorDockOpen}
               >
-                <InspectorPanel
-                  visible={true}
-                  client={ws.client}
-                  projectId={ws.snapshot.projectId}
-                  element={selectedElement}
-                  imageRecord={selectedImageRecord}
-                  allImageRecords={ws.snapshot.imageRecords}
-                  selectedCount={selectedIds.length}
-                  projectPath={ws.snapshot.projectPath}
-                  isDesktop={isDesktop}
-                  shapeSlotRef={setShapeInspectorHost}
-                  onCopyText={(text, label) => void copyTextWithNotice(text, label)}
-                  onRevealPath={
-                    ws.host.native
-                      ? (fullPath) =>
-                          void ws.host!.native!.revealInFinder(fullPath)
-                      : undefined
-                  }
-                  onLocateFileId={(fileId) => {
-                    const canvasPane = workspaceState.panes[0];
-                    if (canvasPane?.hidden) {
-                      workspaceDispatch({ type: "restore", id: "canvas" });
-                      setTimeout(() => ws.triggerLocate({ fileId }), 200);
-                    } else {
-                      workspaceDispatch({ type: "focus", id: "canvas" });
-                      ws.triggerLocate({ fileId });
-                    }
-                  }}
-                  onReuseGeneration={(rec) => {
-                    setReuseDraft({
-                      seq: Date.now(),
-                      prompt: rec.prompt || "",
-                      provider: rec.provider as GenerationReuseDraft["provider"],
-                      model: rec.model,
-                      referenceFileIds: rec.referenceFileIds?.length
-                        ? rec.referenceFileIds
-                        : rec.parentFileId
-                        ? [rec.parentFileId]
-                        : undefined,
-                    });
-                    setComposerOpen(true);
-                  }}
-                  onSplitOpen={() => {
-                    if (selectedElement) openSplitElements([selectedElement.id]);
-                  }}
-                  onQuickLook={() => {
-                    if (selectedElement)
-                      openQuickLookForElements([selectedElement.id]);
-                  }}
-                  onClose={() => setInspectorDockOpen(false)}
-                />
+                {inspectorDockOpen && !composerOpen && (
+                  <Suspense fallback={null}>
+                    <LazyInspectorPanel
+                      visible={true}
+                      client={ws.client}
+                      projectId={ws.snapshot.projectId}
+                      element={selectedElement}
+                      imageRecord={selectedImageRecord}
+                      allImageRecords={ws.snapshot.imageRecords}
+                      selectedCount={selectedIds.length}
+                      projectPath={ws.snapshot.projectPath}
+                      isDesktop={isDesktop}
+                      shapeSlotRef={setShapeInspectorHost}
+                      onCopyText={(text, label) => void copyTextWithNotice(text, label)}
+                      onRevealPath={
+                        ws.host.native
+                          ? (fullPath) =>
+                              void ws.host!.native!.revealInFinder(fullPath)
+                          : undefined
+                      }
+                      onLocateFileId={(fileId) => {
+                        const canvasPane = workspaceState.panes[0];
+                        if (canvasPane?.hidden) {
+                          workspaceDispatch({ type: "restore", id: "canvas" });
+                          setTimeout(() => ws.triggerLocate({ fileId }), 200);
+                        } else {
+                          workspaceDispatch({ type: "focus", id: "canvas" });
+                          ws.triggerLocate({ fileId });
+                        }
+                      }}
+                      onReuseGeneration={(rec) => {
+                        setReuseDraft({
+                          seq: Date.now(),
+                          prompt: rec.prompt || "",
+                          provider: rec.provider as GenerationReuseDraft["provider"],
+                          model: rec.model,
+                          referenceFileIds: rec.referenceFileIds?.length
+                            ? rec.referenceFileIds
+                            : rec.parentFileId
+                            ? [rec.parentFileId]
+                            : undefined,
+                        });
+                        setComposerOpen(true);
+                      }}
+                      onSplitOpen={() => {
+                        if (selectedElement) openSplitElements([selectedElement.id]);
+                      }}
+                      onQuickLook={() => {
+                        if (selectedElement)
+                          openQuickLookForElements([selectedElement.id]);
+                      }}
+                      onClose={() => setInspectorDockOpen(false)}
+                    />
+                  </Suspense>
+                )}
               </SideDock>
             </div>
           </WorkspaceRail>
@@ -988,9 +1006,20 @@ export const App: React.FC = () => {
             onThemePreferenceChange={setThemePreference}
             trackpadZoomSpeed={trackpadZoomSpeed}
             onTrackpadZoomSpeedChange={setTrackpadZoomSpeed}
+            inputDeviceMode={inputDeviceMode}
+            onInputDeviceModeChange={(mode) => {
+              setInputDeviceMode(mode);
+              window.localStorage.setItem("corestudio.v2.inputDevice", mode);
+            }}
             providerConfig={ws.providerConfig}
             onSaveProvider={ws.saveProvider}
             onDeleteProvider={ws.deleteProvider}
+            onTestProvider={
+              ws.client
+                ? (provider, draft) =>
+                    ws.client!.testGenerationProvider(provider, draft)
+                : undefined
+            }
             kernelBaseUrl={ws.host.kernelBaseUrl}
             activeProjectName={ws.snapshot?.meta.name}
             activeBoardUrl={ws.snapshot?.boardUrl}

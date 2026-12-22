@@ -7,6 +7,7 @@ import { pipeline } from "node:stream/promises";
 import { StreamableHTTPServerTransport } from "@modelcontextprotocol/sdk/server/streamableHttp.js";
 import { WebSocketServer, type WebSocket } from "ws";
 import {
+  MAX_HTML_BYTES,
   MAX_IMAGE_BYTES,
   resolveInsideRoot,
   writeJsonAtomic,
@@ -309,6 +310,92 @@ export async function startKernelServer(
           return;
         }
 
+        const providerTestMatch = pathname.match(/^\/api\/generation\/providers\/([^/]+)\/test$/);
+        if (method === "POST" && providerTestMatch) {
+          authorize(req, url); // Strictly Desktop kernelToken only!
+          const providerId = decodeURIComponent(providerTestMatch[1]) as ProviderId;
+          if (!PROVIDER_IDS.includes(providerId)) {
+            throw kernelError("BAD_REQUEST", `Unknown provider: ${providerId}`);
+          }
+          const body = await readJsonBody<{
+            apiKey?: string;
+            baseUrl?: string;
+          }>(req);
+          const resolved = await kernel.generation.settings.getRuntimeCredentials(providerId);
+          const apiKey = body.apiKey?.trim() || resolved.apiKey;
+          const baseUrl = (body.baseUrl?.trim() || resolved.baseUrl || "").replace(/\/+$/, "");
+          if (!apiKey) {
+            throw kernelError("BAD_REQUEST", "请先填写 API Key 再测试连接。");
+          }
+          if (providerId === "openai-compatible" && !baseUrl) {
+            throw kernelError("BAD_REQUEST", "请先填写 Base URL 再测试连接。");
+          }
+          const targetUrl =
+            providerId === "gemini"
+              ? `https://generativelanguage.googleapis.com/v1beta/models?key=${encodeURIComponent(apiKey)}`
+              : providerId === "openai"
+              ? "https://api.openai.com/v1/models"
+              : providerId === "openrouter"
+              ? "https://openrouter.ai/api/v1/models"
+              : providerId === "openai-compatible"
+              ? `${baseUrl}/models`
+              : null;
+          if (!targetUrl) {
+            sendJson(res, 200, {
+              ok: true,
+              data: {
+                reachable: true,
+                message: `${providerId} 凭据格式校验通过（实际出图时由服务端验证权限）。`,
+              },
+            });
+            return;
+          }
+          const headers: Record<string, string> = {};
+          if (providerId !== "gemini") {
+            headers.Authorization = `Bearer ${apiKey}`;
+          }
+          const controller = new AbortController();
+          const timer = setTimeout(() => controller.abort(), 8000);
+          try {
+            const probe = await fetch(targetUrl, {
+              method: "GET",
+              headers,
+              signal: controller.signal,
+            });
+            if (probe.ok) {
+              sendJson(res, 200, {
+                ok: true,
+                data: {
+                  reachable: true,
+                  status: probe.status,
+                  message: `连接成功 (HTTP ${probe.status})`,
+                },
+              });
+            } else {
+              const snippet = (await probe.text().catch(() => "")).slice(0, 160);
+              sendJson(res, 200, {
+                ok: true,
+                data: {
+                  reachable: false,
+                  status: probe.status,
+                  message: `连接失败 (HTTP ${probe.status})${snippet ? `: ${snippet}` : ""}`,
+                },
+              });
+            }
+          } catch (probeErr) {
+            sendJson(res, 200, {
+              ok: true,
+              data: {
+                reachable: false,
+                message: `网络请求失败：${probeErr instanceof Error ? probeErr.message : String(probeErr)}`,
+              },
+            });
+          } finally {
+            clearTimeout(timer);
+          }
+          return;
+        }
+
         const providerMatch = pathname.match(/^\/api\/generation\/providers\/([^/]+)$/);
         if (providerMatch) {
           authorize(req, url); // Strictly Desktop kernelToken only!
@@ -523,6 +610,22 @@ export async function startKernelServer(
               fileName,
             });
             sendJson(res, 200, { ok: true, data: { record } });
+            return;
+          }
+
+          // HTML Presentation Upload (`POST /api/projects/:id/presentations/upload`)
+          if (method === "POST" && sub === "/presentations/upload") {
+            const buffer = await readBodyBuffer(req, MAX_HTML_BYTES);
+            const fileName =
+              typeof req.headers["x-file-name"] === "string"
+                ? decodeURIComponent(req.headers["x-file-name"])
+                : "presentation.html";
+            const saved = await kernel.assets.ingestHtmlFromString(
+              room,
+              buffer.toString("utf8"),
+              fileName,
+            );
+            sendJson(res, 200, { ok: true, data: saved });
             return;
           }
 

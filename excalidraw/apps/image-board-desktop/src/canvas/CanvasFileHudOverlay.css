@@ -224,6 +224,14 @@
   color: var(--color-primary);
 }
 
+.canvas-file-hud__bar button.canvas-file-hud__text-btn {
+  width: auto;
+  padding: 0 9px;
+  font-size: 12px;
+  font-weight: 500;
+  white-space: nowrap;
+}
+
 .canvas-file-hud__bar button[data-snapshot-state="saved"] {
   color: color-mix(in srgb, #189578 86%, var(--text-primary-color));
 }

@@ -23,6 +23,8 @@ import type {
   ProjectSnapshotPayload,
   SceneElement,
 } from "../client/types";
+import { CoreStudioHelpHeader } from "../ui/CoreStudioHelp";
+import { copy, DESKTOP_LANG_CODE } from "../ui/copy";
 import { renderSafeMarkdown } from "../workspace/markdownRender";
 import { BinaryImageLoader } from "./binaryImageLoader";
 import {
@@ -40,19 +42,91 @@ import ProjectImageExportDialog, {
 const PRESENTATION_PREFIX = "corestudio-presentation://";
 const NOTE_LINK = "corestudio-note://markdown";
 
+type HtmlViewportMode = "auto" | "desktop" | "slides" | "phone";
+
+const HTML_VIEWPORT_WIDTH: Record<HtmlViewportMode, string> = {
+  auto: "100%",
+  desktop: "1280px",
+  slides: "100%",
+  phone: "390px",
+};
+
 const HtmlEmbedCard: React.FC<{
   title: string;
   src: string;
   reloadNonce: number;
-}> = ({ title, src, reloadNonce }) => (
-  <div className="v2-html-card v2-html-card--frameless">
-    <iframe
-      key={reloadNonce}
-      title={title}
-      src={src}
-      sandbox="allow-scripts allow-forms allow-popups"
-      className="v2-html-card__frame"
-    />
+  interacting: boolean;
+  viewportMode: HtmlViewportMode;
+  onEnterInteract: () => void;
+  onExitInteract: () => void;
+  onChangeViewport: (mode: HtmlViewportMode) => void;
+}> = ({
+  title,
+  src,
+  reloadNonce,
+  interacting,
+  viewportMode,
+  onEnterInteract,
+  onExitInteract,
+  onChangeViewport,
+}) => (
+  <div
+    className={`v2-html-card v2-html-card--frameless ${
+      interacting ? "is-interacting" : "is-preview"
+    }`}
+    onDoubleClick={(e) => {
+      if (!interacting) {
+        e.stopPropagation();
+        onEnterInteract();
+      }
+    }}
+  >
+    {interacting && (
+      <div
+        className="v2-html-card__interact-bar"
+        onPointerDown={(e) => e.stopPropagation()}
+      >
+        <div className="v2-html-card__viewports" role="group" aria-label={copy.htmlPresentation.viewport}>
+          {(["auto", "desktop", "slides", "phone"] as const).map((mode) => (
+            <button
+              key={mode}
+              type="button"
+              className={viewportMode === mode ? "is-active" : ""}
+              onClick={() => onChangeViewport(mode)}
+            >
+              {copy.htmlPresentation.viewports[mode]}
+            </button>
+          ))}
+        </div>
+        <button
+          type="button"
+          className="v2-html-card__exit-btn"
+          onClick={onExitInteract}
+        >
+          退出 (Esc)
+        </button>
+      </div>
+    )}
+    <div
+      className={`v2-html-card__stage v2-html-card__stage--${viewportMode}`}
+    >
+      <iframe
+        key={reloadNonce}
+        title={title}
+        src={src}
+        sandbox="allow-scripts allow-forms allow-popups"
+        className="v2-html-card__frame"
+        style={{
+          width: HTML_VIEWPORT_WIDTH[viewportMode],
+          pointerEvents: interacting ? "auto" : "none",
+        }}
+      />
+    </div>
+    {!interacting && (
+      <div className="v2-html-card__preview-hint" aria-hidden="true">
+        {copy.htmlPresentation.doubleClickHint}
+      </div>
+    )}
   </div>
 );
 
@@ -176,6 +250,8 @@ export const CanvasAdapter: React.FC<CanvasAdapterProps> = ({
 
   const [reloadNonces, setReloadNonces] = useState<Record<string, number>>({});
   const [editingMarkdownId, setEditingMarkdownId] = useState<string | null>(null);
+  const [interactingHtmlId, setInteractingHtmlId] = useState<string | null>(null);
+  const [htmlViewports, setHtmlViewports] = useState<Record<string, HtmlViewportMode>>({});
   const [hudState, setHudState] = useState<{
     items: ReturnType<typeof extractCanvasFileOverlayItems>;
     viewport: CanvasViewportSnapshot | null;
@@ -520,6 +596,148 @@ export const CanvasAdapter: React.FC<CanvasAdapterProps> = ({
     });
   }, []);
 
+  // Exit HTML interactive mode on Escape or when selection leaves the active card
+  useEffect(() => {
+    if (!interactingHtmlId) return;
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === "Escape") {
+        e.preventDefault();
+        setInteractingHtmlId(null);
+      }
+    };
+    window.addEventListener("keydown", onKeyDown, true);
+    return () => window.removeEventListener("keydown", onKeyDown, true);
+  }, [interactingHtmlId]);
+
+  useEffect(() => {
+    if (
+      interactingHtmlId &&
+      !hudState.selectedIds.includes(interactingHtmlId)
+    ) {
+      setInteractingHtmlId(null);
+    }
+  }, [hudState.selectedIds, interactingHtmlId]);
+
+  // Support dropping local .html / .htm / .md / .markdown files from Finder directly onto the canvas
+  const handleCanvasDropCapture = useCallback(
+    async (e: React.DragEvent<HTMLDivElement>) => {
+      const files = Array.from(e.dataTransfer?.files ?? []);
+      const docFiles = files.filter((f) => /\.(html?|md|markdown)$/i.test(f.name));
+      if (!docFiles.length) return;
+      e.preventDefault();
+      e.stopPropagation();
+      const api = apiRef.current;
+      if (!api) return;
+      const appState = api.getAppState();
+      const zoom = appState.zoom?.value || 1;
+      const baseX =
+        (e.clientX - (appState.offsetLeft || 0)) / zoom - (appState.scrollX || 0);
+      const baseY =
+        (e.clientY - (appState.offsetTop || 0)) / zoom - (appState.scrollY || 0);
+
+      const created: SceneElement[] = [];
+      let offset = 0;
+      for (const file of docFiles) {
+        try {
+          const text = await file.text();
+          const now = Date.now();
+          const id = `drop-${now.toString(36)}-${Math.random().toString(36).slice(2, 8)}`;
+          if (/\.html?$/i.test(file.name)) {
+            const uploaded = await client.uploadHtmlPresentation(
+              snapshot.projectId,
+              text,
+              file.name,
+            );
+            created.push({
+              id,
+              type: "embeddable",
+              x: Math.round(baseX - 480 + offset),
+              y: Math.round(baseY - 300 + offset),
+              width: 960,
+              height: 600,
+              angle: 0,
+              strokeColor: "transparent",
+              backgroundColor: "transparent",
+              fillStyle: "solid",
+              strokeWidth: 1,
+              strokeStyle: "solid",
+              roughness: 0,
+              opacity: 100,
+              groupIds: [],
+              frameId: null,
+              roundness: null,
+              seed: Math.floor(Math.random() * 2_000_000_000),
+              version: 1,
+              versionNonce: Math.floor(Math.random() * 2_000_000_000),
+              isDeleted: false,
+              boundElements: null,
+              updated: now,
+              link: `${PRESENTATION_PREFIX}${encodeURIComponent(uploaded.assetRef)}`,
+              locked: false,
+              customData: {
+                presentationName: uploaded.name,
+                size: uploaded.size,
+              },
+            });
+            onNotice?.(`已导入 HTML 演示：${uploaded.name}`);
+          } else {
+            created.push({
+              id,
+              type: "embeddable",
+              x: Math.round(baseX - 240 + offset),
+              y: Math.round(baseY - 180 + offset),
+              width: 480,
+              height: 360,
+              angle: 0,
+              strokeColor: "transparent",
+              backgroundColor: "transparent",
+              fillStyle: "solid",
+              strokeWidth: 1,
+              strokeStyle: "solid",
+              roughness: 0,
+              opacity: 100,
+              groupIds: [],
+              frameId: null,
+              roundness: null,
+              seed: Math.floor(Math.random() * 2_000_000_000),
+              version: 1,
+              versionNonce: Math.floor(Math.random() * 2_000_000_000),
+              isDeleted: false,
+              boundElements: null,
+              updated: now,
+              link: NOTE_LINK,
+              locked: false,
+              customData: {
+                title: file.name.replace(/\.(md|markdown)$/i, ""),
+                markdown: text,
+              },
+            });
+            onNotice?.(`已导入 Markdown 笔记：${file.name}`);
+          }
+          offset += 36;
+        } catch (err) {
+          onNotice?.(err instanceof Error ? err.message : String(err));
+        }
+      }
+
+      if (created.length > 0) {
+        const existing = api.getSceneElementsIncludingDeleted();
+        const nextElements = [
+          ...existing,
+          ...(created as unknown as ExcalidrawElement[]),
+        ];
+        api.updateScene({
+          elements: nextElements,
+          appState: {
+            selectedElementIds: Object.fromEntries(created.map((c) => [c.id, true])),
+          },
+          captureUpdate: CaptureUpdateAction.IMMEDIATELY,
+        });
+      }
+    },
+    [client, onNotice, snapshot.projectId],
+  );
+
   const renderEmbeddable = useCallback(
     (element: {
       id: string;
@@ -540,6 +758,15 @@ export const CanvasAdapter: React.FC<CanvasAdapterProps> = ({
             title={title}
             src={client.presentationUrl(snapshot.projectId, assetRef)}
             reloadNonce={reloadNonces[element.id] ?? 0}
+            interacting={interactingHtmlId === element.id}
+            viewportMode={htmlViewports[element.id] ?? "auto"}
+            onEnterInteract={() => setInteractingHtmlId(element.id)}
+            onExitInteract={() =>
+              setInteractingHtmlId((cur) => (cur === element.id ? null : cur))
+            }
+            onChangeViewport={(mode) =>
+              setHtmlViewports((prev) => ({ ...prev, [element.id]: mode }))
+            }
           />
         );
       }
@@ -562,7 +789,15 @@ export const CanvasAdapter: React.FC<CanvasAdapterProps> = ({
       }
       return null;
     },
-    [client, editingMarkdownId, reloadNonces, snapshot.projectId, updateMarkdownElement],
+    [
+      client,
+      editingMarkdownId,
+      htmlViewports,
+      interactingHtmlId,
+      reloadNonces,
+      snapshot.projectId,
+      updateMarkdownElement,
+    ],
   );
 
   const renderSelectedShapeActions = useCallback(
@@ -596,6 +831,7 @@ export const CanvasAdapter: React.FC<CanvasAdapterProps> = ({
       defaultSidebar: false,
       defaultToolbar: false,
       getFormFactor: () => "desktop" as const,
+      helpDialogHeader: <CoreStudioHelpHeader locale={DESKTOP_LANG_CODE} />,
       canvasActions: {
         clearCanvas: false,
         loadScene: false,
@@ -607,7 +843,10 @@ export const CanvasAdapter: React.FC<CanvasAdapterProps> = ({
   );
 
   return (
-    <div className="v2-canvas-host">
+    <div
+      className="v2-canvas-host"
+      onDropCapture={(e) => void handleCanvasDropCapture(e)}
+    >
       <Excalidraw
         key={snapshot.projectId}
         name={snapshot.meta.name}
@@ -648,10 +887,14 @@ export const CanvasAdapter: React.FC<CanvasAdapterProps> = ({
         selectedIds={hudState.selectedIds}
         selectionBounds={hudState.selectionBounds}
         editingMarkdownId={editingMarkdownId}
+        interactingHtmlId={interactingHtmlId}
         onQuickLook={(ids) => onQuickLookElements?.(ids)}
         onOpenAlongside={(ids) => onSplitElements?.(ids)}
         onReloadHtml={(id) =>
           setReloadNonces((prev) => ({ ...prev, [id]: (prev[id] ?? 0) + 1 }))
+        }
+        onToggleInteractHtml={(id) =>
+          setInteractingHtmlId((cur) => (cur === id ? null : id))
         }
         onToggleEditMarkdown={(id) =>
           setEditingMarkdownId((cur) => (cur === id ? null : id))

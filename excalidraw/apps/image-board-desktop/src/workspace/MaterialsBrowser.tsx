@@ -367,6 +367,48 @@ export const MaterialsBrowser: React.FC<MaterialsBrowserProps> = ({
           className={`v2-materials-content ${
             isList ? "v2-materials-content--list" : "v2-materials-content--grid"
           }`}
+          onKeyDown={(e) => {
+            if (e.key === "Escape" && chosenIds.length > 0) {
+              e.preventDefault();
+              setChosenIds([]);
+              return;
+            }
+            if (
+              !["ArrowUp", "ArrowDown", "ArrowLeft", "ArrowRight"].includes(e.key)
+            ) {
+              return;
+            }
+            const container = e.currentTarget;
+            const rows = Array.from(
+              container.querySelectorAll<HTMLElement>("[data-source-row='true']"),
+            );
+            const active = document.activeElement as HTMLElement | null;
+            const currentIdx = active ? rows.indexOf(active) : -1;
+            if (currentIdx < 0) return;
+            e.preventDefault();
+            let cols = 1;
+            if (!isList && rows.length > 1) {
+              const firstTop = rows[0]!.offsetTop;
+              cols = Math.max(
+                1,
+                rows.filter((el) => Math.abs(el.offsetTop - firstTop) < 8).length,
+              );
+            }
+            const delta =
+              e.key === "ArrowRight"
+                ? 1
+                : e.key === "ArrowLeft"
+                ? -1
+                : e.key === "ArrowDown"
+                ? cols
+                : -cols;
+            const nextIdx = Math.max(0, Math.min(rows.length - 1, currentIdx + delta));
+            const nextEl = rows[nextIdx];
+            if (nextEl) {
+              nextEl.focus();
+              nextEl.scrollIntoView({ block: "nearest" });
+            }
+          }}
         >
           {isLocal ? (
             filteredCanvas.length === 0 ? (

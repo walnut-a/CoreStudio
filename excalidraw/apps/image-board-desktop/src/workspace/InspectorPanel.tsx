@@ -1,16 +1,19 @@
-import React, { useEffect, useMemo, useState } from "react";
+import React, { useEffect, useMemo, useState, type ReactNode } from "react";
+import {
+  getModelDefinition,
+  getOptionalProviderDefinition,
+} from "../../kernel/generation/providerCatalog";
 import type { KernelHttpClient } from "../client/kernelClient";
 import type { ImageRecord, ImageRecordMap, SceneElement } from "../client/types";
 import {
-  closeIcon,
   copyIcon,
   generateImageIcon,
-  locateImageIcon,
   openAlongsideIcon,
   quickLookIcon,
   revealProjectIcon,
 } from "../ui/CoreStudioIcons";
-import { copy } from "../ui/copy";
+import { DesktopButton } from "../ui/DesktopButton";
+import { copy, DESKTOP_LANG_CODE, getOptionalText } from "../ui/copy";
 import { readImagePalette } from "./imageColors";
 import "./ImagePalette.css";
 import "./ImageInspector.css";
@@ -34,6 +37,95 @@ export interface InspectorPanelProps {
   onQuickLook: () => void;
   onClose: () => void;
 }
+
+const formatDateTime = (value?: string) => {
+  if (!value) return copy.inspector.unknownTime;
+  const date = new Date(value);
+  return Number.isNaN(date.getTime())
+    ? copy.inspector.unknownTime
+    : date.toLocaleString(DESKTOP_LANG_CODE);
+};
+
+const formatChainDateTime = (value?: string) => {
+  if (!value) return copy.inspector.unknownTime;
+  const date = new Date(value);
+  return Number.isNaN(date.getTime())
+    ? copy.inspector.unknownTime
+    : date.toLocaleString(DESKTOP_LANG_CODE, {
+        year: "numeric",
+        month: "numeric",
+        day: "numeric",
+        hour: "2-digit",
+        minute: "2-digit",
+      });
+};
+
+const formatImageFormat = (mimeType: string) => {
+  const subtype = mimeType.split("/")[1]?.split("+")[0]?.trim();
+  return subtype ? subtype.toUpperCase().replace("JPG", "JPEG") : mimeType;
+};
+
+const getFriendlyModelLabel = (provider?: string, model?: string) => {
+  const normalizedModel = model?.trim();
+  if (!normalizedModel) return copy.inspector.emptyValue;
+  const providerDef = getOptionalProviderDefinition(provider);
+  if (!providerDef) return normalizedModel;
+  const providerPrefix = `${providerDef.id}/`;
+  const catalogModel = normalizedModel.startsWith(providerPrefix)
+    ? normalizedModel.slice(providerPrefix.length)
+    : normalizedModel;
+  return getModelDefinition(providerDef.id, catalogModel).label;
+};
+
+const getRecordPromptSummary = (record: ImageRecord) => {
+  const prompt = record.prompt?.trim();
+  if (prompt) {
+    return prompt.length > 48 ? `${prompt.slice(0, 48)}…` : prompt;
+  }
+  const name = record.fileName?.trim();
+  if (name && !/^[a-f0-9-]{20,}(\.[a-z0-9]+)?$/i.test(name)) {
+    return name;
+  }
+  return `图片 ${record.fileId.slice(0, 6)}`;
+};
+
+const renderPromptWithClickableRefs = (
+  prompt: string,
+  refFileIds: readonly string[],
+  onLocateFileId?: (fileId: string) => void,
+): ReactNode => {
+  if (!refFileIds.length) return prompt;
+  const nodes: ReactNode[] = [];
+  let rest = prompt;
+  for (let i = 0; i < refFileIds.length; i += 1) {
+    const token = `图${i + 1}`;
+    const idx = rest.indexOf(token);
+    if (idx < 0) continue;
+    const before = rest.slice(0, idx);
+    if (before) nodes.push(before);
+    const targetFileId = refFileIds[i]!;
+    nodes.push(
+      onLocateFileId ? (
+        <button
+          key={`${token}-${i}`}
+          type="button"
+          className="image-inspector__prompt-reference"
+          title={copy.inspector.locateImage}
+          onClick={() => onLocateFileId(targetFileId)}
+        >
+          {token}
+        </button>
+      ) : (
+        <span key={`${token}-${i}`} className="image-inspector__prompt-reference">
+          {token}
+        </span>
+      ),
+    );
+    rest = rest.slice(idx + token.length);
+  }
+  if (rest) nodes.push(rest);
+  return nodes.length ? nodes : prompt;
+};
 
 const ImagePaletteSection: React.FC<{
   client: KernelHttpClient;
@@ -119,7 +211,6 @@ const SvgSourceSection: React.FC<{
   onCopy: (svg: string) => void;
 }> = ({ client, projectId, fileId, onCopy }) => {
   const [svgText, setSvgText] = useState<string | null>(null);
-  const [expanded, setExpanded] = useState(false);
 
   useEffect(() => {
     let cancelled = false;
@@ -139,28 +230,27 @@ const SvgSourceSection: React.FC<{
   if (!svgText) return null;
 
   return (
-    <div className="v2-inspector__section">
-      <div className="v2-inspector__section-head">
-        <span>SVG 源码</span>
-        <div>
-          <button
-            type="button"
-            className="v2-link-btn"
-            onClick={() => setExpanded((v) => !v)}
-          >
-            {expanded ? "收起" : "展开"}
-          </button>
-          <button
-            type="button"
-            className="v2-link-btn"
-            onClick={() => onCopy(svgText)}
-          >
-            复制
-          </button>
+    <section className="image-inspector__group" aria-label="SVG 源码">
+      <details className="image-inspector__disclosure">
+        <summary>SVG 源码</summary>
+        <div className="image-inspector__disclosure-content">
+          <div className="image-inspector__section-header">
+            <h4>源代码</h4>
+            <DesktopButton
+              type="button"
+              size="small"
+              className="image-inspector__copy-button"
+              aria-label="复制 SVG 源码"
+              title="复制 SVG 源码"
+              onClick={() => onCopy(svgText)}
+            >
+              {copyIcon}
+            </DesktopButton>
+          </div>
+          <pre className="image-inspector__pre">{svgText.slice(0, 4000)}</pre>
         </div>
-      </div>
-      {expanded && <pre className="v2-svg-code">{svgText.slice(0, 4000)}</pre>}
-    </div>
+      </details>
+    </section>
   );
 };
 
@@ -181,7 +271,6 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = ({
   onReuseGeneration,
   onSplitOpen,
   onQuickLook,
-  onClose,
 }) => {
   const isImage = Boolean(element && element.type === "image" && imageRecord);
   const isHtml = Boolean(
@@ -196,94 +285,93 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = ({
   );
   const isMediaCard = isImage || isHtml || isMd;
   const hasSelection = selectedCount > 0;
-  const shouldShow = visible && hasSelection;
 
   // Generation lineage: ancestors (parentFileId / referenceFileIds) & descendants
-  const { ancestors, descendants } = useMemo(() => {
-    if (!imageRecord) return { ancestors: [] as ImageRecord[], descendants: [] as ImageRecord[] };
-    const ancIds = new Set<string>();
-    if (imageRecord.parentFileId) ancIds.add(imageRecord.parentFileId);
-    for (const refId of imageRecord.referenceFileIds ?? []) ancIds.add(refId);
+  const { ancestors, descendants, orderedRefIds } = useMemo(() => {
+    if (!imageRecord) {
+      return {
+        ancestors: [] as ImageRecord[],
+        descendants: [] as ImageRecord[],
+        orderedRefIds: [] as string[],
+      };
+    }
+    const ordered: string[] = [];
+    const seen = new Set<string>();
+    for (const refId of imageRecord.referenceFileIds ?? []) {
+      if (!seen.has(refId)) {
+        seen.add(refId);
+        ordered.push(refId);
+      }
+    }
+    if (imageRecord.parentFileId && !seen.has(imageRecord.parentFileId)) {
+      seen.add(imageRecord.parentFileId);
+      ordered.push(imageRecord.parentFileId);
+    }
     const anc: ImageRecord[] = [];
-    for (const id of ancIds) {
+    for (const id of ordered) {
       if (id !== imageRecord.fileId && allImageRecords[id]) {
         anc.push(allImageRecords[id]);
       }
     }
-    const desc = Object.values(allImageRecords).filter(
-      (r) =>
-        r.fileId !== imageRecord.fileId &&
-        (r.parentFileId === imageRecord.fileId ||
-          r.referenceFileIds?.includes(imageRecord.fileId)),
-    );
-    return { ancestors: anc, descendants: desc };
+    const desc = Object.values(allImageRecords)
+      .filter(
+        (r) =>
+          r.fileId !== imageRecord.fileId &&
+          (r.parentFileId === imageRecord.fileId ||
+            r.referenceFileIds?.includes(imageRecord.fileId)),
+      )
+      .sort((a, b) => (a.createdAt || "").localeCompare(b.createdAt || ""));
+    return { ancestors: anc, descendants: desc, orderedRefIds: ordered };
   }, [allImageRecords, imageRecord]);
 
-  const title = isImage
-    ? imageRecord!.fileName || imageRecord!.fileId.slice(0, 12)
-    : isHtml
-    ? String(element?.customData?.presentationName || "HTML 演示")
-    : isMd
-    ? String(element?.customData?.title || "Markdown 笔记")
-    : selectedCount > 1
-    ? `已选中 ${selectedCount} 个元素`
-    : "样式与属性";
+  if (!visible) return null;
 
   return (
-    <aside
-      className={`v2-inspector ${shouldShow ? "is-open" : "is-hidden"}`}
-      aria-label="属性面板"
-      aria-hidden={!shouldShow}
-    >
-      <header className="v2-inspector__header">
-        <span className="v2-inspector__title" title={title}>
-          {title}
-        </span>
-        <button
-          type="button"
-          className="v2-icon-btn"
-          title="隐藏属性面板"
-          onClick={onClose}
-        >
-          {closeIcon}
-        </button>
-      </header>
+    <div className="inspector-sidebar" aria-label={copy.workbench.inspect}>
+      {/* Portal host for Excalidraw selected shape actions (hidden for single image/HTML/MD cards) */}
+      <div
+        ref={shapeSlotRef}
+        className={`inspector-sidebar__section inspector-sidebar__section--actions ${
+          isMediaCard ? "v2-inspector__shape-slot is-hidden" : ""
+        }`}
+      />
 
-      <div className="v2-inspector__body">
-        {/* Portal host for Excalidraw selected shape actions (hidden for single image/HTML/MD cards) */}
-        <div
-          ref={shapeSlotRef}
-          className={`v2-inspector__shape-slot ${isMediaCard ? "is-hidden" : ""}`}
-        />
+      {!hasSelection && (
+        <p className="inspector-sidebar__empty" style={{ paddingTop: 14 }}>
+          在画布上选中图片、卡片或图形即可查看与编辑属性。
+        </p>
+      )}
 
-        {!hasSelection && (
-          <p className="v2-muted">在画布上选中图片、卡片或图形即可查看与编辑属性。</p>
-        )}
-
-        {isMediaCard && (
+      {isMediaCard && (
+        <div className="inspector-sidebar__section inspector-sidebar__reuse-section">
           <div className="v2-inspector__actions-row">
-            <button
-              type="button"
-              className="v2-small-btn v2-btn-with-icon"
-              onClick={onQuickLook}
-            >
+            <DesktopButton size="small" onClick={onQuickLook}>
               {quickLookIcon}
               <span>全屏预览</span>
-            </button>
-            <button
-              type="button"
-              className="v2-small-btn v2-btn-with-icon"
-              onClick={onSplitOpen}
-            >
+            </DesktopButton>
+            <DesktopButton size="small" onClick={onSplitOpen}>
               {openAlongsideIcon}
               <span>分栏对比</span>
-            </button>
+            </DesktopButton>
+            {isImage && imageRecord && isDesktop && projectPath && onRevealPath && (
+              <DesktopButton
+                size="small"
+                onClick={() =>
+                  onRevealPath(`${projectPath}/${imageRecord.assetPath}`)
+                }
+              >
+                {revealProjectIcon}
+                <span>访达</span>
+              </DesktopButton>
+            )}
           </div>
-        )}
+        </div>
+      )}
 
-        {isImage && imageRecord && (
-          <>
-            {/* Authentic v1 Dominant Color Palette Extraction */}
+      {isImage && imageRecord && (
+        <section className="image-inspector">
+          <div className="image-inspector__scroll">
+            {/* Authentic v1 Dominant Color Palette */}
             <ImagePaletteSection
               client={client}
               projectId={projectId}
@@ -291,109 +379,258 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = ({
               onCopyColor={(hex) => onCopyText(hex, `色号 ${hex}`)}
             />
 
-            <dl className="v2-meta-list">
-              <div>
-                <dt>尺寸</dt>
-                <dd>
-                  {Math.round(imageRecord.width)} × {Math.round(imageRecord.height)} px
-                </dd>
-              </div>
-              <div>
-                <dt>格式</dt>
-                <dd>{imageRecord.mimeType}</dd>
-              </div>
-              {imageRecord.provider && (
-                <div>
-                  <dt>服务</dt>
-                  <dd>{imageRecord.provider}</dd>
-                </div>
-              )}
-              {imageRecord.model && (
-                <div>
-                  <dt>模型</dt>
-                  <dd>{imageRecord.model}</dd>
-                </div>
-              )}
-              {imageRecord.sourceType && (
-                <div>
-                  <dt>来源</dt>
+            {/* Basic Info Group */}
+            <section
+              className="image-inspector__group"
+              aria-label={
+                imageRecord.sourceType === "generated"
+                  ? copy.inspector.generatedImageTitle
+                  : copy.inspector.importedImageTitle
+              }
+            >
+              <h3 className="image-inspector__group-title">
+                {imageRecord.sourceType === "generated"
+                  ? copy.inspector.generatedImageTitle
+                  : copy.inspector.importedImageTitle}
+              </h3>
+
+              <dl className="image-inspector__detail-grid">
+                <div className="image-inspector__detail-item">
+                  <dt>{copy.inspector.size}</dt>
                   <dd>
-                    {imageRecord.sourceType === "generated" ? "AI 生成" : "本地导入"}
+                    {Math.round(imageRecord.width)} ×{" "}
+                    {Math.round(imageRecord.height)}
                   </dd>
                 </div>
-              )}
-            </dl>
-
-            {imageRecord.prompt && (
-              <div className="v2-inspector__section">
-                <div className="v2-inspector__section-head">
-                  <span>提示词</span>
-                  <button
-                    type="button"
-                    className="v2-link-btn"
-                    onClick={() => onCopyText(imageRecord.prompt!, "提示词")}
-                  >
-                    复制
-                  </button>
+                <div className="image-inspector__detail-item">
+                  <dt>{copy.inspector.format}</dt>
+                  <dd>{formatImageFormat(imageRecord.mimeType)}</dd>
                 </div>
-                <p className="v2-inspector__prompt">{imageRecord.prompt}</p>
-                {onReuseGeneration && (
-                  <button
+                <div className="image-inspector__detail-item">
+                  <dt>{copy.inspector.createdAt}</dt>
+                  <dd>{formatDateTime(imageRecord.createdAt)}</dd>
+                </div>
+              </dl>
+
+              <details className="image-inspector__disclosure">
+                <summary>{copy.inspector.technicalInfo}</summary>
+                <div className="image-inspector__disclosure-content">
+                  <dl className="image-inspector__detail-grid">
+                    <div className="image-inspector__detail-item image-inspector__detail-item--wide">
+                      <dt>{copy.inspector.imageId}</dt>
+                      <dd className="image-inspector__id-value">
+                        <code>{imageRecord.fileId}</code>
+                        <DesktopButton
+                          type="button"
+                          size="small"
+                          className="image-inspector__copy-button"
+                          aria-label={copy.inspector.copyImageId}
+                          title={copy.inspector.copyImageId}
+                          onClick={() =>
+                            onCopyText(imageRecord.fileId, "图片 ID")
+                          }
+                        >
+                          {copyIcon}
+                        </DesktopButton>
+                      </dd>
+                    </div>
+                    {imageRecord.fileName && (
+                      <div className="image-inspector__detail-item image-inspector__detail-item--wide">
+                        <dt>文件名</dt>
+                        <dd>{imageRecord.fileName}</dd>
+                      </div>
+                    )}
+                    {imageRecord.assetPath && (
+                      <div className="image-inspector__detail-item image-inspector__detail-item--wide">
+                        <dt>路径</dt>
+                        <dd className="image-inspector__detail-code">
+                          {imageRecord.assetPath}
+                        </dd>
+                      </div>
+                    )}
+                  </dl>
+                </div>
+              </details>
+            </section>
+
+            {/* Generation Info Group */}
+            {(imageRecord.prompt ||
+              imageRecord.model ||
+              imageRecord.sourceType === "generated") && (
+              <section
+                className="image-inspector__group image-inspector__generation"
+                aria-label={copy.inspector.generationInfo}
+              >
+                <h3 className="image-inspector__group-title">
+                  {copy.inspector.generationInfo}
+                </h3>
+
+                {imageRecord.prompt && (
+                  <section className="image-inspector__prompt-section">
+                    <div className="image-inspector__section-header">
+                      <h4>{copy.inspector.prompt}</h4>
+                      <DesktopButton
+                        type="button"
+                        size="small"
+                        className="image-inspector__copy-button"
+                        aria-label={copy.inspector.copyPrompt}
+                        title={copy.inspector.copyPrompt}
+                        onClick={() =>
+                          onCopyText(imageRecord.prompt!, "提示词")
+                        }
+                      >
+                        {copyIcon}
+                      </DesktopButton>
+                    </div>
+                    <div className="image-inspector__prompt-body">
+                      <p className="image-inspector__prompt-text">
+                        {renderPromptWithClickableRefs(
+                          getOptionalText(imageRecord.prompt),
+                          orderedRefIds,
+                          onLocateFileId,
+                        )}
+                      </p>
+                    </div>
+                  </section>
+                )}
+
+                <dl className="image-inspector__detail-grid image-inspector__metadata">
+                  {imageRecord.model && (
+                    <div className="image-inspector__detail-item">
+                      <dt>{copy.inspector.model}</dt>
+                      <dd className="image-inspector__detail-value">
+                        {getFriendlyModelLabel(
+                          imageRecord.provider,
+                          imageRecord.model,
+                        )}
+                      </dd>
+                    </div>
+                  )}
+                  {imageRecord.seed != null && (
+                    <div className="image-inspector__detail-item">
+                      <dt>{copy.inspector.seed}</dt>
+                      <dd className="image-inspector__detail-value">
+                        {imageRecord.seed}
+                      </dd>
+                    </div>
+                  )}
+                  {imageRecord.negativePrompt && (
+                    <div className="image-inspector__detail-item image-inspector__detail-item--wide">
+                      <dt>{copy.inspector.negativePrompt}</dt>
+                      <dd className="image-inspector__detail-value">
+                        {imageRecord.negativePrompt}
+                      </dd>
+                    </div>
+                  )}
+                </dl>
+
+                {onReuseGeneration && imageRecord.prompt && (
+                  <DesktopButton
                     type="button"
-                    className="v2-small-btn v2-btn-with-icon v2-reuse-btn"
+                    className="inspector-sidebar__reuse"
                     onClick={() => onReuseGeneration(imageRecord)}
                   >
                     {generateImageIcon}
                     <span>复用参数重新生成</span>
-                  </button>
+                  </DesktopButton>
                 )}
-              </div>
+              </section>
             )}
 
-            {/* Generation Lineage: Ancestors & Descendants */}
+            {/* Authentic v1 Vertical Lineage Timeline */}
             {(ancestors.length > 0 || descendants.length > 0) && (
-              <div className="v2-inspector__section">
-                {ancestors.length > 0 && (
-                  <div className="v2-lineage-group">
-                    <div className="v2-inspector__section-head">
-                      <span>参考来源 ({ancestors.length})</span>
-                    </div>
-                    <div className="v2-lineage-list">
-                      {ancestors.map((rec) => (
-                        <button
-                          key={rec.fileId}
-                          type="button"
-                          className="v2-lineage-chip"
-                          onClick={() => onLocateFileId?.(rec.fileId)}
-                        >
-                          {locateImageIcon}
-                          <span>{rec.fileName || rec.fileId.slice(0, 8)}</span>
-                        </button>
-                      ))}
-                    </div>
-                  </div>
-                )}
+              <section
+                className="image-inspector__group image-inspector__chain"
+                aria-label={copy.inspector.chainTitle}
+              >
+                <h3 className="image-inspector__group-title">
+                  {copy.inspector.chainTitle}
+                </h3>
+                <ol className="image-inspector__chain-list">
+                  {ancestors.map((anc) => (
+                    <li key={anc.fileId} className="image-inspector__chain-item">
+                      <span
+                        className="image-inspector__chain-marker"
+                        aria-hidden="true"
+                      />
+                      <button
+                        type="button"
+                        className="image-inspector__chain-content image-inspector__chain-button"
+                        onClick={() => onLocateFileId?.(anc.fileId)}
+                      >
+                        <span className="image-inspector__chain-heading">
+                          <span className="image-inspector__chain-label">
+                            参考来源
+                          </span>
+                          <time className="image-inspector__chain-time">
+                            {formatChainDateTime(anc.createdAt)}
+                          </time>
+                        </span>
+                        <span className="image-inspector__chain-summary">
+                          {getRecordPromptSummary(anc)}
+                        </span>
+                      </button>
+                    </li>
+                  ))}
+                  <li className="image-inspector__chain-item image-inspector__chain-item--current">
+                    <span
+                      className="image-inspector__chain-marker"
+                      aria-hidden="true"
+                    />
+                    <span className="image-inspector__chain-content">
+                      <span className="image-inspector__chain-heading">
+                        <span className="image-inspector__chain-label">
+                          {copy.inspector.currentImage}
+                        </span>
+                        <time className="image-inspector__chain-time">
+                          {formatChainDateTime(imageRecord.createdAt)}
+                        </time>
+                      </span>
+                      <span className="image-inspector__chain-summary">
+                        {getRecordPromptSummary(imageRecord)}
+                      </span>
+                    </span>
+                  </li>
+                </ol>
+
                 {descendants.length > 0 && (
-                  <div className="v2-lineage-group">
-                    <div className="v2-inspector__section-head">
-                      <span>衍生生成 ({descendants.length})</span>
-                    </div>
-                    <div className="v2-lineage-list">
-                      {descendants.map((rec) => (
-                        <button
-                          key={rec.fileId}
-                          type="button"
-                          className="v2-lineage-chip"
-                          onClick={() => onLocateFileId?.(rec.fileId)}
+                  <div className="image-inspector__chain-group">
+                    <p className="image-inspector__chain-group-title">
+                      {copy.inspector.descendantImages}
+                    </p>
+                    <ol className="image-inspector__chain-list image-inspector__chain-list--descendants">
+                      {descendants.map((desc) => (
+                        <li
+                          key={desc.fileId}
+                          className="image-inspector__chain-item"
                         >
-                          {locateImageIcon}
-                          <span>{rec.fileName || rec.fileId.slice(0, 8)}</span>
-                        </button>
+                          <span
+                            className="image-inspector__chain-marker"
+                            aria-hidden="true"
+                          />
+                          <button
+                            type="button"
+                            className="image-inspector__chain-content image-inspector__chain-button"
+                            onClick={() => onLocateFileId?.(desc.fileId)}
+                          >
+                            <span className="image-inspector__chain-heading">
+                              <span className="image-inspector__chain-label">
+                                衍生图
+                              </span>
+                              <time className="image-inspector__chain-time">
+                                {formatChainDateTime(desc.createdAt)}
+                              </time>
+                            </span>
+                            <span className="image-inspector__chain-summary">
+                              {getRecordPromptSummary(desc)}
+                            </span>
+                          </button>
+                        </li>
                       ))}
-                    </div>
+                    </ol>
                   </div>
                 )}
-              </div>
+              </section>
             )}
 
             {imageRecord.mimeType === "image/svg+xml" && (
@@ -404,56 +641,61 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = ({
                 onCopy={(svg) => onCopyText(svg, "SVG 源码")}
               />
             )}
+          </div>
+        </section>
+      )}
 
-            <div className="v2-inspector__footer-actions">
-              <button
-                type="button"
-                className="v2-small-btn v2-btn-with-icon"
-                onClick={() => onCopyText(imageRecord.fileId, "图片 ID")}
-              >
-                {copyIcon}
-                <span>复制 ID</span>
-              </button>
-              {isDesktop && projectPath && onRevealPath && (
-                <button
-                  type="button"
-                  className="v2-small-btn v2-btn-with-icon"
-                  onClick={() =>
-                    onRevealPath(`${projectPath}/${imageRecord.assetPath}`)
-                  }
-                >
-                  {revealProjectIcon}
-                  <span>访达显示</span>
-                </button>
-              )}
-            </div>
-          </>
-        )}
+      {isHtml && element && (
+        <section className="image-inspector">
+          <div className="image-inspector__scroll">
+            <section className="image-inspector__group">
+              <h3 className="image-inspector__group-title">
+                {String(element.customData?.presentationName || "HTML 演示")}
+              </h3>
+              <dl className="image-inspector__detail-grid">
+                <div className="image-inspector__detail-item">
+                  <dt>类型</dt>
+                  <dd>沙箱 HTML 演示卡</dd>
+                </div>
+                <div className="image-inspector__detail-item">
+                  <dt>尺寸</dt>
+                  <dd>
+                    {Math.round(element.width)} × {Math.round(element.height)}
+                  </dd>
+                </div>
+                {typeof element.customData?.size === "number" && (
+                  <div className="image-inspector__detail-item">
+                    <dt>体积</dt>
+                    <dd>{(element.customData.size / 1024).toFixed(1)} KB</dd>
+                  </div>
+                )}
+              </dl>
+            </section>
+          </div>
+        </section>
+      )}
 
-        {isHtml && element && (
-          <dl className="v2-meta-list">
-            <div>
-              <dt>类型</dt>
-              <dd>沙箱 HTML 演示卡</dd>
-            </div>
-            {typeof element.customData?.size === "number" && (
-              <div>
-                <dt>体积</dt>
-                <dd>{(element.customData.size / 1024).toFixed(1)} KB</dd>
-              </div>
-            )}
-          </dl>
-        )}
-
-        {isMd && (
-          <dl className="v2-meta-list">
-            <div>
-              <dt>类型</dt>
-              <dd>可编辑 Markdown 笔记卡（双击卡片或点 HUD 编辑）</dd>
-            </div>
-          </dl>
-        )}
-      </div>
-    </aside>
+      {isMd && element && (
+        <section className="image-inspector">
+          <div className="image-inspector__scroll">
+            <section className="image-inspector__group">
+              <h3 className="image-inspector__group-title">
+                {String(element.customData?.title || "Markdown 笔记")}
+              </h3>
+              <dl className="image-inspector__detail-grid">
+                <div className="image-inspector__detail-item">
+                  <dt>类型</dt>
+                  <dd>可编辑 Markdown 笔记卡</dd>
+                </div>
+                <div className="image-inspector__detail-item">
+                  <dt>提示</dt>
+                  <dd>双击卡片或点击上方悬浮栏编辑按钮即可进入编辑模式</dd>
+                </div>
+              </dl>
+            </section>
+          </div>
+        </section>
+      )}
+    </div>
   );
 };

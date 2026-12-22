@@ -1,7 +1,22 @@
-import React, { useEffect, useState } from "react";
+import React, { useEffect, useRef, useState } from "react";
 import type { KernelHttpClient } from "../client/kernelClient";
+import {
+  actualSizeIcon,
+  addToCanvasIcon,
+  browseNextIcon,
+  browsePreviousIcon,
+  closeIcon,
+  fitImageIcon,
+  openAlongsideIcon,
+  refreshIcon,
+  zoomInIcon,
+  zoomOutIcon,
+} from "../ui/CoreStudioIcons";
+import { copy } from "../ui/copy";
 import { renderSafeMarkdown } from "./markdownRender";
 import type { PreviewTarget } from "./SplitPaneViewer";
+import { usePreviewControlsIdle } from "./usePreviewControlsIdle";
+import "./FileToolbar.css";
 
 export interface QuickLookModalProps {
   client: KernelHttpClient;
@@ -24,24 +39,34 @@ export const QuickLookModal: React.FC<QuickLookModalProps> = ({
   onOpenInSplit,
   onPlaceLinked,
 }) => {
-  const target = items[activeIndex];
+  const item = items[activeIndex];
   const [imageUrl, setImageUrl] = useState<string | null>(null);
   const [markdownHtml, setMarkdownHtml] = useState<string | null>(null);
-  const [zoomed, setZoomed] = useState(false);
+  const [zoomScale, setZoomScale] = useState<number | "fit">("fit");
   const [reloadNonce, setReloadNonce] = useState(0);
+  const controlsRef = useRef<HTMLDivElement | null>(null);
+  const idle = usePreviewControlsIdle(controlsRef, Boolean(item));
 
-  // Keyboard navigation: Esc/Space close, ArrowLeft/ArrowRight step
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
-      if (e.key === "Escape" || e.key === " ") {
+      if (e.key === "Escape") {
         e.preventDefault();
         onClose();
-      } else if (e.key === "ArrowLeft" && items.length > 1) {
+      } else if (e.key === "ArrowLeft" && activeIndex > 0) {
         e.preventDefault();
-        onIndexChange((activeIndex - 1 + items.length) % items.length);
-      } else if (e.key === "ArrowRight" && items.length > 1) {
+        onIndexChange(activeIndex - 1);
+      } else if (e.key === "ArrowRight" && activeIndex < items.length - 1) {
         e.preventDefault();
-        onIndexChange((activeIndex + 1) % items.length);
+        onIndexChange(activeIndex + 1);
+      } else if (e.key === "=" || e.key === "+") {
+        e.preventDefault();
+        setZoomScale((z) => Math.min(4, (z === "fit" ? 1 : z) * 1.25));
+      } else if (e.key === "-") {
+        e.preventDefault();
+        setZoomScale((z) => Math.max(0.25, (z === "fit" ? 1 : z) / 1.25));
+      } else if (e.key === "0") {
+        e.preventDefault();
+        setZoomScale("fit");
       }
     };
     window.addEventListener("keydown", onKeyDown);
@@ -49,41 +74,43 @@ export const QuickLookModal: React.FC<QuickLookModalProps> = ({
   }, [activeIndex, items.length, onClose, onIndexChange]);
 
   useEffect(() => {
-    if (!target) return;
+    if (!item) return;
     let revokedUrl: string | null = null;
     let cancelled = false;
     setImageUrl(null);
     setMarkdownHtml(null);
-    setZoomed(false);
+    setZoomScale("fit");
 
-    if (target.kind === "image") {
+    if (item.kind === "image") {
       void (async () => {
         try {
-          const blob =
-            target.source === "canvas"
-              ? (
-                  await client.fetchAssetBlob(
-                    projectId,
-                    target.fileId,
-                    "original",
-                  )
-                ).blob
-              : await (
-                  await fetch(client.linkedFileRawUrl(projectId, target.fileId))
-                ).blob();
-          if (cancelled) return;
-          revokedUrl = URL.createObjectURL(blob);
-          setImageUrl(revokedUrl);
+          if (item.source === "canvas") {
+            const { blob } = await client.fetchAssetBlob(
+              projectId,
+              item.fileId,
+              "original",
+            );
+            if (cancelled) return;
+            revokedUrl = URL.createObjectURL(blob);
+            setImageUrl(revokedUrl);
+          } else {
+            const res = await fetch(client.linkedFileRawUrl(projectId, item.fileId));
+            if (!res.ok || cancelled) return;
+            const blob = await res.blob();
+            if (cancelled) return;
+            revokedUrl = URL.createObjectURL(blob);
+            setImageUrl(revokedUrl);
+          }
         } catch {
-          // Keep clean empty fallback.
+          // Graceful fallback
         }
       })();
-    } else if (target.kind === "markdown" || target.kind === "text") {
-      if (target.source === "canvas") {
-        setMarkdownHtml(renderSafeMarkdown(target.markdown));
+    } else if (item.kind === "markdown" || item.kind === "text") {
+      if (item.source === "canvas") {
+        setMarkdownHtml(renderSafeMarkdown(item.markdown));
       } else {
         void client
-          .fetchLinkedText(projectId, target.fileId)
+          .fetchLinkedText(projectId, item.fileId)
           .then((text) => {
             if (!cancelled) setMarkdownHtml(renderSafeMarkdown(text));
           })
@@ -95,142 +122,199 @@ export const QuickLookModal: React.FC<QuickLookModalProps> = ({
       cancelled = true;
       if (revokedUrl) URL.revokeObjectURL(revokedUrl);
     };
-  }, [client, projectId, target]);
+  }, [client, item, projectId]);
 
-  if (!target) return null;
+  if (!item) return null;
 
   const htmlSrc =
-    target.kind === "html"
-      ? target.source === "canvas"
-        ? client.presentationUrl(projectId, target.assetRef)
-        : client.linkedFileRawUrl(projectId, target.fileId)
+    item.kind === "html"
+      ? item.source === "canvas"
+        ? client.presentationUrl(projectId, item.assetRef)
+        : client.linkedFileRawUrl(projectId, item.fileId)
       : null;
 
   return (
     <div
-      className="v2-quicklook-backdrop"
+      className={`v2-quicklook-backdrop image-browse-detail ${
+        idle ? "v2-quicklook--idle" : ""
+      }`}
       role="dialog"
       aria-modal="true"
-      aria-label={target.title}
+      aria-label={item.title}
       onClick={onClose}
     >
-      <div className="v2-quicklook" onClick={(e) => e.stopPropagation()}>
-        <header className="v2-quicklook__bar">
-          <div className="v2-quicklook__title-group">
-            <strong>{target.title}</strong>
-            {items.length > 1 && (
-              <span className="v2-quicklook__counter">
-                {activeIndex + 1} / {items.length}
-              </span>
-            )}
-          </div>
-          <div className="v2-quicklook__actions">
-            {target.kind === "image" && (
-              <button
-                type="button"
-                className="v2-ql-btn"
-                onClick={() => setZoomed((z) => !z)}
-              >
-                {zoomed ? "适应屏幕" : "100% 细节"}
-              </button>
-            )}
-            {target.kind === "html" && (
-              <button
-                type="button"
-                className="v2-ql-btn"
-                onClick={() => setReloadNonce((n) => n + 1)}
-              >
-                ↻ 重载
-              </button>
-            )}
-            {onOpenInSplit && (
-              <button
-                type="button"
-                className="v2-ql-btn"
-                onClick={() => {
-                  onOpenInSplit(target);
-                  onClose();
-                }}
-              >
-                ◫ 分栏打开
-              </button>
-            )}
-            {target.source === "linked" && onPlaceLinked && (
-              <button
-                type="button"
-                className="v2-ql-btn"
-                onClick={() => onPlaceLinked(target.fileId)}
-              >
-                ＋ 放上画布
-              </button>
-            )}
+      <div
+        className="v2-quicklook v2-quicklook--deck"
+        onClick={(e) => e.stopPropagation()}
+      >
+        {/* Authentic v1 FileToolbar top heading */}
+        <div
+          ref={controlsRef}
+          className={`file-view-heading v2-quicklook__chrome ${
+            idle ? "is-idle" : ""
+          }`}
+        >
+          <span>
+            {item.title}
+            {items.length > 1 ? ` · ${activeIndex + 1} / ${items.length}` : ""}
+          </span>
+          {onOpenInSplit && (
             <button
               type="button"
-              className="v2-ql-btn v2-ql-btn--close"
-              onClick={onClose}
+              title={copy.workspace.add}
+              aria-label={copy.workspace.add}
+              onClick={() => {
+                onOpenInSplit(item);
+                onClose();
+              }}
             >
-              ✕ Esc
-            </button>
-          </div>
-        </header>
-
-        <div className="v2-quicklook__stage">
-          {items.length > 1 && (
-            <button
-              type="button"
-              className="v2-ql-nav v2-ql-nav--prev"
-              title="上一张 (←)"
-              onClick={() =>
-                onIndexChange((activeIndex - 1 + items.length) % items.length)
-              }
-            >
-              ‹
+              {openAlongsideIcon}
             </button>
           )}
+          <button
+            type="button"
+            title="关闭 (Esc)"
+            aria-label="关闭"
+            onClick={onClose}
+          >
+            {closeIcon}
+          </button>
+        </div>
 
-          {target.kind === "image" && (
-            <div className={`v2-ql-image-wrap ${zoomed ? "is-zoomed" : ""}`}>
+        {/* Main stage */}
+        <div className="v2-quicklook__stage image-browse-detail__stage">
+          {item.kind === "image" && (
+            <div
+              className={`v2-ql-image-wrap ${
+                zoomScale !== "fit" ? "is-zoomed" : ""
+              }`}
+            >
               {imageUrl ? (
                 <img
                   src={imageUrl}
-                  alt={target.title}
-                  onDoubleClick={() => setZoomed((z) => !z)}
+                  alt={item.title}
+                  style={
+                    zoomScale !== "fit"
+                      ? { transform: `scale(${zoomScale})`, transformOrigin: "center" }
+                      : undefined
+                  }
+                  onClick={() =>
+                    setZoomScale((z) => (z === "fit" ? 1 : "fit"))
+                  }
                 />
               ) : (
-                <span className="v2-ql-loading">正在加载高清原图…</span>
+                <span className="v2-muted">正在加载高清原图…</span>
               )}
             </div>
           )}
 
-          {target.kind === "html" && htmlSrc && (
+          {item.kind === "html" && htmlSrc && (
             <iframe
               key={reloadNonce}
-              title={target.title}
+              title={item.title}
               src={htmlSrc}
               sandbox="allow-scripts allow-forms allow-popups"
               className="v2-ql-iframe"
             />
           )}
 
-          {(target.kind === "markdown" || target.kind === "text") && (
-            <div className="v2-ql-markdown">
-              <article
-                className="v2-markdown-body"
-                dangerouslySetInnerHTML={{ __html: markdownHtml ?? "" }}
-              />
-            </div>
+          {(item.kind === "markdown" || item.kind === "text") && (
+            <article
+              className="v2-ql-markdown v2-markdown-body"
+              dangerouslySetInnerHTML={{ __html: markdownHtml ?? "" }}
+            />
           )}
 
-          {items.length > 1 && (
-            <button
-              type="button"
-              className="v2-ql-nav v2-ql-nav--next"
-              title="下一张 (→)"
-              onClick={() => onIndexChange((activeIndex + 1) % items.length)}
-            >
-              ›
-            </button>
-          )}
+          {/* Authentic v1 bottom floating FileToolbar pill */}
+          <div
+            className={`image-browse-detail__pill file-tools v2-quicklook__chrome ${
+              idle ? "is-idle" : ""
+            }`}
+            role="toolbar"
+            aria-label={copy.workspace.fileActions}
+          >
+            {items.length > 1 && (
+              <div className="file-view-group">
+                <button
+                  type="button"
+                  disabled={activeIndex <= 0}
+                  title="上一项 (←)"
+                  aria-label="上一项"
+                  onClick={() => onIndexChange(activeIndex - 1)}
+                >
+                  {browsePreviousIcon}
+                </button>
+                <button
+                  type="button"
+                  disabled={activeIndex >= items.length - 1}
+                  title="下一项 (→)"
+                  aria-label="下一项"
+                  onClick={() => onIndexChange(activeIndex + 1)}
+                >
+                  {browseNextIcon}
+                </button>
+              </div>
+            )}
+
+            {item.kind === "image" && (
+              <div className="file-view-group">
+                <button
+                  type="button"
+                  title="缩小 (-)"
+                  aria-label="缩小"
+                  onClick={() =>
+                    setZoomScale((z) => Math.max(0.25, (z === "fit" ? 1 : z) / 1.25))
+                  }
+                >
+                  {zoomOutIcon}
+                </button>
+                <button
+                  type="button"
+                  title={zoomScale === "fit" ? "1:1 原始尺寸" : "适应窗口 (0)"}
+                  aria-pressed={zoomScale !== "fit"}
+                  onClick={() => setZoomScale((z) => (z === "fit" ? 1 : "fit"))}
+                >
+                  {zoomScale === "fit" ? actualSizeIcon : fitImageIcon}
+                </button>
+                <button
+                  type="button"
+                  title="放大 (+)"
+                  aria-label="放大"
+                  onClick={() =>
+                    setZoomScale((z) => Math.min(4, (z === "fit" ? 1 : z) * 1.25))
+                  }
+                >
+                  {zoomInIcon}
+                </button>
+              </div>
+            )}
+
+            {item.kind === "html" && (
+              <div className="file-view-group">
+                <button
+                  type="button"
+                  title="重新加载"
+                  aria-label="重新加载"
+                  onClick={() => setReloadNonce((n) => n + 1)}
+                >
+                  {refreshIcon}
+                </button>
+              </div>
+            )}
+
+            {item.source === "linked" && onPlaceLinked && (
+              <div className="file-view-group">
+                <button
+                  type="button"
+                  title="复制副本放上画布"
+                  aria-label="放上画布"
+                  onClick={() => onPlaceLinked(item.fileId)}
+                >
+                  {addToCanvasIcon}
+                </button>
+              </div>
+            )}
+          </div>
         </div>
       </div>
     </div>

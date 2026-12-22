@@ -183,7 +183,7 @@ describe("CoreStudio v2 Workspace (M3)", () => {
       />,
     );
 
-    expect(screen.getByText("First Note")).toBeTruthy();
+    expect(screen.getByText(/First Note/)).toBeTruthy();
     fireEvent.keyDown(window, { key: "ArrowRight" });
     expect(onIndexChange).toHaveBeenCalledWith(1);
 

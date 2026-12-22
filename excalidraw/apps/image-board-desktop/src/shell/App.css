@@ -1716,3 +1716,140 @@ body,
   padding-top: 12px;
   border-top: 1px solid var(--border-subtle);
 }
+
+/* ── Authentic MaterialsBrowser List & Gallery Grid + QuickLook Deck Chrome ── */
+.v2-materials-browser {
+  background: var(--island-bg-color);
+}
+
+.v2-breadcrumbs {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 4px;
+  padding: 6px 10px;
+  border-bottom: 1px solid var(--corestudio-chrome-border);
+  font-size: 11.5px;
+}
+
+.v2-breadcrumbs button {
+  border: none;
+  background: transparent;
+  color: var(--corestudio-secondary-text-color);
+  cursor: pointer;
+  padding: 2px 4px;
+  border-radius: 5px;
+}
+
+.v2-breadcrumbs button:hover {
+  background: var(--toolbar-hover);
+  color: var(--text-primary-color);
+}
+
+.v2-breadcrumbs__sep {
+  opacity: 0.45;
+}
+
+.v2-materials-content {
+  flex: 1;
+  overflow-y: auto;
+  padding: 8px;
+}
+
+.v2-materials-content--list {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.v2-materials-content--grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(144px, 1fr));
+  gap: 10px;
+  align-content: start;
+}
+
+.v2-mat-card {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 6px;
+  border-radius: 10px;
+  border: 1px solid var(--corestudio-chrome-border);
+  background: var(--island-bg-color);
+  cursor: pointer;
+  transition: border-color 120ms ease, box-shadow 120ms ease;
+}
+
+.v2-mat-card:hover {
+  border-color: color-mix(in srgb, var(--color-primary) 45%, transparent);
+  box-shadow: 0 4px 12px rgba(0, 0, 0, 0.06);
+}
+
+.v2-mat-card.is-selected {
+  border-color: var(--color-primary);
+  background: var(--toolbar-selection);
+}
+
+.v2-mat-card .v2-mat-media .v2-thumb {
+  width: 100%;
+  height: auto;
+  aspect-ratio: 4 / 3;
+  border-radius: 7px;
+}
+
+.v2-mat-card .v2-mat-row__actions {
+  position: absolute;
+  top: 10px;
+  right: 10px;
+}
+
+.v2-mat-card:hover .v2-mat-row__actions,
+.v2-mat-card.is-selected .v2-mat-row__actions {
+  opacity: 1;
+}
+
+.v2-materials-empty {
+  grid-column: 1 / -1;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  padding: 40px 20px;
+  text-align: center;
+  color: var(--corestudio-secondary-text-color);
+}
+
+.v2-materials-empty svg {
+  width: 28px;
+  height: 28px;
+  opacity: 0.55;
+}
+
+.v2-materials-empty p {
+  margin: 0;
+  font-size: 12px;
+  line-height: 1.5;
+  max-width: 240px;
+}
+
+.v2-quicklook--deck {
+  position: relative;
+}
+
+.v2-quicklook__chrome {
+  transition: opacity 180ms ease;
+}
+
+.v2-quicklook__chrome.is-idle {
+  opacity: 0;
+  pointer-events: none;
+}
+
+.v2-html-card--frameless,
+.v2-note-card--frameless {
+  border: none;
+  border-radius: 0;
+}

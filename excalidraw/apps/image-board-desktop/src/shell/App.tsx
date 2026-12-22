@@ -13,12 +13,10 @@ import { useWorkspace as useKernelWorkspace } from "../client/useWorkspace";
 import { GenerationComposer } from "../generation/GenerationComposer";
 import { InspectorPanel } from "../workspace/InspectorPanel";
 import {
-  MaterialsDrawer,
+  MaterialsBrowser,
   type CanvasMaterialItem,
-  type DrawerTab,
-} from "../workspace/MaterialsDrawer";
+} from "../workspace/MaterialsBrowser";
 import type { PreviewTarget } from "../workspace/SplitPaneViewer";
-import { gridViewIcon, menuIcon } from "../ui/CoreStudioIcons";
 import {
   NavigationToggle,
   ProjectNavigation,
@@ -203,12 +201,10 @@ function slideToTarget(slide: Slide): PreviewTarget {
 export const App: React.FC = () => {
   const ws = useKernelWorkspace();
   const [navCollapsed, setNavCollapsed] = useState(false);
-  const [drawerTab, setDrawerTab] = useState<DrawerTab>("canvas");
   const [inspectorDockOpen, setInspectorDockOpen] = useState(false);
   const [composerOpen, setComposerOpen] = useState(false);
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [selectedIds, setSelectedIds] = useState<string[]>([]);
-  const [search, setSearch] = useState("");
   const [fitSignal, setFitSignal] = useState(0);
   const [exportSignal, setExportSignal] = useState(0);
   const [tabOrder, setTabOrder] = useState<string[]>([]);
@@ -301,13 +297,13 @@ export const App: React.FC = () => {
     return () => window.removeEventListener("keydown", onKeyDown);
   }, [rawWorkspaceState.panes, ws.host?.mode, ws.snapshot]);
 
-  // Silently refresh linked directories when returning to window on the Linked tab
+  // Silently refresh linked directories when returning to window
   useEffect(() => {
-    if (drawerTab !== "linked" || !ws.activeProjectId) return;
+    if (!ws.activeProjectId) return;
     const onFocus = () => void ws.refreshLinked();
     window.addEventListener("focus", onFocus);
     return () => window.removeEventListener("focus", onFocus);
-  }, [drawerTab, ws]);
+  }, [ws]);
 
   // Strict 1:1 live on-canvas items (images + HTML cards + Markdown notes)
   const canvasItems = useMemo<CanvasMaterialItem[]>(() => {
@@ -325,6 +321,7 @@ export const App: React.FC = () => {
           elementId: el.id,
           fileId: el.fileId,
           kind: "image",
+          sourceType: rec?.sourceType === "generated" ? "generated" : "imported",
           title: rec?.fileName || el.fileId.slice(0, 8),
           meta: rec ? `${rec.width} × ${rec.height} px` : "Image",
           revision: rec?.contentHash ?? rec?.assetPath,
@@ -718,70 +715,47 @@ export const App: React.FC = () => {
                 })}
 
                 {materialsPane && (
-                  <WorkspacePanel
+                  <MaterialsBrowser
                     pane={materialsPane}
-                    label={copy.workspace.assets}
-                    actions={
-                      <button
-                        type="button"
-                        title={
-                          materialsPane.gallery
-                            ? copy.workspace.list
-                            : copy.workspace.assets
-                        }
-                        aria-label={
-                          materialsPane.gallery
-                            ? copy.workspace.list
-                            : copy.workspace.assets
-                        }
-                        onClick={() => workspaceDispatch({ type: "toggleView" })}
-                      >
-                        {materialsPane.gallery ? menuIcon : gridViewIcon}
-                      </button>
+                    client={ws.client}
+                    projectId={ws.snapshot.projectId}
+                    isDesktop={isDesktop}
+                    canvasItems={canvasItems}
+                    selectedIds={selectedIds}
+                    linked={ws.linked}
+                    onLocateCanvasItem={(item) =>
+                      locateCanvasElement(item.elementId)
                     }
-                  >
-                    <MaterialsDrawer
-                      open={true}
-                      tab={drawerTab}
-                      onTabChange={setDrawerTab}
-                      search={search}
-                      onSearchChange={setSearch}
-                      client={ws.client}
-                      projectId={ws.snapshot.projectId}
-                      isDesktop={isDesktop}
-                      canvasItems={canvasItems}
-                      selectedIds={selectedIds}
-                      linked={ws.linked}
-                      onLocateCanvasItem={(item) =>
-                        locateCanvasElement(item.elementId)
-                      }
-                      onSplitCanvasItem={(item) => {
-                        const target = canvasItemToTarget(item);
-                        if (target) openSplit(target);
-                      }}
-                      onQuickLookCanvasItem={openQuickLookForCanvasItem}
-                      onLinkDirectory={() => void handleLinkDirectory()}
-                      onUnlinkDirectory={(id) => void ws.unlinkDirectory(id)}
-                      onRefreshLinked={() => void ws.refreshLinked()}
-                      onPlaceLinkedFile={(file) =>
-                        void ws.placeLinkedFile(file.id)
-                      }
-                      onSplitLinkedFile={(file) =>
-                        openSplit(linkedFileToTarget(file))
-                      }
-                      onQuickLookLinkedFile={(file) => {
-                        const linkedTargets =
-                          ws.linked.files.map(linkedFileToTarget);
-                        const idx = linkedTargets.findIndex(
-                          (t) => t.source === "linked" && t.fileId === file.id,
-                        );
-                        setQuickLookState({
-                          items: linkedTargets,
-                          index: idx >= 0 ? idx : 0,
-                        });
-                      }}
-                    />
-                  </WorkspacePanel>
+                    onSplitCanvasItem={(item) => {
+                      const target = canvasItemToTarget(item);
+                      if (target) openSplit(target);
+                    }}
+                    onQuickLookCanvasItem={openQuickLookForCanvasItem}
+                    onLinkDirectory={() => void handleLinkDirectory()}
+                    onLinkFolderPath={(folderPath) =>
+                      void ws.linkDirectory(folderPath)
+                    }
+                    onUnlinkDirectory={(id) => void ws.unlinkDirectory(id)}
+                    onRefreshLinked={() => void ws.refreshLinked()}
+                    onPlaceLinkedFile={(file) =>
+                      void ws.placeLinkedFile(file.id)
+                    }
+                    onSplitLinkedFile={(file) =>
+                      openSplit(linkedFileToTarget(file))
+                    }
+                    onQuickLookLinkedFile={(file) => {
+                      const linkedTargets =
+                        ws.linked.files.map(linkedFileToTarget);
+                      const idx = linkedTargets.findIndex(
+                        (t) => t.source === "linked" && t.fileId === file.id,
+                      );
+                      setQuickLookState({
+                        items: linkedTargets,
+                        index: idx >= 0 ? idx : 0,
+                      });
+                    }}
+                    onManageLinked={() => setSettingsOpen(true)}
+                  />
                 )}
               </>
             }

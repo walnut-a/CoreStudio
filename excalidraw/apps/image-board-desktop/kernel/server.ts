@@ -64,6 +64,29 @@ function safeTokenEqual(provided: string, expected: string): boolean {
   return timingSafeEqual(a, b);
 }
 
+function applyApiCors(req: IncomingMessage, res: ServerResponse): void {
+  const origin = req.headers.origin;
+  if (!origin) return;
+  const allowed =
+    origin === "null" ||
+    /^http:\/\/(127\.0\.0\.1|localhost)(:\d+)?$/.test(origin);
+  if (!allowed) return;
+  res.setHeader("Access-Control-Allow-Origin", origin);
+  res.setHeader("Vary", "Origin");
+  res.setHeader(
+    "Access-Control-Allow-Headers",
+    "Authorization, Content-Type, If-None-Match, X-File-Name",
+  );
+  res.setHeader(
+    "Access-Control-Allow-Methods",
+    "GET, POST, PUT, DELETE, OPTIONS",
+  );
+  res.setHeader(
+    "Access-Control-Expose-Headers",
+    "ETag, X-CoreStudio-Rendition, X-CoreStudio-Width, X-CoreStudio-Height",
+  );
+}
+
 function sendJson(res: ServerResponse, status: number, payload: unknown): void {
   const body = JSON.stringify(payload);
   res.writeHead(status, {
@@ -256,6 +279,16 @@ export async function startKernelServer(
         if (pathname === "/mcp") {
           await handleMcpRequest(req, res);
           return;
+        }
+
+        // Loopback/file:// CORS for /api/* (Desktop SPA & Vite dev server); /mcp remains strictly Origin-free.
+        if (pathname.startsWith("/api/")) {
+          applyApiCors(req, res);
+          if (method === "OPTIONS") {
+            res.writeHead(204);
+            res.end();
+            return;
+          }
         }
 
         // ── Health ──────────────────────────────────────────────────────────

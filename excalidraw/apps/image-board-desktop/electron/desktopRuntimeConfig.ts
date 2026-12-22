@@ -1,12 +1,7 @@
+import os from "node:os";
 import path from "node:path";
 
-import { AGENT_SESSION_FILE_NAME } from "../src/shared/agentBridgeTypes";
-import {
-  getAgentSessionDirectory,
-  getAgentSessionPath,
-  type AgentSessionPathInput,
-} from "./agent/sessionPaths";
-
+export const AGENT_SESSION_FILE_NAME = "agent-session.json";
 export const PRODUCTION_AGENT_BRIDGE_PORT = 60909;
 export const DEVELOPMENT_AGENT_BRIDGE_PORT = 60910;
 export const QA_AGENT_BRIDGE_PORT = 60911;
@@ -21,15 +16,42 @@ export type DesktopRuntimeMode =
   | "preview"
   | "qa";
 
-export const shouldDefaultAgentAccessEnabled = (
-  mode: DesktopRuntimeMode,
-) => mode === "development" || mode === "preview";
-
-interface DesktopRuntimeConfigInput extends AgentSessionPathInput {
+export interface DesktopRuntimeConfigInput {
   bundledAppName: string;
   isPackaged: boolean;
   userDataPath: string;
+  platform?: NodeJS.Platform;
+  homeDir?: string;
+  env?: NodeJS.ProcessEnv;
 }
+
+const getProductionSettingsDirectory = (input: {
+  platform?: NodeJS.Platform;
+  homeDir?: string;
+  env?: NodeJS.ProcessEnv;
+}): string => {
+  const platform = input.platform ?? process.platform;
+  const homeDir = input.homeDir ?? os.homedir();
+  const env = input.env ?? process.env;
+  if (platform === "darwin") {
+    return path.join(
+      homeDir,
+      "Library",
+      "Application Support",
+      "Excalidraw Image Board",
+    );
+  }
+  if (platform === "win32") {
+    return path.join(
+      env.APPDATA || path.join(homeDir, "AppData", "Roaming"),
+      "Excalidraw Image Board",
+    );
+  }
+  return path.join(
+    env.XDG_CONFIG_HOME || path.join(homeDir, ".config"),
+    "Excalidraw Image Board",
+  );
+};
 
 const resolveRuntimeMode = (
   appName: string,
@@ -55,14 +77,11 @@ const resolveBridgePort = (
   mode: DesktopRuntimeMode,
 ) => {
   if (!configuredPort) {
-    if (mode === "production") {
-      return PRODUCTION_AGENT_BRIDGE_PORT;
-    }
+    if (mode === "production") return PRODUCTION_AGENT_BRIDGE_PORT;
     return mode === "preview"
       ? PREVIEW_AGENT_BRIDGE_PORT
       : DEVELOPMENT_AGENT_BRIDGE_PORT;
   }
-
   if (!/^\d+$/.test(configuredPort)) {
     throw new Error(`Invalid CORESTUDIO_AGENT_BRIDGE_PORT: ${configuredPort}`);
   }
@@ -129,9 +148,7 @@ const assertRuntimeBoundary = (input: {
     return;
   }
 
-  if (input.mode !== "development") {
-    return;
-  }
+  if (input.mode !== "development") return;
 
   const fixedSettingsDirectory = path.resolve(input.userDataPath);
   if (
@@ -178,15 +195,13 @@ export const resolveDesktopRuntimeConfig = (
   const mode = resolveRuntimeMode(appName, env.CORESTUDIO_RUNTIME_MODE);
   const defaultSettingsDirectory =
     mode === "production"
-      ? getAgentSessionDirectory(input)
+      ? getProductionSettingsDirectory(input)
       : input.userDataPath;
   const settingsDirectory = env.CORESTUDIO_SETTINGS_DIRECTORY
     ? path.resolve(env.CORESTUDIO_SETTINGS_DIRECTORY)
     : defaultSettingsDirectory;
   const sessionPath = env.CORESTUDIO_AGENT_SESSION_FILE
-    ? getAgentSessionPath(input)
-    : mode === "production"
-    ? path.join(getAgentSessionDirectory(input), AGENT_SESSION_FILE_NAME)
+    ? path.resolve(env.CORESTUDIO_AGENT_SESSION_FILE)
     : path.join(settingsDirectory, AGENT_SESSION_FILE_NAME);
   const bridgePort = resolveBridgePort(env.CORESTUDIO_AGENT_BRIDGE_PORT, mode);
 

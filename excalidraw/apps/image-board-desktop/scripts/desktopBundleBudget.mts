@@ -10,13 +10,10 @@ export type BundleBudgetViolation = {
 
 export const DESKTOP_RENDERER_BUDGETS: Record<string, number> = {
   "subset-shared.chunk": 2_005_000,
-  index: 805_000,
   "mermaid-to-excalidraw": 795_000,
-  // Mermaid 3.6 已拆分图表模块，不再产出 cynefin；补上桌面入口预算。
-  main: 760_000,
-  // 主窗口与按路由加载的画布入口各自执行桌面入口预算。
-  App: 760_000,
-  // 82d5847 引入便签与新版渲染/导出，当前实测 627,126 bytes。
+  // v2 壳层与画布彻底拆分：首屏 main 仅包含轻量外壳与 Kernel 客户端。
+  main: 120_000,
+  CanvasAdapter: 850_000,
   "excalidraw-core": 635_000,
   "excalidraw-icons": 115_000,
   "codemirror.chunk": 320_000,

@@ -24,13 +24,11 @@ export const assertExpectedEsbuildVersion = (
 export const createElectronBuildOptions = () => ({
   absPaths: [],
   absWorkingDir: appRoot,
-  entryPoints: [
-    "electron/main.ts",
-    "electron/preload.ts",
-    "electron/agent/cliRuntime.ts",
-    "electron/agent/mcpServer.ts",
-    "electron/agentIntegrationSetup.ts",
-  ],
+  entryPoints: {
+    main: "electron/main.ts",
+    preload: "electron/preload.ts",
+    "kernel/mcp/stdio": "kernel/mcp/stdio.ts",
+  },
   bundle: true,
   platform: "node",
   format: "cjs",

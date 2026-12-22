@@ -10,7 +10,10 @@ import React, {
 } from "react";
 import type { LinkedFileEntry } from "../client/types";
 import { useWorkspace as useKernelWorkspace } from "../client/useWorkspace";
-import { GenerationComposer } from "../generation/GenerationComposer";
+import {
+  GenerationComposer,
+  type GenerationReuseDraft,
+} from "../generation/GenerationComposer";
 import { InspectorPanel } from "../workspace/InspectorPanel";
 import {
   MaterialsBrowser,
@@ -203,6 +206,7 @@ export const App: React.FC = () => {
   const [navCollapsed, setNavCollapsed] = useState(false);
   const [inspectorDockOpen, setInspectorDockOpen] = useState(false);
   const [composerOpen, setComposerOpen] = useState(false);
+  const [reuseDraft, setReuseDraft] = useState<GenerationReuseDraft | null>(null);
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [selectedIds, setSelectedIds] = useState<string[]>([]);
   const [fitSignal, setFitSignal] = useState(0);
@@ -799,6 +803,7 @@ export const App: React.FC = () => {
                 providerConfig={ws.providerConfig}
                 jobs={ws.generationJobs}
                 isDesktop={isDesktop}
+                reuseDraft={reuseDraft}
                 onStartGeneration={ws.startGeneration}
                 onCancelJob={ws.cancelGeneration}
                 onRetryJob={ws.retryGeneration}
@@ -815,8 +820,11 @@ export const App: React.FC = () => {
               >
                 <InspectorPanel
                   visible={true}
+                  client={ws.client}
+                  projectId={ws.snapshot.projectId}
                   element={selectedElement}
                   imageRecord={selectedImageRecord}
+                  allImageRecords={ws.snapshot.imageRecords}
                   selectedCount={selectedIds.length}
                   projectPath={ws.snapshot.projectPath}
                   isDesktop={isDesktop}
@@ -828,6 +836,30 @@ export const App: React.FC = () => {
                           void ws.host!.native!.revealInFinder(fullPath)
                       : undefined
                   }
+                  onLocateFileId={(fileId) => {
+                    const canvasPane = workspaceState.panes[0];
+                    if (canvasPane?.hidden) {
+                      workspaceDispatch({ type: "restore", id: "canvas" });
+                      setTimeout(() => ws.triggerLocate({ fileId }), 200);
+                    } else {
+                      workspaceDispatch({ type: "focus", id: "canvas" });
+                      ws.triggerLocate({ fileId });
+                    }
+                  }}
+                  onReuseGeneration={(rec) => {
+                    setReuseDraft({
+                      seq: Date.now(),
+                      prompt: rec.prompt || "",
+                      provider: rec.provider as GenerationReuseDraft["provider"],
+                      model: rec.model,
+                      referenceFileIds: rec.referenceFileIds?.length
+                        ? rec.referenceFileIds
+                        : rec.parentFileId
+                        ? [rec.parentFileId]
+                        : undefined,
+                    });
+                    setComposerOpen(true);
+                  }}
                   onSplitOpen={() => {
                     if (selectedElement) openSplitElements([selectedElement.id]);
                   }}

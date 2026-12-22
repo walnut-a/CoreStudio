@@ -367,10 +367,10 @@ body,
 }
 
 .v2-icon-btn {
-  width: 30px;
-  height: 30px;
+  width: var(--ui-control-size-sm, 28px);
+  height: var(--ui-control-size-sm, 28px);
   border: 1px solid transparent;
-  border-radius: 7px;
+  border-radius: var(--border-radius-md, 6px);
   background: transparent;
   color: var(--text-secondary);
   cursor: pointer;
@@ -382,8 +382,9 @@ body,
 }
 
 .v2-icon-btn svg {
-  width: 17px;
-  height: 17px;
+  width: var(--ui-icon-size-md, 16px);
+  height: var(--ui-icon-size-md, 16px);
+  flex: none;
 }
 
 .v2-icon-btn:hover,
@@ -400,8 +401,8 @@ body,
 }
 
 .v2-btn-with-icon svg {
-  width: 15px;
-  height: 15px;
+  width: var(--ui-icon-size-md, 16px);
+  height: var(--ui-icon-size-md, 16px);
   flex-shrink: 0;
 }
 
@@ -802,16 +803,16 @@ body,
 }
 
 .v2-linked-root__name svg {
-  width: 14px;
-  height: 14px;
+  width: var(--ui-icon-size-md, 16px);
+  height: var(--ui-icon-size-md, 16px);
   flex-shrink: 0;
 }
 
 .v2-row-icon-btn {
-  width: 26px;
-  height: 26px;
+  width: var(--ui-control-size-sm, 28px);
+  height: var(--ui-control-size-sm, 28px);
   border: none;
-  border-radius: 6px;
+  border-radius: var(--border-radius-md, 6px);
   background: var(--bg-surface);
   color: var(--text-secondary);
   cursor: pointer;
@@ -823,8 +824,9 @@ body,
 }
 
 .v2-row-icon-btn svg {
-  width: 14px;
-  height: 14px;
+  width: var(--ui-icon-size-md, 16px);
+  height: var(--ui-icon-size-md, 16px);
+  flex: none;
 }
 
 .v2-row-icon-btn:hover {
@@ -1440,10 +1442,18 @@ body,
   border: 1px solid var(--border-subtle);
   background: var(--bg-surface);
   color: var(--text-primary);
-  font-size: 22px;
+  display: inline-grid;
+  place-items: center;
+  padding: 0;
   cursor: pointer;
   z-index: 2;
   box-shadow: 0 4px 12px rgba(0, 0, 0, 0.16);
+}
+
+.v2-ql-nav svg {
+  width: var(--side-dock-icon-size, 20px);
+  height: var(--side-dock-icon-size, 20px);
+  flex: none;
 }
 
 .v2-ql-nav--prev {
@@ -2158,8 +2168,8 @@ body,
 }
 
 .v2-lineage-chip svg {
-  width: 13px;
-  height: 13px;
+  width: var(--ui-icon-size-md, 16px);
+  height: var(--ui-icon-size-md, 16px);
   flex-shrink: 0;
 }
 

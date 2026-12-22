@@ -53,7 +53,9 @@
   --ui-space-4xl: 24px;
   --ui-control-size-sm: 28px;
   --ui-control-size-md: 32px;
+  --ui-icon-size-xs: 12px;
   --ui-icon-size-md: 16px;
+  --ui-icon-size-lg: 18px;
   --ui-button-height-sm: 32px;
   --ui-button-height-md: 40px;
   --ui-button-padding-inline-sm: 12px;

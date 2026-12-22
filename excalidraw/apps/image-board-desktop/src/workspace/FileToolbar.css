@@ -79,11 +79,17 @@
   cursor: pointer;
   padding: 0;
   border: none;
-  width: 32px;
-  height: 32px;
+  width: var(--toolbar-control, 32px);
+  height: var(--toolbar-control, 32px);
   border-radius: var(--toolbar-button-radius);
   background: transparent;
   color: var(--text-primary-color);
+}
+.file-tools button svg,
+.image-browse-detail__pill-btn svg {
+  width: var(--toolbar-icon, 18px);
+  height: var(--toolbar-icon, 18px);
+  flex: none;
 }
 :is(.file-tools, .file-view-heading) button:hover:enabled {
   background: var(--toolbar-hover);

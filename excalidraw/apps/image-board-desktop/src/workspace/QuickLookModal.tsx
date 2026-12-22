@@ -73,28 +73,37 @@ export const QuickLookModal: React.FC<QuickLookModalProps> = ({
     return () => window.removeEventListener("keydown", onKeyDown);
   }, [activeIndex, items.length, onClose, onIndexChange]);
 
+  const itemKey = item?.key ?? "";
+  const itemSource = item?.source ?? "canvas";
+  const itemKind = item?.kind ?? "image";
+  const itemFileId = item && "fileId" in item ? item.fileId : "";
+  const itemMarkdown =
+    item && item.source === "canvas" && item.kind === "markdown"
+      ? item.markdown
+      : "";
+
   useEffect(() => {
-    if (!item) return;
+    if (!itemKey) return;
     let revokedUrl: string | null = null;
     let cancelled = false;
     setImageUrl(null);
     setMarkdownHtml(null);
     setZoomScale("fit");
 
-    if (item.kind === "image") {
+    if (itemKind === "image" && itemFileId) {
       void (async () => {
         try {
-          if (item.source === "canvas") {
+          if (itemSource === "canvas") {
             const { blob } = await client.fetchAssetBlob(
               projectId,
-              item.fileId,
+              itemFileId,
               "original",
             );
             if (cancelled) return;
             revokedUrl = URL.createObjectURL(blob);
             setImageUrl(revokedUrl);
           } else {
-            const res = await fetch(client.linkedFileRawUrl(projectId, item.fileId));
+            const res = await fetch(client.linkedFileRawUrl(projectId, itemFileId));
             if (!res.ok || cancelled) return;
             const blob = await res.blob();
             if (cancelled) return;
@@ -105,12 +114,12 @@ export const QuickLookModal: React.FC<QuickLookModalProps> = ({
           // Graceful fallback
         }
       })();
-    } else if (item.kind === "markdown" || item.kind === "text") {
-      if (item.source === "canvas") {
-        setMarkdownHtml(renderSafeMarkdown(item.markdown));
-      } else {
+    } else if (itemKind === "markdown" || itemKind === "text") {
+      if (itemSource === "canvas") {
+        setMarkdownHtml(renderSafeMarkdown(itemMarkdown));
+      } else if (itemFileId) {
         void client
-          .fetchLinkedText(projectId, item.fileId)
+          .fetchLinkedText(projectId, itemFileId)
           .then((text) => {
             if (!cancelled) setMarkdownHtml(renderSafeMarkdown(text));
           })
@@ -122,7 +131,7 @@ export const QuickLookModal: React.FC<QuickLookModalProps> = ({
       cancelled = true;
       if (revokedUrl) URL.revokeObjectURL(revokedUrl);
     };
-  }, [client, item, projectId]);
+  }, [client, itemFileId, itemKey, itemKind, itemMarkdown, itemSource, projectId]);
 
   if (!item) return null;
 

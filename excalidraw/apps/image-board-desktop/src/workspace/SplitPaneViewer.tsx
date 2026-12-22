@@ -77,6 +77,13 @@ export const SplitPaneViewer: React.FC<SplitPaneViewerProps> = ({
     null,
   );
 
+  const paneKey = pane.key;
+  const paneSource = pane.source;
+  const paneKind = pane.kind;
+  const paneFileId = "fileId" in pane ? pane.fileId : "";
+  const paneMarkdown =
+    pane.source === "canvas" && pane.kind === "markdown" ? pane.markdown : "";
+
   useEffect(() => {
     let revokedUrl: string | null = null;
     let cancelled = false;
@@ -85,20 +92,20 @@ export const SplitPaneViewer: React.FC<SplitPaneViewerProps> = ({
     setZoomScale("fit");
     setPan({ x: 0, y: 0 });
 
-    if (pane.kind === "image") {
+    if (paneKind === "image" && paneFileId) {
       void (async () => {
         try {
-          if (pane.source === "canvas") {
+          if (paneSource === "canvas") {
             const { blob } = await client.fetchAssetBlob(
               projectId,
-              pane.fileId,
+              paneFileId,
               "original",
             );
             if (cancelled) return;
             revokedUrl = URL.createObjectURL(blob);
             setImageUrl(revokedUrl);
           } else {
-            const res = await fetch(client.linkedFileRawUrl(projectId, pane.fileId));
+            const res = await fetch(client.linkedFileRawUrl(projectId, paneFileId));
             if (!res.ok || cancelled) return;
             const blob = await res.blob();
             if (cancelled) return;
@@ -109,12 +116,12 @@ export const SplitPaneViewer: React.FC<SplitPaneViewerProps> = ({
           // Graceful empty state
         }
       })();
-    } else if (pane.kind === "markdown" || pane.kind === "text") {
-      if (pane.source === "canvas") {
-        setMarkdownHtml(renderSafeMarkdown(pane.markdown));
-      } else {
+    } else if (paneKind === "markdown" || paneKind === "text") {
+      if (paneSource === "canvas") {
+        setMarkdownHtml(renderSafeMarkdown(paneMarkdown));
+      } else if (paneFileId) {
         void client
-          .fetchLinkedText(projectId, pane.fileId)
+          .fetchLinkedText(projectId, paneFileId)
           .then((text) => {
             if (!cancelled) setMarkdownHtml(renderSafeMarkdown(text));
           })
@@ -126,7 +133,7 @@ export const SplitPaneViewer: React.FC<SplitPaneViewerProps> = ({
       cancelled = true;
       if (revokedUrl) URL.revokeObjectURL(revokedUrl);
     };
-  }, [client, pane, projectId]);
+  }, [client, paneFileId, paneKey, paneKind, paneMarkdown, paneSource, projectId]);
 
   const htmlSrc =
     pane.kind === "html"

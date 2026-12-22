@@ -1,4 +1,5 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { createPortal } from "react-dom";
 import { CaptureUpdateAction, Excalidraw } from "@excalidraw/excalidraw";
 import type { ExcalidrawElement } from "@excalidraw/element/types";
 import type {
@@ -13,8 +14,17 @@ import type {
   ProjectSnapshotPayload,
   SceneElement,
 } from "../client/types";
+import {
+  openAlongsideIcon,
+  quickLookIcon,
+  refreshIcon,
+} from "../shell/CoreStudioIcons";
 import { renderSafeMarkdown } from "../workspace/markdownRender";
 import { BinaryImageLoader } from "./binaryImageLoader";
+import {
+  DesktopCanvasToolbar,
+  type DesktopCanvasToolType,
+} from "./DesktopCanvasToolbar";
 
 const PRESENTATION_PREFIX = "corestudio-presentation://";
 const NOTE_LINK = "corestudio-note://markdown";
@@ -41,7 +51,7 @@ const HtmlEmbedCard: React.FC<{
               setReloadNonce((n) => n + 1);
             }}
           >
-            ↻
+            {refreshIcon}
           </button>
           <button
             type="button"
@@ -51,7 +61,7 @@ const HtmlEmbedCard: React.FC<{
               onSplitOpen();
             }}
           >
-            ◫
+            {openAlongsideIcon}
           </button>
           <button
             type="button"
@@ -61,7 +71,7 @@ const HtmlEmbedCard: React.FC<{
               onQuickLook();
             }}
           >
-            ⤢
+            {quickLookIcon}
           </button>
         </div>
       </div>
@@ -107,6 +117,7 @@ const MarkdownEmbedCard: React.FC<{
         <div className="v2-html-card__btns">
           <button
             type="button"
+            className="v2-html-card__text-btn"
             title={editing ? "完成编辑" : "编辑 Markdown"}
             onClick={(e) => {
               e.stopPropagation();
@@ -118,7 +129,7 @@ const MarkdownEmbedCard: React.FC<{
               }
             }}
           >
-            {editing ? "完成" : "✎"}
+            {editing ? "完成" : "编辑"}
           </button>
           <button
             type="button"
@@ -128,7 +139,7 @@ const MarkdownEmbedCard: React.FC<{
               onSplitOpen();
             }}
           >
-            ◫
+            {openAlongsideIcon}
           </button>
           <button
             type="button"
@@ -138,7 +149,7 @@ const MarkdownEmbedCard: React.FC<{
               onQuickLook();
             }}
           >
-            ⤢
+            {quickLookIcon}
           </button>
         </div>
       </div>
@@ -181,6 +192,10 @@ export interface CanvasAdapterProps {
     fileId?: string;
     force?: boolean;
   } | null;
+  composerOpen: boolean;
+  hasRunningJobs: boolean;
+  shapeInspectorHost: HTMLDivElement | null;
+  onToggleComposer: () => void;
   onSceneChange: (
     elements: SceneElement[],
     appState?: Record<string, unknown>,
@@ -201,6 +216,10 @@ export const CanvasAdapter: React.FC<CanvasAdapterProps> = ({
   theme,
   remoteSceneVersion,
   locateSignal,
+  composerOpen,
+  hasRunningJobs,
+  shapeInspectorHost,
+  onToggleComposer,
   onSceneChange,
   onViewportChange,
   onSelectionChange,
@@ -213,6 +232,10 @@ export const CanvasAdapter: React.FC<CanvasAdapterProps> = ({
   const applyingRemoteRef = useRef(false);
   const lastSignatureRef = useRef<string>("");
   const lastSelectionKeyRef = useRef<string>("");
+
+  const [activeToolType, setActiveToolType] = useState<string>("selection");
+  const [toolLocked, setToolLocked] = useState<boolean>(false);
+  const [zoom, setZoom] = useState<number>(1);
 
   recordsRef.current = snapshot.imageRecords;
 
@@ -283,19 +306,19 @@ export const CanvasAdapter: React.FC<CanvasAdapterProps> = ({
     if (!target) return;
 
     const appState = api.getAppState();
-    const zoom = appState.zoom?.value || 1;
+    const curZoom = appState.zoom?.value || 1;
     const viewLeft = -(appState.scrollX || 0);
     const viewTop = -(appState.scrollY || 0);
-    const viewRight = viewLeft + (appState.width || 1280) / zoom;
-    const viewBottom = viewTop + (appState.height || 800) / zoom;
-    const margin = 40 / zoom;
+    const viewRight = viewLeft + (appState.width || 1280) / curZoom;
+    const viewBottom = viewTop + (appState.height || 800) / curZoom;
+    const margin = 40 / curZoom;
     const alreadyVisible =
       !locateSignal.force &&
       target.x >= viewLeft + margin &&
       target.y >= viewTop + margin &&
       target.x + target.width <= viewRight - margin &&
       target.y + target.height <= viewBottom - margin &&
-      target.width * zoom >= 64;
+      target.width * curZoom >= 64;
 
     if (!alreadyVisible) {
       const pad = 80;
@@ -318,6 +341,13 @@ export const CanvasAdapter: React.FC<CanvasAdapterProps> = ({
 
   const handleChange = useCallback(
     (elements: readonly ExcalidrawElement[], appState: AppState) => {
+      const nextTool = appState.activeTool?.type || "selection";
+      setActiveToolType((prev) => (prev === nextTool ? prev : nextTool));
+      const nextLocked = Boolean(appState.activeTool?.locked);
+      setToolLocked((prev) => (prev === nextLocked ? prev : nextLocked));
+      const nextZoom = appState.zoom?.value || 1;
+      setZoom((prev) => (Math.abs(prev - nextZoom) < 0.005 ? prev : nextZoom));
+
       const selectedIds = Object.keys(appState.selectedElementIds || {}).filter(
         (id) => appState.selectedElementIds[id],
       );
@@ -330,7 +360,7 @@ export const CanvasAdapter: React.FC<CanvasAdapterProps> = ({
       onViewportChange({
         scrollX: appState.scrollX,
         scrollY: appState.scrollY,
-        zoom: appState.zoom?.value || 1,
+        zoom: nextZoom,
         width: appState.width || 1280,
         height: appState.height || 800,
         selectedElementIds: selectedIds,
@@ -374,6 +404,54 @@ export const CanvasAdapter: React.FC<CanvasAdapterProps> = ({
     },
     [client, snapshot.projectId],
   );
+
+  const handleSelectTool = useCallback((type: DesktopCanvasToolType) => {
+    const api = apiRef.current;
+    if (!api) return;
+    api.setActiveTool({ type: type as any });
+  }, []);
+
+  const handleToggleToolLock = useCallback(() => {
+    const api = apiRef.current;
+    if (!api) return;
+    const cur = api.getAppState().activeTool;
+    api.setActiveTool({
+      type: (cur?.type || "selection") as any,
+      locked: !cur?.locked,
+    });
+  }, []);
+
+  const handleResetZoom = useCallback(() => {
+    const api = apiRef.current;
+    if (!api) return;
+    api.updateScene({
+      appState: { zoom: { value: 1 as AppState["zoom"]["value"] } },
+      captureUpdate: CaptureUpdateAction.NEVER,
+    });
+  }, []);
+
+  const handleFitToContent = useCallback(() => {
+    const api = apiRef.current;
+    if (!api) return;
+    const live = api.getSceneElements().filter((el) => !el.isDeleted);
+    if (live.length === 0) return;
+    let minX = Infinity;
+    let minY = Infinity;
+    let maxX = -Infinity;
+    let maxY = -Infinity;
+    for (const el of live) {
+      minX = Math.min(minX, el.x);
+      minY = Math.min(minY, el.y);
+      maxX = Math.max(maxX, el.x + el.width);
+      maxY = Math.max(maxY, el.y + el.height);
+    }
+    const pad = 64;
+    api.setViewport({
+      target: [minX - pad, minY - pad, maxX + pad, maxY + pad],
+      fit: "scale-down",
+      animation: { duration: 220 },
+    });
+  }, []);
 
   const updateMarkdownElement = useCallback((elementId: string, nextText: string) => {
     const api = apiRef.current;
@@ -444,9 +522,38 @@ export const CanvasAdapter: React.FC<CanvasAdapterProps> = ({
     [client, onQuickLookElement, onSplitElement, snapshot.projectId, updateMarkdownElement],
   );
 
+  // Render Excalidraw's native shape controls inside our right Inspector panel instead of floating on the left!
+  const renderSelectedShapeActions = useCallback(
+    ({
+      selectedShapeActions,
+      shouldRenderSelectedShapeActions,
+    }: {
+      selectedShapeActions: React.ReactNode;
+      fullSelectedShapeActions: React.ReactNode;
+      shouldRenderSelectedShapeActions: boolean;
+    }) => {
+      if (
+        !shapeInspectorHost ||
+        !shouldRenderSelectedShapeActions ||
+        !selectedShapeActions
+      ) {
+        return null;
+      }
+      return createPortal(
+        <div className="excalidraw v2-shape-inspector-portal">
+          {selectedShapeActions}
+        </div>,
+        shapeInspectorHost,
+      );
+    },
+    [shapeInspectorHost],
+  );
+
   const uiOptions = useMemo(
     () => ({
       defaultSidebar: false,
+      defaultToolbar: false,
+      getFormFactor: () => "desktop" as const,
       canvasActions: {
         clearCanvas: false,
         loadScene: false,
@@ -471,12 +578,25 @@ export const CanvasAdapter: React.FC<CanvasAdapterProps> = ({
         onScrollChange={handleScrollChange}
         generateIdForFile={handleGenerateIdForFile}
         renderEmbeddable={renderEmbeddable}
+        renderSelectedShapeActions={renderSelectedShapeActions}
         validateEmbeddable={(url) =>
           url.startsWith(PRESENTATION_PREFIX) || url === NOTE_LINK
         }
         UIOptions={uiOptions}
         langCode="zh-CN"
         autoFocus
+      />
+      <DesktopCanvasToolbar
+        activeToolType={activeToolType}
+        toolLocked={toolLocked}
+        zoom={zoom}
+        composerOpen={composerOpen}
+        hasRunningJobs={hasRunningJobs}
+        onToggleComposer={onToggleComposer}
+        onSelectTool={handleSelectTool}
+        onToggleToolLock={handleToggleToolLock}
+        onResetZoom={handleResetZoom}
+        onFitToContent={handleFitToContent}
       />
     </div>
   );

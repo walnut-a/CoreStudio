@@ -1,6 +1,12 @@
 import React from "react";
 import type { KernelHttpClient } from "../client/kernelClient";
 import type { LinkedDirectorySnapshot, LinkedFileEntry } from "../client/types";
+import {
+  addToCanvasIcon,
+  openAlongsideIcon,
+  projectFolderIcon,
+  quickLookIcon,
+} from "../shell/CoreStudioIcons";
 import { AssetThumb } from "./AssetThumb";
 
 export type DrawerTab = "canvas" | "linked";
@@ -171,7 +177,7 @@ export const MaterialsDrawer: React.FC<MaterialsDrawerProps> = ({
                         title="在分栏中并排打开"
                         onClick={() => onSplitCanvasItem(item)}
                       >
-                        ◫
+                        {openAlongsideIcon}
                       </button>
                       <button
                         type="button"
@@ -179,7 +185,7 @@ export const MaterialsDrawer: React.FC<MaterialsDrawerProps> = ({
                         title="全屏预览 (Quick Look)"
                         onClick={() => onQuickLookCanvasItem(item)}
                       >
-                        ⤢
+                        {quickLookIcon}
                       </button>
                     </div>
                   </div>
@@ -192,8 +198,11 @@ export const MaterialsDrawer: React.FC<MaterialsDrawerProps> = ({
                 <div className="v2-linked-roots">
                   {linked.roots.map((r) => (
                     <div key={r.id} className="v2-linked-root">
-                      <span title={r.path || r.name}>
-                        📁 {r.name} ({r.fileCount})
+                      <span className="v2-linked-root__name" title={r.path || r.name}>
+                        {projectFolderIcon}
+                        <span>
+                          {r.name} ({r.fileCount})
+                        </span>
                       </span>
                       {isDesktop && (
                         <button
@@ -257,7 +266,7 @@ export const MaterialsDrawer: React.FC<MaterialsDrawerProps> = ({
                         title="复制副本放上画布"
                         onClick={() => onPlaceLinkedFile(f)}
                       >
-                        ＋
+                        {addToCanvasIcon}
                       </button>
                       <button
                         type="button"
@@ -265,7 +274,7 @@ export const MaterialsDrawer: React.FC<MaterialsDrawerProps> = ({
                         title="全屏预览"
                         onClick={() => onQuickLookLinkedFile(f)}
                       >
-                        ⤢
+                        {quickLookIcon}
                       </button>
                     </div>
                   </div>

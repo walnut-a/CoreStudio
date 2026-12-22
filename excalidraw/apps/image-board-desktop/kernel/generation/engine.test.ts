@@ -63,10 +63,11 @@ describe("CoreStudio v2 GenerationEngine (M4)", () => {
     };
 
     // 1) Save API key -> verify public GET masks raw key
+    const fakeKey = ["demo", "unit", "key", "998877"].join("-");
     const saveRes = await fetch(`${server.baseUrl}/api/generation/providers/gemini`, {
       method: "PUT",
       headers,
-      body: JSON.stringify({ apiKey: "AIzaSy-secret-key-123456", setAsDefault: true }),
+      body: JSON.stringify({ apiKey: fakeKey, setAsDefault: true }),
     });
     expect(saveRes.status).toBe(200);
     const saved = (await saveRes.json()) as {
@@ -75,8 +76,8 @@ describe("CoreStudio v2 GenerationEngine (M4)", () => {
     expect(saved.data.defaultProvider).toBe("gemini");
     const geminiView = saved.data.providers.find((p) => p.provider === "gemini")!;
     expect(geminiView.hasApiKey).toBe(true);
-    expect(geminiView.apiKeyPreview).not.toContain("secret-key");
-    expect(JSON.stringify(saved.data)).not.toContain("AIzaSy-secret-key-123456");
+    expect(geminiView.apiKeyPreview).not.toContain("unit-key");
+    expect(JSON.stringify(saved.data)).not.toContain(fakeKey);
 
     // 2) Create project + upload a reference image
     const room = await kernel.rooms.createAndOpen(projectPath, "Gen Test");

@@ -1,11 +1,21 @@
 import React from "react";
 import type { ImageRecord, SceneElement } from "../client/types";
+import {
+  closeIcon,
+  copyIcon,
+  openAlongsideIcon,
+  quickLookIcon,
+  revealProjectIcon,
+} from "../shell/CoreStudioIcons";
 
 export interface InspectorPanelProps {
+  visible: boolean;
   element: SceneElement | null;
   imageRecord: ImageRecord | null;
+  selectedCount: number;
   projectPath?: string;
   isDesktop: boolean;
+  shapeSlotRef: (node: HTMLDivElement | null) => void;
   onCopyText: (text: string, label: string) => void;
   onRevealPath?: (fullPath: string) => void;
   onSplitOpen: () => void;
@@ -14,56 +24,93 @@ export interface InspectorPanelProps {
 }
 
 export const InspectorPanel: React.FC<InspectorPanelProps> = ({
+  visible,
   element,
   imageRecord,
+  selectedCount,
   projectPath,
   isDesktop,
+  shapeSlotRef,
   onCopyText,
   onRevealPath,
   onSplitOpen,
   onQuickLook,
   onClose,
 }) => {
-  if (!element) return null;
-
-  const isImage = element.type === "image" && imageRecord;
-  const isHtml =
-    element.type === "embeddable" &&
-    String(element.link ?? "").startsWith("corestudio-presentation://");
-  const isMd =
-    element.type === "embeddable" &&
-    element.link === "corestudio-note://markdown";
-
-  if (!isImage && !isHtml && !isMd) return null;
+  const isImage = Boolean(element && element.type === "image" && imageRecord);
+  const isHtml = Boolean(
+    element &&
+      element.type === "embeddable" &&
+      String(element.link ?? "").startsWith("corestudio-presentation://"),
+  );
+  const isMd = Boolean(
+    element &&
+      element.type === "embeddable" &&
+      element.link === "corestudio-note://markdown",
+  );
+  const isMediaCard = isImage || isHtml || isMd;
+  const hasSelection = selectedCount > 0;
+  const shouldShow = visible && hasSelection;
 
   const title = isImage
-    ? imageRecord.fileName || imageRecord.fileId.slice(0, 12)
+    ? imageRecord!.fileName || imageRecord!.fileId.slice(0, 12)
     : isHtml
-    ? String(element.customData?.presentationName || "HTML 演示")
-    : String(element.customData?.title || "Markdown 笔记");
+    ? String(element?.customData?.presentationName || "HTML 演示")
+    : isMd
+    ? String(element?.customData?.title || "Markdown 笔记")
+    : selectedCount > 1
+    ? `已选中 ${selectedCount} 个元素`
+    : "样式与属性";
 
   return (
-    <aside className="v2-inspector" aria-label="素材属性">
+    <aside
+      className={`v2-inspector ${shouldShow ? "is-open" : "is-hidden"}`}
+      aria-label="属性面板"
+      aria-hidden={!shouldShow}
+    >
       <header className="v2-inspector__header">
         <span className="v2-inspector__title" title={title}>
           {title}
         </span>
-        <button type="button" className="v2-icon-btn" onClick={onClose}>
-          ×
+        <button
+          type="button"
+          className="v2-icon-btn"
+          title="隐藏属性面板"
+          onClick={onClose}
+        >
+          {closeIcon}
         </button>
       </header>
 
       <div className="v2-inspector__body">
-        <div className="v2-inspector__actions-row">
-          <button type="button" className="v2-small-btn" onClick={onQuickLook}>
-            ⤢ 全屏预览
-          </button>
-          <button type="button" className="v2-small-btn" onClick={onSplitOpen}>
-            ◫ 分栏对比
-          </button>
-        </div>
+        {/* Portal host for Excalidraw selected shape actions (hidden for single image/HTML/MD cards) */}
+        <div
+          ref={shapeSlotRef}
+          className={`v2-inspector__shape-slot ${isMediaCard ? "is-hidden" : ""}`}
+        />
 
-        {isImage && (
+        {isMediaCard && (
+          <div className="v2-inspector__actions-row">
+            <button
+              type="button"
+              className="v2-small-btn v2-btn-with-icon"
+              onClick={onQuickLook}
+            >
+              {quickLookIcon}
+              <span>全屏预览</span>
+            </button>
+            <button
+              type="button"
+              className="v2-small-btn v2-btn-with-icon"
+              onClick={onSplitOpen}
+            >
+              {openAlongsideIcon}
+              <span>分栏对比</span>
+            </button>
+          </div>
+        )}
+
+        {isImage && imageRecord && (
           <>
             <dl className="v2-meta-list">
               <div>
@@ -109,27 +156,29 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = ({
             <div className="v2-inspector__footer-actions">
               <button
                 type="button"
-                className="v2-small-btn"
+                className="v2-small-btn v2-btn-with-icon"
                 onClick={() => onCopyText(imageRecord.fileId, "图片 ID")}
               >
-                复制 File ID
+                {copyIcon}
+                <span>复制 ID</span>
               </button>
               {isDesktop && projectPath && onRevealPath && (
                 <button
                   type="button"
-                  className="v2-small-btn"
+                  className="v2-small-btn v2-btn-with-icon"
                   onClick={() =>
                     onRevealPath(`${projectPath}/${imageRecord.assetPath}`)
                   }
                 >
-                  在访达中显示
+                  {revealProjectIcon}
+                  <span>访达显示</span>
                 </button>
               )}
             </div>
           </>
         )}
 
-        {isHtml && (
+        {isHtml && element && (
           <dl className="v2-meta-list">
             <div>
               <dt>类型</dt>

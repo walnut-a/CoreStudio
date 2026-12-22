@@ -62,6 +62,7 @@ describe("BinaryImageLoader (Excalidraw file-replacement & binary stream contrac
         width: 2000,
         height: 1500,
         assetPath: "assets/kettle.png",
+        createdAt: new Date().toISOString(),
       },
     };
 

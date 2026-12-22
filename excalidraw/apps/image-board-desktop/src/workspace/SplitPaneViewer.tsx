@@ -1,5 +1,13 @@
 import React, { useEffect, useState } from "react";
 import type { KernelHttpClient } from "../client/kernelClient";
+import {
+  actualSizeIcon,
+  closeIcon,
+  fitImageIcon,
+  locateImageIcon,
+  quickLookIcon,
+  refreshIcon,
+} from "../shell/CoreStudioIcons";
 import { renderSafeMarkdown } from "./markdownRender";
 
 export type PreviewTarget =
@@ -146,7 +154,7 @@ export const SplitPaneViewer: React.FC<SplitPaneViewerProps> = ({
               title="在画布上定位"
               onClick={() => onLocate(pane.elementId)}
             >
-              ◎
+              {locateImageIcon}
             </button>
           )}
           {pane.kind === "image" && (
@@ -156,7 +164,7 @@ export const SplitPaneViewer: React.FC<SplitPaneViewerProps> = ({
               title={zoomFull ? "适应窗口" : "100% 原始尺寸"}
               onClick={() => setZoomFull((z) => !z)}
             >
-              {zoomFull ? "⊡" : "1:1"}
+              {zoomFull ? fitImageIcon : actualSizeIcon}
             </button>
           )}
           {pane.kind === "html" && (
@@ -166,7 +174,7 @@ export const SplitPaneViewer: React.FC<SplitPaneViewerProps> = ({
               title="重新加载演示"
               onClick={() => setReloadNonce((n) => n + 1)}
             >
-              ↻
+              {refreshIcon}
             </button>
           )}
           <button
@@ -175,7 +183,7 @@ export const SplitPaneViewer: React.FC<SplitPaneViewerProps> = ({
             title="全屏预览 (Quick Look)"
             onClick={() => onQuickLook(pane)}
           >
-            ⤢
+            {quickLookIcon}
           </button>
           <button
             type="button"
@@ -183,7 +191,7 @@ export const SplitPaneViewer: React.FC<SplitPaneViewerProps> = ({
             title="关闭分栏"
             onClick={onClose}
           >
-            ×
+            {closeIcon}
           </button>
         </div>
       </header>

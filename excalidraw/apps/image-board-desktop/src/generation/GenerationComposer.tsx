@@ -7,9 +7,12 @@ import type { ProviderId } from "../../kernel/generation/providerTypes";
 import type { ProviderConfigSnapshot } from "../../kernel/generation/settingsStore";
 import type { KernelHttpClient } from "../client/kernelClient";
 import type { ImageRecordMap } from "../client/types";
+import { closeIcon, sendIcon, settingsGearIcon } from "../shell/CoreStudioIcons";
 import { AssetThumb } from "../workspace/AssetThumb";
 
 export interface GenerationComposerProps {
+  open: boolean;
+  onClose: () => void;
   client: KernelHttpClient;
   projectId: string;
   imageRecords: ImageRecordMap;
@@ -25,6 +28,8 @@ export interface GenerationComposerProps {
 }
 
 export const GenerationComposer: React.FC<GenerationComposerProps> = ({
+  open,
+  onClose,
   client,
   projectId,
   imageRecords,
@@ -46,7 +51,6 @@ export const GenerationComposer: React.FC<GenerationComposerProps> = ({
   const [referenceFileIds, setReferenceFileIds] = useState<string[]>([]);
   const [submitting, setSubmitting] = useState(false);
   const [submitError, setSubmitError] = useState<string | null>(null);
-  const [collapsed, setCollapsed] = useState(false);
 
   // Initialize provider/model from saved config
   useEffect(() => {
@@ -121,20 +125,32 @@ export const GenerationComposer: React.FC<GenerationComposerProps> = ({
   };
 
   const recentJobs = jobs.slice(0, 3);
+  const runningJobs = jobs.filter((j) => j.status === "running");
   const newSelectableRefs = selectedImageFileIds.filter(
     (id) => !referenceFileIds.includes(id),
   );
 
-  if (collapsed) {
+  if (!open) {
+    if (runningJobs.length === 0) return null;
     return (
-      <div className="v2-composer-pill-wrap">
-        <button
-          type="button"
-          className="v2-composer-toggle-pill"
-          onClick={() => setCollapsed(false)}
-        >
-          ✦ AI 生图
-        </button>
+      <div className="v2-composer-dock v2-composer-dock--compact">
+        <div className="v2-gen-jobs">
+          {runningJobs.slice(0, 2).map((job) => (
+            <div key={job.jobId} className="v2-gen-job is-running">
+              <span className="v2-gen-job__text" title={job.input.prompt}>
+                生成中… {job.input.prompt}
+              </span>
+              <div className="v2-gen-job__actions">
+                <button
+                  type="button"
+                  onClick={() => void onCancelJob(job.jobId)}
+                >
+                  取消
+                </button>
+              </div>
+            </div>
+          ))}
+        </div>
       </div>
     );
   }
@@ -312,24 +328,25 @@ export const GenerationComposer: React.FC<GenerationComposerProps> = ({
                 title="配置 AI 生图服务与 API Key"
                 onClick={onOpenSettings}
               >
-                ⚙
+                {settingsGearIcon}
               </button>
             )}
             <button
               type="button"
               className="v2-icon-btn"
-              title="收起生图输入框"
-              onClick={() => setCollapsed(true)}
+              title="收起生图输入框 (Esc)"
+              onClick={onClose}
             >
-              ⌄
+              {closeIcon}
             </button>
             <button
               type="button"
-              className="v2-primary-btn v2-composer__send"
+              className="v2-primary-btn v2-composer__send v2-btn-with-icon"
               disabled={submitting || !prompt.trim()}
               onClick={() => void handleSubmit()}
             >
-              {submitting ? "提交中…" : "生成"}
+              {sendIcon}
+              <span>{submitting ? "提交中…" : "生成"}</span>
             </button>
           </div>
         </div>

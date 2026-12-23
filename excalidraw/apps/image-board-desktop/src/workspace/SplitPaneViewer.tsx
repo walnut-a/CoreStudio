@@ -12,6 +12,7 @@ import type { KernelHttpClient } from "../client/kernelClient";
 import type { ImageRecord, ImageRecordMap } from "../client/types";
 import {
   actualSizeIcon,
+  closeIcon,
   addToCanvasIcon,
   fitImageIcon,
   locateImageIcon,
@@ -119,6 +120,8 @@ export const ImageDetailStage: React.FC<{
   projectPath?: string;
   isDesktop?: boolean;
   controlsIdle?: boolean;
+  toolbarHidden?: boolean;
+  onHideToolbar?: () => void;
   onQuickLook?: () => void;
   onLocate?: (elementId: string) => void;
   onLocateFileId?: (fileId: string) => void;
@@ -138,6 +141,8 @@ export const ImageDetailStage: React.FC<{
   projectPath,
   isDesktop = true,
   controlsIdle = false,
+  toolbarHidden = false,
+  onHideToolbar,
   onQuickLook,
   onLocate,
   onLocateFileId,
@@ -158,6 +163,9 @@ export const ImageDetailStage: React.FC<{
   const [actual, setActual] = useState(1);
   const [panning, setPanning] = useState(false);
   const [propertiesOpen, setPropertiesOpen] = useState(false);
+  useEffect(() => {
+    if (toolbarHidden) setPropertiesOpen(false);
+  }, [toolbarHidden]);
   const dragRef = useRef<{
     pointerId: number;
     startX: number;
@@ -403,7 +411,8 @@ export const ImageDetailStage: React.FC<{
             </div>
           </div>
 
-          {/* Authentic v1 floating FileToolbar pill with hover tooltips */}
+        </div>
+        {!toolbarHidden && (
           <div
             className={`image-browse-detail__pill file-tools v2-quicklook__chrome ${
               controlsIdle ? "is-idle" : ""
@@ -504,8 +513,17 @@ export const ImageDetailStage: React.FC<{
                 </button>
               )}
             </div>
+            {onHideToolbar && (
+              <div className="file-view-group">
+                <button type="button" className="image-browse-detail__pill-btn"
+                  aria-label="隐藏底部工具栏" title="隐藏底部工具栏（从右上角窗口菜单恢复）"
+                  onClick={onHideToolbar}>
+                  {closeIcon}
+                </button>
+              </div>
+            )}
           </div>
-        </div>
+        )}
 
         {/* Toggleable authentic v1 in-pane properties drawer */}
         {canInspect && propertiesOpen && imageRecord && allImageRecords && (
@@ -551,6 +569,8 @@ export interface SplitPaneViewerProps {
   client: KernelHttpClient;
   projectId: string;
   pane: PreviewTarget;
+  toolbarHidden?: boolean;
+  onHideToolbar?: () => void;
   imageRecords?: ImageRecordMap;
   projectPath?: string;
   isDesktop?: boolean;
@@ -568,6 +588,8 @@ export const SplitPaneViewer: React.FC<SplitPaneViewerProps> = ({
   client,
   projectId,
   pane,
+  toolbarHidden,
+  onHideToolbar,
   imageRecords,
   projectPath,
   isDesktop,
@@ -613,6 +635,8 @@ export const SplitPaneViewer: React.FC<SplitPaneViewerProps> = ({
     return (
       <section className="v2-split-pane" aria-label={pane.title}>
         <ImageDetailStage
+          toolbarHidden={toolbarHidden}
+          onHideToolbar={onHideToolbar}
           client={client}
           projectId={projectId}
           source={pane.source}

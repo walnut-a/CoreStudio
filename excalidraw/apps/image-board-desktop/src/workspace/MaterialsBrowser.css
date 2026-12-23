@@ -1,10 +1,9 @@
 @import "./LinkedDirectoryBrowser.css";
-/* The drag grip and source picker share one pane header. */
+/* Keep the material type icon as a drag target next to the source picker. */
 .workspace-panel[data-kind="grid"] .workspace-caption {
   flex: none;
 }
-.workspace-panel[data-kind="grid"] .workspace-caption span,
-.workspace-panel[data-kind="grid"] .workspace-caption:not(:has(svg)) {
+.workspace-panel[data-kind="grid"] .workspace-caption > span {
   display: none;
 }
 .materials-header {
@@ -36,6 +35,19 @@
 .materials-source strong {
   font-size: var(--ui-text-size-md);
   font-weight: 600;
+}
+.materials-source small {
+  color: var(--corestudio-secondary-text-color);
+  font-size: var(--ui-text-size-xs);
+  font-variant-numeric: tabular-nums;
+  border-radius: 6px;
+  padding: 1px 5px;
+  background: var(--toolbar-hover);
+}
+.workspace-panel[data-kind="grid"] { container: materials-pane / inline-size; }
+@container materials-pane (max-width: 335px) {
+  .materials-source small { display: none; }
+  .workspace-heading button:not(.materials-source, [role="menuitem"], .materials-popup *) { width: 24px; }
 }
 .materials-header .materials-source svg {
   width: 12px;

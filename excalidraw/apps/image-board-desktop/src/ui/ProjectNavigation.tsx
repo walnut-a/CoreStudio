@@ -166,6 +166,7 @@ export const ProjectNavigation = ({
       title={copy.projectNavigation.home}
       onClick={onShowHome}
     >
+      <strong>{DESKTOP_APP_NAME}</strong>
       {homeIcon}
     </button>
   );
@@ -183,10 +184,8 @@ export const ProjectNavigation = ({
       <div className="project-nav__cap">
         <NavigationToggle collapsed={false} onClick={onCollapse} />
       </div>
-      <div className="project-nav__actions">
-        <strong>{DESKTOP_APP_NAME}</strong>
-        {home}
-      </div>
+      <div className="project-nav__actions">{home}</div>
+      {tabs.length > 0 && <div className="project-nav__section-label" aria-hidden="true">已打开的项目</div>}
       <div
         className="project-nav__list"
         role="tablist"

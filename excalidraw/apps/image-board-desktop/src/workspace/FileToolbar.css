@@ -102,8 +102,22 @@
   color: var(--color-primary);
   background: var(--toolbar-selection);
 }
-.image-browse-detail__stage:has(.file-tools) {
+:is(.v2-presentation-deck-overlay, .v2-gallery-detail-body) .image-browse-detail__stage {
   padding: 16px 16px 72px;
+}
+/* The image owns the full viewport. The toolbar is an independent overlay. */
+.v2-split-pane .image-browse-detail__body > .image-browse-detail__stage {
+  padding: 0;
+}
+.v2-split-pane .image-browse-detail__body > .file-tools {
+  background: color-mix(in srgb, var(--island-bg-color) 92%, transparent);
+  backdrop-filter: blur(16px);
+}
+@container image-detail (max-width: 300px) {
+  .v2-split-pane .image-browse-detail__body > .file-tools {
+    --toolbar-control: 28px;
+    bottom: 10px;
+  }
 }
 .image-browse-detail__stage:has(.file-view-heading) {
   padding-top: 52px;

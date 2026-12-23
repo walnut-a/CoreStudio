@@ -58,6 +58,7 @@ export function MaterialsHeader({
   const header = useRef<HTMLDivElement>(null);
   const origin = useRef<HTMLButtonElement | null>(null);
   const active = sources.find((s) => s.id === source) ?? sources[0];
+  const labelParts = active.label.match(/^(.*) \((\d+)\)$/);
   const switchView = list ? copy.browse.openGrid : copy.workspace.list;
   const dismiss = () => {
     setMenu(null);
@@ -117,7 +118,8 @@ export function MaterialsHeader({
           aria-expanded={menu === "source"}
           onClick={(e) => show("source", e.currentTarget)}
         >
-          <strong>{active.label}</strong>
+          <strong>{labelParts?.[1] ?? active.label}</strong>
+          {labelParts && <small>{labelParts[2]}</small>}
           {chevronDownIcon()}
         </button>
       )}

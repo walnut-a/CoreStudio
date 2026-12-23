@@ -3,7 +3,7 @@
   display: contents;
 }
 
-/* A pane stays mounted while it is tucked away. Only its flex slot disappears. */
+/* Hidden panes stay mounted; only visible panes receive layout rectangles. */
 .image-board-shell.workspace-rail {
   display: flex;
   min-width: 0;
@@ -13,46 +13,99 @@
 }
 
 .workspace-rail:is([data-split="true"], [data-canvas-hidden="true"]) {
-  overflow-x: auto;
-  overflow-y: hidden;
-  overscroll-behavior-x: contain;
+  overflow: auto;
+  overscroll-behavior: contain;
   scrollbar-width: thin;
 }
 
+/* The preceding frame's scroll extent can briefly exceed the shrinking rail. */
+.workspace-rail[data-nav-moving] {
+  scrollbar-width: none;
+}
+
 .workspace-panel {
-  position: relative;
+  position: absolute;
   display: flex;
   flex-direction: column;
-  flex-basis: 0;
-  flex-shrink: 0;
   min-width: 0;
 }
 
-@keyframes workspace-panel-enter {
-  from {
-    opacity: 0;
-  }
-  to {
-    opacity: 1;
-  }
+.workspace-scroll-extent {
+  position: absolute;
+  top: 0;
+  left: 0;
+  pointer-events: none;
 }
 
-.workspace-panel:not([inert]) {
-  animation: workspace-panel-enter 180ms cubic-bezier(0.22, 1, 0.36, 1);
+.workspace-rail:is([data-split="true"], [data-canvas-hidden="false"]) {
+  background: var(--workspace-desk);
 }
 
-@media (prefers-reduced-motion: reduce) {
-  .workspace-panel:not([inert]) {
-    animation: none;
+/* Without a pane heading the canvas itself owns all four corners. */
+.workspace-rail[data-split="false"] > .workspace-panel[data-kind="canvas"]:not([inert]) {
+  border-radius: var(--workspace-pane-radius);
+  background: var(--island-bg-color);
+  box-shadow: 0 0 0 1px var(--workspace-pane-edge), 0 2px 6px rgb(0 0 0 / 7%);
+}
+.workspace-rail[data-split="false"] > .workspace-panel[data-kind="canvas"] > .workspace-body {
+  border-radius: inherit;
+  overflow: clip;
+}
+
+.workspace-rail[data-split="true"] > .workspace-panel:not([inert]) {
+  --pane-edge: var(--workspace-pane-edge);
+  border-radius: var(--workspace-pane-radius);
+  background: var(--island-bg-color);
+  box-shadow: 0 0 0 1px var(--pane-edge), 0 2px 6px rgb(0 0 0 / 7%);
+}
+.workspace-rail[data-split="true"] > .workspace-panel[data-focused="true"]:not([inert]) {
+  --pane-edge: var(--workspace-pane-edge-active);
+}
+/* Clip the content, not the header's menus or the canvas's fixed HUD. */
+.workspace-rail[data-split="true"] > .workspace-panel > .workspace-body {
+  border-radius: 0 0 var(--workspace-pane-radius) var(--workspace-pane-radius);
+  overflow: clip;
+}
+.workspace-rail[data-split="true"] .workspace-heading {
+  border-radius: var(--workspace-pane-radius) var(--workspace-pane-radius) 0 0;
+  border-bottom: 0;
+  height: 38px;
+}
+.workspace-rail[data-split="true"] .workspace-heading .materials-source strong {
+  font-weight: 500;
+}
+/* Only mute chrome. Image pixels, canvas content and popups stay untouched. */
+.workspace-panel[data-focused="false"]:not(:hover, :focus-within) .workspace-heading :is(.workspace-caption, .materials-source) {
+  color: var(--corestudio-secondary-text-color);
+}
+.workspace-panel[data-focused="false"]:not(:hover, :focus-within) .workspace-heading :is(button, .workspace-caption svg):not(.materials-source, .materials-popup *, .image-pane-menu__popup *, [aria-pressed="true"], [aria-expanded="true"]) {
+  color: color-mix(in srgb, var(--text-primary-color) 45%, transparent);
+}
+@media (prefers-reduced-motion: no-preference) {
+  .workspace-heading :is(.workspace-caption, button) { transition: color 150ms ease; }
+}
+
+/* Keep the frame and its shadow stationary. Only animate the arriving UI,
+   never snapshot the desk or transform the canvas and its fixed overlays. */
+@media (prefers-reduced-motion: no-preference) {
+  .workspace-minimized button {
+    animation: workspace-card-arrive 180ms cubic-bezier(.2, .75, .25, 1);
+  }
+  .workspace-panel:not([inert]) > .workspace-heading,
+  .workspace-panel:not([inert], [data-kind="canvas"]) > .workspace-body {
+    animation: workspace-content-arrive 160ms cubic-bezier(.2, .75, .25, 1);
   }
 }
+@keyframes workspace-card-arrive {
+  from { transform: translateY(4px) scale(.94); opacity: .45; }
+  to { transform: none; opacity: 1; }
+}
+@keyframes workspace-content-arrive {
+  from { opacity: .35; }
+  to { opacity: 1; }
+}
 
-.workspace-rail[data-split="true"] > .workspace-panel {
-  min-width: 288px;
-}
-.workspace-rail[data-split="true"] > .workspace-panel[data-kind="canvas"] {
-  min-width: 320px;
-}
+.workspace-open[data-below="true"] svg { rotate: 90deg; }
 
 .workspace-panel[inert] {
   position: absolute;
@@ -86,9 +139,6 @@
 
 .workspace-divider {
   position: absolute;
-  inset-block: 0;
-  right: -4px;
-  width: 9px;
   cursor: col-resize;
   z-index: 28;
   touch-action: none;
@@ -99,34 +149,39 @@
 .workspace-panel[data-drop-edge]::after {
   content: "";
   position: absolute;
-  inset: 0 4px;
-  background: var(--corestudio-chrome-border);
+  inset: 4px;
+  border-radius: 2px;
+  background: transparent;
   pointer-events: none;
 }
 
 .workspace-divider:is(:hover, :focus-visible, :active)::after {
-  inset-inline: 3px;
-  background: var(--color-primary);
+  background: color-mix(in srgb, var(--color-primary) 72%, transparent);
 }
 
+.workspace-divider[aria-orientation="horizontal"],
+.workspace-rail[data-resizing="y"] { cursor: row-resize; }
 .workspace-panel[data-drop-edge]::after {
-  inset-inline: 0 auto;
-  width: 3px;
-  background: var(--color-primary);
+  inset: 5px;
+  border-radius: 9px;
+  box-shadow: inset 0 0 0 2px var(--color-primary);
+  background: color-mix(in srgb, var(--color-primary) 17%, transparent);
   z-index: 29;
 }
-.workspace-panel[data-drop-edge="right"]::after {
-  inset-inline: auto 0;
-}
+.workspace-panel[data-drop-edge="right"]::after { left: 50%; }
+.workspace-panel[data-drop-edge="left"]::after { right: 50%; }
+.workspace-panel[data-drop-edge="top"]::after { bottom: 50%; }
+.workspace-panel[data-drop-edge="bottom"]::after { top: 50%; }
 .workspace-rail:is([data-resizing], [data-moving]) {
   user-select: none;
 }
-.workspace-rail[data-resizing] {
+.workspace-rail[data-resizing="x"] {
   cursor: col-resize;
 }
 .workspace-rail[data-moving] {
   cursor: grabbing;
 }
+.workspace-rail[data-dragging-material] iframe,
 .workspace-rail:is([data-resizing], [data-moving]) .workspace-body {
   pointer-events: none;
 }
@@ -169,7 +224,9 @@
   height: 100%;
   cursor: grab;
   touch-action: none;
-  padding-inline: 0 4px;
+  padding-inline: 3px 4px;
+  font-size: var(--ui-text-size-md);
+  gap: 7px;
 }
 
 .workspace-caption:active {
@@ -181,10 +238,29 @@
   white-space: nowrap;
   text-overflow: ellipsis;
 }
-.workspace-caption svg {
+.workspace-caption__icon {
+  flex: none;
+  display: grid;
+  place-items: center;
+  width: 19px;
+  height: 19px;
+  pointer-events: none;
   color: var(--corestudio-secondary-text-color);
-  opacity: 0.65;
 }
+.workspace-caption__icon .v2-thumb,
+.workspace-caption__icon .v2-thumb img {
+  display: block;
+  width: 19px;
+  height: 19px;
+  object-fit: cover;
+  border-radius: 5px;
+  background: var(--toolbar-hover);
+}
+.workspace-caption__icon .v2-thumb {
+  overflow: hidden;
+  box-shadow: 0 0 0 1px var(--workspace-pane-edge);
+}
+.workspace-rail[data-split="false"] .workspace-caption { cursor: default; }
 
 .workspace-heading button,
 button.workspace-open {
@@ -207,6 +283,34 @@ button.workspace-open {
   flex: none;
   width: 16px;
   height: 16px;
+}
+
+.image-pane-menu {
+  position: relative;
+  display: flex;
+  -webkit-app-region: no-drag;
+}
+.image-pane-menu > button[aria-expanded="true"] { background: var(--toolbar-selection); }
+.image-pane-menu__popup {
+  position: absolute;
+  z-index: 32;
+  right: 0;
+  top: calc(100% + 4px);
+  padding: 5px;
+  width: max-content;
+  border-radius: 10px;
+  background: var(--island-bg-color);
+  box-shadow: 0 0 0 1px var(--toolbar-line), 0 8px 24px #0002;
+}
+.image-pane-menu__popup button {
+  display: flex;
+  align-items: center;
+  width: 100%;
+  min-width: 134px;
+  height: 29px;
+  padding: 0 10px;
+  color: var(--text-primary-color);
+  font: inherit;
 }
 
 .workspace-heading button.workspace-problem {
@@ -246,7 +350,7 @@ button.workspace-open {
   content: attr(title);
   position: fixed;
   top: var(--corestudio-topbar-height, 46px);
-  right: 46px;
+  right: 12px;
   max-width: min(440px, 70vw);
   white-space: normal;
   overflow-wrap: anywhere;
@@ -310,39 +414,44 @@ button.workspace-open:focus-visible {
 .workbench-topbar .workbench-topbar__right {
   flex: 0 1 auto;
 }
-.workbench-topbar .workbench-topbar__left {
-  flex: 1 10 auto;
-}
 .workspace-minimized {
   -webkit-app-region: no-drag;
-  max-width: 34vw;
+  min-width: 0;
+  margin-left: auto;
+  max-width: 58%;
+  padding: 6px 3px 6px 8px;
   overflow-x: auto;
   scrollbar-width: none;
-  gap: 4px;
+  gap: 14px;
 }
 .workspace-minimized button {
-  flex: none;
-  max-width: 116px;
-  height: 28px;
-  padding: 0 8px;
-  border-radius: 7px;
-  border: 1px solid var(--corestudio-chrome-border);
+  position: relative;
+  box-sizing: border-box;
+  flex: 0 0 112px;
+  min-width: 0;
+  height: 26px;
+  padding: 0 7px 0 19px;
+  border-radius: 6px;
+  border: 0;
+  font-size: var(--ui-text-size-sm);
+  color: var(--corestudio-secondary-text-color);
   background: var(--island-bg-color);
+  box-shadow: 0 0 0 1px var(--workspace-pane-edge), 0 1px 3px #0001;
   cursor: pointer;
 }
-.workspace-minimized svg {
-  color: var(--corestudio-secondary-text-color);
+.workspace-minimized .workspace-caption__icon {
+  position: absolute;
+  left: -5px;
+  top: 50%;
+  transform: translateY(-50%);
+  border-radius: 5px;
+  background: var(--island-bg-color);
+  box-shadow: 0 0 0 1px var(--workspace-pane-edge), 0 1px 2px #0001;
 }
-.workspace-minimized img {
-  width: 28px;
-  height: 20px;
-  object-fit: cover;
-  border-radius: 4px;
-}
-.workspace-minimized small {
-  font-size: 9px;
-  font-weight: 600;
-  color: var(--corestudio-secondary-text-color);
+.workspace-minimized button:is(:hover, :focus-visible) {
+  color: var(--text-primary-color);
+  background: var(--island-bg-color);
+  box-shadow: 0 0 0 1px var(--workspace-pane-edge-active), 0 2px 5px #0002;
 }
 .workspace-image-tile {
   position: absolute;

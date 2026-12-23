@@ -2,7 +2,8 @@ import { useEffect, useRef, useState, type ReactNode } from "react";
 
 import { copy } from "./copy";
 import {
-  menuIcon,
+  chevronDownIcon,
+  projectFolderIcon,
   agentBridgeIcon,
   exportImageIcon,
   fitImageIcon,
@@ -10,7 +11,6 @@ import {
   revealProjectIcon,
   settingsGearIcon,
 } from "./CoreStudioIcons";
-import { WorkspaceTools } from "./Workspace";
 import "./WorkbenchTopbar.css";
 
 interface WorkbenchTopbarProps {
@@ -79,9 +79,6 @@ export function WorkbenchTopbar({
     <header className="workbench-topbar">
       <div className="workbench-topbar__left">
         {navigationToggle}
-        <span className="workbench-topbar__title" title={projectName}>
-          {projectName}
-        </span>
         <div
           className="workbench-menu"
           ref={menu}
@@ -115,14 +112,16 @@ export function WorkbenchTopbar({
           <button
             ref={trigger}
             type="button"
-            className="workbench-topbar__icon-button workbench-topbar__menu-trigger"
-            title={copy.workbench.menu}
-            aria-label={copy.workbench.menu}
+            className="workbench-topbar__menu-trigger"
+            title={`${projectName} · ${copy.workbench.menu}`}
+            aria-label={`${projectName} · ${copy.workbench.menu}`}
             aria-haspopup="menu"
             aria-expanded={open}
             onClick={() => setOpen(!open)}
           >
-            {menuIcon}
+            {projectFolderIcon}
+            <span className="workbench-topbar__title">{projectName}</span>
+            {chevronDownIcon()}
           </button>
           {open && (
             <div role="menu" aria-label={copy.workbench.menu}>
@@ -145,11 +144,8 @@ export function WorkbenchTopbar({
             </div>
           )}
         </div>
-        {children}
       </div>
-      <div className="workbench-topbar__right">
-        <WorkspaceTools />
-      </div>
+      {children}
     </header>
   );
 }

@@ -36,7 +36,9 @@ import {
 import { closeIcon } from "../ui/CoreStudioIcons";
 import { WelcomePane } from "../ui/WelcomePane";
 import { WorkbenchTopbar } from "../ui/WorkbenchTopbar";
-import { WorkspacePanel, WorkspaceProvider, WorkspaceRail } from "../ui/Workspace";
+import { AssetThumb } from "../workspace/AssetThumb";
+import { paneTitles } from "../ui/paneTitles";
+import { WorkspacePanel, WorkspaceProvider, WorkspaceRail, WorkspaceTools } from "../ui/Workspace";
 import { copy } from "../ui/copy";
 import type { RecentProjectEntry, Slide } from "../ui/uiTypes";
 import {
@@ -667,6 +669,22 @@ export const App: React.FC = () => {
     (p): p is FilePane => p.kind === "file",
   );
 
+  const fileTargets = filePanes.map(pane => slideToTarget(pane.file));
+  const fileLabels = paneTitles(fileTargets, ws.snapshot?.imageRecords ?? {});
+  const captions = new Map(filePanes.map((pane, index) => {
+    const target = fileTargets[index]!;
+    const record = target.kind === "image" && target.source === "canvas"
+      ? ws.snapshot?.imageRecords[target.fileId] : undefined;
+    return [pane.id, {
+      label: fileLabels[index]!,
+      fullTitle: record?.prompt || target.title,
+      paneIcon: target.kind === "image" && ws.snapshot && ws.client ? (
+        <AssetThumb key={target.fileId} client={ws.client} projectId={ws.snapshot.projectId}
+          source={target.source} fileId={target.fileId} alt="" revision={record?.contentHash} />
+      ) : undefined,
+    }] as const;
+  }));
+
   const navToggle =
     isDesktop && navCollapsed ? (
       <NavigationToggle
@@ -752,7 +770,9 @@ export const App: React.FC = () => {
           {workspaceState.solo !== materialsId && (
             <WorkbenchTopbar
               projectName={ws.snapshot.meta.name}
-              navigationToggle={navToggle}
+              navigationToggle={isDesktop && (
+                <NavigationToggle collapsed={navCollapsed} onClick={() => setNavCollapsed(v => !v)} />
+              )}
               onFit={() => setFitSignal((s) => s + 1)}
               onToggleGrid={() => setGridToggleSignal((s) => s + 1)}
               onExport={() => setExportSignal((s) => s + 1)}
@@ -768,6 +788,7 @@ export const App: React.FC = () => {
               onSettings={() => setSettingsTab("general")}
             >
               {runtimeBadge}
+              <WorkspaceTools captions={captions} />
             </WorkbenchTopbar>
           )}
 
@@ -777,19 +798,21 @@ export const App: React.FC = () => {
             }}
             panels={
               <>
-                {filePanes.map((pane) => {
-                  const target = slideToTarget(pane.file);
+                {filePanes.map((pane, index) => {
+                  const target = fileTargets[index]!;
                   return (
                     <WorkspacePanel
                       key={pane.id}
                       pane={pane}
-                      label={pane.file.name}
+                      {...captions.get(pane.id)}
                     >
                       <Suspense fallback={null}>
                         <LazySplitPaneViewer
                           client={ws.client!}
                           projectId={ws.snapshot!.projectId}
                           pane={target}
+                          toolbarHidden={pane.toolbarHidden}
+                          onHideToolbar={() => workspaceDispatch({ type: "toolbar", id: pane.id, hidden: true })}
                           imageRecords={ws.snapshot!.imageRecords}
                           projectPath={ws.snapshot!.projectPath}
                           isDesktop={isDesktop}

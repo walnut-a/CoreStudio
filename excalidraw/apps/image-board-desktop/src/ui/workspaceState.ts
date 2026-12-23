@@ -1,17 +1,16 @@
 import type { Slide } from "./uiTypes";
+import { append, dock, ids as layoutIds, initialLayout, leaf, remove as removePane, resize, toggleSizes, type Layout, type Placement } from "./splitLayout";
 export const materialsId = "materials";
 
 interface Pane {
   id: string;
   hidden: boolean;
-  thumbnail?: string;
-  weight: number;
-  alternateWeight: number;
 }
 
 export type FilePane = Pane & {
   kind: "file";
   file: Slide;
+  toolbarHidden?: boolean;
 };
 export type GridPane = Pane & {
   kind: "grid";
@@ -22,6 +21,7 @@ export type WorkspacePane = (Pane & { kind: "canvas" }) | GridPane | FilePane;
 export interface WorkspaceState {
   // Keep mounted views in insertion order. Reordering iframe nodes reloads them.
   panes: WorkspacePane[];
+  layout: Layout;
   order: string[];
   focus: string;
   nextFile: number;
@@ -29,15 +29,16 @@ export interface WorkspaceState {
 }
 
 export type WorkspaceAction =
-  | { type: "open"; files: readonly Slide[]; ids: string[]; replace?: string }
+  | { type: "open"; files: readonly Slide[]; ids: string[]; replace?: string; placement?: Placement }
   | { type: "toggleView" }
+  | { type: "toolbar"; id: string; hidden: boolean }
   | { type: "focus"; id: string }
   | { type: "solo"; id: string | null }
   | { type: "restore"; id: string; replace?: string }
-  | { type: "hide"; id: string; thumbnail?: string }
+  | { type: "hide"; id: string }
   | { type: "close"; id: string }
-  | { type: "move"; id: string; before?: string }
-  | { type: "size"; left: string; right: string; share: number };
+  | { type: "dock"; id: string; placement: Placement }
+  | { type: "size"; left: string; right: string; share: number; lengths?: Record<string, number> };
 
 export interface WorkspaceController {
   state: WorkspaceState;
@@ -50,27 +51,35 @@ export const createWorkspace = (): WorkspaceState => ({
       id: "canvas",
       kind: "canvas",
       hidden: false,
-      weight: 1,
-      alternateWeight: 1,
     },
     {
       id: materialsId,
       kind: "grid",
       hidden: false,
-      weight: 0.28,
       gallery: false,
-      alternateWeight: 0.85,
     },
   ],
+  layout: initialLayout(),
   order: ["canvas", materialsId],
   focus: "canvas",
   nextFile: 1,
   solo: null,
 });
 
+// Live tabs can outlast a renderer hot update from the flat rail.
+function withLayout(state: WorkspaceState): WorkspaceState {
+  if (state.layout) return state;
+  const children = state.order.map(id => {
+    const old = state.panes.find(p => p.id === id) as (Pane & { weight?: number; alternateWeight?: number }) | undefined;
+    return leaf(id, old?.weight, old?.alternateWeight);
+  });
+  return { ...state, layout: { ...initialLayout(), children } };
+}
+
 // Temporary fullscreen only changes what the rail renders. The real hidden
 // flags and weights are still needed when the user returns.
 export function workspaceLayout(state: WorkspaceState): WorkspaceState {
+  state = withLayout(state);
   if (!state.solo) return state;
   return {
     ...state,
@@ -80,7 +89,9 @@ export function workspaceLayout(state: WorkspaceState): WorkspaceState {
 }
 
 const slideKey = (slide: Slide) =>
-  slide.asset ? slide.kind + ":" + slide.asset : "note:" + slide.id;
+  slide.sourceType === "canvas" && slide.elementId
+    ? "canvas:" + slide.elementId
+    : slide.asset ? slide.kind + ":" + slide.asset : "note:" + slide.id;
 
 function reveal(
   state: WorkspaceState,
@@ -89,18 +100,16 @@ function reveal(
 ): WorkspaceState {
   const exists = state.order.includes(target.id);
   const panes = exists ? state.panes : [...state.panes, target];
+  const layout = exists ? state.layout : append(state.layout, target.id);
   return {
     ...state,
     solo: null,
-    order: exists
-      ? state.order
-      : state.order.at(-1) === materialsId
-      ? [...state.order.slice(0, -1), target.id, materialsId]
-      : [...state.order, target.id],
+    layout,
+    order: layoutIds(layout),
     panes: panes.map((pane) => {
       if (pane.id === target.id)
         return target.hidden
-          ? { ...target, hidden: false, thumbnail: undefined }
+          ? { ...target, hidden: false }
           : target;
       if (pane.id === replace) return { ...pane, hidden: true };
       return pane;
@@ -113,6 +122,7 @@ export function updateWorkspace(
   state: WorkspaceState,
   action: WorkspaceAction,
 ): WorkspaceState {
+  state = withLayout(state);
   const { panes, order } = state;
   switch (action.type) {
     case "open": {
@@ -132,8 +142,6 @@ export function updateWorkspace(
             kind: "file",
             file,
             hidden: false,
-            weight: 1,
-            alternateWeight: 1,
           },
           replace,
         );
@@ -142,24 +150,27 @@ export function updateWorkspace(
         replace = undefined;
       }
       if (opened.size === 2) {
-        // Keep an existing pane's position for the pair, without remounting its contents.
-        const start = next.order.findIndex((id) => opened.has(id));
-        next.order = next.order.filter((id) => !opened.has(id));
-        next.order.splice(start, 0, ...opened);
+        const [first, second] = [...opened];
+        const layout = dock(next.layout, second!, { target: first!, edge: action.placement?.edge ?? "right" });
+        return { ...next, layout, order: layoutIds(layout) };
+      }
+      if (opened.size === 1 && action.placement) {
+        const layout = dock(next.layout, next.focus, action.placement);
+        return { ...next, layout, order: layoutIds(layout) };
       }
       return next;
     }
-    case "toggleView":
-      // Flex widths depend on the sum of all weights. Swap the neighbor's
-      // share as well so a gallery resize cannot shift the saved list width.
+    case "toolbar":
       return {
         ...state,
-        panes: panes.map((p) => ({
-          ...p,
-          ...(p.kind === "grid" ? { gallery: !p.gallery } : {}),
-          weight: p.alternateWeight,
-          alternateWeight: p.weight,
-        })),
+        panes: panes.map(p => p.kind === "file" && p.id === action.id
+          ? { ...p, toolbarHidden: action.hidden } : p),
+      };
+    case "toggleView":
+      return {
+        ...state,
+        layout: toggleSizes(state.layout),
+        panes: panes.map(p => p.kind === "grid" ? { ...p, gallery: !p.gallery } : p),
       };
     case "focus":
       return state.focus === action.id ||
@@ -187,14 +198,13 @@ export function updateWorkspace(
               ? {
                   ...p,
                   hidden: true,
-                  thumbnail:
-                    action.type === "hide" ? action.thumbnail : undefined,
                 }
               : p,
           );
       const next = {
         ...state,
         panes: remaining,
+        layout: remove ? removePane(state.layout, action.id) : state.layout,
         solo: null,
         order: remove ? order.filter((id) => id !== action.id) : order,
       };
@@ -205,36 +215,12 @@ export function updateWorkspace(
       if (state.focus === action.id) next.focus = visible;
       return next;
     }
-    case "move": {
-      if (action.id === action.before || !order.includes(action.id))
-        return state;
-      const reordered = order.filter((id) => id !== action.id);
-      const index = action.before ? reordered.indexOf(action.before) : -1;
-      reordered.splice(index < 0 ? reordered.length : index, 0, action.id);
-      return { ...state, order: reordered };
+    case "dock": {
+      if (state.solo || !order.includes(action.id) || action.id === action.placement.target) return state;
+      const layout = dock(state.layout, action.id, action.placement);
+      return { ...state, layout, order: layoutIds(layout), focus: action.id };
     }
-    case "size": {
-      const left = panes.find((p) => p.id === action.left);
-      const right = panes.find((p) => p.id === action.right);
-      if (!left || !right || !(action.share > 0 && action.share < 1))
-        return state;
-      const total = left.weight + right.weight;
-      const alternateTotal = left.alternateWeight + right.alternateWeight;
-      const sizingBrowser = left.kind === "grid" || right.kind === "grid";
-      return {
-        ...state,
-        panes: panes.map((p) => {
-          if (p !== left && p !== right) return p;
-          const ratio = p === left ? action.share : 1 - action.share;
-          return {
-            ...p,
-            weight: total * ratio,
-            alternateWeight: sizingBrowser
-              ? p.alternateWeight
-              : alternateTotal * ratio,
-          };
-        }),
-      };
-    }
+    case "size":
+      return { ...state, layout: resize(state.layout, action.left, action.right, action.share, action.lengths) };
   }
 }

@@ -64,6 +64,10 @@
   --ui-radius-pill: 999px;
   --text-primary-color: #1b1b1f;
   --island-bg-color: #ffffff;
+  --workspace-desk: #f3f4f4;
+  --workspace-pane-radius: 11px;
+  --workspace-pane-edge: rgb(20 24 32 / 9%);
+  --workspace-pane-edge-active: rgb(20 24 32 / 17%);
   --default-border-color: #f1f0ff;
   --dialog-border-color: #ebebeb;
   --input-bg-color: #ffffff;
@@ -134,6 +138,9 @@
   color-scheme: dark;
   --text-primary-color: var(--color-on-surface);
   --island-bg-color: #232329;
+  --workspace-desk: #16171a;
+  --workspace-pane-edge: rgb(255 255 255 / 9%);
+  --workspace-pane-edge-active: rgb(255 255 255 / 20%);
   --island-bg-color-alt: hsl(240, 12%, 12%);
   --default-bg-color: #121212;
   --default-border-color: var(--color-surface-high);

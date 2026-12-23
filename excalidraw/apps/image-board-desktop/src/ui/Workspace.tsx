@@ -5,6 +5,7 @@ import {
   useLayoutEffect,
   useMemo,
   useRef,
+  useState,
   type PointerEvent,
   type ReactNode,
 } from "react";
@@ -14,19 +15,21 @@ import {
   closeIcon,
   gridViewIcon,
   openAlongsideIcon,
-  paneGripIcon,
+  fileIcon,
+  LineIcon,
   paneExpandIcon,
   paneCollapseIcon,
   paneMinimizeIcon,
-  projectBoardIcon,
 } from "./CoreStudioIcons";
 import type { Slide } from "./uiTypes";
+import { clearPreview, PaneBoxes, PaneDivider, previewDrop, useGeometry } from "./SplitRail";
+import type { Placement } from "./splitLayout";
 import "./Workspace.css";
 
 interface Context extends WorkspaceController {
   visible: WorkspacePane[];
   hidden: WorkspacePane[];
-  growScale: number;
+  materialDrop: { current: ((placement: Placement) => void) | null };
 }
 const WorkspaceContext = createContext<Context | null>(null);
 export const useWorkspace = () => useContext(WorkspaceContext);
@@ -38,22 +41,19 @@ export function WorkspaceProvider({
   workspace: WorkspaceController;
   children: ReactNode;
 }) {
+  const materialDrop = useRef<((placement: Placement) => void) | null>(null);
   const { panes, order } = workspace.state;
   const layout = useMemo(() => {
     const byId = new Map(panes.map((pane) => [pane.id, pane]));
     const ordered = order.map((id) => byId.get(id)!);
     const visible = ordered.filter((p) => !p.hidden);
-    // If flex-grow adds up to less than one the browser leaves unused space.
-    // Normalize only visible columns, retaining their original ratios for restore.
-    const total = visible.reduce((sum, p) => sum + p.weight, 0);
     return {
       visible,
       hidden: ordered.filter((p) => p.hidden),
-      growScale: visible.length / total,
     };
   }, [panes, order]);
   return (
-    <WorkspaceContext.Provider value={{ ...workspace, ...layout }}>
+    <WorkspaceContext.Provider value={{ ...workspace, ...layout, materialDrop }}>
       {children}
     </WorkspaceContext.Provider>
   );
@@ -73,16 +73,31 @@ export function OpenAlongside({
   onOpen,
   pair = false,
 }: {
-  onOpen: () => void;
+  onOpen: (below: boolean) => void;
   pair?: boolean;
 }) {
+  const [shift, setShift] = useState(false);
+  useEffect(() => {
+    const update = (e: KeyboardEvent) => setShift(e.shiftKey);
+    const reset = () => setShift(false);
+    window.addEventListener("keydown", update);
+    window.addEventListener("keyup", update);
+    window.addEventListener("blur", reset);
+    return () => {
+      window.removeEventListener("keydown", update);
+      window.removeEventListener("keyup", update);
+      window.removeEventListener("blur", reset);
+    };
+  }, []);
   const label = pair ? copy.workspace.pair : copy.workspace.add;
+  const below = pair ? "上下对比" : "在下方打开";
   return (
     <button
       type="button"
       className="workspace-open"
-      title={label}
-      aria-label={label}
+      title={shift ? below : `${label} · Shift + 点击${below}`}
+      aria-label={shift ? below : label}
+      data-below={shift}
       onDoubleClick={(event) => event.stopPropagation()}
       onClick={(event) => {
         // Preserve multi-selection when a hover action appears under the cursor.
@@ -92,7 +107,7 @@ export function OpenAlongside({
         )
           return;
         event.stopPropagation();
-        onOpen();
+        onOpen(event.shiftKey);
       }}
     >
       {openAlongsideIcon}
@@ -100,7 +115,9 @@ export function OpenAlongside({
   );
 }
 
-export function WorkspaceTools() {
+export function WorkspaceTools({ captions }: {
+  captions: ReadonlyMap<string, { label: string; fullTitle: string; paneIcon?: ReactNode }>;
+}) {
   const workspace = useWorkspace();
   if (!workspace) return null;
   const { dispatch, hidden, state } = workspace;
@@ -119,29 +136,25 @@ export function WorkspaceTools() {
   return (
     <>
       {!!hidden.length && (
-        <div className="workspace-minimized">
+        <div className="workspace-minimized" role="group" aria-label="已收起的窗口"
+          onWheel={event => {
+            const strip = event.currentTarget;
+            if (!event.deltaX && strip.scrollWidth > strip.clientWidth) strip.scrollLeft += event.deltaY;
+          }}>
           {hidden.map((pane) => {
-            const title = titleOf(pane);
-            const file = pane.kind === "file" ? pane.file : null;
+            const caption = captions.get(pane.id);
+            const title = caption?.label ?? titleOf(pane);
             return (
               <button
                 type="button"
                 key={pane.id}
-                title={file ? fileTitle(file) : title}
+                title={copy.workspace.restore(caption?.fullTitle || title)}
                 aria-label={copy.workspace.restore(title)}
                 onClick={() => dispatch({ type: "restore", id: pane.id })}
               >
-                {pane.thumbnail ? (
-                  <img src={pane.thumbnail} alt="" draggable={false} />
-                ) : pane.kind === "canvas" ? (
-                  projectBoardIcon()
-                ) : file ? (
-                  <small>
-                    {file.kind === "markdown" ? "MD" : file.kind.toUpperCase()}
-                  </small>
-                ) : (
-                  gridViewIcon
-                )}
+                <div className="workspace-caption__icon" aria-hidden="true">
+                  {caption?.paneIcon ?? paneSymbol(pane)}
+                </div>
                 <span>{title}</span>
               </button>
             );
@@ -152,157 +165,129 @@ export function WorkspaceTools() {
   );
 }
 
-const itemSelector = "[data-workspace-id]:not([inert])";
-const minWidth = 320;
-
-function visibleFrames(parent: HTMLElement) {
-  return Array.from(parent.querySelectorAll<HTMLElement>(itemSelector)).sort(
-    (a, b) => Number(a.style.order) - Number(b.style.order),
+function PaneMenu({ pane, onHide }: { pane: WorkspacePane; onHide: () => void }) {
+  const { dispatch, state } = useWorkspace()!;
+  const { id } = pane;
+  const image = pane.kind === "file" && (pane.file.kind === "image" || pane.file.kind === "svg");
+  const [open, setOpen] = useState(false);
+  const root = useRef<HTMLDivElement>(null);
+  const trigger = useRef<HTMLButtonElement>(null);
+  useLayoutEffect(() => {
+    if (!open) return;
+    root.current?.querySelector<HTMLButtonElement>('[role="menuitem"]')?.focus({ preventScroll: true });
+    const dismiss = (event: globalThis.PointerEvent) => {
+      if (!root.current?.contains(event.target as Node)) setOpen(false);
+    };
+    document.addEventListener("pointerdown", dismiss, true);
+    return () => document.removeEventListener("pointerdown", dismiss, true);
+  }, [open]);
+  const close = () => {
+    setOpen(false);
+    trigger.current?.focus({ preventScroll: true });
+  };
+  return (
+    <div className="image-pane-menu" ref={root}
+      onBlur={e => { if (!e.currentTarget.contains(e.relatedTarget)) setOpen(false); }}
+      onKeyDown={e => {
+        if (open && (e.key === "ArrowDown" || e.key === "ArrowUp")) {
+          e.preventDefault();
+          e.stopPropagation();
+          const items = Array.from(e.currentTarget.querySelectorAll<HTMLButtonElement>('[role="menuitem"]'));
+          const index = items.indexOf(e.target as HTMLButtonElement);
+          items[(index + items.length + (e.key === "ArrowDown" ? 1 : -1)) % items.length]?.focus();
+        }
+        if (open && e.key === "Escape") {
+          e.preventDefault();
+          e.stopPropagation();
+          close();
+        }
+      }}>
+      <button type="button" ref={trigger} title="窗口菜单" aria-label="窗口菜单"
+        aria-haspopup="menu" aria-expanded={open} onClick={() => setOpen(!open)}>
+        <svg viewBox="0 0 20 20" fill="currentColor" aria-hidden="true">
+          {[4, 10, 16].map(x => <circle key={x} cx={x} cy="10" r="1.5" />)}
+        </svg>
+      </button>
+      {open && (
+        <div role="menu" aria-label="窗口菜单" className="image-pane-menu__popup">
+          {image && (
+            <button type="button" role="menuitem" onClick={() => {
+              close();
+              dispatch({ type: "toolbar", id, hidden: !pane.toolbarHidden });
+            }}>{pane.toolbarHidden ? "显示底部工具栏" : "隐藏底部工具栏"}</button>
+          )}
+          <button type="button" role="menuitem" onClick={() => {
+            close();
+            dispatch({ type: "solo", id: state.solo ? null : id });
+          }}>{state.solo ? "退出独占" : "独占窗口"}</button>
+          {!state.solo && <button type="button" role="menuitem" onClick={() => { close(); onHide(); }}>收起窗口</button>}
+          {pane.kind === "file" && <button type="button" role="menuitem" onClick={() => {
+            close();
+            dispatch({ type: "close", id });
+          }}>关闭窗口</button>}
+        </div>
+      )}
+    </div>
   );
 }
 
-function PaneDivider({
-  left,
-  right,
-  dispatch,
-}: {
-  left: WorkspacePane;
-  right: WorkspacePane;
-  dispatch: WorkspaceController["dispatch"];
-}) {
-  const gesture = useRef<{
-    rail: HTMLElement;
-    x: number;
-    start: number;
-    total: number;
-    minLeft: number;
-    minRight: number;
-  } | null>(null);
-  useEffect(
-    () => () => {
-      if (gesture.current) {
-        delete gesture.current.rail.dataset.resizing;
-        gesture.current = null;
-      }
-    },
-    [],
+function paneSymbol(pane: WorkspacePane) {
+  if (pane.kind === "canvas") return (
+    <LineIcon>
+      <rect x="3" y="3" width="18" height="18" rx="4" />
+      <path d="M3 9h18M9 9v12" />
+    </LineIcon>
   );
-  const setShare = (share: number) =>
-    dispatch({ type: "size", left: left.id, right: right.id, share });
-  const share = left.weight / (left.weight + right.weight);
-  return (
-    <div
-      className="workspace-divider"
-      role="separator"
-      tabIndex={0}
-      aria-orientation="vertical"
-      aria-label={copy.workspace.size}
-      aria-valuenow={Math.round(share * 100)}
-      onPointerDown={(e) => {
-        if (e.button !== 0) return;
-        const node = e.currentTarget;
-        const a = node.parentElement!;
-        const b = visibleFrames(a.parentElement!).find(
-          (n) => n.dataset.workspaceId === right.id,
-        );
-        if (!b) return;
-        e.preventDefault();
-        node.setPointerCapture(e.pointerId);
-        const rail = a.parentElement!;
-        gesture.current = {
-          rail,
-          x: e.clientX,
-          start: a.offsetWidth,
-          total: a.offsetWidth + b.offsetWidth,
-          minLeft:
-            parseFloat(
-              a.ownerDocument.defaultView!.getComputedStyle(a).minWidth,
-            ) || minWidth,
-          minRight:
-            parseFloat(
-              b.ownerDocument.defaultView!.getComputedStyle(b).minWidth,
-            ) || minWidth,
-        };
-        rail.dataset.resizing = "true";
-      }}
-      onPointerMove={(e) => {
-        if (!gesture.current) return;
-        const { start, total, x, minLeft, minRight } = gesture.current;
-        setShare(
-          Math.min(total - minRight, Math.max(minLeft, start + e.clientX - x)) /
-            total,
-        );
-      }}
-      onLostPointerCapture={(e) => {
-        const rail =
-          gesture.current?.rail ?? e.currentTarget.parentElement?.parentElement;
-        gesture.current = null;
-        if (rail) delete rail.dataset.resizing;
-      }}
-      onKeyDown={(e) => {
-        if (e.key !== "ArrowLeft" && e.key !== "ArrowRight") return;
-        e.preventDefault();
-        e.stopPropagation();
-        setShare(share + (e.key === "ArrowLeft" ? -0.05 : 0.05));
-      }}
-    />
-  );
+  if (pane.kind === "grid") return gridViewIcon;
+  if (pane.file.kind === "html") return <LineIcon><path d="m7 7-5 5 5 5m10-10 5 5-5 5M14 4l-4 16" /></LineIcon>;
+  if (pane.file.kind === "markdown") return <LineIcon><path d="M3 18V6l5 6 5-6v12m6-12v12m-3-3 3 3 3-3" /></LineIcon>;
+  return fileIcon;
 }
 
 function PaneTitle({
   pane,
   title,
+  paneIcon,
+  fullTitle,
   children,
   single,
   onHide,
 }: {
   pane: WorkspacePane;
   title: string;
+  paneIcon?: ReactNode;
+  fullTitle?: string;
   children?: ReactNode;
   single: boolean;
   onHide: () => void;
 }) {
-  const { dispatch, state } = useWorkspace()!;
-  const drag = useRef<{
-    start: number;
-    rail?: HTMLElement;
-    target?: HTMLElement;
-    after?: boolean;
-  } | null>(null);
-  useEffect(
-    () => () => {
-      const dragState = drag.current;
-      drag.current = null;
-      if (dragState?.target) delete dragState.target.dataset.dropEdge;
-      if (dragState?.rail) delete dragState.rail.dataset.moving;
-    },
-    [],
-  );
-  const stopDrag = (e: PointerEvent<HTMLElement>) => {
-    const dragState = drag.current;
+  const workspace = useWorkspace()!;
+  const { dispatch, state } = workspace;
+  const drag = useRef<{ x: number; y: number; rail: HTMLElement; placement?: Placement } | null>(null);
+  const cancel = () => {
+    if (!drag.current) return;
+    const { rail } = drag.current;
+    clearPreview(rail);
+    delete rail.dataset.moving;
     drag.current = null;
-    if (dragState?.rail) delete dragState.rail.dataset.moving;
-    if (!dragState?.target) return;
-    const target = dragState.target;
-    delete target.dataset.dropEdge;
-    delete e.currentTarget.closest<HTMLElement>(".workspace-rail")?.dataset
-      .moving;
-    if (e.type !== "pointerup" || target.dataset.workspaceId === pane.id)
-      return;
-    const others = visibleFrames(target.parentElement!).filter(
-      (el) => el.dataset.workspaceId !== pane.id,
-    );
-    const before = dragState.after
-      ? others[others.indexOf(target) + 1]
-      : target;
-    dispatch({
-      type: "move",
-      id: pane.id,
-      before: before?.dataset.workspaceId,
-    });
+  };
+  useEffect(() => {
+    const escape = (event: KeyboardEvent) => {
+      if (event.key !== "Escape" || !drag.current) return;
+      event.preventDefault();
+      event.stopPropagation();
+      cancel();
+    };
+    window.addEventListener("keydown", escape, true);
+    return () => { cancel(); window.removeEventListener("keydown", escape, true); };
+  }, []);
+  const stopDrag = (e: PointerEvent<HTMLElement>) => {
+    const placement = drag.current?.placement;
+    cancel();
+    if (e.type === "pointerup" && placement) dispatch({ type: "dock", id: pane.id, placement });
   };
   const labels = copy.workspace;
-  const source = pane.kind === "file" ? fileTitle(pane.file) : title;
+  const source = fullTitle || (pane.kind === "file" ? fileTitle(pane.file) : title);
   return (
     <div className="workspace-heading">
       <div
@@ -311,34 +296,24 @@ function PaneTitle({
         onPointerDown={(e) => {
           if (single || e.button !== 0) return;
           e.currentTarget.setPointerCapture(e.pointerId);
-          drag.current = { start: e.clientX };
+          drag.current = { x: e.clientX, y: e.clientY, rail: e.currentTarget.closest<HTMLElement>(".workspace-rail")! };
         }}
         onPointerMove={(e) => {
-          if (!drag.current || Math.abs(e.clientX - drag.current.start) < 5)
-            return;
-          const rail = e.currentTarget.closest<HTMLElement>(".workspace-rail")!;
-          drag.current.rail = rail;
-          rail.dataset.moving = "true";
-          const frames = visibleFrames(rail);
-          const target =
-            frames.find((f) => e.clientX < f.getBoundingClientRect().right) ??
-            frames.at(-1)!;
-          const box = target.getBoundingClientRect();
-          if (drag.current.target) delete drag.current.target.dataset.dropEdge;
-          drag.current.target = target;
-          drag.current.after = e.clientX > box.x + box.width / 2;
-          if (target.dataset.workspaceId !== pane.id)
-            target.dataset.dropEdge = drag.current.after ? "right" : "left";
+          const g = drag.current;
+          if (!g || (!g.rail.dataset.moving && Math.hypot(e.clientX - g.x, e.clientY - g.y) < 5)) return;
+          g.rail.dataset.moving = pane.id;
+          g.placement = previewDrop(g.rail, workspace, e.clientX, e.clientY, pane.id);
         }}
         onPointerUp={stopDrag}
         onPointerCancel={stopDrag}
         onLostPointerCapture={stopDrag}
       >
-        {!single && paneGripIcon}
+        <div className="workspace-caption__icon" aria-hidden="true">{paneIcon ?? paneSymbol(pane)}</div>
         <span>{title}</span>
       </div>
       {children}
-      {pane.kind !== "file" && !state.solo && (
+      <PaneMenu pane={pane} onHide={onHide} />
+      {!state.solo && (
         <button
           type="button"
           aria-label={labels.expand(title)}
@@ -348,7 +323,7 @@ function PaneTitle({
           {paneExpandIcon}
         </button>
       )}
-      {pane.kind === "grid" && state.solo === pane.id && (
+      {state.solo === pane.id && (
         <button
           type="button"
           className="workspace-heading__exit-solo"
@@ -394,6 +369,17 @@ export function WorkspaceRail({
 }) {
   const workspace = useWorkspace();
   const rail = useRef<HTMLDivElement>(null);
+  const layout = useGeometry(rail, workspace);
+  const canvasRect = layout?.boxes.get("canvas");
+  const lastCanvasRect = useRef(canvasRect);
+  useLayoutEffect(() => {
+    // A pure translation does not trigger the canvas ResizeObserver.
+    const previous = lastCanvasRect.current;
+    lastCanvasRect.current = canvasRect;
+    if (previous && canvasRect && (previous.left !== canvasRect.left || previous.top !== canvasRect.top)) {
+      onCanvasMove();
+    }
+  }, [canvasRect, onCanvasMove]);
   const solo = workspace?.state.solo;
   const dispatch = workspace?.dispatch;
   useLayoutEffect(() => {
@@ -430,30 +416,83 @@ export function WorkspaceRail({
       data-split={split}
       data-canvas-hidden={canvas.hidden}
       onScroll={split && !canvas.hidden ? onCanvasMove : undefined}
+      onDragStartCapture={() => { workspace.materialDrop.current = null; }}
+      onDragEndCapture={e => {
+        clearPreview(e.currentTarget);
+        workspace.materialDrop.current = null;
+        delete e.currentTarget.dataset.draggingMaterial;
+      }}
+      onDragLeaveCapture={e => {
+        if (e.relatedTarget instanceof Node && e.currentTarget.contains(e.relatedTarget)) return;
+        if (workspace.materialDrop.current) clearPreview(e.currentTarget);
+      }}
+      onDragOverCapture={e => {
+        if (!workspace.materialDrop.current) return;
+        e.currentTarget.dataset.draggingMaterial = "true";
+        if (!previewDrop(e.currentTarget, workspace, e.clientX, e.clientY)) return;
+        e.preventDefault();
+        e.stopPropagation();
+        e.dataTransfer.dropEffect = "copy";
+      }}
+      onDropCapture={e => {
+        const open = workspace.materialDrop.current;
+        if (!open) return;
+        workspace.materialDrop.current = null;
+        delete e.currentTarget.dataset.draggingMaterial;
+        const placement = previewDrop(e.currentTarget, workspace, e.clientX, e.clientY);
+        clearPreview(e.currentTarget);
+        if (!placement) {
+          // A project thumbnail is not an external file. Don't let the browser
+          // import its thumbnail URL. Linked files keep the normal canvas drop.
+          if (e.dataTransfer.types.includes("application/x-corestudio-project-image")) {
+            e.preventDefault();
+            e.stopPropagation();
+          }
+          return;
+        }
+        e.preventDefault();
+        e.stopPropagation();
+        open(placement);
+      }}
     >
-      <WorkspacePanel pane={canvas}>{children}</WorkspacePanel>
-      {panels}
+      {split && layout && (
+        <div aria-hidden="true" className="workspace-scroll-extent"
+          style={{ width: layout.minWidth, height: layout.minHeight }} />
+      )}
+      <PaneBoxes.Provider value={layout?.boxes ?? null}>
+        <WorkspacePanel pane={canvas}>{children}</WorkspacePanel>
+        {panels}
+      </PaneBoxes.Provider>
+      {layout?.dividers.map(divider => (
+        <PaneDivider key={`${divider.axis}:${divider.a}:${divider.b}`} divider={divider} dispatch={workspace.dispatch} />
+      ))}
     </div>
   );
 }
 
 export function WorkspacePanel({
   label,
+  fullTitle,
+  paneIcon,
   pane,
   actions,
   children,
 }: {
   label?: string;
+  fullTitle?: string;
+  paneIcon?: ReactNode;
   pane?: WorkspacePane;
   actions?: ReactNode;
   children: ReactNode;
 }) {
   const workspace = useWorkspace();
   const root = useRef<HTMLElement>(null);
+  const boxes = useContext(PaneBoxes);
+  const boxStyle = pane && boxes?.get(pane.id);
   const focused = !!pane && workspace?.state.focus === pane.id;
   useLayoutEffect(() => {
     // Expanding a hidden grid to window width changes its row count and clamps scrollTop.
-    // Keep the last visible viewport while out of the flex layout.
+    // Keep the last visible viewport while the pane has no layout rectangle.
     const body = root.current?.querySelector<HTMLElement>(
       ":scope > .workspace-body",
     );
@@ -474,13 +513,15 @@ export function WorkspacePanel({
     if (!node || !focused || pane?.hidden) return;
     // Only scroll the rail. Scrolling the body would move the canvas or a dialog.
     const rail = node.parentElement;
-    if (!rail || rail.scrollWidth <= rail.clientWidth) return;
+    if (!rail || !boxStyle) return;
     const box = node.getBoundingClientRect(),
       bounds = rail.getBoundingClientRect();
     if (box.left < bounds.left - 1) rail.scrollLeft += box.left - bounds.left;
     else if (box.right > bounds.right + 1)
       rail.scrollLeft += box.right - bounds.right;
-  }, [focused, pane?.hidden, workspace?.state.order]);
+    if (box.top < bounds.top - 1) rail.scrollTop += box.top - bounds.top;
+    else if (box.bottom > bounds.bottom + 1) rail.scrollTop += box.bottom - bounds.bottom;
+  }, [focused, pane?.hidden, workspace?.state.order, !!boxStyle]);
   if (!workspace) return <>{children}</>;
   // The launcher and its future file pane need the same wrapper and keyed
   // body so pinning a preview does not detach its iframe from the document.
@@ -492,19 +533,12 @@ export function WorkspacePanel({
         </div>
       </section>
     );
-  const { state, dispatch, visible, growScale } = workspace;
+  const { state, dispatch, visible } = workspace;
   const title = label ?? titleOf(pane);
   const single = visible.length === 1;
-  const right = visible[visible.indexOf(pane) + 1];
-  const minimize = () => {
-    // Reuse the displayed content. A minimized pane must never load an original.
-    const preview = root.current?.querySelector<HTMLImageElement>(
-      ".image-browse-original__full, .html-presentation__native img, .material-preview img",
-    );
-    dispatch({ type: "hide", id: pane.id, thumbnail: preview?.src });
-  };
+  const minimize = () => dispatch({ type: "hide", id: pane.id });
   const heading = !pane.hidden && !(single && pane.kind === "canvas") && (
-    <PaneTitle pane={pane} title={title} single={single} onHide={minimize}>
+    <PaneTitle pane={pane} title={title} paneIcon={paneIcon} fullTitle={fullTitle} single={single} onHide={minimize}>
       {actions}
     </PaneTitle>
   );
@@ -515,12 +549,13 @@ export function WorkspacePanel({
       aria-label={title}
       data-workspace-id={pane.id}
       data-kind={pane.kind}
+      data-focused={focused}
       data-solo={state.solo === pane.id || undefined}
       inert={pane.hidden}
       aria-hidden={pane.hidden || undefined}
-      style={{
-        order: state.order.indexOf(pane.id),
-        flexGrow: pane.weight * growScale,
+      style={boxStyle}
+      onFocusCapture={() => {
+        if (!focused) dispatch({ type: "focus", id: pane.id });
       }}
       onPointerDownCapture={() => {
         if (!focused) dispatch({ type: "focus", id: pane.id });
@@ -539,9 +574,6 @@ export function WorkspacePanel({
       <div key="body" className="workspace-body">
         {children}
       </div>
-      {right && !pane.hidden && (
-        <PaneDivider left={pane} right={right} dispatch={dispatch} />
-      )}
     </section>
   );
 }

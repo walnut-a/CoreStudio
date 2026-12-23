@@ -1,8 +1,9 @@
 .desktop-shell {
   --project-navigation-expanded-width: var(--project-navigation-regular-width);
-  height: 100%;
   box-sizing: border-box;
   padding-inline-start: var(--project-navigation-width);
+  --nav-motion: 220ms cubic-bezier(.32, 0, .2, 1);
+  transition: padding-inline-start var(--nav-motion);
 }
 
 @media (max-width: 1020px) {
@@ -18,15 +19,12 @@
   width: var(--project-navigation-expanded-width, var(--project-navigation-width));
   display: flex;
   flex-direction: column;
-  --nav-rule: var(--corestudio-chrome-border, color-mix(in srgb, var(--text-primary-color) 10%, transparent));
-  --nav-selected: color-mix(in srgb, var(--text-primary-color) 8%, transparent);
-  padding: 0 var(--corestudio-chrome-edge-gap, 12px) var(--corestudio-chrome-edge-gap, 12px);
-  background: color-mix(in srgb, var(--island-bg-color) 97%, var(--text-primary-color));
+  padding: 0 6px 10px 12px;
+  background: var(--workspace-desk);
   color: var(--text-primary-color);
-  border-right: 1px solid var(--nav-rule);
   transform: translate3d(0, 0, 0);
   opacity: 1;
-  transition: transform 200ms cubic-bezier(0.33, 1, 0.68, 1), opacity 160ms ease;
+  transition: transform var(--nav-motion), opacity 160ms ease;
   will-change: transform;
 }
 .project-nav--collapsed {
@@ -46,7 +44,7 @@
   display: flex;
   align-items: center;
   justify-content: flex-end;
-  border-bottom: 1px solid var(--nav-rule);
+  color: var(--corestudio-secondary-text-color);
   -webkit-app-region: drag;
 }
 .project-nav :where(button),
@@ -83,50 +81,58 @@
   display: flex;
   align-items: center;
   flex: none;
-  height: 40px;
+  height: 38px;
+  margin-top: 8px;
 }
 .project-nav__actions strong {
   display: flex;
   align-items: center;
   gap: 8px;
-  margin-inline: 4px auto;
-  font-size: 17px;
-  line-height: 24px;
-  font-weight: 650;
-  letter-spacing: -0.035em;
+  margin-inline-end: auto;
+  font-size: 14px;
+  line-height: 20px;
+  font-weight: 600;
+  letter-spacing: -0.025em;
 }
 .project-nav__actions strong::before {
   content: "";
-  width: 28px;
-  height: 28px;
+  width: 23px;
+  height: 23px;
   background: center / contain no-repeat url("../../../../../website/assets/corestudio-icon-64.webp?inline");
 }
 .project-nav__actions button svg {
-  width: 20px;
-  height: 20px;
+  width: 16px;
+  height: 16px;
+  color: var(--corestudio-secondary-text-color);
 }
 .project-nav__actions button {
-  display: grid;
-  place-items: center;
-  width: 32px;
-  height: 32px;
-  padding: 0;
-  border-radius: var(--border-radius-md);
+  display: flex;
+  align-items: center;
+  width: 100%;
+  height: 36px;
+  padding: 0 8px 0 6px;
+  border-radius: 9px;
+}
+.project-nav__section-label {
+  padding: 18px 10px 4px;
+  color: var(--corestudio-secondary-text-color);
+  font-size: var(--ui-text-size-xs);
+  font-weight: 500;
 }
 .project-nav__tab,
 .project-nav__settings {
   display: flex;
   align-items: center;
   gap: 8px;
-  min-height: 36px;
-  padding: 0 8px 0 4px;
+  min-height: 34px;
+  padding: 0 10px;
   font-size: var(--ui-text-size-md);
   text-align: left;
   border-radius: var(--border-radius-md);
 }
 .project-nav__tab svg,
 .project-nav__settings svg {
-  width: 28px;
+  width: 16px;
   height: 16px;
 }
 .project-nav button:hover,
@@ -135,25 +141,27 @@
   background: color-mix(in srgb, var(--text-primary-color) 5%, transparent);
 }
 .project-nav__actions [aria-current="page"],
-.project-nav__tab-shell--active {
-  background: var(--nav-selected);
+.project-nav .project-nav__tab-shell--active {
+  background: var(--island-bg-color);
+  box-shadow: 0 0 0 1px var(--workspace-pane-edge), 0 1px 3px #0000000a;
   color: var(--text-primary-color);
-  font-weight: var(--font-weight-semibold);
+  font-weight: 500;
 }
 .project-nav__list {
   display: flex;
   flex: 1 1 auto;
   flex-direction: column;
   gap: 4px;
-  padding-block: 8px;
+  padding: 4px 2px;
   overflow-y: auto;
+  scrollbar-width: thin;
   min-height: 0;
 }
 .project-nav__footer {
   flex: none;
   margin-top: auto;
   padding-top: 8px;
-  border-top: 1px solid var(--nav-rule);
+  color: var(--corestudio-secondary-text-color);
 }
 .project-nav__settings {
   width: 100%;
@@ -170,7 +178,7 @@
   align-items: center;
   position: relative;
   padding-right: 4px;
-  border-radius: var(--border-radius-md);
+  border-radius: 9px;
 }
 .project-nav__tab {
   flex: 1;
@@ -260,8 +268,11 @@
   }
 }
 
-.welcome-topbar .project-nav-toggle--restore,
-.workbench-topbar .project-nav-toggle--restore {
+/* In the workbench one persistent toggle moves with the project name. */
+.desktop-shell:has(.workbench-topbar .project-nav-toggle) .project-nav__cap .project-nav-toggle {
+  display: none;
+}
+.welcome-topbar .project-nav-toggle--restore {
   animation: project-nav-restore-enter 180ms cubic-bezier(0.33, 1, 0.68, 1) both;
 }
 
@@ -272,8 +283,7 @@
   .workbench-topbar {
     transition: none;
   }
-  .welcome-topbar .project-nav-toggle--restore,
-  .workbench-topbar .project-nav-toggle--restore {
+  .welcome-topbar .project-nav-toggle--restore {
     animation: none;
   }
 }

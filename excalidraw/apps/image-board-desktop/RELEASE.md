@@ -1466,3 +1466,18 @@ sha256: c9f4565fee75fb87de2c5672ff6efb7c5fa22585b4ffaf59ac2f145f3e4fc673
 - 17 个接入文件与 GitHub 主分支一致，中英文官网已核对。临时 HOME 中先安装 1.1.75 随包集成，再验证 1.1.76 提示更新。更新到 3.2.0 后 CLI、Skill 和兼容性检查均就绪。旧 Skill 迁移、重复安装和本地 MCP 握手通过。
 - Apple 公证 `083c81c8-bb57-42b8-90ac-d8f663b20a3b` 已获批准。App 与 DMG 签名、公证票据、Gatekeeper 和磁盘映像完整性检查通过。从 DMG 复制的应用通过正式和 QA 两种模式的隔离启动测试。两版在临时目录下均记录了沙盒扩展权限警告，渲染进程均正常加载。
 - [公开 DMG](https://github.com/walnut-a/CoreStudio/releases/download/v1.1.76/CoreStudio-1.1.76-arm64.dmg) 已重新下载，与本地公证包逐字节一致，共 137154941 字节，SHA-256 为 `4433f33901167a3d88919d7414bd98dfae7a31f18721c1aa614b0dbaaf1a05c0`。
+
+## 1.1.77 发布说明
+
+- 从关联目录把图片放到画布上时，项目会保存独立副本并保留原图比例。项目素材列表与画布内容保持一致。
+- Agent 可以在桌面端关闭时投递作品。重新打开项目后可查看新增内容。MCP 工具精简为 11 个，请在「设置 → Agent 集成」更新集成并重新连接 MCP。
+- 改进图片加载和分栏定位，修复外部文件访问与项目重载时的连接清理问题。
+
+适用于 Apple Silicon Mac，macOS 13 或更高版本。
+
+### 1.1.77 发布验收
+
+- 首包在 MCP 握手时失败，未发布。[修复 #216](https://github.com/walnut-a/CoreStudio/pull/216) 将随包 CLI 切换到 runAgentMcpServer。重新构建使用 9a1e5dfe，文件与发布标签 v1.1.77 对应的主分支提交 b618b265 完全一致。
+- 17 个接入文件及中英文官网核对通过。包内 Skill 迁移、CLI、MCP 握手、正式及 QA 启动测试通过。
+- Apple 公证 2284657d-747f-4dfe-be57-c6d496709f7d 已批准，App 和 DMG 的 Gatekeeper 校验、磁盘映像完整性检查通过。
+- [公开 DMG](https://github.com/walnut-a/CoreStudio/releases/download/v1.1.77/CoreStudio-1.1.77-arm64.dmg) 已下载并与公证包逐字节核对，SHA-256 为 `b86282871fb4cb99cd5e8d884cc0c3b9035d25d28f3e05de9b46bbd44f9011b9`。

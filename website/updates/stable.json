@@ -1,26 +1,26 @@
 {
   "schemaVersion": 1,
   "channel": "stable",
-  "version": "1.1.76",
-  "publishedAt": "2026-12-20T19:54:08Z",
+  "version": "1.1.77",
+  "publishedAt": "2026-12-22T17:38:14Z",
   "minimumSystemVersion": "13.0",
   "downloadPageURL": "https://getcorestudio.com/",
-  "releaseNotesURL": "https://github.com/walnut-a/CoreStudio/releases/tag/v1.1.76",
+  "releaseNotesURL": "https://github.com/walnut-a/CoreStudio/releases/tag/v1.1.77",
   "asset": {
-    "url": "https://github.com/walnut-a/CoreStudio/releases/download/v1.1.76/CoreStudio-1.1.76-arm64.dmg",
-    "size": 137154941,
-    "sha256": "4433f33901167a3d88919d7414bd98dfae7a31f18721c1aa614b0dbaaf1a05c0"
+    "url": "https://github.com/walnut-a/CoreStudio/releases/download/v1.1.77/CoreStudio-1.1.77-arm64.dmg",
+    "size": 137980714,
+    "sha256": "b86282871fb4cb99cd5e8d884cc0c3b9035d25d28f3e05de9b46bbd44f9011b9"
   },
   "summary": {
     "zh-CN": [
-      "画布、素材和文件可以并排查看。列表和画廊原地切换，画布工具栏随栏宽自动折叠。",
-      "可关联多个外部目录。拖入文件默认引用原件，新增文件由你决定是否放上画布。",
-      "在对话中连接内嵌画布后，支持自动投递的 Agent 可以逐件送入成品。请在设置中更新 Agent 集成。"
+      "从关联目录放到画布的图片会保存为独立副本，并保留原图比例。",
+      "桌面端关闭时，Agent 也能投递作品。请在设置中更新 Agent 集成并重新连接 MCP。",
+      "改进图片加载和分栏定位，修复外部文件访问与项目重载问题。"
     ],
     "en": [
-      "View your canvas, assets and files side by side. Switch between list and gallery in place. The canvas toolbar adapts to the pane width.",
-      "Link multiple folders. Files you drag in use the originals by default. You decide which new files to add to the canvas.",
-      "Connect an embedded canvas in your chat to receive each finished item from compatible agents. Update the Agent integration in Settings to get started."
+      "Images added to the canvas from linked folders are saved as independent copies with their original proportions.",
+      "Agents can deliver work while the desktop app is closed. Update the Agent integration in Settings and reconnect MCP.",
+      "Improved image loading and pane positioning. Fixed issues with external file access and project reloads."
     ]
   }
 }

@@ -1,6 +1,6 @@
 ---
 name: corestudio
-description: 当用户要打开、读取或修改本机 CoreStudio 项目，任务明确涉及当前画布、选区、参考图和结果写回，或本对话已连接内嵌画布且正在交付成品时使用。优先通过 CoreStudio MCP 工具直连 SyncKernel，零拷贝投递大文件并自动关联来源目录。
+description: 当用户要打开、读取或修改本机 CoreStudio 项目，任务明确涉及当前画布、选区、参考图和结果写回，或本对话已连接内嵌画布且正在交付成品时使用。优先通过 CoreStudio MCP 工具直连 SyncKernel，按用户授权交付独立成品或关联来源目录。
 ---
 
 # CoreStudio MCP 协作指南
@@ -18,14 +18,13 @@ CoreStudio 以 **MCP（Model Context Protocol）** 作为 Agent 协作的一等�
    - 调用 `read_workspace()`（只读，现代宿主可免确认放行），一次性获取：连接状态、项目信息、当前选区、选中图片的本机绝对路径、以及项目已绑定的关联目录（`linkedDirectories`）。
    - 也支持通过 MCP 资源 `corestudio://projects`、`corestudio://workspace` 读取只读状态。
 
-3. **交付成品到画布（自动零拷贝 + 自动关联目录）**
-   - 单个文件：`deliver({ file: "/abs/path/demo.html", task: "方案展示" })`（支持通过 `artifactId` 原位更新）。
-   - 批量文件（1–32 个）：`deliver({ files: ["/abs/a.png", "/abs/b.md", "/abs/c.html"], task: "概念方案包" })`（共享同一个任务画框，支持 MCP 实时进度通知）。
-   - **体量上限与零拷贝**：所有本地绝对路径均走内核本地通道与 APFS CoW 零拷贝，不经 JSON/Base64 膨胀：
-     - **HTML**：最高 **128 MiB**
-     - **图片**（PNG/JPG/WebP/SVG 等）：最高 **64 MiB**
-     - **Markdown**：最高 **16 MiB**
-   - **目录闭环**：本地文件投递成功后，SyncKernel 自动将其所在目录绑定到项目的「关联目录」（系统临时目录除外），方便设计师随时在桌面端或内嵌画布中查看目录全貌。
+3. **交付成品到画布（优先独立副本）**
+   - 先检查当前 `deliver` 输入 schema 是否包含 `resourceFiles`。旧内核可能忽略未知参数并自动关联目录；不支持时不要静默降级，告知用户需更新内核。
+   - 无依赖：`deliver({ file: "/abs/demo.md", resourceFiles: [], task: "方案说明", artifactId: "brief" })`。同一会话内单文件可用同一 `artifactId` 原位更新，每次重新列齐依赖。
+   - 完整提案：`deliver({ files: ["/abs/brief.md", "/abs/index.html"], resourceFiles: ["/abs/styles/main.css", "/abs/hero.png", "/abs/fonts/demo.woff2"], task: "概念方案" })`。`files` 的 1–32 份成品共享一个画框；`resourceFiles` 只列本次生成或经用户授权的资源绝对路径，最多 256 项，不额外创建卡片、不关联目录。只传文件路径，不将附件转成 Base64。
+   - 仅打包文档所在目录内的静态相对配图、HTML 样式表及其背景图和本地字体。CSS 间接引用也必须显式列出。HTML 及带图 Markdown ≤1 MiB，普通 Markdown/TXT ≤16 MiB，单图 ≤64 MiB，CSS ≤512 KiB，字体 ≤12 MiB，单文档资源合计 ≤128 MiB。不打包外部 JS、动态路径或远程内容。
+   - 仅在用户要求关联来源目录时省略 `resourceFiles`：旧模式按单文件复制，不打包配图，HTML ≤128 MiB，尝试自动关联来源（临时目录及项目内部除外）。
+   - 进度通知只代表准备完成。等待最终成功回执后再清理临时文件。连接中断时先重新绑定并核对画布，不自动重复投递。
 
 4. **专项创作、视觉自检与视口协同**
    - `write_diagram`：用原生图形骨架（`elements`）或 `mermaid` 绘制/替换架构图与流程图。

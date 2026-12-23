@@ -1,0 +1,567 @@
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useProjectLoading, type ProjectLoad } from "./useProjectLoading";
+import type {
+  GenerationJob,
+  StartGenerationInput,
+} from "../../kernel/generation/engine";
+import type { ProviderConfigSnapshot } from "../../kernel/generation/settingsStore";
+import type {
+  CustomProviderModel,
+  ProviderId,
+} from "../../kernel/generation/providerTypes";
+import { SceneSync } from "./sceneSync";
+import { KernelHttpClient } from "./kernelClient";
+import {
+  resolveHostContext,
+  type ClientViewportState,
+  type HostContext,
+  type ImageRecord,
+  type LinkedDirectorySnapshot,
+  type ProjectSnapshotPayload,
+  type RoomEvent,
+  type SceneElement,
+} from "./types";
+
+export interface OpenTab {
+  roomId: string;
+  projectId: string;
+  name: string;
+  projectPath?: string;
+}
+
+export interface DeliveryNotice {
+  id: number;
+  task?: string;
+  elementIds: string[];
+  linkedDirectory?: string;
+}
+
+const message = (err: unknown) => err instanceof Error ? err.message : String(err);
+
+export function useWorkspace() {
+  const [host, setHost] = useState<HostContext | null>(null);
+  const [bootError, setBootError] = useState<string | null>(null);
+  const [projects, setProjects] = useState<import("../ui/uiTypes").RecentProjectEntry[]>([]);
+  const [libraryStatus, setLibraryStatus] = useState<"loading" | "loaded" | "failed">("loading");
+  const libraryRequest = useRef(0);
+  const [tabs, setTabs] = useState<OpenTab[]>([]);
+  const [activeProjectId, setActiveProjectId] = useState<string | null>(null);
+  const [snapshot, setSnapshot] = useState<ProjectSnapshotPayload | null>(null);
+  const [linkedReady, setLinkedReady] = useState(false);
+  const [linked, setLinked] = useState<LinkedDirectorySnapshot>({ roots: [], files: [] });
+  const [providerConfig, setProviderConfig] =
+    useState<ProviderConfigSnapshot | null>(null);
+  const [generationJobs, setGenerationJobs] = useState<GenerationJob[]>([]);
+  const { loadingProject, projectFeedback, setPending } = useProjectLoading();
+  const [error, setError] = useState<string | null>(null);
+  const [notice, setNotice] = useState<string | null>(null);
+  const [deliveryNotice, setDeliveryNotice] = useState<DeliveryNotice | null>(null);
+  const [locateSignal, setLocateSignal] = useState<{
+    seq: number;
+    elementId?: string;
+    fileId?: string;
+  } | null>(null);
+  const [remoteSceneVersion, setRemoteSceneVersion] = useState(0);
+
+  const clientIdRef = useRef(
+    `ui-${Math.random().toString(36).slice(2, 10)}`,
+  );
+  const viewportRef = useRef<ClientViewportState | null>(null);
+  const wsRef = useRef<ReturnType<KernelHttpClient["connectRoomWs"]> | null>(null);
+  const saveTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const syncRef = useRef<SceneSync | null>(null);
+  const current = useRef<string | null>(null);
+  const navigation = useRef(0);
+  const [saveError, setSaveError] = useState<string | null>(null);
+  const [session, setSession] = useState(0);
+  const [roomClosed, setRoomClosed] = useState(false);
+
+  const client = useMemo(
+    () => (host ? new KernelHttpClient(host.kernelBaseUrl, host.token) : null),
+    [host],
+  );
+
+  const showNotice = useCallback((msg: string) => {
+    setNotice(msg);
+    setTimeout(() => {
+      setNotice((prev) => (prev === msg ? null : prev));
+    }, 3200);
+  }, []);
+
+  // 1) Boot host context (Electron Desktop or Embedded Agent Board)
+  useEffect(() => {
+    let cancelled = false;
+    void resolveHostContext()
+      .then((ctx) => {
+        if (!cancelled) setHost(ctx);
+      })
+      .catch((err) => {
+        if (!cancelled) {
+          setBootError(err instanceof Error ? err.message : String(err));
+        }
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, []);
+
+  const refreshProjects = useCallback(async () => {
+    if (!client || host?.mode !== "desktop") return;
+    const request = ++libraryRequest.current;
+    try {
+      const { projects: list, recent } = await client.listProjects();
+      if (request !== libraryRequest.current) return;
+      const available = new Map(list.map(p => [p.projectPath, p]));
+      const entries = recent ?? list.map(p => ({ ...p, lastOpenedAt: "" }));
+      setProjects(entries.map(entry => {
+        const match = available.get(entry.projectPath);
+        const valid = match && (match.projectId === entry.projectId || entry.projectId === entry.projectPath);
+        return { ...entry, name: valid ? match.name : entry.name,
+          selectionAvailability: valid ? "available" as const : "unavailable" as const };
+      }).sort((a, b) => (Date.parse(b.lastOpenedAt) || 0) - (Date.parse(a.lastOpenedAt) || 0)));
+      setLibraryStatus("loaded");
+    } catch (err) {
+      if (request !== libraryRequest.current) return;
+      setLibraryStatus("failed");
+      setError(err instanceof Error ? err.message : String(err));
+    }
+  }, [client, host?.mode]);
+
+  const refreshProviders = useCallback(
+    async (scopedProjectId?: string) => {
+      if (!client || host?.mode !== "desktop") return;
+      try {
+        const cfg = await client.getGenerationProviders(scopedProjectId);
+        if (!scopedProjectId || current.current === scopedProjectId) setProviderConfig(cfg);
+      } catch {
+        // Ignore transient provider fetch errors.
+      }
+    },
+    [client, host?.mode],
+  );
+
+  const refreshGenerationJobs = useCallback(
+    async (projectId: string) => {
+      if (!client || host?.mode !== "desktop") return;
+      try {
+        const { jobs } = await client.listGenerationJobs(projectId);
+        if (current.current === projectId) setGenerationJobs(jobs);
+      } catch {
+        // Ignore transient job list errors.
+      }
+    },
+    [client, host?.mode],
+  );
+
+  const refreshLinked = useCallback(
+    async (projectId: string) => {
+      if (!client) return;
+      try {
+        const snap = await client.getLinkedDirectories(projectId);
+        if (current.current === projectId) { setLinked(snap); setLinkedReady(true); }
+      } catch {
+        // Ignore linked fetch errors during transitions.
+      }
+    },
+    [client],
+  );
+
+  const flushPendingSave = useCallback(async (retry = true) => {
+    if (saveTimerRef.current) clearTimeout(saveTimerRef.current);
+    saveTimerRef.current = null;
+    const sync = syncRef.current;
+    if (!sync?.dirty) return true;
+    try {
+      await sync.flush();
+      if (syncRef.current === sync) setSaveError(null);
+      return true;
+    } catch (err) {
+      if (syncRef.current === sync) {
+        setSaveError(message(err));
+        const status = (err as { status?: number }).status;
+        if (retry && !sync.conflicted && (!status || status >= 500)) {
+          saveTimerRef.current = setTimeout(() => void flushPendingSave(false), 1200);
+        }
+      }
+      return false;
+    }
+  }, []);
+
+  const activateProjectSnapshot = useCallback(
+    (snap: ProjectSnapshotPayload | null) => {
+      setSession(v => v + 1);
+      current.current = snap?.projectId ?? null;
+      setSnapshot(snap);
+      setActiveProjectId(current.current);
+      setError(snap?.readOnlyReason ? `只读 · ${snap.readOnlyReason}` : null);
+      setSaveError(null);
+      setRoomClosed(!!snap?.readOnlyReason);
+      setDeliveryNotice(null);
+      setLocateSignal(null);
+      setLinkedReady(false);
+      setLinked({ roots: [], files: [] });
+      setGenerationJobs([]);
+      viewportRef.current = null;
+      setRemoteSceneVersion(0);
+      syncRef.current = null;
+      if (!snap || !client) return;
+      const { projectId } = snap;
+      const reload = async () => {
+        const latest = await client.getSnapshot(projectId);
+        if (latest.roomId !== snap.roomId) throw new Error("项目已重新打开，请重新选择项目。");
+        setSnapshot(prev => prev?.projectId === projectId
+          ? { ...prev, imageRecords: { ...prev.imageRecords, ...latest.imageRecords } } : prev);
+        return latest;
+      };
+      const sync: SceneSync = new SceneSync(snap,
+        change => client.updateScene(projectId, { ...change, roomId: snap.roomId, origin: clientIdRef.current }),
+        reload,
+        ({ scene, seq }, remote) => {
+          if (syncRef.current !== sync) return;
+          setSnapshot(prev => prev?.projectId === projectId ? { ...prev, scene, seq } : prev);
+          if (remote) setRemoteSceneVersion(v => v + 1);
+        });
+      syncRef.current = sync;
+      const tab = { projectId, roomId: snap.roomId, name: snap.meta.name, projectPath: snap.projectPath };
+      setTabs(prev => prev.some(t => t.projectId === projectId)
+        ? prev.map(t => t.projectId === projectId ? tab : t) : [...prev, tab]);
+      void refreshLinked(projectId);
+      void refreshGenerationJobs(projectId);
+      void refreshProviders(projectId);
+    },
+    [client, refreshGenerationJobs, refreshLinked, refreshProviders],
+  );
+
+  const navigate = useCallback(async (target: ProjectLoad, load: () => Promise<ProjectSnapshotPayload | null>) => {
+    const ticket = ++navigation.current;
+    setPending(target);
+    try {
+      if (!(await flushPendingSave()) || ticket !== navigation.current) return false;
+      const snap = await load();
+      // Edits can arrive while the next project is loading.
+      if (ticket !== navigation.current || !(await flushPendingSave()) || ticket !== navigation.current) return false;
+      activateProjectSnapshot(snap);
+      void refreshProjects();
+      return true;
+    } catch (err) {
+      if (ticket === navigation.current) setError(message(err));
+      return false;
+    } finally {
+      if (ticket === navigation.current) setPending(null);
+    }
+  }, [activateProjectSnapshot, flushPendingSave, refreshProjects, setPending]);
+
+  const openProjectPath = useCallback(async (projectPath: string, source: "open" | "recent" | "sidebar" = "open") => {
+    if (client) await navigate(source === "open" ? { source } : { source, path: projectPath }, () => client.openProject(projectPath));
+  }, [client, navigate]);
+
+  const createProjectAtPath = useCallback(async (projectPath: string, name?: string) => {
+    if (client) await navigate({ source: "create" }, () => client.createProject(projectPath, name));
+  }, [client, navigate]);
+
+  const selectTab = async (projectId: string | null) => {
+    if (!client) return false;
+    if (projectId === current.current && !roomClosed) {
+      ++navigation.current;
+      setPending(null);
+      return true;
+    }
+    if (!projectId) return navigate({ source: "home" }, async () => null);
+    const path = tabs.find(t => t.projectId === projectId)?.projectPath;
+    return navigate(path ? { source: "sidebar", path } : { source: "open" },
+      () => path ? client.openProject(path) : client.getSnapshot(projectId));
+  };
+
+  const closeTab = async (projectId: string) => {
+    if (!client) return;
+    const tab = tabs.find(t => t.projectId === projectId);
+    if (!tab) return;
+    const remaining = tabs.filter(t => t.projectId !== projectId);
+    if (current.current === projectId &&
+        !(await selectTab(remaining[remaining.length - 1]?.projectId ?? null))) return;
+    try {
+      await client.closeProject(projectId, clientIdRef.current, tab.roomId);
+    } catch (err) {
+      if ((err as { status?: number }).status !== 404) {
+        setError(message(err));
+        return;
+      }
+    }
+    setTabs(prev => prev.filter(t => t.roomId !== tab.roomId));
+    void refreshProjects();
+  };
+
+  // 2) Initial load on boot (Desktop loads project list; Embedded loads initialProjectId directly!)
+  useEffect(() => {
+    if (!host || !client) return;
+    if (host.mode === "desktop") {
+      void refreshProjects();
+      void refreshProviders();
+    } else if (host.initialProjectId) {
+      setPending({ source: "open" });
+      void client
+        .getSnapshot(host.initialProjectId)
+        .then((snap) => activateProjectSnapshot(snap))
+        .catch((err) => setError(err instanceof Error ? err.message : String(err)))
+        .finally(() => setPending(null));
+    }
+  }, [activateProjectSnapshot, client, host, refreshProjects, setPending]);
+
+  // 3) Live WebSocket room subscription for the active project
+  useEffect(() => {
+    wsRef.current?.close();
+    wsRef.current = null;
+    if (!client || !activeProjectId) return;
+
+    const sync = syncRef.current;
+    if (!sync) return;
+    let connected = false;
+    const conn = client.connectRoomWs(
+      activeProjectId,
+      clientIdRef.current,
+      (event: RoomEvent) => {
+        if (event.projectId !== activeProjectId || syncRef.current !== sync) return;
+        if (event.type === "room.ready") {
+          if (event.roomId !== snapshot?.roomId) {
+            setRoomClosed(true);
+            setError("项目已重新打开，请重新选择项目。");
+            conn.close();
+            return;
+          }
+          if (connected || event.seq !== sync.seq || event.assetCount !== Object.keys(snapshot?.imageRecords ?? {}).length) {
+            void sync.refresh().then(() => flushPendingSave()).catch(err => setError(message(err)));
+            void refreshLinked(activeProjectId);
+            void refreshGenerationJobs(activeProjectId);
+          }
+          connected = true;
+        } else if (event.type === "scene.updated") {
+          void sync.receivePatch(event.seq, event.patch, event.origin === clientIdRef.current)
+            .catch(err => setError(message(err)));
+        } else if (event.type === "assets.updated") {
+          setSnapshot((prev) =>
+            prev
+              ? {
+                  ...prev,
+                  imageRecords: { ...prev.imageRecords, ...event.imageRecords },
+                }
+              : prev,
+          );
+        } else if (event.type === "linked.updated") {
+          void refreshLinked(activeProjectId);
+        } else if (event.type === "delivery.notice") {
+          setDeliveryNotice({
+            id: Date.now(),
+            task: event.task,
+            elementIds: event.elementIds,
+            linkedDirectory: event.linkedDirectory,
+          });
+          void refreshLinked(activeProjectId);
+        } else if (event.type === "viewport.locate") {
+          setLocateSignal({
+            seq: Date.now(),
+            elementId: event.elementId,
+            fileId: event.fileId,
+          });
+        } else if (event.type === "generation.updated") {
+          const incoming = event.job as unknown as GenerationJob;
+          setGenerationJobs((prev) => {
+            const idx = prev.findIndex((j) => j.jobId === incoming.jobId);
+            if (idx >= 0) {
+              const next = [...prev];
+              next[idx] = incoming;
+              return next;
+            }
+            return [incoming, ...prev].slice(0, 30);
+          });
+          if (incoming.status === "done" || incoming.status === "error") {
+            void refreshProviders(activeProjectId);
+          }
+        } else if (event.type === "room.closed") {
+          setRoomClosed(true);
+          setError("项目已在 CoreStudio 中关闭，请重新打开。");
+        }
+      },
+    );
+    wsRef.current = conn;
+    if (viewportRef.current) conn.sendViewport(viewportRef.current);
+    return () => {
+      conn.close();
+      if (wsRef.current === conn) wsRef.current = null;
+    };
+  }, [activeProjectId, client, session, refreshLinked, refreshGenerationJobs, refreshProviders, flushPendingSave]);
+
+  const scheduleSceneSave = useCallback(
+    (elements: SceneElement[], appState?: Record<string, unknown>) => {
+      if (!activeProjectId || current.current !== activeProjectId || roomClosed) return;
+      syncRef.current?.edit(elements, appState);
+      if (saveTimerRef.current) clearTimeout(saveTimerRef.current);
+      saveTimerRef.current = setTimeout(() => void flushPendingSave(), 300);
+    },
+    [activeProjectId, roomClosed, flushPendingSave],
+  );
+
+  const reportViewport = useCallback((viewport: ClientViewportState) => {
+    viewportRef.current = viewport;
+    wsRef.current?.sendViewport(viewport);
+  }, []);
+
+  const triggerLocate = useCallback((target: { elementId?: string; fileId?: string }) => {
+    setLocateSignal({ seq: Date.now(), ...target });
+  }, []);
+
+  const linkDirectory = useCallback(
+    async (dirPath: string) => {
+      if (!client || !activeProjectId) return;
+      await client.linkDirectory(activeProjectId, dirPath);
+      await refreshLinked(activeProjectId);
+      showNotice("已关联目录");
+    },
+    [activeProjectId, client, refreshLinked, showNotice],
+  );
+
+  const unlinkDirectory = useCallback(
+    async (rootId: string) => {
+      if (!client || !activeProjectId) return;
+      await client.unlinkDirectory(activeProjectId, rootId);
+      await refreshLinked(activeProjectId);
+    },
+    [activeProjectId, client, refreshLinked],
+  );
+
+  const saveProvider = useCallback(
+    async (
+      provider: ProviderId,
+      input: {
+        apiKey?: string;
+        displayName?: string;
+        baseUrl?: string;
+        model?: string;
+        customModels?: CustomProviderModel[];
+        setAsDefault?: boolean;
+      },
+    ) => {
+      if (!client) return;
+      const updated = await client.saveGenerationProvider(provider, input);
+      setProviderConfig(updated);
+      showNotice(`已保存 ${provider} 配置`);
+    },
+    [client, showNotice],
+  );
+
+  const deleteProvider = useCallback(
+    async (provider: ProviderId) => {
+      if (!client) return;
+      const updated = await client.deleteGenerationProvider(provider);
+      setProviderConfig(updated);
+      showNotice(`已清除 ${provider} 配置`);
+    },
+    [client, showNotice],
+  );
+
+  const startGeneration = useCallback(
+    async (input: StartGenerationInput) => {
+      if (!client || !activeProjectId) return;
+      const { job } = await client.startGenerationJob(activeProjectId, input);
+      if (current.current !== activeProjectId) return;
+      setGenerationJobs((prev) => [
+        job,
+        ...prev.filter((j) => j.jobId !== job.jobId),
+      ]);
+      triggerLocate({ elementId: job.placeholderElementId });
+    },
+    [activeProjectId, client, triggerLocate],
+  );
+
+  const cancelGeneration = useCallback(
+    async (jobId: string) => {
+      if (!client || !activeProjectId) return;
+      await client.cancelGenerationJob(activeProjectId, jobId);
+    },
+    [activeProjectId, client],
+  );
+
+  const retryGeneration = useCallback(
+    async (jobId: string) => {
+      if (!client || !activeProjectId) return;
+      const { job } = await client.retryGenerationJob(activeProjectId, jobId);
+      if (current.current !== activeProjectId) return;
+      setGenerationJobs((prev) => [
+        job,
+        ...prev.filter((j) => j.jobId !== job.jobId),
+      ]);
+      triggerLocate({ elementId: job.placeholderElementId });
+    },
+    [activeProjectId, client, triggerLocate],
+  );
+
+  const upsertImageRecord = useCallback((record: ImageRecord) => {
+    setSnapshot((prev) =>
+      prev && prev.projectId === activeProjectId && !prev.imageRecords[record.fileId]
+        ? {
+            ...prev,
+            imageRecords: {
+              ...prev.imageRecords,
+              [record.fileId]: record,
+            },
+          }
+        : prev,
+    );
+  }, [activeProjectId]);
+
+  return {
+    host,
+    client,
+    bootError,
+    projects,
+    libraryStatus,
+    linkedReady,
+    tabs,
+    activeProjectId,
+    snapshot,
+    linked,
+    providerConfig,
+    generationJobs,
+    loadingProject,
+    projectFeedback,
+    error,
+    saveError,
+    roomClosed,
+    session,
+    onRestoreFailure: useCallback(() => {
+      setRoomClosed(true);
+      setError("只读 · 部分画布元素无法完整载入，已暂停编辑并保留原件。");
+    }, []),
+    hasPendingSave: useCallback(() => !!syncRef.current?.dirty, []),
+    flushPendingSave,
+    conflicted: !!syncRef.current?.conflicted,
+    resolveConflict: (keepLocal: boolean) => {
+      syncRef.current?.resolve(keepLocal);
+      void flushPendingSave();
+    },
+    notice,
+    deliveryNotice,
+    locateSignal,
+    remoteSceneVersion,
+    dismissDeliveryNotice: () => setDeliveryNotice(null),
+    clearError: () => setError(null),
+    showNotice,
+    upsertImageRecord,
+    refreshProjects,
+    refreshProviders: () => refreshProviders(activeProjectId ?? undefined),
+    refreshLinked: useCallback(() => activeProjectId ? refreshLinked(activeProjectId) : Promise.resolve(), [activeProjectId, refreshLinked]),
+    openProjectPath,
+    createProjectAtPath,
+    selectTab,
+    closeTab,
+    scheduleSceneSave,
+    reportViewport,
+    triggerLocate,
+    linkDirectory,
+    unlinkDirectory,
+    saveProvider,
+    deleteProvider,
+    startGeneration,
+    cancelGeneration,
+    retryGeneration,
+  };
+}

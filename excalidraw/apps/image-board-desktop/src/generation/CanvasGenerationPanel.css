@@ -1,0 +1,76 @@
+.canvas-generation {
+  position: absolute;
+  z-index: 24;
+  bottom: 68px;
+  left: 50%;
+  transform: translateX(-50%);
+  box-sizing: border-box;
+  width: min(464px, calc(100% - 32px));
+  max-height: calc(100% - 84px);
+  overflow: auto;
+  overscroll-behavior: contain;
+  scrollbar-width: thin;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 8px;
+  padding: 8px 12px 12px;
+  border-radius: var(--workspace-pane-radius);
+  font: var(--ui-text-size-md) / 1.5 var(--ui-font);
+  color: var(--text-primary-color);
+  background: var(--island-bg-color);
+  box-shadow: var(--workspace-float-shadow);
+}
+.canvas-generation .canvas-panel-title > svg {
+  color: var(--color-primary);
+}
+.composer-reference { display: grid; gap: 6px; }
+.composer-reference img { width: 100%; height: min(160px, 20vh); object-fit: contain; border-radius: 7px; background: var(--workspace-desk); }
+.composer-reference > div { display: flex; gap: 4px; flex-wrap: wrap; justify-content: center; }
+.composer-reference button, .canvas-generation .canvas-panel-title .reference-count {
+  border: none; padding: 4px 6px; width: auto; height: auto; min-width: 24px;
+  color: var(--text-primary-color); background: transparent; font: inherit; font-size: 12px;
+  border-radius: 6px; cursor: pointer;
+}
+.composer-reference button:disabled { color: var(--corestudio-secondary-text-color); opacity: .5; cursor: default; }
+.composer-reference button:is(:enabled:hover, [aria-pressed=true]) { background: var(--workspace-selected); color: var(--color-primary); }
+.canvas-generation .canvas-panel-title > .reference-count {
+  font-size: var(--ui-text-size-xs);
+  background: var(--workspace-hover);
+  padding: 0 4px;
+  border-radius: 4px;
+  color: var(--corestudio-secondary-text-color);
+}
+.canvas-generation .generate-panel {
+  height: auto;
+  padding: 4px;
+  overflow: visible;
+}
+
+.canvas-panel-title {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 28px;
+  font-size: var(--ui-text-size-md);
+}
+.canvas-panel-title strong { font-weight: 500; }
+.canvas-panel-title svg {
+  width: 16px;
+  height: 16px;
+}
+.canvas-panel-title > button {
+  display: grid;
+  place-items: center;
+  margin-left: auto;
+  padding: 0;
+  width: 28px;
+  height: 28px;
+  border: none;
+  background: transparent;
+  border-radius: 8px;
+  color: var(--corestudio-secondary-text-color);
+  cursor: pointer;
+}
+.canvas-panel-title > button:hover {
+  background: var(--toolbar-hover);
+}

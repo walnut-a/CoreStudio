@@ -1,82 +1,27 @@
-import { lazy, StrictMode, Suspense } from "react";
+import React from "react";
 import { createRoot } from "react-dom/client";
+import { App } from "./shell/App";
+import { setActiveDesktopLocale } from "./ui/copy";
 
-import "./app/App.css";
-import { DesktopShellApp } from "./app/DesktopShellApp";
-import { RuntimeIdentityBadge } from "./app/components/RuntimeIdentityBadge";
-import {
-  DesktopLocaleProvider,
-  useDesktopLocale,
-} from "./app/localization/DesktopLocaleProvider";
-import {
-  CanvasInteractionSettingsProvider,
-  useCanvasInteractionSettings,
-} from "./app/canvasInteraction/CanvasInteractionSettingsProvider";
-import { parseDesktopRendererRoute } from "./shared/desktopRendererRoute";
-
-const ProjectApp = lazy(() => import("./app/App"));
-
-const LocalizedApp = () => {
-  const { locale, preference, setPreference } = useDesktopLocale();
-  const {
-    trackpadZoomSpeed,
-    setTrackpadZoomSpeed,
-    inputDevice,
-    setInputDevice,
-    appTheme,
-    setAppTheme,
-    navigationCollapsed,
-  } = useCanvasInteractionSettings();
-  const route = parseDesktopRendererRoute(window.location.href);
-  if (route.mode === "shell") {
-    return (
-      <DesktopShellApp
-        navigationCollapsed={navigationCollapsed}
-        localePreference={preference}
-        onLocalePreferenceChange={setPreference}
-        trackpadZoomSpeed={trackpadZoomSpeed}
-        onTrackpadZoomSpeedChange={setTrackpadZoomSpeed}
-        inputDevice={inputDevice}
-        onInputDeviceChange={setInputDevice}
-        appTheme={appTheme}
-        onAppThemeChange={setAppTheme}
-      />
-    );
+try {
+  const savedLocale = window.localStorage.getItem("corestudio:locale");
+  if (savedLocale === "zh-CN" || savedLocale === "en") {
+    setActiveDesktopLocale(savedLocale);
   }
-  return (
-    <Suspense fallback={null}>
-      <ProjectApp
-        navigationCollapsed={route.mode === "project" && navigationCollapsed}
-        locale={locale}
-        localePreference={preference}
-        onLocalePreferenceChange={setPreference}
-        trackpadZoomSpeed={trackpadZoomSpeed}
-        onTrackpadZoomSpeedChange={setTrackpadZoomSpeed}
-        inputDevice={inputDevice}
-        onInputDeviceChange={setInputDevice}
-        appTheme={appTheme}
-        onAppThemeChange={setAppTheme}
-        desktopProjectPath={
-          route.mode === "project" ? route.projectPath : undefined
-        }
-      />
-    </Suspense>
-  );
-};
-
-const rootElement = document.getElementById("root");
-
-if (!rootElement) {
-  throw new Error("Root element not found.");
+} catch {
+  // ignore storage errors
 }
 
-createRoot(rootElement).render(
-  <StrictMode>
-    <DesktopLocaleProvider>
-      <CanvasInteractionSettingsProvider>
-        <LocalizedApp />
-        <RuntimeIdentityBadge />
-      </CanvasInteractionSettingsProvider>
-    </DesktopLocaleProvider>
-  </StrictMode>,
-);
+const rootEl = document.getElementById("root");
+if (rootEl) {
+  const host = rootEl.ownerDocument.defaultView?.corestudioHost;
+  host?.onRender?.(async (request) => {
+    const { renderForAgent } = await import("./canvas/agentRender");
+    return renderForAgent(request, host);
+  });
+  createRoot(rootEl).render(
+    <React.StrictMode>
+      <App />
+    </React.StrictMode>,
+  );
+}

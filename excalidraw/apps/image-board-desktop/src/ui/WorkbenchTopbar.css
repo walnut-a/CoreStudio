@@ -1,0 +1,189 @@
+.workbench-topbar {
+  box-sizing: border-box;
+  flex: 0 0 auto;
+  display: flex;
+  align-items: center;
+  justify-content: flex-start;
+  gap: 10px;
+  --header-box: calc(var(--corestudio-topbar-height) - var(--desk-top-inset, 0px));
+  height: var(--header-box);
+  min-height: var(--header-box);
+  padding: var(--desk-top-inset, 0px) 12px 0;
+  background: var(--workspace-desk);
+  border: 0;
+  color: var(--text-primary-color);
+  -webkit-app-region: drag;
+  user-select: none;
+  z-index: calc(var(--side-dock-z-index) + 1);
+  transition: padding-left var(--nav-motion);
+}
+
+.image-board-app--nav-collapsed .workbench-topbar {
+  padding-left: var(--corestudio-nav-collapsed-content-left);
+}
+
+/* The native layer already animates. Before its first measurement, assume
+   the project touches the window edge, including during a reload. */
+html.image-board-desktop-project-renderer .workbench-topbar {
+  padding-left: max(
+    16px,
+    var(--corestudio-nav-toggle-left) - var(--desktop-project-view-left, 0px)
+  );
+  transition: none;
+}
+
+/* Electron hit-tests window drag regions even underneath a top-layer popover. */
+.image-board-app:has(.html-presentation:popover-open) .workbench-topbar {
+  -webkit-app-region: no-drag;
+}
+
+.workbench-topbar button,
+.workbench-topbar button * {
+  -webkit-app-region: no-drag;
+}
+
+/* The native traffic lights are centered at y=21. The desk above the
+   first pane includes the rail's frameInset, not just the header box. */
+.image-board-app:has(.workbench-topbar) {
+  --corestudio-topbar-height: 42px;
+}
+.image-board-app:has(.workspace-rail:is([data-split="true"], [data-canvas-hidden="false"])) {
+  --desk-top-inset: 8px;
+}
+.workbench-topbar__left {
+  position: relative;
+  display: flex;
+  align-items: center;
+  min-width: 0;
+  max-width: 45%;
+  flex-shrink: 0;
+  gap: 6px;
+}
+.workbench-topbar__left > .project-nav-toggle {
+  position: absolute;
+  right: calc(100% + 8px);
+}
+.workbench-topbar > .workbench-topbar__icon-button { margin-left: auto; }
+
+.workbench-topbar__icon-button,
+.workbench-topbar .project-nav-toggle {
+  display: grid;
+  place-items: center;
+  flex: none;
+  width: var(--corestudio-topbar-control-height, 32px);
+  height: var(--corestudio-topbar-control-height, 32px);
+  padding: 0;
+  border: 0;
+  border-radius: var(--border-radius-md);
+  background: transparent;
+  color: var(--corestudio-secondary-text-color);
+  cursor: pointer;
+  transition: background-color 0.14s ease, color 0.14s ease;
+}
+
+.workbench-topbar__icon-button:hover,
+.workbench-topbar .project-nav-toggle:hover {
+  background: color-mix(in srgb, var(--text-primary-color) 6%, transparent);
+  color: var(--text-primary-color);
+}
+
+.workbench-topbar__icon-button[aria-expanded="true"] {
+  background: color-mix(
+    in srgb,
+    var(--color-primary) 12%,
+    var(--island-bg-color)
+  );
+  color: var(--color-primary);
+}
+
+.workbench-topbar__icon-button:focus-visible,
+.workbench-topbar .project-nav-toggle:focus-visible {
+  outline: 2px solid var(--color-primary);
+  outline-offset: 1px;
+}
+
+.workbench-topbar__icon-button svg,
+.workbench-topbar .project-nav-toggle svg {
+  width: 18px;
+  height: 18px;
+}
+
+.workbench-topbar__title {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: var(--ui-text-size-md);
+  font-weight: 500;
+  color: var(--text-primary-color);
+}
+
+.workbench-menu {
+  position: relative;
+  min-width: 0;
+}
+.workbench-topbar__menu-trigger {
+  display: flex;
+  align-items: center;
+  max-width: min(100%, 360px);
+  gap: 8px;
+  height: 28px;
+  padding: 0 10px;
+  border: 0;
+  border-radius: 16px;
+  font: inherit;
+  cursor: pointer;
+  color: var(--corestudio-secondary-text-color);
+  background: var(--island-bg-color);
+  box-shadow: var(--workspace-tile-shadow);
+}
+.workbench-topbar__menu-trigger svg { flex: none; width: 15px; height: 15px; }
+.workbench-topbar__menu-trigger svg:last-child { width: 12px; height: 12px; }
+.workbench-topbar__menu-trigger:is(:hover, [aria-expanded="true"]) {
+  color: var(--text-primary-color);
+  box-shadow: 0 0 0 1px var(--workspace-pane-edge-active), 0 2px 5px #0000000d;
+}
+.workbench-topbar__menu-trigger[aria-expanded="true"] svg:last-child { transform: rotate(180deg); }
+.workbench-topbar__menu-trigger:focus-visible { outline: 2px solid var(--color-primary); }
+.workbench-menu [role="menu"] {
+  position: absolute;
+  top: calc(100% + 4px);
+  left: 0;
+  z-index: 1;
+  min-width: 184px;
+  width: max-content;
+  max-height: calc(100vh - 64px);
+  overflow: auto;
+  padding: 4px;
+  border-radius: var(--workspace-pane-radius);
+  background: var(--island-bg-color);
+  box-shadow: var(--workspace-float-shadow);
+  -webkit-app-region: no-drag;
+}
+.workbench-menu [role="menuitem"] {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 0 8px;
+  width: 100%;
+  height: 32px;
+  border: none;
+  border-radius: 8px;
+  background: transparent;
+  font: inherit;
+  font-size: var(--ui-text-size-md);
+  color: inherit;
+  cursor: pointer;
+}
+.workbench-menu [role="menuitem"] svg {
+  width: 16px;
+  height: 16px;
+}
+.workbench-menu [role="menuitem"]:is(:hover, :focus-visible) {
+  background: var(--toolbar-hover);
+}
+.workbench-menu hr {
+  border: none;
+  border-top: 1px solid var(--toolbar-line);
+  margin: 4px;
+}

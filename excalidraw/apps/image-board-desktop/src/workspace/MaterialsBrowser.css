@@ -1,0 +1,435 @@
+@import "./LinkedDirectoryBrowser.css";
+/* Leave the complete title available as a window drag handle. */
+.workspace-panel[data-kind="grid"] .workspace-caption {
+  flex: none;
+}
+.workspace-panel[data-kind="grid"]:has(.materials-search) .workspace-caption > span {
+  display: none;
+}
+.materials-header {
+  display: flex;
+  align-items: center;
+  position: relative;
+  flex: 1;
+  min-width: 0;
+}
+.materials-spacer {
+  flex: 1;
+}
+.material-sources {
+  position: relative;
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  flex: none;
+  margin: 2px 10px 4px;
+  padding: 3px;
+  border-radius: 9px;
+  background: var(--workspace-hover);
+}
+.material-sources button, .material-conditions button {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 100%;
+  height: 26px;
+  gap: 4px;
+  padding: 0 6px;
+  border-radius: var(--workspace-control-radius);
+  border: 0;
+  background: transparent;
+  font: 500 var(--ui-text-size-sm) / 1.3 var(--ui-font);
+  color: var(--corestudio-secondary-text-color);
+  cursor: pointer;
+}
+.material-sources button:is(:hover, :focus-visible), .material-conditions button:hover {
+  color: var(--text-primary-color);
+  background: var(--workspace-hover);
+}
+.material-sources button[aria-pressed="true"] {
+  color: var(--text-primary-color);
+  background: var(--island-bg-color);
+  box-shadow: var(--workspace-tile-shadow);
+}
+.material-sources .materials-popup {
+  left: auto;
+  right: 0;
+  max-height: min(360px, calc(100cqh - 94px));
+}
+.material-sources .materials-popup svg { width: 16px; height: 16px; flex: none; }
+.material-sources .materials-popup small { color: var(--corestudio-secondary-text-color); }
+.material-conditions { display: flex; gap: 6px; padding: 3px 12px; }
+.material-conditions button { width: auto; min-width: 0; height: 23px; background: var(--workspace-selected); color: var(--text-primary-color); }
+.material-origin { font-size: 10px; font-weight: 600; border: 1px solid var(--workspace-pane-edge-active); padding: 0 3px; border-radius: 4px; margin-right: 5px; }
+.material-conditions span, .materials-source span,
+.materials-popup button span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.materials-count {
+  margin-left: 3px;
+  color: var(--corestudio-secondary-text-color);
+  font-size: var(--ui-text-size-xs);
+  font-variant-numeric: tabular-nums;
+  border-radius: 6px;
+  padding: 1px 5px;
+  background: var(--toolbar-hover);
+}
+.workspace-panel[data-kind="grid"] { container: materials-pane / size; }
+@container materials-pane (max-width: 335px) {
+  .materials-count { display: none; }
+  .workspace-heading button:not([role="menuitem"], .materials-popup *) { width: 24px; }
+}
+.materials-source svg, .material-conditions svg {
+  flex: none;
+  width: 12px;
+  height: 12px;
+}
+.materials-header > button[aria-pressed="true"],
+.materials-header > button[aria-expanded="true"] {
+  background: var(--toolbar-selection);
+  color: var(--color-primary);
+}
+.materials-search {
+  display: flex;
+  align-items: center;
+  min-width: 0;
+  width: min(320px, 100%);
+  flex: 0 1 auto;
+  box-sizing: border-box;
+  border-radius: var(--workspace-control-radius);
+  padding: 0 8px;
+  gap: 4px;
+  height: 28px;
+  margin-right: 4px;
+  color: var(--corestudio-secondary-text-color);
+  background: var(--toolbar-hover);
+}
+.materials-search:focus-within {
+  background: var(--island-bg-color);
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--color-primary) 55%, transparent);
+}
+.materials-search input {
+  padding: 0;
+  border: none;
+  background: none;
+  color: var(--text-primary-color);
+  font: inherit;
+  width: 100%;
+  min-width: 0;
+  outline: none;
+}
+.materials-header > .materials-search + .materials-spacer + button:not(:hover) {
+  background: transparent;
+  color: var(--corestudio-secondary-text-color);
+}
+.materials-search input::-webkit-search-cancel-button { appearance: none; }
+.materials-popup {
+  position: absolute;
+  top: calc(100% + 8px);
+  left: 0;
+  box-sizing: border-box;
+  padding: 5px;
+  width: min(224px, calc(100% + 40px));
+  max-height: min(360px, calc(100cqh - 54px));
+  overscroll-behavior: contain;
+  scrollbar-width: thin;
+  overflow: auto;
+  z-index: 35;
+  background: var(--island-bg-color);
+  border-radius: var(--workspace-pane-radius);
+  box-shadow: var(--workspace-float-shadow);
+}
+.materials-density {
+  display: grid;
+  gap: 7px;
+  padding: 8px 10px;
+  color: var(--corestudio-secondary-text-color);
+  font-size: 12px;
+}
+.materials-density input { width: 100%; accent-color: var(--color-primary); }
+.materials-filter {
+  left: auto;
+  right: 0;
+}
+.materials-popup hr {
+  border: none;
+  border-top: 1px solid var(--corestudio-chrome-border);
+  margin: 4px;
+}
+.material-sources .materials-popup button,
+.workspace-heading .materials-popup button,
+.materials-popup label {
+  box-sizing: border-box;
+  width: 100%;
+  display: flex;
+  align-items: center;
+  justify-content: flex-start;
+  text-align: left;
+  gap: 8px;
+  padding: 0 8px;
+  font: 400 var(--ui-text-size-md) / 1.4 var(--ui-font);
+  color: var(--text-primary-color);
+  height: 32px;
+  border-radius: var(--workspace-control-radius);
+}
+.materials-popup button:is([aria-checked="true"], [aria-pressed="true"]) {
+  background: var(--workspace-hover);
+  font-weight: 500;
+}
+.materials-popup button:is([aria-checked="true"], [aria-pressed="true"]) svg:last-child {
+  color: var(--color-primary);
+}
+.materials-popup button span {
+  flex: 1;
+}
+.materials-popup label {
+  justify-content: space-between;
+  height: 36px;
+}
+.materials-popup select {
+  font: inherit;
+  color: inherit;
+  background: var(--toolbar-hover);
+  border: 0;
+  border-radius: 4px;
+  height: 28px;
+  padding-inline: 4px;
+  min-width: 0;
+}
+
+.image-browse-view[data-list="true"] {
+  background: var(--island-bg-color);
+}
+.image-browse-view[data-list="true"] .image-browse-grid {
+  padding: 8px;
+}
+.linked-browser .image-browse-grid {
+  scrollbar-width: thin;
+  overscroll-behavior: contain;
+}
+.material-item {
+  position: absolute;
+  box-sizing: border-box;
+  cursor: pointer;
+  display: flex;
+  align-items: center;
+  min-width: 0;
+  border-radius: 8px;
+  outline: 0;
+}
+.material-row {
+  gap: 12px;
+  padding: 8px;
+}
+.material-row:hover {
+  background: var(--toolbar-hover);
+}
+.material-row:is([aria-selected="true"], :focus-visible) {
+  background: var(--toolbar-selection);
+}
+.material-preview,
+.material-preview > .linked-preview,
+.material-preview > .image-browse-tile__image,
+.material-preview .linked-preview,
+.material-preview > .linked-folder {
+  display: flex;
+  position: relative;
+  width: 100%;
+  height: 100%;
+  overflow: hidden;
+  border-radius: inherit;
+}
+.material-preview img {
+  width: 100%;
+  height: 100%;
+  pointer-events: none;
+  object-fit: contain;
+}
+.material-row .material-preview {
+  width: 56px;
+  height: 56px;
+  flex: none;
+  border-radius: 8px;
+  background: var(--linked-soft);
+}
+.material-row .material-preview::after {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  content: "";
+  box-shadow: inset 0 0 0 1px var(--linked-soft);
+  border-radius: inherit;
+}
+.material-name {
+  display: flex;
+  flex: 1;
+  min-width: 0;
+  flex-direction: column;
+  gap: 4px;
+}
+.material-name > span,
+.material-name small > span:first-child,
+.material-notice span {
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+.material-name > span {
+  font-size: var(--ui-text-size-md);
+  font-weight: 500;
+}
+.material-name small {
+  display: flex;
+  gap: 8px;
+  align-items: center;
+  color: var(--corestudio-secondary-text-color);
+  font-size: var(--ui-text-size-xs);
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+.material-name [data-change] {
+  color: var(--color-primary);
+}
+.material-placement {
+  display: flex;
+  flex: none;
+}
+.material-placement svg {
+  width: 12px;
+  height: 12px;
+}
+.material-tile {
+  flex-direction: column;
+}
+.material-tile.gallery-image {
+  cursor: zoom-in;
+}
+.material-tile .material-preview {
+  min-height: 0;
+}
+.material-tile .material-name {
+  flex: none;
+  max-width: 100%;
+}
+.material-tile .linked-preview {
+  background: var(--island-bg-color);
+}
+.material-tile.gallery-image .linked-preview {
+  background: transparent;
+}
+.material-tile:is(:focus-visible, [aria-selected="true"]) {
+  outline: 2px solid var(--color-primary);
+  outline-offset: 3px;
+}
+.material-actions {
+  display: flex;
+  opacity: 0;
+  pointer-events: none;
+  position: absolute;
+  top: 8px;
+  right: 8px;
+  z-index: 2;
+  background: var(--island-bg-color);
+  border-radius: 8px;
+  box-shadow: var(--shadow-island);
+  padding: 4px;
+}
+.material-actions:empty {
+  display: none;
+}
+.material-item:hover .material-actions,
+.material-item:focus-within .material-actions {
+  opacity: 1;
+  pointer-events: auto;
+}
+.material-item button,
+.material-notice,
+.linked-browser .image-browse-message button {
+  appearance: none;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex: none;
+  border: none;
+  padding: 0;
+  cursor: pointer;
+  background: none;
+  color: var(--corestudio-secondary-text-color);
+  width: 28px;
+  height: 28px;
+  border-radius: 6px;
+  font: inherit;
+}
+.material-item button:enabled:hover,
+.material-notice:hover {
+  background: var(--toolbar-hover);
+  color: var(--text-primary-color);
+}
+.material-item button[data-added="true"] {
+  color: var(--color-primary);
+}
+.material-item button svg,
+.material-notice svg,
+.linked-browser .image-browse-message button svg {
+  width: 16px;
+  height: 16px;
+  flex: none;
+}
+.material-row .material-actions {
+  top: 50%;
+  transform: translateY(-50%);
+  box-shadow: none;
+}
+.material-row:is(:hover, :focus-within) .material-actions:not(:empty) {
+  position: static;
+  transform: none;
+  flex: none;
+  background: none;
+  padding: 0;
+}
+.material-row .material-expand {
+  margin-right: -8px;
+}
+.material-notice,
+.linked-browser .image-browse-message button {
+  width: auto;
+  gap: 8px;
+  padding-inline: 8px;
+  margin: 4px 8px;
+}
+.material-notice {
+  justify-content: flex-start;
+}
+.linked-browser .image-browse-message {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  text-align: center;
+}
+.linked-browser .image-browse-message button {
+  background: var(--toolbar-selection);
+  color: var(--color-primary);
+}
+.linked-empty {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  max-width: 280px;
+  align-items: center;
+  font-size: var(--ui-text-size-md);
+}
+.linked-empty p {
+  margin: 0;
+}
+.linked-empty > svg {
+  width: 36px;
+  height: 36px;
+  color: var(--color-primary);
+}
+@media (hover: none) {
+  .material-actions {
+    opacity: 1;
+    pointer-events: auto;
+  }
+}

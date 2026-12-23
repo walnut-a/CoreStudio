@@ -3,8 +3,7 @@ import { fileURLToPath } from "node:url";
 import { defineConfig } from "vitest/config";
 import upstreamWorkspaceConfig from "../../vitest.config.mts";
 
-// Reuse the workspace's package resolution, with no DOM/canvas test setup.
-// This app-owned configuration leaves the upstream test configuration intact.
+// Pure-Node Kernel + Generation + MCP integration suites (no DOM/canvas mock overhead).
 export default defineConfig({
   ...upstreamWorkspaceConfig,
   root: path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../.."),
@@ -12,9 +11,9 @@ export default defineConfig({
     name: "agent-node-integration",
     environment: "node",
     include: [
-      "apps/image-board-desktop/electron/agent/agentProject.integration.test.ts",
-      "apps/image-board-desktop/electron/project/externalImageIntake.test.ts",
-      "apps/image-board-desktop/electron/project/externalImageHeader.test.ts",
+      "apps/image-board-desktop/kernel/kernel.test.ts",
+      "apps/image-board-desktop/kernel/mcp/stdio.integration.ts",
+      "apps/image-board-desktop/kernel/generation/engine.test.ts",
     ],
     maxWorkers: 1,
     testTimeout: 15_000,

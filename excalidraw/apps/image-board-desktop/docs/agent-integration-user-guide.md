@@ -546,7 +546,8 @@ Agent 默认优先使用自身图片生成能力。如果当前 Agent 没有合�
 CoreStudio 提供 **MCP 一等协作入口**（支持标准 stdio `corestudio mcp` 与原生 Streamable HTTP `http://127.0.0.1:<port>/mcp`），由独立于 GUI 的 `SyncKernel` 统一托管项目房间与数据通道：
 
 - **免仪式直连绑定**：Agent 可直接调用 `list_projects` 发现所有已打开与未打开的历史项目，并通过 `bind_project` 直接绑定并按需加载，无需手动打开浏览器或复制粘贴连接指令；若在浏览器中打开了内嵌画布页，仍支持通过 `board_claim` 配对。
-- **零拷贝大文件投递与目录闭环**：通过统一的 `deliver`（单文件或 1–32 个批量，支持实时进度推送）直接传递本机绝对路径，内核采用 APFS CoW 零拷贝落盘（HTML 最高 128 MiB、图片 64 MiB、Markdown 16 MiB），不经过 Base64 膨胀；投递后自动将来源目录绑定到项目的「关联目录」（系统临时目录除外）。
+- **独立投递**：先确认当前 `deliver` 工具声明了 `resourceFiles`，旧内核可能忽略未知字段。示例：`deliver({ files: ["/abs/brief.md", "/abs/index.html"], resourceFiles: ["/abs/styles/main.css", "/abs/hero.png"], task: "方案评审" })`。1–32 份主文件共用一个画框；最多 256 项显式授权的资源仅按静态引用复制，须包含 CSS 间接依赖。无依赖传 `[]`，不建立目录关联。HTML 与带图 Markdown 解析上限 1 MiB。等待最终回执，进度通知不是保存成功；断线先核对画布再决定是否重试。
+- **兼容投递**：省略 `resourceFiles` 时沿用单文件复制（HTML 最高 128 MiB、图片 64 MiB、Markdown 16 MiB），不收集相对依赖，尝试关联来源目录（系统临时目录及项目内部除外）。仅在用户希望关联时使用。
 - **内嵌画布平等消费内核**：内嵌 Agent Board 与桌面端共同消费同一 `SyncKernel`，支持沙箱内联播放 HTML 卡片与全屏 Quick Look、内联编辑 Markdown 卡片、投递提示条与选区栏叠放不遮挡，以及左侧可折叠「素材与目录」抽屉（1:1 画布素材定位与关联目录一键放上画布）。
 - 图片与 HTML 存入项目，Markdown 成为可编辑卡片。原文件单独保存不会覆盖画布上的独立副本，Agent 在同一连接中再次投递时才原位更新原卡片；手动移动、缩放、改写或移除的卡片受到保护，不会静默覆盖或补回。
 - 需要支持此能力的客户端和配套的 Agent 集成。通过设置更新集成，让 Agent 加载新版 Skill 或重新连接 MCP。投递由 Agent 发起，普通聊天和不支持该流程的工具不会自动发送文件。

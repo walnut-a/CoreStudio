@@ -1,0 +1,460 @@
+.workspace-spare,
+.workspace-spare > .workspace-body {
+  display: contents;
+}
+
+/* Hidden panes stay mounted; only visible panes receive layout rectangles. */
+.image-board-shell.workspace-rail {
+  display: flex;
+  min-width: 0;
+  min-height: 0;
+  position: relative;
+  background: var(--color-surface-lowest);
+}
+
+.workspace-rail:is([data-split="true"], [data-canvas-hidden="true"]) {
+  overflow: auto;
+  overscroll-behavior: contain;
+  scrollbar-width: thin;
+}
+
+/* The preceding frame's scroll extent can briefly exceed the shrinking rail. */
+.workspace-rail[data-nav-moving] {
+  scrollbar-width: none;
+}
+
+.workspace-panel {
+  position: absolute;
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+}
+
+.workspace-scroll-extent {
+  position: absolute;
+  top: 0;
+  left: 0;
+  pointer-events: none;
+}
+
+.workspace-rail:is([data-split="true"], [data-canvas-hidden="false"]) {
+  background: var(--workspace-desk);
+}
+
+/* Without a pane heading the canvas itself owns all four corners. */
+.workspace-rail[data-split="false"] > .workspace-panel[data-kind="canvas"]:not([inert]) {
+  border-radius: var(--workspace-pane-radius);
+  background: var(--island-bg-color);
+  box-shadow: 0 0 0 1px var(--workspace-pane-edge), 0 2px 6px rgb(0 0 0 / 7%);
+}
+.workspace-rail[data-split="false"] > .workspace-panel[data-kind="canvas"] > .workspace-body {
+  border-radius: inherit;
+  overflow: clip;
+}
+
+.workspace-rail[data-split="true"] > .workspace-panel:not([inert]) {
+  --pane-edge: var(--workspace-pane-edge);
+  border-radius: var(--workspace-pane-radius);
+  background: var(--island-bg-color);
+  box-shadow: 0 0 0 1px var(--pane-edge), 0 2px 6px rgb(0 0 0 / 7%);
+}
+.workspace-rail[data-split="true"] > .workspace-panel[data-focused="true"]:not([inert]) {
+  --pane-edge: var(--workspace-pane-edge-active);
+}
+/* Clip the content, not the header's menus or the canvas's fixed HUD. */
+.workspace-rail[data-split="true"] > .workspace-panel > .workspace-body {
+  border-radius: 0 0 var(--workspace-pane-radius) var(--workspace-pane-radius);
+  overflow: clip;
+}
+.workspace-rail[data-split="true"] .workspace-heading {
+  border-radius: var(--workspace-pane-radius) var(--workspace-pane-radius) 0 0;
+  border-bottom: 0;
+  height: 38px;
+}
+/* Only mute chrome. Image pixels, canvas content and popups stay untouched. */
+.workspace-panel[data-focused="false"]:not(:hover, :focus-within) .workspace-heading .workspace-caption {
+  color: var(--corestudio-secondary-text-color);
+}
+.workspace-panel[data-focused="false"]:not(:hover, :focus-within) .workspace-heading :is(button, .workspace-caption svg):not(.materials-popup *, .image-pane-menu__popup *, [aria-pressed="true"], [aria-expanded="true"]) {
+  color: color-mix(in srgb, var(--text-primary-color) 45%, transparent);
+}
+@media (prefers-reduced-motion: no-preference) {
+  .workspace-heading :is(.workspace-caption, button) { transition: color 150ms ease; }
+}
+
+/* Keep the frame and its shadow stationary. Only animate the arriving UI,
+   never snapshot the desk or transform the canvas and its fixed overlays. */
+@media (prefers-reduced-motion: no-preference) {
+  .workspace-minimized button {
+    animation: workspace-card-arrive 180ms cubic-bezier(.2, .75, .25, 1);
+  }
+  .workspace-panel:not([inert]) > .workspace-heading,
+  .workspace-panel:not([inert], [data-kind="canvas"]) > .workspace-body {
+    animation: workspace-content-arrive 160ms cubic-bezier(.2, .75, .25, 1);
+  }
+}
+@keyframes workspace-card-arrive {
+  from { transform: translateY(4px) scale(.94); opacity: .45; }
+  to { transform: none; opacity: 1; }
+}
+@keyframes workspace-content-arrive {
+  from { opacity: .35; }
+  to { opacity: 1; }
+}
+
+.workspace-open[data-below="true"] svg { rotate: 90deg; }
+
+.workspace-panel[inert] {
+  position: absolute;
+  inset: 0;
+  visibility: hidden;
+  opacity: 0;
+  z-index: -1;
+  pointer-events: none;
+  overflow: clip;
+  max-width: 100%;
+}
+.workspace-panel[inert] * {
+  visibility: hidden !important;
+}
+.workspace-panel[inert] > .workspace-body {
+  flex: none;
+  width: var(--pane-width, 100%);
+  height: var(--pane-height, 100%);
+}
+
+.workspace-body {
+  position: relative;
+  flex: 1;
+  min-height: 0;
+  min-width: 0;
+}
+
+.workspace-panel[data-kind="grid"] > .workspace-body {
+  container-type: inline-size;
+}
+
+.workspace-divider {
+  position: absolute;
+  cursor: col-resize;
+  z-index: 28;
+  touch-action: none;
+  outline: none;
+}
+
+.workspace-divider::after,
+.workspace-panel[data-drop-edge]::after {
+  content: "";
+  position: absolute;
+  inset: 4px;
+  border-radius: 2px;
+  background: transparent;
+  pointer-events: none;
+}
+
+.workspace-divider:is(:hover, :focus-visible, :active)::after {
+  background: color-mix(in srgb, var(--color-primary) 72%, transparent);
+}
+
+.workspace-divider[aria-orientation="horizontal"],
+.workspace-rail[data-resizing="y"] { cursor: row-resize; }
+.workspace-panel[data-drop-edge]::after {
+  inset: 5px;
+  border-radius: 9px;
+  box-shadow: inset 0 0 0 2px var(--color-primary);
+  background: color-mix(in srgb, var(--color-primary) 17%, transparent);
+  z-index: 29;
+}
+.workspace-panel[data-drop-edge="right"]::after { left: 50%; }
+.workspace-panel[data-drop-edge="left"]::after { right: 50%; }
+.workspace-panel[data-drop-edge="top"]::after { bottom: 50%; }
+.workspace-panel[data-drop-edge="bottom"]::after { top: 50%; }
+.workspace-rail:is([data-resizing], [data-moving]) {
+  user-select: none;
+}
+.workspace-rail[data-resizing="x"] {
+  cursor: col-resize;
+}
+.workspace-rail[data-moving] {
+  cursor: grabbing;
+}
+.workspace-rail[data-dragging-material] iframe,
+.workspace-rail:is([data-resizing], [data-moving]) .workspace-body {
+  pointer-events: none;
+}
+
+.workspace-panel[data-kind="canvas"] > .workspace-body {
+  container-type: size;
+}
+
+/* Offscreen file cards can make overflow: hidden scroll on focus. Only
+   Excalidraw should pan the scene, never the canvas or its toolbar. */
+.workspace-panel[data-kind="canvas"] .image-board-canvas > .excalidraw-container {
+  overflow: clip;
+}
+
+.workspace-heading,
+.workspace-caption,
+.workspace-minimized,
+.workspace-minimized button {
+  display: flex;
+  align-items: center;
+  min-width: 0;
+  gap: 8px;
+  font: 500 var(--ui-text-size-sm, 12px) / 1.4 var(--ui-font);
+  color: var(--text-primary-color);
+  user-select: none;
+}
+
+.workspace-heading {
+  flex: none;
+  height: 40px;
+  box-sizing: border-box;
+  padding: 0 8px;
+  background: var(--island-bg-color);
+  border-bottom: 1px solid var(--corestudio-chrome-border);
+  gap: 0;
+}
+
+.workspace-caption {
+  flex: 1;
+  height: 100%;
+  cursor: grab;
+  touch-action: none;
+  padding-inline: 3px 4px;
+  font-size: var(--ui-text-size-md);
+  gap: 7px;
+}
+
+.workspace-caption:active {
+  cursor: grabbing;
+}
+.workspace-caption span,
+.workspace-minimized span {
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+.workspace-caption__icon {
+  flex: none;
+  display: grid;
+  place-items: center;
+  width: 19px;
+  height: 19px;
+  pointer-events: none;
+  color: var(--corestudio-secondary-text-color);
+}
+.workspace-caption__icon .v2-thumb,
+.workspace-caption__icon .v2-thumb img {
+  display: block;
+  width: 19px;
+  height: 19px;
+  object-fit: cover;
+  border-radius: 5px;
+  background: var(--toolbar-hover);
+}
+.workspace-caption__icon .v2-thumb {
+  overflow: hidden;
+  box-shadow: 0 0 0 1px var(--workspace-pane-edge);
+}
+.workspace-rail[data-split="false"] .workspace-caption { cursor: default; }
+
+.workspace-heading button,
+button.workspace-open {
+  display: inline-grid;
+  place-items: center;
+  flex: none;
+  width: 28px;
+  height: 28px;
+  padding: 0;
+  border: none;
+  border-radius: var(--border-radius-md, 6px);
+  color: var(--corestudio-secondary-text-color);
+  background: transparent;
+  cursor: pointer;
+}
+
+.workspace-heading svg,
+.workspace-open svg,
+.workspace-minimized svg {
+  flex: none;
+  width: 16px;
+  height: 16px;
+}
+
+.image-pane-menu {
+  position: relative;
+  display: flex;
+  -webkit-app-region: no-drag;
+}
+.image-pane-menu > button[aria-expanded="true"] { background: var(--toolbar-selection); }
+.image-pane-menu__popup {
+  position: absolute;
+  z-index: 32;
+  right: 0;
+  top: calc(100% + 4px);
+  padding: 5px;
+  width: max-content;
+  border-radius: var(--workspace-pane-radius);
+  background: var(--island-bg-color);
+  box-shadow: var(--workspace-float-shadow);
+}
+.image-pane-menu__popup button {
+  display: flex;
+  align-items: center;
+  width: 100%;
+  min-width: 134px;
+  height: 29px;
+  padding: 0 10px;
+  color: var(--text-primary-color);
+  font: inherit;
+}
+
+.workspace-heading button.workspace-problem {
+  width: auto;
+  max-width: 100px;
+  padding-inline: 6px;
+  white-space: nowrap;
+  font: 500 var(--ui-text-size-xs, 11px) / 1 var(--ui-font);
+  color: var(--color-danger, #ba5938);
+  background: color-mix(in srgb, currentColor 7%, transparent);
+}
+.workspace-heading button.workspace-problem span {
+  min-width: 0;
+  max-width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.workspace-file-error {
+  max-width: 36em;
+  margin: 1rem;
+  padding: 1rem;
+  font-size: var(--ui-text-size-md, 13px);
+  color: var(--corestudio-secondary-text-color);
+  overflow-wrap: anywhere;
+  text-align: center;
+}
+.workspace-file-error button {
+  border: 0;
+  background: var(--toolbar-selection);
+  color: var(--color-primary);
+  font: inherit;
+  padding: 6px 12px;
+  cursor: pointer;
+  border-radius: var(--border-radius-md);
+}
+.workspace-minimized button:focus-visible::after {
+  content: attr(title);
+  position: fixed;
+  top: var(--corestudio-topbar-height, 46px);
+  right: 12px;
+  max-width: min(440px, 70vw);
+  white-space: normal;
+  overflow-wrap: anywhere;
+  background: var(--island-bg-color);
+  color: var(--text-primary-color);
+  border: 1px solid var(--corestudio-chrome-border);
+  box-shadow: var(--shadow-island);
+  padding: 6px 8px;
+  border-radius: 6px;
+}
+.workspace-heading button:disabled {
+  opacity: 0.36;
+  cursor: default;
+}
+.workspace-heading button[data-added="true"] {
+  color: var(--color-primary);
+  opacity: 1;
+}
+.workspace-heading button:enabled:hover,
+button.workspace-open:hover,
+.workspace-minimized button:hover {
+  color: var(--text-primary-color);
+  background: var(--toolbar-hover);
+}
+
+:is(.workspace-heading, .workspace-minimized) button:focus-visible,
+button.workspace-open:focus-visible {
+  outline: 2px solid var(--color-primary);
+  outline-offset: -2px;
+}
+
+/* The native title covers hover. Show the same action to keyboard users. */
+:is(.workspace-heading, .canvas-file-hud__bar)
+  button[aria-label]:focus-visible {
+  position: relative;
+  z-index: 5;
+}
+.canvas-file-hud__bar:has(button:focus-visible) {
+  overflow: visible;
+}
+:is(.workspace-heading, .canvas-file-hud__bar)
+  button[aria-label]:focus-visible:not(.materials-header *)::after,
+.workspace-open:focus-visible::after {
+  content: attr(aria-label);
+  position: absolute;
+  top: calc(100% + 6px);
+  width: max-content;
+  max-width: min(240px, 70vw);
+  padding: 5px 8px;
+  border-radius: var(--border-radius-md, 6px);
+  color: white;
+  background: rgb(18 19 26 / 94%);
+  font: 500 var(--ui-text-size-xs, 11px) / 1.4 var(--ui-font);
+  overflow-wrap: anywhere;
+  pointer-events: none;
+}
+.workspace-heading button:focus-visible::after,
+.material-actions button:focus-visible::after {
+  right: 0;
+}
+.workbench-topbar .workbench-topbar__right {
+  flex: 0 1 auto;
+}
+.workspace-minimized {
+  -webkit-app-region: no-drag;
+  min-width: 0;
+  margin-left: auto;
+  max-width: 58%;
+  padding: 6px 3px 6px 8px;
+  overflow-x: auto;
+  scrollbar-width: none;
+  gap: 14px;
+}
+.workspace-minimized button {
+  position: relative;
+  box-sizing: border-box;
+  flex: 0 0 112px;
+  min-width: 0;
+  height: 26px;
+  padding: 0 7px 0 19px;
+  border-radius: 6px;
+  border: 0;
+  font-size: var(--ui-text-size-sm);
+  color: var(--corestudio-secondary-text-color);
+  background: var(--island-bg-color);
+  box-shadow: var(--workspace-tile-shadow);
+  cursor: pointer;
+}
+.workspace-minimized .workspace-caption__icon {
+  position: absolute;
+  left: -5px;
+  top: 50%;
+  transform: translateY(-50%);
+  border-radius: 5px;
+  background: var(--island-bg-color);
+  box-shadow: 0 0 0 1px var(--workspace-pane-edge), 0 1px 2px #0001;
+}
+.workspace-minimized button:is(:hover, :focus-visible) {
+  color: var(--text-primary-color);
+  background: var(--island-bg-color);
+  box-shadow: 0 0 0 1px var(--workspace-pane-edge-active), 0 2px 5px #0002;
+}
+.workspace-image-tile {
+  position: absolute;
+}
+.workspace-image-tile > .image-browse-tile {
+  inset: 0;
+  width: 100%;
+  height: 100%;
+}

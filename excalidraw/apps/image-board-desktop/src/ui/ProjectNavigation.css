@@ -1,0 +1,247 @@
+.desktop-shell {
+  --project-navigation-expanded-width: var(--project-navigation-regular-width);
+  box-sizing: border-box;
+  padding-inline-start: var(--project-navigation-width);
+  --nav-motion: 220ms cubic-bezier(.32, 0, .2, 1);
+  transition: padding-inline-start var(--nav-motion);
+}
+
+@media (max-width: 1020px) {
+  .desktop-shell {
+    --project-navigation-expanded-width: 176px;
+  }
+}
+.project-nav {
+  --corestudio-chrome-edge-gap: 8px;
+  box-sizing: border-box;
+  position: fixed;
+  inset: 0 auto 0 0;
+  width: var(--project-navigation-expanded-width, var(--project-navigation-width));
+  display: flex;
+  flex-direction: column;
+  padding: 0 4px 10px 10px;
+  background: var(--workspace-desk);
+  color: var(--text-primary-color);
+  transform: translate3d(0, 0, 0);
+  opacity: 1;
+  transition: transform var(--nav-motion), opacity 160ms ease;
+  will-change: transform;
+}
+.project-nav--collapsed {
+  transform: translate3d(-100%, 0, 0);
+  opacity: 0;
+  pointer-events: none;
+}
+.project-nav--collapsed .project-nav__cap {
+  -webkit-app-region: no-drag;
+}
+.project-nav__cap {
+  box-sizing: border-box;
+  height: var(--corestudio-topbar-height, 48px);
+  min-height: var(--corestudio-topbar-height, 48px);
+  margin: 0 calc(var(--corestudio-chrome-edge-gap, 12px) * -1) 0;
+  padding: 0 var(--corestudio-chrome-edge-gap, 12px);
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  color: var(--corestudio-secondary-text-color);
+  -webkit-app-region: drag;
+}
+.project-nav :where(button),
+.project-nav-toggle {
+  color: inherit;
+  font: inherit;
+  border: 0;
+  background: transparent;
+  cursor: pointer;
+  -webkit-app-region: no-drag;
+}
+.project-nav :where(button) *,
+.project-nav-toggle * {
+  -webkit-app-region: no-drag;
+}
+.project-nav-toggle,
+.project-nav__close {
+  display: grid;
+  place-items: center;
+  width: 32px;
+  height: 32px;
+  padding: 0;
+  border-radius: var(--border-radius-md);
+}
+.project-nav-toggle svg,
+.project-nav__actions svg,
+.project-nav__board-icon,
+.project-nav__settings svg {
+  width: 16px;
+  height: 16px;
+  flex: none;
+}
+.project-nav__actions {
+  flex: none;
+  margin: 0 2px 14px;
+}
+.project-nav__actions button {
+  width: 100%;
+  color: var(--corestudio-secondary-text-color);
+}
+.project-nav__actions button,
+.project-nav__tab,
+.project-nav__settings {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 34px;
+  padding: 0 10px;
+  font-size: var(--ui-text-size-md);
+  text-align: left;
+  border-radius: 9px;
+}
+.project-nav__tab svg,
+.project-nav__settings svg {
+  width: 16px;
+  height: 16px;
+}
+.project-nav button:hover,
+.project-nav-toggle:hover,
+.project-nav__tab-shell:hover {
+  background: color-mix(in srgb, var(--text-primary-color) 5%, transparent);
+}
+.project-nav__actions [aria-current="page"],
+.project-nav .project-nav__tab-shell--active {
+  background: var(--island-bg-color);
+  box-shadow: var(--workspace-tile-shadow);
+  color: var(--text-primary-color);
+  font-weight: 500;
+}
+.project-nav__list {
+  display: flex;
+  flex: 1 1 auto;
+  flex-direction: column;
+  gap: 4px;
+  padding: 4px 2px;
+  overflow-y: auto;
+  scrollbar-width: thin;
+  min-height: 0;
+}
+.project-nav__footer {
+  flex: none;
+  margin-top: auto;
+  padding: 8px 2px 0;
+  color: var(--corestudio-secondary-text-color);
+}
+.project-nav__settings {
+  width: 100%;
+}
+.project-nav__update-indicator {
+  width: 7px;
+  height: 7px;
+  margin-left: auto;
+  border-radius: 50%;
+  background: var(--color-primary);
+}
+.project-nav__tab-shell {
+  display: flex;
+  align-items: center;
+  position: relative;
+  padding-right: 4px;
+  border-radius: 9px;
+}
+.project-nav__tab {
+  flex: 1;
+  min-width: 0;
+}
+.project-nav__board-icon {
+  color: var(--corestudio-secondary-text-color);
+}
+.project-nav__tab-shell--active .project-nav__board-icon {
+  color: var(--color-primary);
+}
+.project-nav .project-nav__tab:hover {
+  background: transparent;
+}
+.project-nav__cover {
+  width: 16px;
+  height: 16px;
+  flex: none;
+  border-radius: 4px;
+  object-fit: cover;
+  box-shadow: 0 0 0 1px var(--workspace-pane-edge);
+}
+.project-nav__label {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.project-nav__close {
+  width: 28px;
+  height: 28px;
+  opacity: 0;
+}
+.project-nav__close svg {
+  width: 16px;
+  height: 16px;
+}
+.project-nav__tab-shell:hover .project-nav__close,
+.project-nav__tab-shell:focus-within .project-nav__close {
+  opacity: 1;
+}
+.project-nav__tab-shell--dragging {
+  opacity: 0.5;
+}
+.project-nav__tab-shell--drop-before {
+  box-shadow: inset 0 2px var(--color-primary);
+}
+.project-nav__tab-shell--drop-after {
+  box-shadow: inset 0 -2px var(--color-primary);
+}
+
+.image-board-app > .project-nav-toggle--restore {
+  position: fixed;
+  z-index: calc(var(--side-dock-z-index) + 1);
+  left: var(--corestudio-nav-toggle-left);
+  top: var(--corestudio-topbar-inset-y);
+  width: var(--corestudio-topbar-control-height);
+  height: var(--corestudio-topbar-control-height);
+  background: transparent;
+  color: var(--corestudio-secondary-text-color);
+}
+.image-board-app > .project-nav-toggle--restore:hover {
+  color: var(--text-primary-color);
+}
+.image-board-app--nav-collapsed {
+  --canvas-menu-left: var(--corestudio-nav-toggle-left);
+  --project-navigation-corner: var(--corestudio-nav-collapsed-content-left);
+}
+.image-board-app:has(> .project-nav-toggle--restore)::before {
+  content: "";
+  position: fixed;
+  top: 0;
+  left: 0;
+  width: var(--corestudio-nav-toggle-left);
+  height: var(--corestudio-topbar-height);
+  z-index: var(--side-dock-z-index);
+  -webkit-app-region: drag;
+}
+.image-board-app--nav-collapsed .image-browse-navigation {
+  padding-left: var(--corestudio-nav-collapsed-content-left);
+}
+
+.image-board-app:has(.dialog-backdrop) > .project-nav-toggle--restore,
+.image-board-app:has(.dialog-backdrop)::before {
+  visibility: hidden;
+}
+
+/* Keep the title and toggle together on both the home and project screens. */
+.desktop-shell:has(:is(.workbench-topbar, .welcome-topbar) .project-nav-toggle) .project-nav__cap .project-nav-toggle {
+  display: none;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .desktop-shell,
+  .project-nav,
+  .welcome-topbar,
+  .workbench-topbar {
+    transition: none;
+  }
+}

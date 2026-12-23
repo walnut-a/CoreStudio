@@ -1,0 +1,78 @@
+import { act, renderHook, waitFor } from "@testing-library/react";
+import { afterEach, expect, it, vi } from "vitest";
+import { createEmptyScene } from "../../kernel/projectStore";
+import { KernelHttpClient } from "./kernelClient";
+import * as types from "./types";
+import { useWorkspace } from "./useWorkspace";
+
+function snapshot(id: string): types.ProjectSnapshotPayload {
+  return {
+    projectId: id, roomId: `room-${id}`, projectPath: id, boardUrl: "",
+    meta: { name: id } as types.ProjectSnapshotPayload["meta"],
+    seq: 0, scene: createEmptyScene(), imageRecords: {},
+  };
+}
+
+const box = { id: "box", type: "rectangle", version: 1, x: 1, y: 0, width: 20, height: 20 };
+
+afterEach(() => { vi.restoreAllMocks(); });
+
+async function workspace() {
+  vi.spyOn(types, "resolveHostContext").mockResolvedValue({
+    mode: "desktop", kernelBaseUrl: "", token: "", runtimeLabel: "test",
+    buildId: "test", appVersion: "test", platform: "test", native: null,
+  });
+  const api = KernelHttpClient.prototype;
+  vi.spyOn(api, "listProjects").mockResolvedValue({ projects: [] });
+  vi.spyOn(api, "getGenerationProviders").mockResolvedValue({ defaultProvider: null, providers: [] });
+  vi.spyOn(api, "listGenerationJobs").mockResolvedValue({ jobs: [] });
+  vi.spyOn(api, "getLinkedDirectories").mockResolvedValue({ roots: [], files: [] });
+  vi.spyOn(api, "connectRoomWs").mockImplementation(() => ({ close: vi.fn(), sendViewport: vi.fn() }));
+  const open = vi.spyOn(api, "openProject").mockImplementation(async id => snapshot(id));
+  const save = vi.spyOn(api, "updateScene").mockImplementation(async (_, change) => ({ seq: change.baseSeq + 1 }));
+  const { result, unmount } = renderHook(useWorkspace);
+  await waitFor(() => expect(result.current.client).not.toBeNull());
+  await act(async () => { await result.current.openProjectPath("A"); });
+  let finish!: () => void;
+  const delayed = new Promise<types.ProjectSnapshotPayload>(resolve => { finish = () => resolve(snapshot("B")); });
+  open.mockReturnValueOnce(delayed);
+  let switching!: Promise<void>;
+  await act(async () => { switching = result.current.openProjectPath("B"); });
+  expect(open).toHaveBeenLastCalledWith("B");
+  return { result, save, unmount, finish: async () => { finish(); await switching; } };
+}
+
+it("saves edits made while opening B to A and rejects late canvas callbacks from A", async () => {
+  const { result, save, finish, unmount } = await workspace();
+  const editA = result.current.scheduleSceneSave;
+  act(() => editA([box]));
+  await act(finish);
+  expect(save).toHaveBeenCalledWith("A", expect.objectContaining({ roomId: "room-A", upsert: [box] }));
+  expect(result.current.activeProjectId).toBe("B");
+  act(() => editA([{ ...box, version: 2 }]));
+  expect(result.current.hasPendingSave()).toBe(false);
+  unmount();
+});
+
+it("keeps the source project editable when its second save guard fails", async () => {
+  const { result, save, finish, unmount } = await workspace();
+  save.mockRejectedValueOnce(Object.assign(new Error("save blocked"), { status: 409 }));
+  act(() => result.current.scheduleSceneSave([box]));
+  await act(finish);
+  expect(result.current.activeProjectId).toBe("A");
+  expect(result.current.saveError).toBe("save blocked");
+  expect(result.current.hasPendingSave()).toBe(true);
+  await act(async () => { await result.current.openProjectPath("B"); });
+  expect(save).toHaveBeenLastCalledWith("A", expect.objectContaining({ upsert: [box] }));
+  expect(result.current.activeProjectId).toBe("B");
+  unmount();
+});
+
+it("ignores an older navigation result after C is active", async () => {
+  const { result, finish, unmount } = await workspace();
+  await act(async () => { await result.current.openProjectPath("C"); });
+  await act(finish);
+  expect(result.current.activeProjectId).toBe("C");
+  expect(result.current.snapshot?.roomId).toBe("room-C");
+  unmount();
+});

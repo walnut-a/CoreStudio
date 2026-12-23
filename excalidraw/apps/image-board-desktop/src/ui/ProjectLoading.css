@@ -1,0 +1,70 @@
+.project-spinner,
+.welcome-pane__recent-open[aria-busy="true"] :is(.welcome-project-cover, .welcome-pane__recent-emblem)::after {
+  display: inline-block;
+  box-sizing: border-box;
+  flex: none;
+  width: 16px;
+  height: 16px;
+  border: 2px solid color-mix(in srgb, currentColor 25%, transparent);
+  border-top-color: currentColor;
+  border-right-color: currentColor;
+  border-radius: 50%;
+  animation: project-loading-turn 750ms linear infinite;
+}
+
+@keyframes project-loading-turn { to { transform: rotate(1turn); } }
+
+/* Overlay the existing cover, including its list and placeholder variants. */
+.welcome-pane__recent-open[aria-busy="true"] :is(.welcome-project-cover, .welcome-pane__recent-emblem) {
+  position: relative;
+  &::before, &::after {
+    content: "";
+    position: absolute;
+    inset: 0;
+    margin: auto;
+    pointer-events: none;
+    border-radius: 50%;
+    color: var(--text-primary-color);
+  }
+  &::before {
+    width: 30px;
+    height: 30px;
+    background: var(--island-bg-color);
+    box-shadow: var(--workspace-tile-shadow);
+  }
+}
+
+.project-loading-center {
+  position: fixed;
+  inset: var(--corestudio-topbar-height, 42px) 0 0 var(--project-navigation-width, 0px);
+  margin: auto;
+  width: max-content;
+  height: max-content;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 10px 14px;
+  border-radius: var(--workspace-pane-radius);
+  background: var(--island-bg-color);
+  color: var(--text-primary-color);
+  font-size: var(--ui-text-size-md);
+  box-shadow: var(--workspace-float-shadow);
+  z-index: 32;
+  pointer-events: none;
+}
+
+.project-loading-announcement {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .project-spinner,
+  .welcome-pane__recent-open[aria-busy="true"] :is(.welcome-project-cover, .welcome-pane__recent-emblem)::after {
+    animation: none;
+  }
+}

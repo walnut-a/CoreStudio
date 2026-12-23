@@ -1,0 +1,262 @@
+/* Suppress Excalidraw's built-in raw URL popup for internal CoreStudio file links */
+.excalidraw-hyperlinkContainer:has(
+    a[href^="https://html.corestudio.invalid/"],
+    a[href^="https://file.corestudio.invalid/"],
+    a[href^="https://source.corestudio.invalid/"],
+    a[href^="https://note.corestudio.invalid/"]
+  ) {
+  display: none !important;
+}
+
+.canvas-file-hud-layer {
+  position: fixed;
+  inset: 0;
+  z-index: 12;
+  clip-path: inset(
+    0 var(--workbench-right-inset, 0px) 0 var(--workbench-left-inset, 0px)
+  );
+  pointer-events: none;
+  overflow: hidden;
+  font-family: var(--ui-font);
+}
+
+/* Figma Frame-style constant screen-size external label above each file card */
+.canvas-file-hud__label {
+  position: fixed;
+  top: 0;
+  left: 0;
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  height: 20px;
+  padding: 0 7px;
+  border-radius: 6px;
+  background: color-mix(in srgb, var(--island-bg-color, white) 82%, transparent);
+  backdrop-filter: blur(8px);
+  -webkit-backdrop-filter: blur(8px);
+  border: 1px solid
+    color-mix(in srgb, var(--text-primary-color) 9%, transparent);
+  color: var(--corestudio-secondary-text-color, var(--color-gray-70));
+  font-size: 11px;
+  line-height: 1;
+  white-space: nowrap;
+  pointer-events: none;
+  will-change: transform;
+  transition: border-color 0.14s ease, color 0.14s ease, background-color 0.14s ease;
+}
+
+.canvas-file-hud__label[data-selected="true"] {
+  border-color: color-mix(in srgb, var(--color-primary) 34%, transparent);
+  color: var(--text-primary-color);
+}
+
+.canvas-file-hud__label[data-interacting="true"] {
+  background: var(--color-primary);
+  border-color: var(--color-primary);
+  color: var(--color-icon-white, white);
+  box-shadow: 0 2px 10px color-mix(in srgb, var(--color-primary) 28%, transparent);
+}
+
+.canvas-file-hud__dot {
+  flex: none;
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  border: 1.5px solid
+    color-mix(in srgb, var(--text-primary-color) 36%, transparent);
+  box-sizing: border-box;
+}
+
+.canvas-file-hud__dot[data-live="true"] {
+  border-color: transparent;
+  background: #189578;
+  box-shadow: 0 0 0 2px color-mix(in srgb, #189578 24%, transparent);
+}
+
+.canvas-file-hud__label[data-interacting="true"] .canvas-file-hud__dot {
+  background: #ffffff;
+  border-color: transparent;
+  box-shadow: 0 0 0 2px color-mix(in srgb, #ffffff 30%, transparent);
+}
+
+.canvas-file-hud__kind {
+  flex: none;
+  font-size: 9.5px;
+  font-weight: 700;
+  letter-spacing: 0.04em;
+  opacity: 0.85;
+}
+
+.canvas-file-hud__label[data-kind="html"]:not([data-interacting="true"]) .canvas-file-hud__kind {
+  color: color-mix(in srgb, #189578 82%, var(--text-primary-color));
+}
+
+.canvas-file-hud__label[data-kind="video"]:not([data-interacting="true"]) .canvas-file-hud__kind {
+  color: color-mix(in srgb, #e06c38 85%, var(--text-primary-color));
+}
+
+.canvas-file-hud__label[data-kind="pdf"]:not([data-interacting="true"]) .canvas-file-hud__kind {
+  color: color-mix(in srgb, #d44747 85%, var(--text-primary-color));
+}
+
+.canvas-file-hud__label[data-kind="audio"]:not([data-interacting="true"]) .canvas-file-hud__kind {
+  color: color-mix(in srgb, #8c5ce6 85%, var(--text-primary-color));
+}
+
+.canvas-file-hud__kind svg {
+  display: block;
+  width: 13px;
+  height: 13px;
+}
+
+.canvas-file-hud__label[data-kind="document"]:not([data-interacting="true"]) .canvas-file-hud__kind {
+  color: var(--color-primary);
+}
+
+.canvas-file-hud__name {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  font-weight: 500;
+}
+
+.canvas-file-hud__state-chip {
+  flex: none;
+  padding: 1px 5px;
+  border-radius: 999px;
+  background: color-mix(in srgb, #ffffff 22%, transparent);
+  font-size: 9.5px;
+  font-weight: 600;
+}
+
+/* Constant 2px screen-pixel interactive focus ring */
+.canvas-file-hud__focus-ring {
+  position: fixed;
+  top: 0;
+  left: 0;
+  border-radius: 12px;
+  box-shadow:
+    0 0 0 2px var(--color-primary),
+    0 10px 30px color-mix(in srgb, var(--color-primary) 16%, transparent);
+  pointer-events: none;
+  will-change: transform;
+}
+
+/* Only the portion of the selection visible between the docks and pane edges
+   anchors the toolbar. No layout reads are needed while dragging or zooming. */
+.canvas-file-hud__anchor {
+  --start: max(var(--hud-left), var(--selection-left));
+  --end: min(100vw - var(--hud-right), var(--selection-right));
+  --hud-center: calc((var(--start) + var(--end)) / 2);
+  position: fixed;
+  left: var(--start);
+  width: max(0px, var(--end) - var(--start));
+  container: selection-anchor / inline-size;
+  z-index: 15;
+}
+
+.canvas-file-hud__bar {
+  position: absolute;
+  top: 0;
+  left: 50%;
+  /* Keep the entire group in view as the number of actions changes. */
+  width: max-content;
+  max-width: calc(100vw - var(--hud-left) - var(--hud-right) - 16px);
+  transform: translateX(clamp(
+    calc(var(--hud-left) + 8px - var(--hud-center)),
+    -50%,
+    calc(100vw - var(--hud-right) - 8px - var(--hud-center) - 100%)
+  ));
+  overflow-x: auto;
+  scrollbar-width: none;
+  display: inline-flex;
+  align-items: center;
+  box-sizing: border-box;
+  gap: 4px;
+  height: 40px;
+  padding: 4px;
+  border-radius: 9px;
+  background: var(--island-bg-color, white);
+  box-shadow:
+    0 0 0 1px var(--toolbar-line, var(--corestudio-chrome-border)),
+    0 6px 20px color-mix(in srgb, #000 10%, transparent);
+  user-select: none;
+  pointer-events: auto;
+  will-change: transform;
+}
+
+.canvas-file-hud__bar:empty {
+  display: none;
+}
+
+@container selection-anchor (width = 0px) {
+  .canvas-file-hud__bar {
+    display: none;
+  }
+}
+
+.canvas-file-hud__bar button {
+  display: grid;
+  place-items: center;
+  flex: none;
+  width: var(--toolbar-control, 32px);
+  height: var(--toolbar-control, 32px);
+  padding: 0;
+  border: 0;
+  border-radius: var(--toolbar-button-radius, 7px);
+  color: var(--corestudio-secondary-text-color, var(--text-primary-color));
+  background: transparent;
+  cursor: pointer;
+}
+
+.canvas-file-hud__bar button svg {
+  width: var(--toolbar-icon, 18px);
+  height: var(--toolbar-icon, 18px);
+  pointer-events: none;
+}
+
+.canvas-file-hud__bar button:hover:not(:disabled) {
+  background: var(--toolbar-hover);
+  color: var(--text-primary-color);
+}
+
+.canvas-file-hud__bar button:focus-visible {
+  outline: 2px solid var(--color-primary);
+  outline-offset: -2px;
+}
+
+.canvas-file-hud__bar button[data-active="true"] {
+  background: var(--toolbar-selection);
+  color: var(--color-primary);
+}
+
+.canvas-file-hud__bar button.canvas-file-hud__text-btn {
+  width: auto;
+  padding: 0 9px;
+  font-size: 12px;
+  font-weight: 500;
+  white-space: nowrap;
+}
+
+.canvas-file-hud__bar button[data-snapshot-state="saved"] {
+  color: color-mix(in srgb, #189578 86%, var(--text-primary-color));
+}
+
+.canvas-file-hud__bar button:disabled {
+  opacity: 0.6;
+  cursor: default;
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .canvas-file-hud__bar button {
+    transition: background-color 100ms ease, color 100ms ease;
+  }
+
+  .canvas-file-hud__bar button:active:not(:disabled) svg {
+    transform: scale(0.9);
+  }
+
+  .canvas-file-hud__bar button[aria-busy="true"] svg {
+    animation: presentation-deck-spin 1s linear infinite;
+  }
+}

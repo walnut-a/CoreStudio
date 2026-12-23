@@ -1490,3 +1490,10 @@ sha256: c9f4565fee75fb87de2c5672ff6efb7c5fa22585b4ffaf59ac2f145f3e4fc673
 - Agent 可独立交付多份成品及其资源，不必长期关联工作目录。使用 Agent 的用户请在设置中更新集成至 3.4.0，并重新连接 MCP。
 
 适用于 Apple Silicon Mac，macOS 13 或更高版本。升级前建议备份重要项目。
+
+### 1.1.78 发布验收
+
+- 发布标签 `v1.1.78` 对应主线 `35e804a2`（#219）。17 个接入文件与 GitHub 主线一致，中英文官网均已核对。
+- Apple 公证 `29c42b2f-2414-48ee-a42f-f38aa9c960ed` 已批准，App 和 DMG 票据、Gatekeeper、路径和密钥扫描、磁盘映像完整性检查通过。
+- 从 DMG 复制的应用通过正式与 QA 模式隔离启动、Skill 迁移、CLI 和 stdio MCP 握手测试。临时 HOME 中从 1.1.77 的集成 3.3.0 升级至 3.4.0，Skill 与随包内容一致。
+- [公开 DMG](https://github.com/walnut-a/CoreStudio/releases/download/v1.1.78/CoreStudio-1.1.78-arm64.dmg) 已重新下载并与本地公证包逐字节比对，共 137416380 字节，SHA-256：`218ce844d083379eb0352c2e8e3612924b14cf3ebdc75f787d3f74b72da0ed05`。

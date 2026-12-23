@@ -12,11 +12,7 @@ import React, {
 import type { ImageCrop, ImageRecord, LinkedFileEntry } from "../client/types";
 import { useWorkspace as useKernelWorkspace } from "../client/useWorkspace";
 import type { ComposerDraft, GenerationReuseDraft } from "../generation/GenerationComposer";
-import {
-  MaterialsBrowser,
-  type BrowseMemory,
-  type CanvasMaterialItem,
-} from "../workspace/MaterialsBrowser";
+import type { BrowseMemory, CanvasMaterialItem } from "../workspace/MaterialsBrowser";
 import { Comparison } from "../workspace/comparison";
 import type { PreviewTarget } from "../workspace/SplitPaneViewer";
 import { AssetThumb } from "../workspace/AssetThumb";
@@ -62,6 +58,11 @@ import "../ui/ProjectStatusToast.css";
 import "../ui/ProjectLoading.css";
 import "../ui/RuntimeIdentityBadge.css";
 import "./App.css";
+
+const LazyMaterialsBrowser = lazy(async () => {
+  const mod = await import("../workspace/MaterialsBrowser");
+  return { default: mod.MaterialsBrowser };
+});
 
 const LazyCanvasAdapter = lazy(async () => {
   const mod = await import("../canvas/CanvasAdapter");
@@ -912,8 +913,8 @@ const ProjectShell: React.FC<{
                   );
                 })}
 
-                {materialsPane && (
-                  <MaterialsBrowser
+                <Suspense fallback={null}>
+                  {materialsPane && <LazyMaterialsBrowser
                     memory={tab.browser}
                     linkedReady={ws.linkedReady}
                     pane={materialsPane}
@@ -986,8 +987,8 @@ const ProjectShell: React.FC<{
                       });
                     }}
                     onManageLinked={() => setSettingsTab("linked")}
-                  />
-                )}
+                  />}
+                </Suspense>
               </>
             }
           >

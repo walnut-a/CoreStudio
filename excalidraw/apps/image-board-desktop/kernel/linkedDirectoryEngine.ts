@@ -116,7 +116,14 @@ export class LinkedDirectoryEngine {
   }>();
   constructor(private readonly settingsDir: string) {}
 
-  public forget(projectPath: string) { this.index.delete(projectPath); }
+  private readonly scans = new Set<{ project: string; cancelled: boolean }>();
+
+  public forget(projectPath: string) {
+    this.index.delete(projectPath);
+    for (const scan of this.scans) {
+      if (scan.project === projectPath) scan.cancelled = true;
+    }
+  }
 
   private manifestPath(projectPath: string): string {
     return path.join(projectPath, "linked-directories.json");
@@ -273,7 +280,26 @@ export class LinkedDirectoryEngine {
     projectPath: string,
     options: { includeHostPaths: boolean },
   ): Promise<LinkedDirectorySnapshot> {
-    const realProject = await fs.realpath(projectPath).catch(() => path.resolve(projectPath));
+    // Register before the first await: close or grant changes can race even
+    // with realpath. A reopened room gets a new, independent scan.
+    const scan = { project: path.resolve(projectPath), cancelled: false };
+    this.scans.add(scan);
+    try {
+      scan.project = await fs.realpath(projectPath).catch(() => path.resolve(projectPath));
+      return await this.scanDirectory(scan.project, options, scan);
+    } finally {
+      this.scans.delete(scan);
+    }
+  }
+
+  private async scanDirectory(
+    realProject: string, options: { includeHostPaths: boolean }, scan: { cancelled: boolean },
+  ): Promise<LinkedDirectorySnapshot> {
+    // A cancelled response must not replace the current snapshot with an empty list.
+    const ensureActive = () => {
+      if (scan.cancelled) throw kernelError("CONFLICT", "项目已关闭或目录设置已变更，已停止旧扫描。");
+    };
+    ensureActive();
     const revision = await this.revision(realProject);
     const { manifest, grants } = await this.loadState(realProject);
     const lookup = new Map<string, { entry: LinkedFileEntry; fullPath: string }>();
@@ -281,6 +307,7 @@ export class LinkedDirectoryEngine {
     const files: LinkedFileEntry[] = [];
 
     for (const root of manifest.roots) {
+      ensureActive();
       if (!root.linked) continue;
       const grant = grants.get(root.id);
       const grantedPath = grant?.path;
@@ -310,7 +337,7 @@ export class LinkedDirectoryEngine {
       const rootFiles: LinkedFileEntry[] = [];
       if (grant.linked && !grant.singleFile && !grant.paused) {
         const ids = new Map(grant.files.map(file => [file.relative, file.id]));
-        await this.walkRoot(grant, grantedPath, 0, rootFiles, ids, allowedBy(grant));
+        await this.walkRoot(grant, grantedPath, 0, rootFiles, ids, allowedBy(grant), ensureActive);
       }
       for (const entry of rootFiles) {
         lookup.set(entry.id, { entry, fullPath: resolveInsideRoot(grantedPath, entry.relative) });
@@ -328,23 +355,26 @@ export class LinkedDirectoryEngine {
       });
     }
 
+    ensureActive();
     this.index.set(realProject, { revision, files: lookup });
     return { roots, files };
   }
 
   private async walkRoot(
     grant: Grant, currentDir: string, depth: number, out: LinkedFileEntry[],
-    ids: Map<string, string>, allowed: ReturnType<typeof allowedBy>,
+    ids: Map<string, string>, allowed: ReturnType<typeof allowedBy>, ensureActive: () => void,
   ): Promise<void> {
+    ensureActive();
     if (depth > MAX_SCAN_DEPTH || out.length >= MAX_FILES_PER_ROOT) return;
     const entries = await fs.readdir(currentDir, { withFileTypes: true }).catch(() => []);
     for (const entry of entries) {
+      ensureActive();
       if (out.length >= MAX_FILES_PER_ROOT) break;
       if (IGNORED_NAMES.has(entry.name) || entry.name.startsWith(".")) continue;
       const full = path.join(currentDir, entry.name);
       if (entry.isSymbolicLink()) continue;
       if (entry.isDirectory()) {
-        if (grant.rules?.recursive !== false) await this.walkRoot(grant, full, depth + 1, out, ids, allowed);
+        if (grant.rules?.recursive !== false) await this.walkRoot(grant, full, depth + 1, out, ids, allowed, ensureActive);
         continue;
       }
       if (!entry.isFile()) continue;

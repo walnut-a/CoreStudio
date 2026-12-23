@@ -42,7 +42,7 @@ import { WelcomePane } from "../ui/WelcomePane";
 import { WorkbenchTopbar } from "../ui/WorkbenchTopbar";
 import { WorkspacePanel, WorkspaceProvider, WorkspaceRail, WorkspaceTools } from "../ui/Workspace";
 import type { Placement } from "../ui/splitLayout";
-import { cardOf } from "../../kernel/cards";
+import { collectCanvasMaterials, type MaterialList } from "../workspace/canvasMaterials";
 import { copy } from "../ui/copy";
 import { projectFolderIcon } from "../ui/CoreStudioIcons";
 import { ProjectCover, coverKey, forgetCover, saveCover } from "../ui/ProjectCover";
@@ -451,56 +451,14 @@ const ProjectShell: React.FC<{
   }, [ws.activeProjectId, ws.refreshLinked]);
 
   // Strict 1:1 live on-canvas items (images + HTML cards + Markdown notes)
-  const canvasItems = useMemo<CanvasMaterialItem[]>(() => {
-    if (!ws.snapshot) return [];
-    const items: CanvasMaterialItem[] = [];
-    const seenFileIds = new Set<string>();
-    for (const el of ws.snapshot.scene.elements) {
-      if (el.isDeleted) continue;
-      if (el.type === "image" && typeof el.fileId === "string") {
-        if (seenFileIds.has(el.fileId)) continue;
-        seenFileIds.add(el.fileId);
-        const rec = ws.snapshot.imageRecords[el.fileId];
-        const promptTitle = rec?.prompt?.trim().replace(/\s+/g, " ");
-        const cleanTitle =
-          rec?.fileName?.trim() ||
-          (promptTitle
-            ? promptTitle.length > 32
-              ? `${promptTitle.slice(0, 32)}…`
-              : promptTitle
-            : `图片 ${el.fileId.slice(0, 6)}`);
-        items.push({
-          id: `img:${el.fileId}`,
-          elementId: el.id,
-          fileId: el.fileId,
-          kind: "image",
-          sourceType: rec?.sourceType === "generated" ? "generated" : "imported",
-          title: cleanTitle,
-          meta: rec
-            ? `${Math.round(rec.width)} × ${Math.round(rec.height)} px`
-            : "Image",
-          revision: rec?.contentHash ?? rec?.assetPath,
-          aspectRatio:
-            rec && rec.width > 0 && rec.height > 0
-              ? rec.width / rec.height
-              : el.width > 0 && el.height > 0
-              ? el.width / el.height
-              : undefined,
-        });
-      } else if (el.type === "embeddable") {
-        const card = cardOf(el);
-        if (card) {
-          items.push({
-            ...card,
-            id: `${card.kind}:${el.id}`,
-            elementId: el.id,
-            meta: card.kind === "html" ? "HTML 演示" : card.attachment ? "项目附件" : "Markdown",
-          });
-        }
-      }
-    }
-    return items;
-  }, [ws.snapshot]);
+  const committedMaterials = useRef<MaterialList | undefined>(undefined);
+  const scene = ws.snapshot?.scene;
+  const imageRecords = ws.snapshot?.imageRecords;
+  const materials = useMemo(() => collectCanvasMaterials(
+    scene?.elements ?? [], imageRecords ?? {}, committedMaterials.current,
+  ), [scene, imageRecords]);
+  useLayoutEffect(() => { committedMaterials.current = materials; }, [materials]);
+  const canvasItems = materials.items;
 
   // Only remember thumbnail references for live tabs. Never open a project
   // or request an original just to render the home screen.

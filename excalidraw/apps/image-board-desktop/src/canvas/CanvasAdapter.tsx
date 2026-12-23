@@ -313,20 +313,22 @@ export const CanvasAdapter: React.FC<CanvasAdapterProps> = ({
     [snapshot.projectId],
   );
 
-  useEffect(() => {
+  useLayoutEffect(() => {
     const loader = new BinaryImageLoader(
       client,
       snapshot.projectId,
       () => apiRef.current,
       () => recordsRef.current,
+      snapshot.roomId,
     );
     loaderRef.current = loader;
+    // Fallback for a replacement loader on an already mounted canvas.
     loader.schedule(20);
     return () => {
       loader.dispose();
       if (loaderRef.current === loader) loaderRef.current = null;
     };
-  }, [client, snapshot.projectId]);
+  }, [client, snapshot.projectId, snapshot.roomId]);
 
   useEffect(() => {
     loaderRef.current?.schedule(30);
@@ -560,6 +562,9 @@ export const CanvasAdapter: React.FC<CanvasAdapterProps> = ({
         background, grid,
       };
       if (!prev) {
+        // Excalidraw emits the first change after restoring the scene and fitting
+        // the viewport. Start the existing pool now, before the first paint.
+        if (appState.width && appState.height) void loaderRef.current?.sync();
         restored.current.clear();
         const originals = new Map(source.current.map(el => [el.id, el]));
         for (const el of elements) {

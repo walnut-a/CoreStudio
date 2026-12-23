@@ -107,7 +107,17 @@ export class SceneSync {
       const local = diffScene(this.base.scene, this.scene);
       local.upsert = local.upsert.filter(el => !this.conflicts.has(el.id));
       local.remove = local.remove.filter(id => !this.conflicts.has(id));
-      this.scene = merge(this.base.scene, { ...local, order: undefined });
+      if (local.order) {
+        // A rejected deletion restores an element in its remote slot; a rejected
+        // edit of a remotely deleted element must not put its ID back in order.
+        const remaining = applyPatch(this.base.scene.elements, { ...local, order: undefined });
+        const ids = new Set(remaining.map(el => el.id));
+        const ordered = local.order.filter(id => ids.has(id));
+        const present = new Set(ordered);
+        let index = 0;
+        local.order = remaining.map(el => present.has(el.id) ? ordered[index++] : el.id);
+      }
+      this.scene = merge(this.base.scene, local);
       this.display({ seq: this.seq, scene: this.scene }, true);
     }
     this.conflicts.clear();

@@ -11,6 +11,7 @@ import { QuickLookModal } from "./QuickLookModal";
 import { ImageInfoCard } from "./InspectorPanel";
 import { Comparison, fittedSize } from "./comparison";
 import { buildBrowseLayout } from "./browseLayout";
+import * as historyModule from "./generationHistory";
 import { generationHistory, generationLineage } from "./generationHistory";
 import type { PreviewTarget } from "./SplitPaneViewer";
 
@@ -160,6 +161,7 @@ describe("CoreStudio v2 Workspace (M3)", () => {
     const onSplit = vi.fn();
     const onQuickLook = vi.fn();
     const onPlaceLinked = vi.fn();
+    const historyBuild = vi.spyOn(historyModule, "generationHistory");
     const { container } = render(
       <WorkspaceProvider workspace={{ state, dispatch: vi.fn() }}>
         <MaterialsBrowser
@@ -220,7 +222,9 @@ describe("CoreStudio v2 Workspace (M3)", () => {
     fireEvent.click(screen.getByRole("button", { name: "取消搜索" }));
     expect(screen.queryByRole("searchbox")).toBeNull();
     expect(document.activeElement).toBe(search);
+    expect(historyBuild).not.toHaveBeenCalled();
     fireEvent.click(screen.getByRole("button", { name: "AI 生成" }));
+    expect(historyBuild).toHaveBeenCalledTimes(1);
     expect(screen.getByText("当前项目还没有 AI 生成图片")).toBeTruthy();
     fireEvent.click(screen.getByRole("button", { name: "项目素材" }));
     fireEvent.click(search);
@@ -243,6 +247,8 @@ describe("CoreStudio v2 Workspace (M3)", () => {
     fireEvent.click(
       screen.getByRole("menuitemradio", { name: /Deliverables/ }),
     );
+    expect(historyBuild).toHaveBeenCalledTimes(1);
+    historyBuild.mockRestore();
     fireEvent.click(screen.getByTitle("复制副本放上画布"));
     expect(onPlaceLinked).toHaveBeenCalledWith([
       expect.objectContaining({ id: "lf-1", name: "spec.md" }),

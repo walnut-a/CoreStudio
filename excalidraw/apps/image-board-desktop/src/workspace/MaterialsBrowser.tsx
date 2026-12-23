@@ -223,7 +223,10 @@ export const MaterialsBrowser: React.FC<MaterialsBrowserProps> = ({
     [linked.roots],
   );
 
-  const generations = useMemo(() => generationHistory(imageRecords ?? {}, canvasItems), [imageRecords, canvasItems]);
+  const generations = useMemo(
+    () => history ? generationHistory(imageRecords ?? {}, canvasItems) : [],
+    [history, imageRecords, canvasItems],
+  );
   const sources = useMemo<MaterialSource[]>(() => {
     const out: MaterialSource[] = [
       { id: "all", label: copy.linked.all, count: linked.files.length },

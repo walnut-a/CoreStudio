@@ -187,7 +187,7 @@ export function geometry(root: Layout, visible: Set<string>, width: number, heig
   const minHeight = (min?.height ?? 0) + inset * 2;
   const minWidth = (min?.width ?? 0) + inset * 2;
   if (min) place(root, { left: inset, top: inset, width: Math.max(innerWidth, min.width), height: Math.max(innerHeight, min.height) });
-  return { boxes, dividers, minHeight, minWidth };
+  return { boxes, dividers, minHeight, minWidth, overflows: minWidth > width || minHeight > height };
 }
 
 export function dropEdge(box: Rect, x: number, y: number, edgesOnly = false): Edge | undefined {

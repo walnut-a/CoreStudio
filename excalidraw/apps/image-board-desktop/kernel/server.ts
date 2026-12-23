@@ -20,6 +20,7 @@ import type { StartGenerationInput } from "./generation/engine";
 import { PROVIDER_IDS } from "./generation/providerCatalog";
 import type { CustomProviderModel, ProviderId } from "./generation/providerTypes";
 import type { ProjectRoom } from "./roomHub";
+import { sendThumbnails } from "./thumbnailBatch";
 import { type ScenePatch, validElements } from "./scenePatch";
 import type { CoreStudioKernel } from "./kernel";
 import { createCoreStudioMcpServer } from "./mcp/server";
@@ -73,7 +74,7 @@ function safeTokenEqual(provided: string, expected: string): boolean {
   return timingSafeEqual(a, b);
 }
 
-function applyApiCors(req: IncomingMessage, res: ServerResponse): void {
+function applyApiCors(req: IncomingMessage, res: ServerResponse, pathname: string): void {
   const origin = req.headers.origin;
   if (!origin) return;
   const allowed =
@@ -86,10 +87,12 @@ function applyApiCors(req: IncomingMessage, res: ServerResponse): void {
     "Access-Control-Allow-Headers",
     "Authorization, Content-Type, If-None-Match, X-File-Name",
   );
-  res.setHeader(
-    "Access-Control-Allow-Methods",
-    "GET, POST, PUT, DELETE, OPTIONS",
-  );
+  // Cache only the browser's permission to send a cross-origin asset GET.
+  // The asset handler still authenticates each request against the live room.
+  const assetRead = req.method === "OPTIONS" && req.headers["access-control-request-method"] === "GET" &&
+    /^\/api\/projects\/[^/]+\/(?:assets\/[^/]+|thumbnails)$/.test(pathname);
+  if (assetRead) res.setHeader("Access-Control-Max-Age", "600");
+  res.setHeader("Access-Control-Allow-Methods", assetRead ? "GET" : "GET, POST, PUT, DELETE, OPTIONS");
   res.setHeader(
     "Access-Control-Expose-Headers",
     "ETag, X-CoreStudio-Rendition, X-CoreStudio-Width, X-CoreStudio-Height",
@@ -323,7 +326,7 @@ export async function startKernelServer(
 
         // Loopback/file:// CORS for /api/* (Desktop SPA & Vite dev server); /mcp remains strictly Origin-free.
         if (pathname.startsWith("/api/")) {
-          applyApiCors(req, res);
+          applyApiCors(req, res, pathname);
           if (method === "OPTIONS") {
             res.writeHead(204);
             res.end();
@@ -586,6 +589,11 @@ export async function startKernelServer(
               ...(body.fileId ? { fileId: body.fileId } : {}),
             });
             sendJson(res, 200, { ok: true, data: { located: true } });
+            return;
+          }
+
+          if (method === "GET" && sub === "/thumbnails") {
+            await sendThumbnails(room, kernel.assets, url, res);
             return;
           }
 
@@ -883,6 +891,7 @@ export async function startKernelServer(
           if (!isDesktop && event.type === "delivery.notice") event = { ...event, linkedDirectory: undefined };
           if (ws.readyState === 1) {
             ws.send(JSON.stringify(event));
+            if (event.type === "room.closed") ws.close(1000, "room.closed");
           }
         }, clientId);
         ws.send(JSON.stringify({ type: "room.ready", projectId, roomId: room.roomId, seq: room.seq,

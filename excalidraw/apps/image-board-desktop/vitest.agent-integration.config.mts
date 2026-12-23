@@ -12,6 +12,7 @@ export default defineConfig({
     environment: "node",
     include: [
       "apps/image-board-desktop/kernel/kernel.test.ts",
+      "apps/image-board-desktop/kernel/mcp/stdio.integration.ts",
       "apps/image-board-desktop/kernel/generation/engine.test.ts",
     ],
     maxWorkers: 1,

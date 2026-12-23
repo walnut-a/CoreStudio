@@ -1,6 +1,7 @@
 import fs from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
+import { ErrorCode, isJSONRPCRequest } from "@modelcontextprotocol/sdk/types.js";
 import { StdioServerTransport } from "@modelcontextprotocol/sdk/server/stdio.js";
 import { StreamableHTTPClientTransport } from "@modelcontextprotocol/sdk/client/streamableHttp.js";
 import { CoreStudioKernel } from "../kernel";
@@ -71,10 +72,18 @@ export async function runMcpStdioProxy(
       },
     });
     stdio.onmessage = (msg) => {
-      void http.send(msg).catch((error) => {
-        process.stderr.write(
-          `[corestudio-mcp] forward failed: ${error instanceof Error ? error.message : String(error)}\n`,
-        );
+      void http.send(msg).catch(() => {
+        // A lost response does not mean the write failed. Never replay it on a
+        // different kernel, and never reply to JSON-RPC notifications.
+        if (!isJSONRPCRequest(msg)) return;
+        void stdio.send({
+          jsonrpc: "2.0",
+          id: msg.id,
+          error: {
+            code: ErrorCode.InternalError,
+            message: "CoreStudio 转发失败，操作结果未确认。请重新连接 MCP、绑定原项目并核对结果后再重试。",
+          },
+        }).catch(() => {});
       });
     };
     http.onmessage = (msg) => {

@@ -22,7 +22,7 @@ import {
   paneMinimizeIcon,
 } from "./CoreStudioIcons";
 import type { Slide } from "./uiTypes";
-import { clearPreview, PaneBoxes, PaneDivider, previewDrop, useGeometry } from "./SplitRail";
+import { clearPreview, PaneGeometry, PaneDivider, previewDrop, useGeometry } from "./SplitRail";
 import type { Placement } from "./splitLayout";
 import "./Workspace.css";
 
@@ -459,10 +459,10 @@ export function WorkspaceRail({
         <div aria-hidden="true" className="workspace-scroll-extent"
           style={{ width: layout.minWidth, height: layout.minHeight }} />
       )}
-      <PaneBoxes.Provider value={layout?.boxes ?? null}>
+      <PaneGeometry.Provider value={layout}>
         <WorkspacePanel pane={canvas}>{children}</WorkspacePanel>
         {panels}
-      </PaneBoxes.Provider>
+      </PaneGeometry.Provider>
       {layout?.dividers.map(divider => (
         <PaneDivider key={`${divider.axis}:${divider.a}:${divider.b}`} divider={divider} dispatch={workspace.dispatch} />
       ))}
@@ -487,8 +487,8 @@ export function WorkspacePanel({
 }) {
   const workspace = useWorkspace();
   const root = useRef<HTMLElement>(null);
-  const boxes = useContext(PaneBoxes);
-  const boxStyle = pane && boxes?.get(pane.id);
+  const layout = useContext(PaneGeometry);
+  const boxStyle = pane && layout?.boxes.get(pane.id);
   const focused = !!pane && workspace?.state.focus === pane.id;
   useLayoutEffect(() => {
     // Expanding a hidden grid to window width changes its row count and clamps scrollTop.
@@ -510,7 +510,7 @@ export function WorkspacePanel({
   }, [pane?.id, pane?.hidden]);
   useLayoutEffect(() => {
     const node = root.current;
-    if (!node || !focused || pane?.hidden) return;
+    if (!node || !focused || pane?.hidden || !layout?.overflows) return;
     // Only scroll the rail. Scrolling the body would move the canvas or a dialog.
     const rail = node.parentElement;
     if (!rail || !boxStyle) return;
@@ -521,7 +521,7 @@ export function WorkspacePanel({
       rail.scrollLeft += box.right - bounds.right;
     if (box.top < bounds.top - 1) rail.scrollTop += box.top - bounds.top;
     else if (box.bottom > bounds.bottom + 1) rail.scrollTop += box.bottom - bounds.bottom;
-  }, [focused, pane?.hidden, workspace?.state.order, !!boxStyle]);
+  }, [focused, pane?.hidden, workspace?.state.order, !!boxStyle, layout?.overflows]);
   if (!workspace) return <>{children}</>;
   // The launcher and its future file pane need the same wrapper and keyed
   // body so pinning a preview does not detach its iframe from the document.

@@ -5,6 +5,7 @@ import type {
   ExcalidrawImperativeAPI,
 } from "@excalidraw/excalidraw/types";
 import type { KernelHttpClient } from "../client/kernelClient";
+import { MAX_THUMBS } from "../../thumbnailBatch";
 import type {
   AssetRendition,
   ImageRecord,
@@ -49,6 +50,9 @@ interface Request {
   rendition: AssetRendition;
   revision: string;
   priority: number;
+  key: string;
+  hash: string | null;
+  single: boolean;
 }
 
 interface LoadedEntry {
@@ -75,6 +79,7 @@ export class BinaryImageLoader {
   private running?: Promise<void>;
   private abortController = new AbortController();
   private disposed = false;
+  private batchUnavailable = false;
   private scheduleTimer: ReturnType<typeof setTimeout> | null = null;
 
   constructor(
@@ -82,6 +87,7 @@ export class BinaryImageLoader {
     private readonly projectId: string,
     private readonly getApi: () => ExcalidrawImperativeAPI | null,
     private readonly getRecords: () => ImageRecordMap,
+    private readonly roomId?: string,
   ) {}
 
   public schedule(delayMs = 40): void {
@@ -97,6 +103,11 @@ export class BinaryImageLoader {
     if (this.disposed) return;
     const api = this.getApi();
     if (!api) return;
+    // A direct sync already measures the latest viewport and records.
+    if (this.scheduleTimer !== null) {
+      clearTimeout(this.scheduleTimer);
+      this.scheduleTimer = null;
+    }
     const records = this.getRecords();
     const elements = api.getSceneElements() as readonly SceneElement[];
     const appState = api.getAppState();
@@ -175,20 +186,29 @@ export class BinaryImageLoader {
       if (this.inflight.has(key)) continue;
       const retryAt = this.failedUntil.get(key);
       if (retryAt && retryAt > now) continue;
-      queue.push({ fileId, rendition, revision: rev, priority });
+      const single = rendition !== "thumb" || !this.roomId || this.batchUnavailable ||
+        rec.mimeType === "image/svg+xml" || Math.max(rec.width, rec.height) <= 320 ||
+        !/^[a-zA-Z0-9_-]{1,128}$/.test(fileId) || (!!rec.contentHash && !/^[a-f\d]{64}$/i.test(rec.contentHash));
+      queue.push({ fileId, rendition, revision: rev, priority, key, hash: rec.contentHash ?? null, single });
     }
 
     // Sort: viewport first, then buffer, then offscreen; thumbnails before high-res upgrades
+    const dense = queue.length > MAX_THUMBS * 4;
     queue.sort((a, b) => {
       if (a.priority !== b.priority) return a.priority - b.priority;
-      return RANK[a.rendition] - RANK[b.rendition];
+      const rank = RANK[a.rendition] - RANK[b.rendition];
+      if (rank) return rank;
+      if (a.single !== b.single) return a.single ? 1 : -1;
+      // Canonicalize dense reads within each priority, never across the viewport boundary.
+      return dense && !a.single ? (a.fileId < b.fileId ? -1 : 1) : 0;
     });
 
     // Replace stale queued work rather than starting another pool on every scroll.
     this.queue = queue.reverse();
     if (this.running) return this.running;
     if (!queue.length) return;
-    this.running = Promise.all(Array.from({ length: CONCURRENCY }, () => this.drain()))
+    const batched = this.batchSize() > 0;
+    this.running = Promise.all(Array.from({ length: batched ? 2 : CONCURRENCY }, () => this.drain(batched)))
       .finally(() => { this.running = undefined; this.publish(); }).then(() => {});
     return this.running;
   }
@@ -201,14 +221,71 @@ export class BinaryImageLoader {
     this.pending.clear();
   }
 
-  private async drain() {
+  private batchSize() {
+    if (this.batchUnavailable || this.queue.length <= CONCURRENCY) return 0;
+    const end = this.queue.length - 1;
+    let n = 0;
+    while (n <= end && n < MAX_THUMBS && !this.queue[end - n].single &&
+      this.queue[end - n].priority === this.queue[end].priority) n++;
+    return n > CONCURRENCY ? n : 0;
+  }
+
+  private async drain(batched: boolean) {
     const signal = this.abortController.signal;
     while (this.queue.length && !this.disposed) {
-      const item = this.queue.pop()!;
-      const key = `${item.fileId}:${item.rendition}:${item.revision}`;
-      this.inflight.add(key);
+      const size = batched ? this.batchSize() : 0;
+      const slots = batched ? 3 : 1;
+      const items = this.queue.splice(-(size || slots)).reverse();
+      for (const item of items) this.inflight.add(item.key);
       try {
-        const { blob, mimeType, actualRendition } =
+        if (!size) {
+          await Promise.all(items.map(item => this.load(item)));
+          continue;
+        }
+        let results;
+        try {
+          results = await this.client.fetchThumbnails(this.projectId, this.roomId!,
+            items.map(item => [item.fileId, item.hash]), signal);
+        } catch (error) {
+          if (signal.aborted) return;
+          if (error instanceof Error && error.name === "ThumbnailAccessError") {
+            this.queue = [];
+            return;
+          }
+          // Older kernels do not expose the endpoint. Don't probe again in this room.
+          this.batchUnavailable = true;
+        }
+        if (signal.aborted) return;
+        const firstBatch = !this.loaded.size;
+        const retry: Request[] = [];
+        for (const [i, item] of items.entries()) {
+          const result = results?.[i];
+          if (result) await this.load(item, result);
+          else retry.push(item);
+        }
+        // An entire batch is already coalesced. Don't delay the first visible
+        // files by another frame; later batches still share the 16 ms timer.
+        if (firstBatch && this.pending.size) this.publish();
+        // Keep partial retries bounded without splitting the next batch.
+        for (let i = 0; i < retry.length && !signal.aborted; i += slots) {
+          await Promise.all(retry.slice(i, i + slots).filter(item => this.isCurrent(item)).map(item => this.load(item)));
+        }
+      } finally {
+        for (const item of items) this.inflight.delete(item.key);
+      }
+    }
+  }
+
+  private isCurrent(item: Request) {
+    const record = this.getRecords()[item.fileId];
+    return !this.disposed && record && recordRevision(record) === item.revision &&
+      this.wanted.get(item.fileId)?.rendition === item.rendition;
+  }
+
+  private async load(item: Request, ready?: Awaited<ReturnType<KernelHttpClient["fetchAssetBlob"]>>) {
+      const signal = this.abortController.signal;
+      try {
+        const { blob, mimeType, actualRendition } = ready ??
           await this.client.fetchAssetBlob(
             this.projectId,
             item.fileId,
@@ -229,12 +306,9 @@ export class BinaryImageLoader {
           dataURL = objectUrl as DataURL;
         }
 
-        const activeApi = this.getApi();
-        const record = this.getRecords()[item.fileId];
-        if (!activeApi || this.disposed || !record || recordRevision(record) !== item.revision ||
-            this.wanted.get(item.fileId)?.rendition !== item.rendition) {
+        if (!this.getApi() || !this.isCurrent(item)) {
           if (objectUrl) URL.revokeObjectURL(objectUrl);
-          continue;
+          return;
         }
 
         const prevEntry = this.loaded.get(item.fileId);
@@ -261,12 +335,9 @@ export class BinaryImageLoader {
         }
       } catch {
         if (!this.disposed && !signal.aborted) {
-          this.failedUntil.set(key, Date.now() + 8000);
+          this.failedUntil.set(item.key, Date.now() + 8000);
         }
-      } finally {
-        this.inflight.delete(key);
       }
-    }
   }
 
   public dispose(): void {

@@ -90,7 +90,12 @@ describe("workspace docking", () => {
     expect(visibility(updateWorkspace(restored, { type: "toolbar", id: "file-1", hidden: false }))).toEqual([false, false]);
   });
   it("keeps minimum heights and widths on narrow windows", () => {
-    const { boxes, minHeight } = layout(stack(), 500, 280);
+    const s = stack();
+    const { boxes, minHeight, overflows } = layout(s, 500, 280);
+    expect(overflows).toBe(true);
+    expect(layout(s, 500, 800).overflows).toBe(true);
+    expect(layout(s, 1600, 280).overflows).toBe(true);
+    expect(layout(s, 1600, 800).overflows).toBe(false);
     expect(minHeight).toBe(382);
     expect(boxes.get("file-1")?.width).toBe(484);
     expect(boxes.get("file-2")?.height).toBe(180);

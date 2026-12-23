@@ -18,6 +18,7 @@ import type {
   RoomEvent,
 } from "./types";
 import type { ScenePatch } from "../../kernel/scenePatch";
+import { MAX_THUMBS, MAX_THUMB_BYTES, THUMB_BATCH_TYPE, THUMB_TYPES, type ThumbKey } from "../../thumbnailBatch";
 
 export class KernelHttpClient {
   constructor(
@@ -305,7 +306,41 @@ export class KernelHttpClient {
     return json.data.record;
   }
 
-  /** Fetches raw binary image stream (no Base64 JSON!) with actual rendition header. */
+  /** Positional nulls are individual misses; never substitute an original inside a batch. */
+  public async fetchThumbnails(projectId: string, roomId: string, keys: ThumbKey[], signal?: AbortSignal) {
+    if (!keys.length || keys.length > MAX_THUMBS) throw new Error("Invalid thumbnail count");
+    const query = new URLSearchParams({ room: roomId, items: JSON.stringify(keys) });
+    const response = await fetch(`${this.baseUrl}/api/projects/${encodeURIComponent(projectId)}/thumbnails?${query}`, {
+      headers: this.authHeaders(), signal,
+    });
+    // Never retry a rejected room identity through the legacy unscoped file route.
+    if ([401, 403, 409].includes(response.status)) {
+      throw Object.assign(new Error(`Thumbnail request rejected (${response.status})`), { name: "ThumbnailAccessError" });
+    }
+    const size = Number(response.headers.get("content-length"));
+    if (!response.ok || response.headers.get("content-type") !== THUMB_BATCH_TYPE ||
+        !Number.isInteger(size) || size < keys.length * 4 || size > keys.length * (4 + MAX_THUMB_BYTES)) {
+      throw new Error(`Invalid thumbnail response (${response.status})`);
+    }
+    const data = await response.arrayBuffer();
+    const header = new DataView(data);
+    let offset = keys.length * 4;
+    const images = keys.map((_, i) => {
+      const entry = header.getUint32(4 * i);
+      if (!entry) return null;
+      const mimeType = THUMB_TYPES[entry >>> 24];
+      const length = entry & 0xffffff;
+      if (!mimeType || !length || length > MAX_THUMB_BYTES || offset + length > data.byteLength) {
+        throw new Error("Malformed thumbnail entry");
+      }
+      const blob = new Blob([new Uint8Array(data, offset, length)], { type: mimeType });
+      offset += length;
+      return { blob, mimeType, actualRendition: "thumb" as const };
+    });
+    if (offset !== size || data.byteLength !== size) throw new Error("Malformed thumbnail batch");
+    return images;
+  }
+
   public async fetchAssetBlob(
     projectId: string,
     fileId: string,
@@ -400,7 +435,10 @@ export class KernelHttpClient {
       ws.onmessage = (ev) => {
         if (closed) return;
         try {
-          onEvent(JSON.parse(String(ev.data)) as RoomEvent);
+          const event = JSON.parse(String(ev.data)) as RoomEvent;
+          // A closed room cannot be resumed, even if the same project reopens.
+          if (event.type === "room.closed") closed = true;
+          onEvent(event);
         } catch {
           // Ignore malformed frames.
         }

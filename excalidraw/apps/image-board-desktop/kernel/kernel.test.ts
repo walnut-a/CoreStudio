@@ -6,6 +6,8 @@ import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { StreamableHTTPClientTransport } from "@modelcontextprotocol/sdk/client/streamableHttp.js";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { WebSocket } from "ws";
+import { KernelHttpClient } from "../src/client/kernelClient";
+import { SceneSync } from "../src/client/sceneSync";
 import { runIntegrationSetup } from "./mcp/setupAgent";
 import { CoreStudioKernel } from "./kernel";
 import { startKernelServer, type RunningKernelServer } from "./server";
@@ -120,6 +122,22 @@ describe("CoreStudio v2 Kernel (M1)", () => {
     expect((await read()).ok).toBe(false);
   });
 
+  it("does not repopulate the linked index when a scan outlives its room", async () => {
+    const { kernel, projectsDir, deliverablesDir } = await setupEnv();
+    const room = await kernel.rooms.createAndOpen(path.join(projectsDir, "scan-close"));
+    await fs.writeFile(path.join(deliverablesDir, "ref.png"), TINY_PNG);
+    await kernel.linkedDirs.linkDirectory(room.projectPath, deliverablesDir);
+    const scan = () => kernel.linkedDirs.getSnapshot(room.projectPath, { includeHostPaths: false });
+    const pending = expect(scan()).rejects.toMatchObject({ code: "CONFLICT" });
+    await kernel.rooms.close(room.projectId);
+    await pending;
+    expect(kernel.linkedDirs["scans"].size).toBe(0);
+    expect(kernel.linkedDirs["index"].has(room.projectPath)).toBe(false);
+    await kernel.rooms.open(room.projectPath);
+    expect((await scan()).files).toHaveLength(1);
+    expect(kernel.linkedDirs["index"].has(room.projectPath)).toBe(true);
+  });
+
   it("pauses indexing locally and resumes without losing the directory grant", async () => {
     const { kernel, server, projectsDir, deliverablesDir } = await setupEnv();
     const room = await kernel.rooms.createAndOpen(path.join(projectsDir, "paused"));
@@ -137,6 +155,38 @@ describe("CoreStudio v2 Kernel (M1)", () => {
       expect(view.roots[0]?.paused).toBe(paused);
       expect(view.files).toHaveLength(paused ? 0 : 1);
     }
+  });
+
+  it("serves bounded, room-scoped thumbnail batches without leaking originals or caching holes", async () => {
+    const { projectsDir, kernel, server } = await setupEnv();
+    const room = await kernel.rooms.createAndOpen(path.join(projectsDir, "batch"));
+    const hash = "a".repeat(64);
+    const dir = path.join(room.projectPath, "cache", "thumbnails");
+    await fs.mkdir(dir, { recursive: true });
+    for (const id of ["a", "b", "large", "small"]) {
+      room.data.imageRecords[id] = { fileId: id, width: id === "small" ? 50 : 800, height: 100,
+        assetPath: `${id}.png`, contentHash: hash, mimeType: "image/png", createdAt: "" };
+      await fs.writeFile(path.join(room.projectPath, `${id}.png`), "original");
+      await fs.writeFile(path.join(dir, `${id}-800x100-320.${id === "b" ? "jpg" : "png"}`),
+        id === "large" ? Buffer.alloc(262145) : `thumb-${id}`);
+    }
+    const client = new KernelHttpClient(server.baseUrl, server.kernelToken);
+    const keys: [string, string][] = [["b", hash], ["a", hash]];
+    const url = (items: unknown) => `${server.baseUrl}/api/projects/${room.projectId}/thumbnails?` +
+      new URLSearchParams({ room: room.roomId, items: JSON.stringify(items) });
+    const headers = { Authorization: `Bearer ${server.getBoardToken(room.projectId)}` };
+    expect((await fetch(url(keys))).status).toBe(401);
+    expect((await fetch(url(keys), { headers })).headers.get("cache-control")).toContain("immutable");
+    for (const invalid of [[], [keys[0], keys[0]], [["../bad", null]], Array.from({ length: 25 }, (_, i) => [`id${i}`, null])]) {
+      expect((await fetch(url(invalid), { headers })).status).toBe(400);
+    }
+    await expect(client.fetchThumbnails(room.projectId, "old", keys)).rejects.toThrow(/409/);
+    const partial: [string, string][] = [keys[0], ["missing", hash], keys[1], ["large", hash], ["small", hash]];
+    expect((await fetch(url(partial), { headers })).headers.get("cache-control")).toBe("no-store");
+    const results = await client.fetchThumbnails(room.projectId, room.roomId, partial);
+    expect(results.map(r => r?.mimeType ?? null)).toEqual(["image/jpeg", null, "image/png", null, null]);
+    expect(results[0]?.blob.size).toBe(7);
+    expect(await client.fetchThumbnails(room.projectId, room.roomId, [["a", "b".repeat(64)]])).toEqual([null]);
   });
 
   it("shares cached linked thumbnails and does not add an original to the project for a preview", async () => {
@@ -294,6 +344,68 @@ describe("CoreStudio v2 Kernel (M1)", () => {
     expect((await ack.json()).data.seq).toBe(3);
     expect(events).toHaveLength(1);
     stop();
+  });
+
+  it("preserves edits made during a save and an Agent insertion across close and reopen", async () => {
+    const { kernel, projectsDir, server } = await setupEnv();
+    const client = new KernelHttpClient(server.baseUrl, server.kernelToken);
+    const snap = await client.createProject(path.join(projectsDir, "save-in-flight"));
+    const { projectId, roomId } = snap;
+    const room = kernel.rooms.get(projectId)!;
+    let release!: () => void;
+    const barrier = new Promise<void>(resolve => { release = resolve; });
+    let committed!: () => void;
+    const firstCommit = new Promise<void>(resolve => { committed = resolve; });
+    const sync = new SceneSync(snap, async patch => {
+      const ack = await client.updateScene(projectId, { ...patch, roomId, origin: "designer" });
+      if (patch.baseSeq === 0) {
+        committed();
+        await barrier;
+      }
+      return ack;
+    }, () => client.getSnapshot(projectId), vi.fn());
+    const box = { ...rect, version: 1 };
+    sync.edit([box]);
+    const saving = sync.flush();
+    try {
+      await Promise.race([firstCommit, saving]);
+      Object.assign(box, { version: 2, x: 83 });
+      sync.edit([box]);
+      expect(sync.flush()).toBe(saving);
+      room.appendElements([{ ...rect, id: "agent" }], "agent");
+    } finally {
+      release();
+      await saving;
+    }
+    expect(sync.dirty).toBe(false);
+    expect(sync.seq).toBe(3);
+    await kernel.rooms.close(projectId);
+    const reopened = await kernel.rooms.open(room.projectPath);
+    expect(reopened.data.scene.elements).toMatchObject([{ id: "box", x: 83 }, { id: "agent" }]);
+    expect(reopened.data.meta.layout).toMatchObject({ elements: { box: { x: 83 } } });
+  });
+
+  it("accepts a competing window's element without reverting unrelated layer order", async () => {
+    const { kernel, projectsDir, server } = await setupEnv();
+    const room = await kernel.rooms.createAndOpen(path.join(projectsDir, "layer-conflict"));
+    const box = { ...rect, version: 1 };
+    const a = { ...rect, id: "a" }, b = { ...rect, id: "b" };
+    room.appendElements([box, a, b], "initial");
+    const client = new KernelHttpClient(server.baseUrl, server.kernelToken);
+    const open = async (origin: string) => new SceneSync(await client.getSnapshot(room.projectId),
+      patch => client.updateScene(room.projectId, { ...patch, roomId: room.roomId, origin }),
+      () => client.getSnapshot(room.projectId), vi.fn());
+    const first = await open("first"), second = await open("second");
+    first.edit([{ ...box, version: 2, x: 10 }, b, a]);
+    second.edit([{ ...box, version: 3, x: 20 }, a, b]);
+    await second.flush();
+    await expect(first.flush()).rejects.toThrow();
+    expect(first.conflicted).toBe(true);
+    first.resolve(false);
+    await first.flush();
+    await kernel.rooms.close(room.projectId);
+    const disk = await kernel.store.readProject(room.projectPath);
+    expect(disk.scene.elements).toMatchObject([{ id: "box", x: 20 }, { id: "b" }, { id: "a" }]);
   });
 
   it("expires scene saves, board URLs and closes from a previous opening, even at the same sequence", async () => {
@@ -554,6 +666,26 @@ describe("CoreStudio v2 Kernel (M1)", () => {
     const fileId = uploaded.data.record.fileId;
     expect(uploaded.data.record.width).toBe(1);
     expect(uploaded.data.record.height).toBe(1);
+
+    const assetUrl = `${server.baseUrl}/api/projects/${projectId}/assets/${fileId}?r=original`;
+    const preflight = (origin: string, method = "GET", url = assetUrl) => fetch(url, {
+      method: "OPTIONS",
+      headers: { Origin: origin, "Access-Control-Request-Method": method,
+        "Access-Control-Request-Headers": "authorization" },
+    });
+    for (const origin of ["http://127.0.0.1:5174", "null"]) {
+      const allowed = await preflight(origin);
+      expect(allowed.status).toBe(204);
+      expect(allowed.headers.get("Access-Control-Allow-Origin")).toBe(origin);
+      expect(allowed.headers.get("Access-Control-Max-Age")).toBe("600");
+      expect(allowed.headers.get("Access-Control-Allow-Methods")).toBe("GET");
+    }
+    const denied = await preflight("https://example.invalid");
+    expect(denied.headers.has("Access-Control-Allow-Origin")).toBe(false);
+    expect(denied.headers.has("Access-Control-Max-Age")).toBe(false);
+    expect((await preflight("null", "POST")).headers.has("Access-Control-Max-Age")).toBe(false);
+    expect((await preflight("null", "GET", `${server.baseUrl}/api/projects`)).headers.has("Access-Control-Max-Age")).toBe(false);
+    expect((await fetch(assetUrl, { headers: { Origin: "null" } })).ok).toBe(false);
 
     // Fetch raw binary asset with scoped board token + verify ETag -> 304
     const imgRes = await fetch(
@@ -827,7 +959,15 @@ describe("CoreStudio v2 Kernel (M1)", () => {
     expect("text" in firstWs ? firstWs.text : "").toContain("咖啡机概念设计");
 
     // Closing A must never redirect a bound session's writes to the remaining project B.
+    const socketClosed = vi.fn();
+    ws.once("close", socketClosed);
     await kernel.rooms.close(room.projectId);
+    await vi.waitFor(() => expect(socketClosed).toHaveBeenCalledWith(1000, expect.anything()));
+    expect(wsEvents.some(e => e.type === "room.closed")).toBe(true);
+    const reopened = await kernel.rooms.open(room.projectPath);
+    expect(reopened.roomId).not.toBe(room.roomId);
+    expect((await callJson("read_workspace")).body.error?.code).toBe("CONFLICT");
+    await kernel.rooms.close(reopened.projectId);
     const other = await kernel.rooms.createAndOpen(path.join(projectsDir, "other"));
     const stale = await callJson("write_markdown", { source: "for A" });
     expect(stale.body.error?.code).toBe("CONFLICT");

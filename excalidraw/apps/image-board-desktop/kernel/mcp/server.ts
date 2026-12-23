@@ -70,19 +70,29 @@ export function createCoreStudioMcpServer(
   });
 
   // Per-MCP-session bound project (remembered after `bind_project` / `board_claim`).
-  let bound: ProjectRoom | null = null;
-  const deliveries: DeliveryHistory = new Map();
-  const diagrams = new Set<string>();
+  // Retain identity across close, not the room's scene or its delivery history.
+  let bound: Pick<ProjectRoom, "projectId" | "roomId"> | null = null;
+  const history = new WeakMap<ProjectRoom, { deliveries: DeliveryHistory; diagrams: Set<string> }>();
+  const historyFor = (room: ProjectRoom) => {
+    let entry = history.get(room);
+    if (!entry) {
+      entry = { deliveries: new Map(), diagrams: new Set() };
+      history.set(room, entry);
+    }
+    return entry;
+  };
   const resolveBoundRoom = async (explicitProject?: string): Promise<ProjectRoom> => {
     if (!explicitProject?.trim() && bound) {
-      if (bound.closed || kernel.rooms.get(bound.projectId) !== bound) {
+      const room = kernel.rooms.get(bound.projectId);
+      if (!room || room.closed || room.roomId !== bound.roomId) {
         throw kernelError("CONFLICT", "绑定的项目已关闭，请用 bind_project 重新指定项目。");
       }
-      return bound;
+      return room;
     }
     const projectPath = await kernel.rooms.resolveProjectPath(explicitProject);
-    bound = await kernel.rooms.open(projectPath);
-    return bound;
+    const room = await kernel.rooms.open(projectPath);
+    bound = { projectId: room.projectId, roomId: room.roomId };
+    return room;
   };
 
   const buildWorkspacePayload = async (room: ProjectRoom) => {
@@ -414,7 +424,7 @@ export function createCoreStudioMcpServer(
                     .catch(() => {});
                 }
               : undefined,
-        }, deliveries);
+        }, historyFor(room).deliveries);
         return okResult(result as unknown as Record<string, unknown>);
       } catch (error) {
         return errResult(error);
@@ -441,6 +451,7 @@ export function createCoreStudioMcpServer(
     async (input) => {
       try {
         const room = await resolveBoundRoom(input.project);
+        const { diagrams } = historyFor(room);
         if (input.replace && !diagrams.has(`${room.roomId}:${input.diagramId}`)) {
           throw kernelError("CONFLICT", "只能替换当前会话在本项目创建的图表。");
         }

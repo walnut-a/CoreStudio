@@ -23,13 +23,20 @@ export function generationHistory(records: ImageRecordMap, items: CanvasMaterial
     batch.push(record);
     batches.set(key, batch);
   }
-  const today = new Date();
-  const yesterday = new Date(today);
-  yesterday.setDate(today.getDate() - 1);
+  if (!batches.size) return [];
+  // Share formatters across rows, but use the current day and time zone for each build.
+  const dayFormat = new Intl.DateTimeFormat("zh-CN");
+  const timeFormat = new Intl.DateTimeFormat("zh-CN", { timeStyle: "short" });
+  const now = new Date();
+  const today = now.toDateString();
+  now.setDate(now.getDate() - 1);
+  const yesterday = now.toDateString();
   return Array.from(batches.values()).flatMap(batch => batch.map((record, index): CanvasMaterialItem => {
       const item = byFile.get(record.fileId);
-      const date = new Date(timestamp(record));
-      const day = date.toDateString() === today.toDateString() ? "今天" : date.toDateString() === yesterday.toDateString() ? "昨天" : date.toLocaleDateString("zh-CN");
+      const created = timestamp(record);
+      const date = new Date(created);
+      const localDay = date.toDateString();
+      const day = localDay === today ? "今天" : localDay === yesterday ? "昨天" : dayFormat.format(date);
       return {
         id: `generation:${record.fileId}`,
         // Project assets may have no surviving element on the board.
@@ -40,7 +47,7 @@ export function generationHistory(records: ImageRecordMap, items: CanvasMaterial
         revision: item?.revision ?? record.contentHash,
         aspectRatio: record.height ? record.width / record.height : 1,
         title: record.prompt?.trim().replace(/\s+/g, " ") || item?.title || record.fileName || "AI 生成图片",
-        meta: [batch.length > 1 && `${index + 1}/${batch.length}`, timestamp(record) && `${day} ${date.toLocaleTimeString("zh-CN", { timeStyle: "short" })}`, record.model, !item && "未在画布中"].filter(Boolean).join(" · "),
+        meta: [batch.length > 1 && `${index + 1}/${batch.length}`, created && `${day} ${timeFormat.format(date)}`, record.model, !item && "未在画布中"].filter(Boolean).join(" · "),
       };
     }));
 }

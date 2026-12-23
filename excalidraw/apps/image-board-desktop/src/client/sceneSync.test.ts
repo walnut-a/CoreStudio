@@ -47,6 +47,21 @@ describe("scene sync", () => {
     expect(sync.dirty).toBe(false);
   });
 
+  it("keeps unrelated reordering when opposite deletions are resolved in favor of the other client", async () => {
+    const a = rect("a"), b = rect("b"), agent = rect("agent");
+    const send = vi.fn().mockResolvedValue({ seq: 2 });
+    const sync = new SceneSync({ seq: 0, scene: doc(a, rect("restore"), b, rect("gone")) }, send, vi.fn(), vi.fn());
+    sync.edit([b, a, rect("gone", 2)]);
+    sync.receive({ seq: 1, scene: doc(a, rect("restore", 2), b, agent) });
+    expect(sync.conflicted).toBe(true);
+    sync.resolve(false);
+    expect(sync.scene.elements).toEqual([b, rect("restore", 2), a, agent]);
+    await sync.flush();
+    expect(send).toHaveBeenCalledWith({
+      baseSeq: 1, upsert: [], remove: [], order: ["b", "restore", "a", "agent"],
+    });
+  });
+
   it("retains dirty changes after failure and never silently resolves a same-id conflict", async () => {
     const send = vi.fn().mockRejectedValueOnce(new Error("offline")).mockResolvedValue({ seq: 2 });
     const sync = new SceneSync({ seq: 0, scene: doc(rect("a")) }, send, vi.fn(), vi.fn());

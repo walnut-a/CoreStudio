@@ -57,16 +57,16 @@ export const ExcalidrawThemeTokenBridge = ({
     }
 
     const syncTokens = () => {
-      target.dataset.theme = source.classList.contains("theme--dark")
-        ? "dark"
-        : "light";
-      const computedStyle = window.getComputedStyle(source);
-      for (const token of EXCALIDRAW_THEME_TOKENS) {
-        const value = computedStyle.getPropertyValue(token);
-        if (value) {
-          target.style.setProperty(token, value);
-        }
-      }
+      const theme = source.classList.contains("theme--dark") ? "dark" : "light";
+      if (target.dataset.theme !== theme) target.dataset.theme = theme;
+      // Computed styles are live. Writing each token back to the ancestor
+      // between reads forces another style recalculation for the next token.
+      const computed = source.ownerDocument.defaultView!.getComputedStyle(source);
+      const values = EXCALIDRAW_THEME_TOKENS.map(token => computed.getPropertyValue(token));
+      EXCALIDRAW_THEME_TOKENS.forEach((token, i) => {
+        const value = values[i];
+        if (value && target.style.getPropertyValue(token) !== value) target.style.setProperty(token, value);
+      });
     };
 
     syncTokens();

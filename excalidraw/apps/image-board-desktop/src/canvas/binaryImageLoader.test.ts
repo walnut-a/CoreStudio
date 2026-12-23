@@ -1,4 +1,5 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
+import type { ExcalidrawImperativeAPI } from "@excalidraw/excalidraw/types";
 import { BinaryImageLoader } from "./binaryImageLoader";
 import type { KernelHttpClient } from "../client/kernelClient";
 import type { AssetRendition, ImageRecordMap } from "../client/types";
@@ -101,6 +102,77 @@ describe("BinaryImageLoader (Excalidraw file-replacement & binary stream contrac
     loader.dispose();
     expect(revokeUrl).toHaveBeenCalledTimes(1);
   });
+  it("consumes the startup timer when the restored viewport arrives first", async () => {
+    vi.useFakeTimers();
+    const getSceneElements = vi.fn(() => []);
+    const api = { getSceneElements, getAppState: () => ({}) };
+    const loader = new BinaryImageLoader({} as KernelHttpClient, "p", () => api as unknown as ExcalidrawImperativeAPI, () => ({}));
+    try {
+      loader.schedule(20);
+      await loader.sync();
+      vi.advanceTimersByTime(50);
+      expect(getSceneElements).toHaveBeenCalledTimes(1);
+      loader.schedule(40);
+      vi.advanceTimersByTime(40);
+      expect(getSceneElements).toHaveBeenCalledTimes(2);
+    } finally {
+      loader.dispose();
+      vi.useRealTimers();
+    }
+  });
+
+  it.each(["partial", "offline", "pan", "dispose", "rejected"])("bounds thumbnail batches and handles %s", async scenario => {
+    vi.spyOn(URL, "createObjectURL").mockImplementation(() => "blob:test");
+    vi.spyOn(URL, "revokeObjectURL").mockImplementation(() => {});
+    const elements = Array.from({ length: 120 }, (_, i) => ({
+      fileId: String(119 - i), type: "image", x: 0, y: 0, width: 100, height: 100,
+    }));
+    const records: ImageRecordMap = Object.fromEntries(elements.map(({ fileId }) => [fileId, {
+      fileId, assetPath: fileId, width: 800, height: 500, mimeType: "image/jpeg", createdAt: "",
+    }]));
+    const applied: string[] = [];
+    const api = { getSceneElements: () => elements, getAppState: () => ({}),
+      replaceFiles: (items: { id: string }[]) => applied.push(...items.map(f => f.id)) } as any;
+    const thumb = { blob: new Blob(), mimeType: "image/jpeg", actualRendition: "thumb" };
+    let active = 0, peak = 0;
+    const fetchThumbnails = vi.fn(async (_p: string, _room: string, keys: [string, null][], _signal: AbortSignal) => {
+      peak = Math.max(peak, active += 3);
+      await Promise.resolve();
+      active -= 3;
+      if (scenario === "offline") throw Error("old kernel");
+      if (scenario === "rejected") throw Object.assign(Error("stale room"), { name: "ThumbnailAccessError" });
+      return keys.map(([id]) => id === "10" ? null : thumb);
+    });
+    const fetchAssetBlob = vi.fn(async (_p: string, _id: string) => {
+      peak = Math.max(peak, ++active);
+      await Promise.resolve();
+      active--;
+      return thumb;
+    });
+    const loader = new BinaryImageLoader({ fetchThumbnails, fetchAssetBlob } as unknown as KernelHttpClient,
+      "project", () => api, () => records, "room");
+    const work = loader.sync();
+    if (scenario === "pan") {
+      elements.forEach(el => { el.x = 50000; });
+      await loader.sync();
+    }
+    if (scenario === "dispose") loader.dispose();
+    await work;
+    expect(peak).toBeLessThanOrEqual(6);
+    expect(fetchThumbnails.mock.calls[0][1]).toBe("room");
+    expect(fetchThumbnails.mock.calls[0][2].map(([id]) => id)).toEqual(Object.keys(records).sort().slice(0, 24));
+    if (scenario === "partial" || scenario === "offline") {
+      expect(applied.sort()).toEqual(Object.keys(records).sort());
+      expect(fetchAssetBlob).toHaveBeenCalledTimes(scenario === "partial" ? 1 : 120);
+      if (scenario === "partial") expect(fetchAssetBlob.mock.calls[0][1]).toBe("10");
+    } else {
+      expect(applied).toEqual([]);
+      expect(fetchAssetBlob).not.toHaveBeenCalled();
+    }
+    loader.dispose();
+    expect(fetchThumbnails.mock.calls[0][3].aborted).toBe(true);
+  });
+
   it("skips distant images, coalesces overlapping passes and ignores stale fetches after a pan", async () => {
     vi.spyOn(URL, "createObjectURL").mockImplementation(() => "blob:test");
     vi.spyOn(URL, "revokeObjectURL").mockImplementation(() => {});

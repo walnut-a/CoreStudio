@@ -1,10 +1,10 @@
 import { createContext, useLayoutEffect, useMemo, useRef, useState, type RefObject } from "react";
 import { flushSync } from "react-dom";
 import { copy } from "./copy";
-import { dock, dropEdge, geometry, type Divider, type Placement, type Rect } from "./splitLayout";
+import { dock, dropEdge, geometry, type Divider, type Placement } from "./splitLayout";
 import type { WorkspaceController } from "./workspaceState";
 
-export const PaneBoxes = createContext<Map<string, Rect> | null>(null);
+export const PaneGeometry = createContext<ReturnType<typeof geometry> | null>(null);
 
 export function useGeometry(rail: RefObject<HTMLDivElement | null>, workspace: WorkspaceController | null) {
   const [size, setSize] = useState({ width: 0, height: 0 });

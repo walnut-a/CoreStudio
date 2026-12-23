@@ -144,7 +144,7 @@ const HtmlEmbedCard: React.FC<{
   </div>
 );
 
-const MarkdownEmbedCard: React.FC<{
+export const MarkdownEmbedCard: React.FC<{
   markdown: string;
   client: KernelHttpClient;
   projectId: string;
@@ -153,10 +153,13 @@ const MarkdownEmbedCard: React.FC<{
   editing: boolean;
   onStartEdit: () => void;
   onChange: (text: string) => void;
-  onFinishEdit: () => void;
+  onFinishEdit: (commitText?: string) => void;
 }> = ({ markdown, client, projectId, documentBundle, plainText, editing, onStartEdit, onChange, onFinishEdit }) => {
-  const original = useRef<string | null>(null);
-  if (!editing) original.current = null;
+  const edit = useRef<{ original: string; latest: string } | null>(null);
+  useLayoutEffect(() => {
+    // A new value not echoed from this textarea is a new cancellation boundary.
+    if (!editing || edit.current?.latest !== markdown) edit.current = null;
+  }, [editing, markdown]);
 
   return (
     <div
@@ -171,16 +174,22 @@ const MarkdownEmbedCard: React.FC<{
           className="v2-note-card__editor"
           value={markdown}
           onChange={(e) => {
-            original.current ??= markdown;
-            onChange(e.target.value);
+            const latest = e.target.value;
+            edit.current = { original: edit.current?.original ?? markdown, latest };
+            onChange(latest);
           }}
-          onBlur={onFinishEdit}
+          onBlur={() => {
+            const session = edit.current;
+            edit.current = null;
+            onFinishEdit(session && session.latest !== session.original ? session.latest : undefined);
+          }}
           onKeyDown={(e) => {
             e.stopPropagation();
-            if (e.key === "Escape") {
-              if (original.current !== null) onChange(original.current);
-              onFinishEdit();
-            }
+            if (e.key !== "Escape" || e.nativeEvent.isComposing || e.nativeEvent.keyCode === 229) return;
+            const session = edit.current;
+            edit.current = null;
+            if (session && session.original !== markdown) onChange(session.original);
+            onFinishEdit();
           }}
           autoFocus
         />
@@ -708,10 +717,13 @@ export const CanvasAdapter: React.FC<CanvasAdapterProps> = ({
     [onNotice, snapshot.meta.name],
   );
 
-  const updateMarkdownElement = useCallback((elementId: string, nextText: string) => {
+  const updateMarkdownElement = useCallback((elementId: string, nextText: string, commit = false) => {
     const api = apiRef.current;
     if (!api || readOnly) return;
     const all = api.getSceneElementsIncludingDeleted();
+    // The store compares an imperative update to the live scene, not to the
+    // history snapshot. Capture a fresh version only for our own pending edit.
+    if (commit && !all.some(el => el.id === elementId && !el.isDeleted && el.customData?.markdown === nextText)) return;
     const updated = all.map((el) =>
       el.id === elementId
         ? {
@@ -725,14 +737,14 @@ export const CanvasAdapter: React.FC<CanvasAdapterProps> = ({
     );
     api.updateScene({
       elements: updated,
-      captureUpdate: CaptureUpdateAction.EVENTUALLY,
+      captureUpdate: commit ? CaptureUpdateAction.IMMEDIATELY : CaptureUpdateAction.EVENTUALLY,
     });
   }, [readOnly]);
 
-  const finishMarkdown = useCallback(() => {
-    apiRef.current?.updateScene({ captureUpdate: CaptureUpdateAction.IMMEDIATELY });
+  const finishMarkdown = useCallback((commitText?: string) => {
+    if (editingMarkdownId && commitText !== undefined) updateMarkdownElement(editingMarkdownId, commitText, true);
     setEditingMarkdownId(null);
-  }, []);
+  }, [editingMarkdownId, updateMarkdownElement]);
 
   // Exit HTML interactive mode on Escape or when selection leaves the active card
   useEffect(() => {

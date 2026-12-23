@@ -1,4 +1,4 @@
-import { useMemo, useState, type ReactNode } from "react";
+import { useMemo, useRef, useState, type ReactNode } from "react";
 
 import { copy, DESKTOP_LANG_CODE } from "./copy";
 import type {
@@ -6,14 +6,13 @@ import type {
   RecentProjectEntry,
   RecentProjectsLoadStatus,
 } from "./uiTypes";
-import { CoreStudioWebsiteLink } from "./CoreStudioHelp";
 import { DesktopButton } from "./DesktopButton";
 import {
   LineIcon,
   plusIcon,
-  projectBoardIcon,
   projectFolderIcon,
   trashProjectIcon,
+  revealProjectIcon,
 } from "./CoreStudioIcons";
 import { useModalFocus } from "./useModalFocus";
 import "./WelcomePane.css";
@@ -21,16 +20,20 @@ import "./WelcomePane.css";
 interface WelcomePaneProps {
   navigationToggle?: ReactNode;
   loading: boolean;
+  loadingPath?: string;
+  creating?: boolean;
   onCreateProject: () => void;
   onOpenProject: () => void;
   onReloadRecentProjects?: () => void | Promise<void>;
   recentProjects?: RecentProjectEntry[];
+  covers?: ReadonlyMap<string, ReactNode>;
   openProjectPaths?: string[];
   agentActiveProjects?: DesktopAgentActiveProject[];
   recentProjectsLoadStatus?: RecentProjectsLoadStatus;
   onOpenRecentProject?: (projectPath: string) => void;
   onEndAgentConnection?: (actorId: string) => Promise<void>;
   onOpenAgentProject?: (projectPath: string) => void;
+  onCopyPath?: (path: string) => void;
   onRemoveRecentProject?: (projectPath: string) => void | Promise<void>;
   onRevealProject?: (projectPath: string) => void | Promise<void>;
   manualProjectActionsVisible?: boolean;
@@ -133,6 +136,8 @@ const formatRelativeOpenedAt = (isoDate: string) => {
 export const WelcomePane = ({
   navigationToggle,
   loading,
+  loadingPath,
+  creating,
   onCreateProject,
   onOpenProject,
   onReloadRecentProjects,
@@ -144,12 +149,19 @@ export const WelcomePane = ({
   onEndAgentConnection,
   onOpenAgentProject,
   onRemoveRecentProject,
+  onCopyPath,
   onRevealProject,
+  covers,
   manualProjectActionsVisible = true,
 }: WelcomePaneProps) => {
   const [endingActor, setEndingActor] = useState<string | null>(null);
   const [endError, setEndError] = useState<string | null>(null);
   const [searchQuery, setSearchQuery] = useState("");
+  const searchRef = useRef<HTMLInputElement>(null);
+  const clearSearch = () => {
+    setSearchQuery("");
+    searchRef.current?.focus();
+  };
   const endConnection = async (actorId: string) => {
     if (!onEndAgentConnection || endingActor) return;
     setEndingActor(actorId);
@@ -174,17 +186,21 @@ export const WelcomePane = ({
     () => new Set(openProjectPaths),
     [openProjectPaths],
   );
+  const [byName, setByName] = useState(false);
+  const [showMissing, setShowMissing] = useState(false);
+  const missing = recentProjects.filter(p => p.selectionAvailability === "unavailable").length;
+  const hideMissing = manualProjectActionsVisible && !showMissing && missing < recentProjects.length;
+  const [listView, setListView] = useState(false);
   const normalizedQuery = searchQuery.trim().toLowerCase();
   const filteredProjects = useMemo(() => {
-    if (!normalizedQuery) {
-      return recentProjects;
-    }
-    return recentProjects.filter(
+    const ordered = byName ? [...recentProjects].sort((a, b) => a.name.localeCompare(b.name, DESKTOP_LANG_CODE, { numeric: true })) : recentProjects;
+    if (!normalizedQuery) return hideMissing ? ordered.filter(p => p.selectionAvailability !== "unavailable") : ordered;
+    return ordered.filter(
       (project) =>
         project.name.toLowerCase().includes(normalizedQuery) ||
         project.projectPath.toLowerCase().includes(normalizedQuery),
     );
-  }, [normalizedQuery, recentProjects]);
+  }, [normalizedQuery, recentProjects, byName, hideMissing]);
 
   const deleteDialogTitleId = "welcome-delete-project-title";
   const recentStateTitleId = "welcome-recent-state-title";
@@ -201,82 +217,25 @@ export const WelcomePane = ({
       <header className="welcome-topbar">
         <div className="welcome-topbar__left">
           {navigationToggle}
-          <span className="welcome-topbar__title">
-            {projectSelectionMode
-              ? copy.welcome.projectSelectionTitle
-              : copy.projectNavigation.home}
-          </span>
         </div>
       </header>
       <main className="welcome-workspace__body" aria-labelledby="welcome-title">
         <div className="welcome-workspace__inner">
           <section className="welcome-hero">
             <div className="welcome-hero__heading">
-              {!projectSelectionMode ? (
-                <span className="welcome-hero__brand-mark" aria-hidden="true">
-                  {projectBoardIcon()}
-                </span>
-              ) : null}
               <h1 id="welcome-title" className="welcome-hero__title">
-                {projectSelectionMode
-                  ? copy.welcome.projectSelectionTitle
-                  : copy.welcome.studioTitle}
+                {projectSelectionMode ? copy.welcome.projectSelectionTitle : copy.welcome.recentTitle}
               </h1>
+              {projectSelectionMode && <p className="welcome-hero__subtitle">{copy.welcome.projectSelectionDescription}</p>}
             </div>
-            <p className="welcome-hero__subtitle">
-              {projectSelectionMode
-                ? copy.welcome.projectSelectionDescription
-                : copy.welcome.description}
-              {!projectSelectionMode && (
-                <>
-                  {" "}
-                  <CoreStudioWebsiteLink />
-                </>
-              )}
-            </p>
             {manualProjectActionsVisible ? (
               <div className="welcome-quick-actions">
-                <button
-                  type="button"
-                  className="welcome-quick-card welcome-pane__primary"
-                  onClick={onCreateProject}
-                  disabled={loading}
-                >
-                  <span
-                    className="welcome-quick-card__icon welcome-quick-card__icon--primary"
-                    aria-hidden="true"
-                  >
-                    {plusIcon}
-                  </span>
-                  <span className="welcome-quick-card__copy">
-                    <strong>{copy.welcome.newProject}</strong>
-                    <span>{copy.welcome.newProjectHint}</span>
-                  </span>
-                  <span className="welcome-quick-card__arrow" aria-hidden="true">
-                    <LineIcon size={15}>
-                      <path d="M5 12h14M13 6l6 6-6 6" />
-                    </LineIcon>
-                  </span>
-                </button>
-                <button
-                  type="button"
-                  className="welcome-quick-card"
-                  onClick={onOpenProject}
-                  disabled={loading}
-                >
-                  <span className="welcome-quick-card__icon" aria-hidden="true">
-                    {projectFolderIcon}
-                  </span>
-                  <span className="welcome-quick-card__copy">
-                    <strong>{copy.welcome.openProject}</strong>
-                    <span>{copy.welcome.openProjectHint}</span>
-                  </span>
-                  <span className="welcome-quick-card__arrow" aria-hidden="true">
-                    <LineIcon size={15}>
-                      <path d="M5 12h14M13 6l6 6-6 6" />
-                    </LineIcon>
-                  </span>
-                </button>
+                <DesktopButton size="small" onClick={onOpenProject} title={copy.welcome.openProjectHint} disabled={loading}>
+                  {projectFolderIcon}{copy.welcome.openProject}
+                </DesktopButton>
+                <DesktopButton size="small" variant="primary" onClick={onCreateProject} title={copy.welcome.newProjectHint} disabled={loading} aria-busy={creating || undefined}>
+                  {creating ? <span className="project-spinner" aria-hidden="true" /> : plusIcon}{copy.welcome.newProject}
+                </DesktopButton>
               </div>
             ) : null}
           </section>
@@ -409,6 +368,7 @@ export const WelcomePane = ({
           ) : (
             <section
               className="welcome-pane__projects"
+              data-grid={!listView && !projectSelectionMode || undefined}
               aria-labelledby={projectsTitleId}
             >
               <div className="welcome-pane__recent-header">
@@ -416,7 +376,9 @@ export const WelcomePane = ({
                   <h2 id={projectsTitleId}>
                     {projectSelectionMode
                       ? copy.welcome.projectSelectionListTitle
-                      : copy.welcome.recentTitle}
+                      : <button type="button" className="library-toggle" onClick={() => setByName(v => !v)} title={copy.welcome.sort}>
+                          {byName ? copy.welcome.byName : copy.welcome.lastOpenedAt} <span aria-hidden="true">{byName ? "↑" : "↓"}</span>
+                        </button>}
                   </h2>
                   {recentProjects.length > 0 ? (
                     <span className="welcome-pane__section-count">
@@ -425,6 +387,12 @@ export const WelcomePane = ({
                   ) : null}
                 </div>
                 {recentProjects.length > 0 ? (
+                  <div className="library-controls">
+                  {manualProjectActionsVisible && missing > 0 && missing < recentProjects.length && !normalizedQuery && (
+                    <button type="button" className="library-toggle library-missing" aria-pressed={showMissing} onClick={() => setShowMissing(v => !v)}>
+                      {copy.welcome.projectUnavailable} · {missing} {showMissing ? "−" : "+"}
+                    </button>
+                  )}
                   <div className="welcome-search">
                     <span className="welcome-search__icon" aria-hidden="true">
                       <LineIcon size={14}>
@@ -434,8 +402,23 @@ export const WelcomePane = ({
                     </span>
                     <input
                       type="search"
+                      ref={searchRef}
                       className="welcome-search__input"
                       value={searchQuery}
+                      onKeyDown={event => {
+                        if (event.nativeEvent.isComposing) return;
+                        if (event.key === "Escape") {
+                          event.preventDefault();
+                          event.stopPropagation();
+                          clearSearch();
+                        }
+                        if (event.key === "Enter" && normalizedQuery && !loading && filteredProjects.length === 1) {
+                          const [match] = filteredProjects;
+                          if (!match.selectionAvailability || match.selectionAvailability === "available") {
+                            onOpenRecentProject?.(match.projectPath);
+                          }
+                        }
+                      }}
                       onChange={(event) => setSearchQuery(event.target.value)}
                       placeholder={copy.welcome.searchPlaceholder}
                       aria-label={copy.welcome.searchPlaceholder}
@@ -444,14 +427,18 @@ export const WelcomePane = ({
                       <button
                         type="button"
                         className="welcome-search__clear"
-                        onClick={() => setSearchQuery("")}
-                        aria-label="Clear search"
+                        onClick={clearSearch}
+                        aria-label={copy.welcome.clearSearch}
                       >
                         <LineIcon size={12}>
                           <path d="M6 6l12 12M18 6L6 18" />
                         </LineIcon>
                       </button>
                     ) : null}
+                  </div>
+                  {!projectSelectionMode && <button className="library-toggle" type="button" title={copy.welcome.view} aria-label={copy.welcome.view} aria-pressed={listView} onClick={() => setListView(v => !v)}>
+                    <LineIcon size={16}><path d={listView ? "M3 3h7v7H3zM14 3h7v7h-7zM3 14h7v7H3zM14 14h7v7h-7z" : "M4 5h16M4 12h16M4 19h16"} /></LineIcon>
+                  </button>}
                   </div>
                 ) : null}
               </div>
@@ -462,7 +449,8 @@ export const WelcomePane = ({
                     {filteredProjects.map((project) => {
                       const selectionAvailability = projectSelectionMode
                         ? project.selectionAvailability ?? "available"
-                        : undefined;
+                        : project.selectionAvailability === "unavailable" ? "unavailable" : undefined;
+                      const cover = !projectSelectionMode && covers?.get(project.projectPath);
                       const selectionLabel =
                         selectionAvailability === "current"
                           ? copy.welcome.projectCurrent
@@ -490,6 +478,7 @@ export const WelcomePane = ({
                       return (
                         <div
                           key={project.projectPath}
+                          data-cover={cover ? true : undefined}
                           className={[
                             "welcome-pane__recent-item",
                             selectionAvailability
@@ -502,6 +491,7 @@ export const WelcomePane = ({
                           <button
                             type="button"
                             className="welcome-pane__recent-open"
+                            aria-busy={loadingPath === project.projectPath || undefined}
                             onClick={() =>
                               onOpenRecentProject?.(project.projectPath)
                             }
@@ -512,12 +502,11 @@ export const WelcomePane = ({
                                 : undefined
                             }
                           >
-                            <span
-                              className={`welcome-pane__recent-emblem welcome-pane__recent-emblem--${tone}`}
-                              aria-hidden="true"
-                            >
-                              {monogram}
-                            </span>
+                            {cover || (
+                              <span className={`welcome-pane__recent-emblem welcome-pane__recent-emblem--${tone}`} aria-hidden="true">
+                                {monogram}
+                              </span>
+                            )}
                             <span className="welcome-pane__recent-heading">
                               <span className="welcome-pane__recent-name">
                                 {project.name}
@@ -545,15 +534,28 @@ export const WelcomePane = ({
                             >
                               {displayPath}
                             </span>
-                            <time
+                            {Date.parse(project.lastOpenedAt) > 0 && <time
                               className="welcome-pane__recent-time"
                               dateTime={project.lastOpenedAt}
                               title={`${copy.welcome.lastOpenedAt} ${fullTimestamp}`}
                             >
                               {relativeTime}
-                            </time>
+                            </time>}
                           </button>
-                          {manualProjectActionsVisible ? (
+                          {manualProjectActionsVisible && (onRevealProject || onRemoveRecentProject) && (
+                            <div className="welcome-project-actions">
+                              {onRevealProject && (
+                                <button type="button" title={copy.welcome.revealFolder}
+                                  aria-label={`${copy.welcome.revealFolder}：${project.name}`}
+                                  onClick={() => void onRevealProject(project.projectPath)}
+                                  disabled={loading || projectNotSelectable}>
+                                  {revealProjectIcon}
+                                </button>
+                              )}
+                              {onCopyPath && <button type="button" title={copy.welcome.copyPath} aria-label={copy.welcome.copyPath} onClick={() => onCopyPath(project.projectPath)}>
+                                <LineIcon size={15}><path d="M9 9h11v12H9zM15 6V3H4v12h2" /></LineIcon>
+                              </button>}
+                              {onRemoveRecentProject && (
                             <button
                               type="button"
                               className="welcome-pane__recent-delete"
@@ -564,7 +566,9 @@ export const WelcomePane = ({
                             >
                               {trashProjectIcon}
                             </button>
-                          ) : null}
+                              )}
+                            </div>
+                          )}
                         </div>
                       );
                     })}
@@ -572,6 +576,7 @@ export const WelcomePane = ({
                 ) : (
                   <div className="welcome-pane__search-empty" role="status">
                     {copy.welcome.searchEmpty(searchQuery.trim())}
+                    <button type="button" onClick={clearSearch}>{copy.welcome.clearSearch}</button>
                   </div>
                 )
               ) : (
@@ -671,16 +676,13 @@ export const WelcomePane = ({
               <span>{deleteTarget.projectPath}</span>
             </div>
             <p>{copy.welcome.deleteProjectRecordHint}</p>
-            <p>{copy.welcome.deleteProjectManualHint}</p>
+
             <div className="dialog-card__footer">
-              <DesktopButton
-                type="button"
-                onClick={() => {
-                  void onRevealProject?.(deleteTarget.projectPath);
-                }}
-              >
-                {copy.welcome.revealProjectForManualDelete}
-              </DesktopButton>
+              {onRevealProject && deleteTarget.selectionAvailability !== "unavailable" && (
+                <DesktopButton type="button" onClick={() => void onRevealProject(deleteTarget.projectPath)}>
+                  {copy.welcome.revealProjectForManualDelete}
+                </DesktopButton>
+              )}
               <DesktopButton
                 type="button"
                 variant="primary"

@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from "react";
+import React, { useEffect, useRef, useState } from "react";
 import { CUSTOM_MODEL_CAPABILITY_TEMPLATES } from "../../kernel/generation/providerCatalog";
 import type {
   CustomModelCapabilityTemplateId,
@@ -9,8 +9,13 @@ import type { ProviderConfigSnapshot } from "../../kernel/generation/settingsSto
 import type { LinkedDirectorySnapshot } from "../client/types";
 import { CoreStudioWebsiteLink } from "./CoreStudioHelp";
 import {
+  agentBridgeIcon,
+  checkIcon,
   closeIcon,
   copyIcon,
+  generateImageIcon,
+  LineIcon,
+  settingsSlidersIcon,
   plusIcon,
   projectFolderIcon,
   refreshIcon,
@@ -62,6 +67,7 @@ export interface ApplicationSettingsDialogProps {
   activeBoardUrl?: string;
   linked: LinkedDirectorySnapshot;
   onLinkDirectory: () => void;
+  onPauseDirectory?: (id: string, paused: boolean) => Promise<void>;
   onUnlinkDirectory: (rootId: string) => void;
   onRefreshLinked: () => void;
   onRevealPath?: (fullPath: string) => void;
@@ -88,6 +94,7 @@ export const ApplicationSettingsDialog: React.FC<ApplicationSettingsDialogProps>
   activeBoardUrl,
   linked,
   onLinkDirectory,
+  onPauseDirectory,
   onUnlinkDirectory,
   onRefreshLinked,
   onRevealPath,
@@ -111,6 +118,8 @@ export const ApplicationSettingsDialog: React.FC<ApplicationSettingsDialogProps>
     useState<CustomModelCapabilityTemplateId>("image-editing-aspect-ratio");
   const [customModels, setCustomModels] = useState<CustomProviderModel[]>([]);
   const [saving, setSaving] = useState(false);
+  const [updatingDirectory, setUpdatingDirectory] = useState(false);
+  const [directoryError, setDirectoryError] = useState("");
   const [testing, setTesting] = useState(false);
   const [message, setMessage] = useState<string | null>(null);
   const [testResult, setTestResult] = useState<{ ok: boolean; text: string } | null>(null);
@@ -126,6 +135,11 @@ export const ApplicationSettingsDialog: React.FC<ApplicationSettingsDialogProps>
     return () => window.removeEventListener("keydown", onKeyDown);
   }, [onClose]);
 
+  // Only retain unsaved keys in memory for the lifetime of this dialog.
+  const drafts = useRef(new Map<ProviderId, {
+    apiKeyDraft: string; displayName: string; baseUrl: string; model: string;
+    customModels: CustomProviderModel[]; customModelInput: string; customModelTemplate: CustomModelCapabilityTemplateId;
+  }>());
   const activeProviderView =
     providerConfig?.providers.find((p) => p.provider === selectedProvider) ??
     providerConfig?.providers[0] ??
@@ -133,11 +147,14 @@ export const ApplicationSettingsDialog: React.FC<ApplicationSettingsDialogProps>
 
   useEffect(() => {
     if (!activeProviderView) return;
-    setApiKeyDraft("");
-    setDisplayName(activeProviderView.displayName ?? "");
-    setBaseUrl(activeProviderView.baseUrl ?? "");
-    setModel(activeProviderView.model ?? activeProviderView.models[0]?.id ?? "");
-    setCustomModels(activeProviderView.customModels ?? []);
+    const draft = drafts.current.get(activeProviderView.provider);
+    setApiKeyDraft(draft?.apiKeyDraft ?? "");
+    setDisplayName(draft?.displayName ?? activeProviderView.displayName ?? "");
+    setBaseUrl(draft?.baseUrl ?? activeProviderView.baseUrl ?? "");
+    setModel(draft?.model ?? activeProviderView.model ?? activeProviderView.models[0]?.id ?? "");
+    setCustomModels(draft?.customModels ?? activeProviderView.customModels ?? []);
+    setCustomModelInput(draft?.customModelInput ?? "");
+    setCustomModelTemplate(draft?.customModelTemplate ?? "image-editing-aspect-ratio");
     setMessage(null);
     setTestResult(null);
   }, [activeProviderView?.provider]);
@@ -175,6 +192,7 @@ export const ApplicationSettingsDialog: React.FC<ApplicationSettingsDialogProps>
         customModels,
         setAsDefault,
       });
+      drafts.current.delete(activeProviderView.provider);
       setApiKeyDraft("");
       setMessage(
         setAsDefault
@@ -217,12 +235,12 @@ export const ApplicationSettingsDialog: React.FC<ApplicationSettingsDialogProps>
     2,
   );
 
-  const navItems: Array<{ id: SettingsTab; label: string }> = [
-    { id: "general", label: "通用" },
-    { id: "generation", label: "AI 生图" },
-    { id: "agent", label: "Agent 接入" },
-    { id: "linked", label: "关联目录" },
-    { id: "about", label: "关于" },
+  const navItems: Array<{ id: SettingsTab; label: string; icon: React.ReactNode }> = [
+    { id: "general", label: copy.applicationSettings.general, icon: settingsSlidersIcon },
+    { id: "generation", label: "AI 生图", icon: generateImageIcon },
+    { id: "linked", label: copy.linked.settings, icon: projectFolderIcon },
+    { id: "agent", label: "Agent 接入", icon: agentBridgeIcon },
+    { id: "about", label: "关于", icon: <LineIcon><circle cx="12" cy="12" r="9"/><path d="M12 11v5m0-9v.2"/></LineIcon> },
   ];
 
   const activeRoots = linked.roots.filter((r) => r.linked);
@@ -252,50 +270,48 @@ export const ApplicationSettingsDialog: React.FC<ApplicationSettingsDialogProps>
         </header>
 
         <div className="app-settings-layout">
-          <nav className="app-settings-nav" role="tablist" aria-orientation="vertical">
+          <nav className="app-settings-nav" role="tablist" aria-orientation="vertical" onKeyDown={e => {
+            if (!["ArrowDown", "ArrowUp", "Home", "End"].includes(e.key)) return;
+            e.preventDefault(); e.stopPropagation();
+            const index = navItems.findIndex(item => item.id === tab);
+            const next = e.key === "Home" ? 0 : e.key === "End" ? navItems.length - 1 : (index + (e.key === "ArrowDown" ? 1 : -1) + navItems.length) % navItems.length;
+            setTab(navItems[next]!.id);
+            e.currentTarget.querySelectorAll<HTMLButtonElement>('[role="tab"]')[next]?.focus();
+          }}>
             {navItems.map((item) => (
               <button
                 key={item.id}
                 type="button"
                 role="tab"
                 aria-selected={tab === item.id}
+                tabIndex={tab === item.id ? 0 : -1}
                 className="app-settings-nav__item"
                 onClick={() => setTab(item.id)}
               >
+                {item.icon}
                 <span>{item.label}</span>
               </button>
             ))}
           </nav>
 
-          <div className="app-settings-content">
+          <div className="app-settings-content" key={tab} role="tabpanel" aria-label={navItems.find(item => item.id === tab)?.label}>
             {tab === "general" && (
-              <div className="settings-page">
-                <div className="settings-page__header">
-                  <div>
-                    <h3>{copy.applicationSettings.general}</h3>
-                  </div>
-                </div>
-
-                <div className="app-settings-section app-settings-section--stacked">
-                  <div className="app-settings-section__top">
-                    <div className="app-settings-section__copy">
-                      <span>{copy.applicationSettings.appearance}</span>
-                      <p>{copy.applicationSettings.appearanceDescription}</p>
-                    </div>
-                    <select
-                      className="app-settings-section__select"
-                      aria-label={copy.applicationSettings.appearance}
-                      value={themePreference}
-                      onChange={(e) =>
-                        onThemePreferenceChange(e.target.value as ThemePreference)
-                      }
-                    >
-                      <option value="system">跟随系统</option>
-                      <option value="light">{copy.applicationSettings.themeLight}</option>
-                      <option value="dark">{copy.applicationSettings.themeDark}</option>
-                    </select>
-                  </div>
-                </div>
+              <div className="settings-page settings-general">
+                <div className="settings-page__header"><h3>{copy.applicationSettings.general}</h3></div>
+                <fieldset className="settings-themes">
+                  <legend>{copy.applicationSettings.appearance}</legend>
+                  {(["light", "dark", "system"] as const).map(mode => (
+                    <label key={mode} data-mode={mode}>
+                      <input type="radio" name="appearance" checked={themePreference === mode}
+                        onChange={() => onThemePreferenceChange(mode)} />
+                      <span className="settings-theme-preview" aria-hidden="true"><i /><i /></span>
+                      <span className="settings-theme-label">
+                        {mode === "system" ? "跟随系统" : mode === "light" ? copy.applicationSettings.themeLight : copy.applicationSettings.themeDark}
+                        {themePreference === mode && checkIcon}
+                      </span>
+                    </label>
+                  ))}
+                </fieldset>
 
                 <div className="app-settings-section app-settings-section--stacked">
                   <div className="app-settings-section__top">
@@ -329,6 +345,7 @@ export const ApplicationSettingsDialog: React.FC<ApplicationSettingsDialogProps>
                   </div>
                 </div>
 
+                <h4 className="settings-input-heading">画布操作</h4>
                 {onInputDeviceModeChange && (
                   <div className="app-settings-section app-settings-section--stacked">
                     <div className="app-settings-section__top">
@@ -382,7 +399,7 @@ export const ApplicationSettingsDialog: React.FC<ApplicationSettingsDialogProps>
                 <div className="settings-page__header">
                   <div>
                     <h3>AI 生图</h3>
-                    <p>API Key 仅保存在本机 0600 权限配置文件中，绝不回传前端明文。</p>
+                    <p>选择生图服务和默认模型。API Key 仅保存在本机。</p>
                   </div>
                 </div>
 
@@ -393,16 +410,21 @@ export const ApplicationSettingsDialog: React.FC<ApplicationSettingsDialogProps>
                         key={p.provider}
                         type="button"
                         className={selectedProvider === p.provider ? "is-active" : ""}
-                        onClick={() => setSelectedProvider(p.provider)}
+                        disabled={saving || testing}
+                        aria-pressed={selectedProvider === p.provider}
+                        onClick={() => {
+                          drafts.current.set(selectedProvider, { apiKeyDraft, displayName, baseUrl, model, customModels, customModelInput, customModelTemplate });
+                          setSelectedProvider(p.provider);
+                        }}
                       >
                         <span>{p.label}</span>
-                        {p.hasApiKey && <span className="v2-dot-ok" title="已配置" />}
+                        <small>{p.hasApiKey ? providerConfig?.defaultProvider === p.provider ? "默认" : "已配置" : "未配置"}</small>
                       </button>
                     ))}
                   </div>
 
                   {activeProviderView && (
-                    <div className="v2-gen-settings-form">
+                    <div className="v2-gen-settings-form" onChange={() => { setTestResult(null); setMessage(null); }}>
                       <div className="v2-gen-settings-title">
                         <h4>{activeProviderView.label}</h4>
                         {providerConfig?.defaultProvider ===
@@ -566,9 +588,14 @@ export const ApplicationSettingsDialog: React.FC<ApplicationSettingsDialogProps>
                           <DesktopButton
                             onClick={async () => {
                               setSaving(true);
-                              await onDeleteProvider(activeProviderView.provider);
-                              setMessage("已清除配置");
-                              setSaving(false);
+                              try {
+                                await onDeleteProvider(activeProviderView.provider);
+                                drafts.current.delete(activeProviderView.provider);
+                                setApiKeyDraft("");
+                                setTestResult(null);
+                                setMessage("已清除配置");
+                              } catch { setMessage("清除失败，请重试"); }
+                              finally { setSaving(false); }
                             }}
                           >
                             清除配置
@@ -600,7 +627,7 @@ export const ApplicationSettingsDialog: React.FC<ApplicationSettingsDialogProps>
                   <div>
                     <h3>Agent 接入</h3>
                     <p>
-                      CoreStudio v2 内置纯 MCP 协议（支持 stdio <code>corestudio mcp</code> 与 Streamable HTTP <code>/mcp</code>），无需额外桥接脚本。
+                      通过 MCP 连接本机的 Agent。使用 HTTP 地址，或复制下方的 stdio 配置。
                     </p>
                   </div>
                 </div>
@@ -608,7 +635,7 @@ export const ApplicationSettingsDialog: React.FC<ApplicationSettingsDialogProps>
                 <div className="v2-settings-group">
                   <div className="v2-settings-row">
                     <div>
-                      <strong>本地 Kernel MCP 端点</strong>
+                      <strong>本地 MCP 地址</strong>
                       <p className="v2-muted">{kernelBaseUrl}/mcp</p>
                     </div>
                     <DesktopButton
@@ -624,7 +651,7 @@ export const ApplicationSettingsDialog: React.FC<ApplicationSettingsDialogProps>
                     <div className="v2-settings-row">
                       <div>
                         <strong>当前项目内嵌画布链接（{activeProjectName}）</strong>
-                        <p className="v2-muted">{activeBoardUrl}</p>
+                        <p className="v2-muted">链接包含访问凭据，仅分享给受信任的 Agent。</p>
                       </div>
                       <DesktopButton
                         onClick={() => onCopyText(activeBoardUrl, "内嵌画布链接")}
@@ -646,13 +673,16 @@ export const ApplicationSettingsDialog: React.FC<ApplicationSettingsDialogProps>
                       复制 JSON
                     </button>
                   </div>
-                  <pre className="v2-svg-code">{mcpSnippet}</pre>
+                  <details className="settings-code"><summary>查看 JSON 配置</summary>
+                    <pre className="v2-svg-code">{mcpSnippet}</pre>
+                  </details>
                 </div>
               </div>
             )}
 
             {tab === "linked" && (
               <div className="settings-page">
+                {directoryError && <p role="alert" className="dialog-card__error">{directoryError}</p>}
                 <div className="settings-page__header">
                   <div>
                     <h3>{copy.linked.settings}</h3>
@@ -662,8 +692,8 @@ export const ApplicationSettingsDialog: React.FC<ApplicationSettingsDialogProps>
                         : copy.linked.openProject}
                     </p>
                   </div>
-                  {activeProjectName && (
-                    <div style={{ display: "flex", gap: 8 }}>
+                  {activeProjectName && activeRoots.length > 0 && (
+                    <div className="settings-folder-actions">
                       <DesktopButton onClick={onRefreshLinked}>
                         {refreshIcon} {copy.linked.rescanAll}
                       </DesktopButton>
@@ -677,22 +707,27 @@ export const ApplicationSettingsDialog: React.FC<ApplicationSettingsDialogProps>
                 {activeProjectName && (
                   <div className="v2-settings-group">
                     {activeRoots.length === 0 ? (
-                      <p className="v2-muted">
-                        当前项目尚未关联本地目录。点击右上角「添加文件夹」，或直接将文件夹拖入右侧素材面板。
-                      </p>
+                      <div className="settings-folder-empty">
+                        <span aria-hidden="true">{projectFolderIcon}</span>
+                        <strong>在素材浏览器中查看本地文件</strong>
+                        <p>添加常用的参考图库、项目资料或设计文档所在的文件夹。</p>
+                        <DesktopButton variant="primary" onClick={onLinkDirectory}>
+                          {plusIcon} {copy.linked.addDirectory}
+                        </DesktopButton>
+                      </div>
                     ) : (
                       activeRoots.map((root) => (
                         <div key={root.id} className="v2-settings-row">
                           <div className="v2-linked-settings-info">
                             <strong className="v2-linked-root__name">
                               {projectFolderIcon}
-                              <span>
-                                {root.name}（{root.fileCount} 个文件）
-                              </span>
+                              <span>{root.name}</span>
+                              <small>{root.status === "missing" ? "找不到目录" : root.status === "unbound" ? "本机未关联" : root.paused ? "已暂停扫描" : `${root.fileCount} 个文件`}</small>
                             </strong>
-                            <p className="v2-muted">{root.path || root.name}</p>
+                            <p className="v2-muted" title={root.path}>{root.path || root.name}</p>
+                            {root.status !== "ready" && <p className="v2-muted">恢复原路径后重新扫描，或添加新的目录。</p>}
                           </div>
-                          <div style={{ display: "flex", gap: 6 }}>
+                          <div className="settings-folder-actions">
                             {root.path && onRevealPath && (
                               <DesktopButton
                                 onClick={() => onRevealPath(root.path!)}
@@ -700,7 +735,14 @@ export const ApplicationSettingsDialog: React.FC<ApplicationSettingsDialogProps>
                                 {revealProjectIcon} 访达
                               </DesktopButton>
                             )}
+                            {onPauseDirectory && root.status === "ready" && <DesktopButton disabled={updatingDirectory} onClick={async () => {
+                              setUpdatingDirectory(true); setDirectoryError("");
+                              try { await onPauseDirectory(root.id, !root.paused); }
+                              catch { setDirectoryError("未能更新扫描状态，请重试"); }
+                              finally { setUpdatingDirectory(false); }
+                            }}>{root.paused ? "恢复扫描" : "暂停扫描"}</DesktopButton>}
                             <DesktopButton
+                              disabled={updatingDirectory}
                               onClick={() => onUnlinkDirectory(root.id)}
                             >
                               {copy.linked.remove}
@@ -718,8 +760,7 @@ export const ApplicationSettingsDialog: React.FC<ApplicationSettingsDialogProps>
               <div className="settings-page">
                 <div className="settings-page__header">
                   <div>
-                    <h3>{DESKTOP_APP_NAME}</h3>
-                    <p>统一本地内核 · 原生二进制流画布 · 桌面与 Agent 内嵌同构工作台</p>
+                    <h3 className="settings-brand">{DESKTOP_APP_NAME}</h3>
                   </div>
                 </div>
                 <div className="v2-settings-group">

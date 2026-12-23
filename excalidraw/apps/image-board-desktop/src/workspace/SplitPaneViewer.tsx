@@ -18,9 +18,12 @@ import {
   locateImageIcon,
   quickLookIcon,
   refreshIcon,
+  sourceLinkIcon,
   zoomInIcon,
   zoomOutIcon,
 } from "../ui/CoreStudioIcons";
+import { usePreviewControlsIdle } from "./usePreviewControlsIdle";
+import { fittedSize, type Comparison } from "./comparison";
 import { copy } from "../ui/copy";
 import { PresentationFrame } from "./PresentationFrame";
 import { MarkdownBody } from "./MarkdownBody";
@@ -110,6 +113,7 @@ function clampDetailTransform(
  * - Optional image info card anchored above the toolbar
  */
 export const ImageDetailStage: React.FC<{
+  comparison?: Comparison;
   client: KernelHttpClient;
   projectId: string;
   source: "canvas" | "linked";
@@ -143,6 +147,7 @@ export const ImageDetailStage: React.FC<{
   isDesktop = true,
   controlsIdle = false,
   toolbarHidden = false,
+  comparison,
   onHideToolbar,
   onQuickLook,
   onLocate,
@@ -160,9 +165,12 @@ export const ImageDetailStage: React.FC<{
       ? { w: imageRecord.width, h: imageRecord.height }
       : null,
   );
-  const [transform, setTransform] = useState<DetailTransform>(DEFAULT_TRANSFORM);
+  const [transform, applyTransform] = useState<DetailTransform>(DEFAULT_TRANSFORM);
+  const currentView = useRef(transform);
+  const [linked, setLinked] = useState(false);
   const [actual, setActual] = useState(1);
   const [panning, setPanning] = useState(false);
+  const splitIdle = usePreviewControlsIdle(stageRef, !!onHideToolbar && !toolbarHidden);
   const [propertiesOpen, setPropertiesOpen] = useState(false);
   useEffect(() => {
     if (toolbarHidden) setPropertiesOpen(false);
@@ -213,7 +221,8 @@ export const ImageDetailStage: React.FC<{
     const urlsToRevoke: string[] = [];
     setThumbUrl(null);
     setFullUrl(null);
-    setTransform(DEFAULT_TRANSFORM);
+    currentView.current = DEFAULT_TRANSFORM;
+    applyTransform(DEFAULT_TRANSFORM);
     setPanning(false);
     dragRef.current = null;
 
@@ -263,7 +272,20 @@ export const ImageDetailStage: React.FC<{
     };
   }, [client, fileId, projectId, source]);
 
-  // Compute true 1:1 zoom ratio whenever stage resizes or image decodes
+  const publish = useCallback((view: DetailTransform) => {
+    const box = stageRef.current?.getBoundingClientRect();
+    if (!box?.width || !box.height) return;
+    const { w, h } = fittedSize(box.width, box.height, aspect);
+    comparison?.publish({ scale: view.scale, x: view.x / w, y: view.y / h });
+  }, [comparison, aspect]);
+  const setTransform = useCallback((change: React.SetStateAction<DetailTransform>) => {
+    const next = typeof change === "function" ? change(currentView.current) : change;
+    currentView.current = next;
+    applyTransform(next);
+    if (comparison?.snapshot()) publish(next);
+  }, [comparison, publish]);
+
+  // Incoming transforms never publish back to the other pane.
   useLayoutEffect(() => {
     const stage = stageRef.current;
     if (!stage || !naturalSize?.w || !naturalSize?.h) {
@@ -274,14 +296,20 @@ export const ImageDetailStage: React.FC<{
       const bounds = stage.getBoundingClientRect();
       if (!bounds.width || !bounds.height) return;
       setActual(Math.max(naturalSize.w / bounds.width, naturalSize.h / bounds.height));
-      setTransform((prev) => clampDetailTransform(prev, bounds, aspect));
+      const remote = comparison?.snapshot();
+      const { w, h } = fittedSize(bounds.width, bounds.height, aspect);
+      const next = clampDetailTransform(remote ? { scale: remote.scale, x: remote.x * w, y: remote.y * h } : currentView.current, bounds, aspect);
+      currentView.current = next;
+      applyTransform(next);
     };
-    update();
-    if (typeof ResizeObserver === "undefined") return;
-    const obs = new ResizeObserver(update);
-    obs.observe(stage);
-    return () => obs.disconnect();
-  }, [aspect, naturalSize?.h, naturalSize?.w]);
+    const sync = () => { setLinked(Boolean(comparison?.snapshot())); update(); };
+    sync();
+    const unsubscribe = comparison?.subscribe(sync);
+    const obs = typeof ResizeObserver === "undefined" ? null : new ResizeObserver(update);
+    obs?.observe(stage);
+    return () => { unsubscribe?.(); obs?.disconnect(); };
+  }, [aspect, naturalSize?.h, naturalSize?.w, comparison]);
+  useLayoutEffect(() => () => comparison?.publish(null), [comparison, fileId]);
 
   const minZoom = Math.min(MIN_DETAIL_ZOOM, actual);
   const maxZoom = Math.max(MAX_DETAIL_ZOOM, actual);
@@ -313,7 +341,7 @@ export const ImageDetailStage: React.FC<{
         );
       });
     },
-    [aspect, maxZoom, minZoom],
+    [aspect, maxZoom, minZoom, setTransform],
   );
 
   // Cursor-anchored wheel zoom (passive: false)
@@ -437,7 +465,7 @@ export const ImageDetailStage: React.FC<{
         {!toolbarHidden && (
           <div
             className={`image-browse-detail__pill file-tools v2-quicklook__chrome ${
-              controlsIdle && !propertiesOpen ? "is-idle" : ""
+              (controlsIdle || splitIdle) && !propertiesOpen ? "is-idle" : ""
             }`}
             role="toolbar"
             aria-label={copy.workspace.fileActions}
@@ -482,6 +510,9 @@ export const ImageDetailStage: React.FC<{
               >
                 {zoomInIcon}
               </button>
+              {comparison && <button type="button" className="image-browse-detail__pill-btn" aria-pressed={linked}
+                title="同步缩放和平移" aria-label="同步缩放和平移" data-label="同步缩放和平移"
+                onClick={() => linked ? comparison.publish(null) : publish(transform)}>{sourceLinkIcon}</button>}
             </div>
 
             <div className="file-view-group">
@@ -575,6 +606,7 @@ export const ImageDetailStage: React.FC<{
 };
 
 export interface SplitPaneViewerProps {
+  comparison?: Comparison;
   client: KernelHttpClient;
   projectId: string;
   pane: PreviewTarget;
@@ -599,6 +631,7 @@ export const SplitPaneViewer: React.FC<SplitPaneViewerProps> = ({
   projectId,
   pane,
   toolbarHidden,
+  comparison,
   onHideToolbar,
   imageRecords,
   projectPath,
@@ -622,6 +655,7 @@ export const SplitPaneViewer: React.FC<SplitPaneViewerProps> = ({
           projectId={projectId}
           source={pane.source}
           toolbarHidden={toolbarHidden}
+          comparison={comparison}
           onHideToolbar={onHideToolbar}
           fileId={pane.fileId}
           title={pane.title}

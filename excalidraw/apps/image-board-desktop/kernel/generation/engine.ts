@@ -445,6 +445,9 @@ export class GenerationEngine {
           metadata: {
             sourceType: "generated",
             generationOrigin: "corestudio",
+            generationJobId: job.jobId,
+            aspectRatio: job.input.aspectRatio,
+            resolution: job.input.resolution,
             provider: response.provider,
             model: response.model,
             prompt: job.input.prompt,

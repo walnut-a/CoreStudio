@@ -7,6 +7,7 @@ export type ImageGenerationOrigin = "corestudio" | "agent-board";
 export type RecentProjectsLoadStatus = "idle" | "loading" | "loaded" | "failed";
 
 export interface RecentProjectEntry {
+  projectId?: string;
   name: string;
   projectPath: string;
   lastOpenedAt: string;

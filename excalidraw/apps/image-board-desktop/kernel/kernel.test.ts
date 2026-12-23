@@ -81,6 +81,24 @@ describe("CoreStudio v2 Kernel (M1)", () => {
     id: "box", type: "rectangle", x: 7, y: 4, width: 10, height: 15, angle: 0, version: 1,
   };
 
+  it("keeps desktop recents independent of active rooms and never deletes the project", async () => {
+    const { kernel, server, projectsDir } = await setupEnv();
+    const first = await kernel.rooms.createAndOpen(path.join(projectsDir, "first"));
+    const other = await kernel.rooms.createAndOpen(path.join(projectsDir, "other"));
+    const headers = { Authorization: `Bearer ${server.kernelToken}`, "Content-Type": "application/json" };
+    const list = async () => (await (await fetch(`${server.baseUrl}/api/projects?recent=1`, { headers })).json()).data.recent;
+    const body = JSON.stringify({ projectPath: first.projectPath });
+    expect((await list())[0].projectPath).toBe(other.projectPath);
+    expect((await fetch(`${server.baseUrl}/api/projects/open`, { method: "POST", headers, body })).ok).toBe(true);
+    expect((await list())[0].projectPath).toBe(first.projectPath);
+    const url = `${server.baseUrl}/api/projects/forget`;
+    expect((await fetch(url, { method: "POST", body })).ok).toBe(false);
+    expect((await fetch(url, { method: "POST", headers, body })).ok).toBe(true);
+    expect(await list()).toHaveLength(1);
+    expect(kernel.rooms.get(first.projectId)).toBe(first);
+    expect(await kernel.store.isCoreStudioProject(first.projectPath)).toBe(true);
+  });
+
   it("serves only the referenced V1 text document and rejects non-HTML update targets", async () => {
     const { projectsDir, kernel, server } = await setupEnv();
     const room = await kernel.rooms.createAndOpen(path.join(projectsDir, "legacy"));
@@ -100,6 +118,25 @@ describe("CoreStudio v2 Kernel (M1)", () => {
     await fs.unlink(full);
     await fs.symlink(path.join(room.projectPath, "project.json"), full);
     expect((await read()).ok).toBe(false);
+  });
+
+  it("pauses indexing locally and resumes without losing the directory grant", async () => {
+    const { kernel, server, projectsDir, deliverablesDir } = await setupEnv();
+    const room = await kernel.rooms.createAndOpen(path.join(projectsDir, "paused"));
+    await fs.writeFile(path.join(deliverablesDir, "ref.png"), TINY_PNG);
+    const linked = await kernel.linkedDirs.linkDirectory(room.projectPath, deliverablesDir);
+    if (!linked) throw new Error("Expected a linked directory");
+    const { root } = linked;
+    const snapshot = () => kernel.linkedDirs.getSnapshot(room.projectPath, { includeHostPaths: false });
+    for (const paused of [true, false]) {
+      const res = await fetch(`${server.baseUrl}/api/projects/${room.projectId}/linked/${root.id}`, {
+        method: "POST", headers: { Authorization: `Bearer ${server.kernelToken}`, "Content-Type": "application/json" }, body: JSON.stringify({ paused }),
+      });
+      expect(res.ok).toBe(true);
+      const view = await snapshot();
+      expect(view.roots[0]?.paused).toBe(paused);
+      expect(view.files).toHaveLength(paused ? 0 : 1);
+    }
   });
 
   it("shares cached linked thumbnails and does not add an original to the project for a preview", async () => {

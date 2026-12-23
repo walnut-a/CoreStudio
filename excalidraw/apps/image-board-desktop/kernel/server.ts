@@ -462,7 +462,17 @@ export async function startKernelServer(
         if (method === "GET" && pathname === "/api/projects") {
           authorize(req, url);
           const projects = await kernel.rooms.listAvailableProjects();
-          sendJson(res, 200, { ok: true, data: { projects } });
+          const recent = url.searchParams.has("recent") ? await kernel.store.listRecent() : undefined;
+          sendJson(res, 200, { ok: true, data: { projects, recent } });
+          return;
+        }
+
+        if (method === "POST" && pathname === "/api/projects/forget") {
+          authorize(req, url);
+          const { projectPath } = await readJsonBody<{ projectPath?: string }>(req);
+          if (!projectPath || typeof projectPath !== "string") throw kernelError("BAD_REQUEST", "projectPath is required.");
+          await kernel.store.removeRecent(projectPath);
+          sendJson(res, 200, { ok: true, data: {} });
           return;
         }
 
@@ -472,7 +482,7 @@ export async function startKernelServer(
           if (!body.projectPath) {
             throw kernelError("BAD_REQUEST", "projectPath is required.");
           }
-          const room = await kernel.rooms.open(body.projectPath);
+          const room = await kernel.rooms.open(body.projectPath, true);
           sendJson(res, 200, {
             ok: true,
             data: snapshot(room, true),
@@ -705,6 +715,16 @@ export async function startKernelServer(
           }
 
           const unlinkMatch = sub.match(/^\/linked\/([^/]+)$/);
+          if (method === "POST" && unlinkMatch) {
+            if (!isDesktop) throw kernelError("FORBIDDEN", "Directory settings require the desktop host.");
+            const { paused } = await readJsonBody<{ paused?: boolean }>(req);
+            if (typeof paused !== "boolean") throw kernelError("BAD_REQUEST", "paused is required");
+            await room.assertWritable();
+            await kernel.linkedDirs.pauseDirectory(room.projectPath, decodeURIComponent(unlinkMatch[1]), paused);
+            room.emit({ type: "linked.updated", projectId });
+            sendJson(res, 200, { ok: true, data: { paused } });
+            return;
+          }
           if (method === "DELETE" && unlinkMatch) {
             if (!isDesktop) {
               throw kernelError("FORBIDDEN", "Unlinking folders requires Desktop host token.");

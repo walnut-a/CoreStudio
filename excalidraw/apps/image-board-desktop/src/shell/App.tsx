@@ -14,8 +14,10 @@ import { useWorkspace as useKernelWorkspace } from "../client/useWorkspace";
 import type { ComposerDraft, GenerationReuseDraft } from "../generation/GenerationComposer";
 import {
   MaterialsBrowser,
+  type BrowseMemory,
   type CanvasMaterialItem,
 } from "../workspace/MaterialsBrowser";
+import { Comparison } from "../workspace/comparison";
 import type { PreviewTarget } from "../workspace/SplitPaneViewer";
 import { AssetThumb } from "../workspace/AssetThumb";
 import { paneTitles } from "../ui/paneTitles";
@@ -42,7 +44,9 @@ import { WorkspacePanel, WorkspaceProvider, WorkspaceRail, WorkspaceTools } from
 import type { Placement } from "../ui/splitLayout";
 import { cardOf } from "../../kernel/cards";
 import { copy } from "../ui/copy";
-import type { RecentProjectEntry, Slide } from "../ui/uiTypes";
+import { projectFolderIcon } from "../ui/CoreStudioIcons";
+import { ProjectCover, coverKey, forgetCover, saveCover } from "../ui/ProjectCover";
+import type { Slide } from "../ui/uiTypes";
 import {
   createWorkspace,
   materialsId,
@@ -55,6 +59,7 @@ import "../styles/designTokens.css";
 import "../styles/desktopToolbarTheme.css";
 import "../styles/dialogPrimitives.css";
 import "../ui/ProjectStatusToast.css";
+import "../ui/ProjectLoading.css";
 import "../ui/RuntimeIdentityBadge.css";
 import "./App.css";
 
@@ -229,6 +234,8 @@ function slideToTarget(slide: Slide): PreviewTarget {
 }
 
 interface TabState {
+  browser: BrowseMemory;
+  cover?: { fileId: string; revision?: string }[];
   layout: ReturnType<typeof createWorkspace>;
   composerOpen: boolean;
   draft: React.MutableRefObject<ComposerDraft | undefined>;
@@ -241,7 +248,7 @@ export const App: React.FC = () => {
   const states = useRef(new Map<string, TabState>());
   const key = ws.snapshot?.roomId ?? "";
   const tab = useMemo(() => states.current.get(key) ?? {
-    layout: createWorkspace(), composerOpen: false, draft: { current: undefined },
+    layout: createWorkspace(), composerOpen: false, browser: {}, draft: { current: undefined },
   }, [key]);
   useLayoutEffect(() => {
     if (key) states.current.set(key, tab);
@@ -250,17 +257,32 @@ export const App: React.FC = () => {
     }
   }, [key, tab, ws.tabs]);
 
-  return <ProjectShell key={key} {...{ ws, tab, navCollapsed, setNavCollapsed, tabOrder, setTabOrder }} />;
+  const covers = useMemo(() => {
+    const result = new Map<string, React.ReactNode>();
+    if (key || !ws.client) return result;
+    for (const { projectPath, projectId, selectionAvailability } of ws.projects) {
+      if (!projectId || selectionAvailability === "unavailable") continue;
+      const id = coverKey(projectPath, projectId);
+      result.set(projectPath, <ProjectCover key={id} cacheKey={id} fallback={
+        <span className="welcome-pane__recent-emblem welcome-pane__recent-emblem--sage">{projectFolderIcon}</span>
+      } />);
+    }
+    return result;
+  }, [key, ws.client, ws.projects]);
+
+  return <ProjectShell key={key} {...{ ws, tab, covers, navCollapsed, setNavCollapsed, tabOrder, setTabOrder }} />;
 };
 
 const ProjectShell: React.FC<{
   ws: ReturnType<typeof useKernelWorkspace>;
   tab: TabState;
+  covers: ReadonlyMap<string, React.ReactNode>;
   navCollapsed: boolean;
   setNavCollapsed: React.Dispatch<React.SetStateAction<boolean>>;
   tabOrder: string[];
   setTabOrder: (paths: string[]) => void;
-}> = ({ ws, tab, navCollapsed, setNavCollapsed, tabOrder, setTabOrder }) => {
+}> = ({ ws, tab, covers, navCollapsed, setNavCollapsed, tabOrder, setTabOrder }) => {
+  const [comparison] = useState(() => new Comparison());
   const [composerOpen, setComposerOpen] = useState(tab.composerOpen);
   const [reuseDraft, setReuseDraft] = useState<GenerationReuseDraft | null>(null);
   const [settingsTab, setSettingsTab] = useState<SettingsTab | null>(null);
@@ -369,6 +391,8 @@ const ProjectShell: React.FC<{
       provider: rec.provider as GenerationReuseDraft["provider"],
       referenceFileIds: rec.referenceFileIds?.length ? rec.referenceFileIds : rec.parentFileId ? [rec.parentFileId] : undefined,
       referenceCrops: rec.referenceCrops,
+      negativePrompt: rec.negativePrompt,
+      aspectRatio: rec.aspectRatio, resolution: rec.resolution,
     });
     setComposerOpen(true);
   };
@@ -477,6 +501,23 @@ const ProjectShell: React.FC<{
     }
     return items;
   }, [ws.snapshot]);
+
+  // Only remember thumbnail references for live tabs. Never open a project
+  // or request an original just to render the home screen.
+  useLayoutEffect(() => {
+    const cover: NonNullable<TabState["cover"]> = [];
+    for (let i = canvasItems.length - 1; i >= 0 && cover.length < 3; i--) {
+      const item = canvasItems[i];
+      if (item.kind === "image" && item.fileId) {
+        cover.push({ fileId: item.fileId, revision: item.revision });
+      }
+    }
+    const { projectPath, projectId } = ws.snapshot ?? {};
+    if (!ws.client || !projectPath || !projectId || ws.host?.mode !== "desktop") return;
+    if (JSON.stringify(tab.cover) === JSON.stringify(cover)) return;
+    tab.cover = cover;
+    void saveCover(coverKey(projectPath, projectId), { client: ws.client, projectId }, cover).catch(() => { tab.cover = undefined; });
+  }, [canvasItems, tab, ws.client, ws.host?.mode, ws.snapshot?.projectPath, ws.snapshot?.projectId]);
 
   const canvasTargets = useMemo(
     () =>
@@ -633,22 +674,19 @@ const ProjectShell: React.FC<{
     return ws.snapshot.imageRecords[selectedElement.fileId] ?? null;
   }, [selectedElement, ws.snapshot]);
 
-  const copyTextWithNotice = useCallback(
-    async (text: string, label: string) => {
-      if (ws.host?.native) {
-        await ws.host.native.copyText(text);
-      } else if (navigator.clipboard) {
-        await navigator.clipboard.writeText(text);
-      }
-      ws.showNotice(`已复制${label}`);
-    },
-    [ws.host?.native, ws.showNotice],
-  );
+  const copyText = useCallback(async (text: string) => {
+    if (ws.host?.native) await ws.host.native.copyText(text);
+    else await navigator.clipboard.writeText(text);
+  }, [ws.host?.native]);
+  const copyTextWithNotice = useCallback(async (text: string, label: string) => {
+    try { await copyText(text); ws.showNotice(`已复制${label}`); }
+    catch { ws.showNotice("复制失败，请检查剪贴板权限"); }
+  }, [copyText, ws.showNotice]);
 
   const orderedNavTabs = useMemo<DesktopProjectTabItem[]>(() => {
     const raw = ws.tabs
       .filter((t): t is typeof t & { projectPath: string } => Boolean(t.projectPath))
-      .map((t) => ({ projectPath: t.projectPath, name: t.name }));
+      .map((t) => ({ projectId: t.projectId, projectPath: t.projectPath, name: t.name }));
     if (tabOrder.length === 0) return raw;
     const map = new Map(raw.map((t) => [t.projectPath, t]));
     const ordered: DesktopProjectTabItem[] = [];
@@ -663,15 +701,14 @@ const ProjectShell: React.FC<{
     return ordered;
   }, [tabOrder, ws.tabs]);
 
-  const recentProjectEntries = useMemo<RecentProjectEntry[]>(
-    () =>
-      ws.projects.map((p) => ({
-        name: p.name,
-        projectPath: p.projectPath,
-        lastOpenedAt: p.updatedAt || new Date().toISOString(),
-      })),
-    [ws.projects],
-  );
+  const removeRecent = async (path: string) => {
+    const entry = ws.projects.find(project => project.projectPath === path);
+    try {
+      await ws.client!.forgetProject(path);
+      if (entry?.projectId) await forgetCover(coverKey(path, entry.projectId)).catch(() => {});
+      await ws.refreshProjects();
+    } catch { ws.showNotice("未能移除最近项目，请重试"); }
+  };
 
   if (ws.bootError) {
     return (
@@ -710,6 +747,11 @@ const ProjectShell: React.FC<{
   };
 
   const activeProjectPath = ws.snapshot?.projectPath ?? null;
+  const feedback = ws.projectFeedback;
+  const centerLoading = feedback?.source === "open" ||
+    (feedback?.source === "create" && !!ws.snapshot) ||
+    (feedback?.source === "sidebar" && (navCollapsed || !orderedNavTabs.some(t => t.projectPath === feedback.path))) ||
+    (feedback?.source === "home" && navCollapsed);
   const materialsPane = workspaceState.panes.find(
     (p): p is GridPane => p.kind === "grid",
   );
@@ -718,6 +760,7 @@ const ProjectShell: React.FC<{
   );
 
   const fileTargets = filePanes.map(pane => liveTargets.get(pane.file.id) ?? slideToTarget(pane.file));
+  const compareImages = !workspaceState.solo && filePanes.filter((p, i) => !p.hidden && fileTargets[i]?.kind === "image").length === 2;
   const fileLabels = paneTitles(fileTargets, ws.snapshot?.imageRecords ?? {});
   const captions = new Map(filePanes.map((pane, index) => {
     const target = fileTargets[index]!;
@@ -733,13 +776,9 @@ const ProjectShell: React.FC<{
     }] as const;
   }));
 
-  const navToggle =
-    isDesktop && navCollapsed ? (
-      <NavigationToggle
-        collapsed={true}
-        onClick={() => setNavCollapsed(false)}
-      />
-    ) : undefined;
+  const navToggle = isDesktop && (
+    <NavigationToggle collapsed={navCollapsed} onClick={() => setNavCollapsed(v => !v)} />
+  );
 
   const runtimeBadge = ws.host.runtimeLabel ? (
     <span className="runtime-identity-badge" data-kind={ws.host.runtimeLabel.includes("PREVIEW") ? "packaged-preview" : "source-dev"}>
@@ -776,13 +815,15 @@ const ProjectShell: React.FC<{
           collapsed={navCollapsed}
           tabs={orderedNavTabs}
           activeProjectPath={activeProjectPath}
+          loadingPath={feedback?.source === "sidebar" ? feedback.path : undefined}
+          loadingHome={feedback?.source === "home"}
           theme={theme}
           onCollapse={() => setNavCollapsed(true)}
           onShowHome={() => void ws.selectTab(null)}
           onActivateProject={(projectPath) => {
             const match = ws.tabs.find((t) => t.projectPath === projectPath);
             if (match) void ws.selectTab(match.projectId);
-            else void ws.openProjectPath(projectPath);
+            else void ws.openProjectPath(projectPath, "sidebar");
           }}
           onCloseProject={(projectPath) => {
             const match = ws.tabs.find((t) => t.projectPath === projectPath);
@@ -799,13 +840,19 @@ const ProjectShell: React.FC<{
           {runtimeBadge && <div className="v2-home-badge-float">{runtimeBadge}</div>}
           <WelcomePane
             navigationToggle={navToggle}
-            loading={false}
+            loading={ws.loadingProject}
+            loadingPath={feedback?.source === "recent" ? feedback.path : undefined}
+            creating={feedback?.source === "create"}
+            covers={covers}
             onCreateProject={() => void handleCreateProject()}
             onOpenProject={() => void handleOpenFolder()}
-            recentProjects={recentProjectEntries}
+            recentProjects={ws.projects}
+            onRemoveRecentProject={isDesktop ? removeRecent : undefined}
+            onCopyPath={path => void copyTextWithNotice(path, "项目路径")}
             openProjectPaths={orderedNavTabs.map((t) => t.projectPath)}
-            recentProjectsLoadStatus="loaded"
-            onOpenRecentProject={(projectPath) => void ws.openProjectPath(projectPath)}
+            recentProjectsLoadStatus={isDesktop ? ws.libraryStatus : "loaded"}
+            onReloadRecentProjects={ws.refreshProjects}
+            onOpenRecentProject={(projectPath) => void ws.openProjectPath(projectPath, "recent")}
             onRevealProject={
               ws.host.native
                 ? (projectPath) => ws.host!.native!.revealInFinder(projectPath)
@@ -818,9 +865,7 @@ const ProjectShell: React.FC<{
           {workspaceState.solo !== materialsId && (
             <WorkbenchTopbar
               projectName={ws.snapshot.meta.name}
-              navigationToggle={isDesktop && (
-                <NavigationToggle collapsed={navCollapsed} onClick={() => setNavCollapsed(v => !v)} />
-              )}
+              navigationToggle={navToggle}
               onFit={() => setFitSignal((s) => s + 1)}
               onToggleGrid={() => setGridToggleSignal((s) => s + 1)}
               onExport={() => setExportSignal((s) => s + 1)}
@@ -859,6 +904,7 @@ const ProjectShell: React.FC<{
                           client={ws.client!}
                           projectId={ws.snapshot!.projectId}
                           pane={target}
+                          comparison={compareImages && !pane.hidden ? comparison : undefined}
                           toolbarHidden={pane.toolbarHidden}
                           onHideToolbar={() => workspaceDispatch({ type: "toolbar", id: pane.id, hidden: true })}
                           imageRecords={ws.snapshot!.imageRecords}
@@ -891,9 +937,7 @@ const ProjectShell: React.FC<{
                           onPlaceLinked={(fileId) =>
                             placeLinked.current?.([fileId])
                           }
-                          onCopyText={(text, label) =>
-                            void copyTextWithNotice(text, label)
-                          }
+                          onCopyText={copyText}
                           onRevealPath={
                             ws.host?.native
                               ? (fullPath) =>
@@ -909,6 +953,8 @@ const ProjectShell: React.FC<{
 
                 {materialsPane && (
                   <MaterialsBrowser
+                    memory={tab.browser}
+                    linkedReady={ws.linkedReady}
                     pane={materialsPane}
                     client={ws.client}
                     projectId={ws.snapshot.projectId}
@@ -936,9 +982,7 @@ const ProjectShell: React.FC<{
                         ws.triggerLocate({ fileId });
                       }
                     }}
-                    onCopyText={(text, label) =>
-                      void copyTextWithNotice(text, label)
-                    }
+                    onCopyText={copyText}
                     onRevealPath={
                       ws.host?.native
                         ? (fullPath) =>
@@ -1010,6 +1054,15 @@ const ProjectShell: React.FC<{
                   gridToggleSignal={gridToggleSignal}
                   helpSignal={helpSignal}
                   composerOpen={composerOpen}
+                  referenceHandle={composerOpen && selectedImageRecord && !isImageCropping && (
+                    <span className="canvas-reference-handle" draggable title="拖到生成框作为参考图"
+                      onDragStart={e => {
+                        e.dataTransfer.effectAllowed = "copy";
+                        e.dataTransfer.setData("application/x-corestudio-reference", JSON.stringify([ws.snapshot!.projectId, selectedImageRecord.fileId, "selection"]));
+                      }}>
+                      <AssetThumb source="canvas" projectId={ws.snapshot.projectId} client={ws.client} fileId={selectedImageRecord.fileId} revision={selectedImageRecord.contentHash} alt="拖到生成框作为参考图" />
+                    </span>
+                  )}
                   shapeInspectorHost={shapeInspectorHost}
                   onImageRecordAdded={ws.upsertImageRecord}
                   onCroppingChange={setIsImageCropping}
@@ -1020,7 +1073,7 @@ const ProjectShell: React.FC<{
                         client={ws.client}
                         projectId={ws.snapshot.projectId}
                         imageRecord={selectedImageRecord}
-                        onCopyText={(text, label) => void copyTextWithNotice(text, label)}
+                        onCopyText={copyText}
                         allImageRecords={ws.snapshot.imageRecords}
                         projectPath={ws.snapshot.projectPath}
                         isDesktop={isDesktop}
@@ -1065,7 +1118,10 @@ const ProjectShell: React.FC<{
                     jobs={ws.generationJobs}
                     isDesktop={isDesktop}
                     reuseDraft={reuseDraft}
-                    onStartGeneration={ws.startGeneration}
+                    onStartGeneration={async input => {
+                      await ws.startGeneration(input);
+                      setReuseDraft(null);
+                    }}
                     onCancelJob={ws.cancelGeneration}
                     onRetryJob={ws.retryGeneration}
                     onLocateElement={locateCanvasElement}
@@ -1107,7 +1163,7 @@ const ProjectShell: React.FC<{
                 ws.triggerLocate({ fileId });
               }
             }}
-            onCopyText={(text, label) => void copyTextWithNotice(text, label)}
+            onCopyText={copyText}
             onRevealPath={
               ws.host.native
                 ? (fullPath) => void ws.host!.native!.revealInFinder(fullPath)
@@ -1146,6 +1202,11 @@ const ProjectShell: React.FC<{
             activeBoardUrl={ws.snapshot?.boardUrl}
             linked={ws.linked}
             onLinkDirectory={() => void handleLinkDirectory()}
+            onPauseDirectory={async (id, paused) => {
+              if (!ws.activeProjectId) return;
+              await ws.client!.pauseDirectory(ws.activeProjectId, id, paused);
+              await ws.refreshLinked();
+            }}
             onUnlinkDirectory={(id) => void ws.unlinkDirectory(id)}
             onRefreshLinked={() => void ws.refreshLinked()}
             onRevealPath={
@@ -1162,6 +1223,12 @@ const ProjectShell: React.FC<{
       )}
 
       {/* ── Authentic v1 Status Toast & Agent Delivery Notice ── */}
+      {feedback && (
+        <div role="status" className={centerLoading ? "project-loading-center" : "project-loading-announcement"}>
+          {centerLoading && <span className="project-spinner" aria-hidden="true" />}
+          {feedback.source === "create" ? copy.welcome.creating : copy.welcome.opening}
+        </div>
+      )}
       {(ws.error || ws.saveError) ? (
         <div className="project-status-toast project-status-toast--failed" role="alert">
           <span>{ws.saveError ? `尚未保存 · ${ws.saveError}` : ws.error}</span>
@@ -1176,9 +1243,7 @@ const ProjectShell: React.FC<{
             <button className="project-status-toast__action" onClick={ws.clearError}>关闭</button>
           )}
         </div>
-      ) : ws.loadingProject ? (
-        <div className="project-status-toast" role="status">正在打开项目…</div>
-      ) : ws.deliveryNotice && (
+      ) : !ws.loadingProject && ws.deliveryNotice && (
         <div className="project-status-toast project-status-toast--success" role="status" aria-live="polite">
           <span className="project-status-toast__dot project-status-toast__dot--success" aria-hidden="true" />
           <span>

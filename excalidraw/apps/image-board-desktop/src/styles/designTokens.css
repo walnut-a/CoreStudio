@@ -64,8 +64,14 @@
   --ui-radius-pill: 999px;
   --text-primary-color: #1b1b1f;
   --island-bg-color: #ffffff;
+  --workspace-brand-icon: url("../../../../../website/assets/corestudio-icon-64.webp?inline");
   --workspace-desk: #f3f4f4;
   --workspace-pane-radius: 11px;
+  --workspace-control-radius: 7px;
+  --workspace-hover: color-mix(in srgb, var(--text-primary-color) 5%, transparent);
+  --workspace-selected: color-mix(in srgb, var(--color-primary) 9%, var(--island-bg-color));
+  --workspace-tile-shadow: 0 0 0 1px var(--workspace-pane-edge), 0 1px 3px #0000000a;
+  --workspace-float-shadow: 0 0 0 1px var(--workspace-pane-edge), 0 2px 5px #00000008, 0 8px 22px #00000014;
   --workspace-pane-edge: rgb(20 24 32 / 9%);
   --workspace-pane-edge-active: rgb(20 24 32 / 17%);
   --default-border-color: #f1f0ff;
@@ -134,11 +140,68 @@
  * cannot inherit `.excalidraw.theme--dark` directly. Keep this boundary on
  * the same token vocabulary and values as packages/excalidraw/css/theme.scss.
  */
+/* Reserve space on the vertical scroll owner, never on its clipping parents.
+   Canvas/split geometry and horizontal tool strips must keep their full bounds. */
+.image-board-app :where(
+  .welcome-workspace__body,
+  .project-nav__list,
+  .app-settings-nav,
+  .app-settings-content,
+  .dialog-card:not(.dialog-card--application-settings),
+  .workbench-menu [role="menu"],
+  .materials-popup,
+  .desktop-canvas-toolbar__popover,
+  .v2-materials-content,
+  .image-browse-grid,
+  .selection-popover,
+  .image-browse-detail__properties,
+  .image-inspector__pre,
+  .v2-svg-code,
+  .canvas-generation,
+  .generate-composer__prompt,
+  .generate-panel__prompt-editor textarea,
+  .side-dock .selected-shape-actions,
+  .v2-note-card__rendered,
+  .v2-split-pane__body:has(> .v2-split-markdown),
+  .presentation-deck__stage:has(> .v2-markdown-body)
+) {
+  scrollbar-width: thin;
+  scrollbar-gutter: stable;
+}
+
+/* Center the library against the window, not the remaining scrollport. */
+.image-board-app .welcome-workspace__body {
+  scrollbar-gutter: stable both-edges;
+}
+
+/* Shared keyboard and menu behaviour, scoped to desktop chrome (not canvas content). */
+.image-board-app :is(.welcome-pane, .project-nav, .workspace-heading, .app-settings-layout, .canvas-generation, .material-sources, .file-tools) {
+  scrollbar-width: thin;
+  scrollbar-color: color-mix(in srgb, var(--text-primary-color) 22%, transparent) transparent;
+}
+.image-board-app :is(.welcome-pane, .project-nav, .workspace-heading, .app-settings-layout, .canvas-generation, .material-sources, .file-tools) :is(button, select, summary):focus-visible {
+  outline: 2px solid color-mix(in srgb, var(--color-primary) 72%, transparent);
+  outline-offset: -2px;
+}
+.image-board-app :is(.materials-popup, .image-pane-menu__popup, .workbench-menu [role="menu"]) button {
+  min-height: 30px;
+  border-radius: var(--workspace-control-radius);
+  font-size: var(--ui-text-size-sm);
+}
+.image-board-app :is(.app-settings-layout, .canvas-generation, .welcome-pane) :is(input:not([type="radio"], [type="checkbox"]), select, textarea) {
+  border-radius: var(--workspace-control-radius);
+  accent-color: var(--color-primary);
+}
+@media (prefers-reduced-motion: reduce) {
+  .image-board-app :is(.project-nav, .welcome-pane, .workspace-heading, .app-settings-layout, .canvas-generation, .material-sources, .file-tools) :is(button, input, select, svg) { transition: none; }
+}
+
 .image-board-app[data-theme="dark"] {
   color-scheme: dark;
   --text-primary-color: var(--color-on-surface);
   --island-bg-color: #232329;
   --workspace-desk: #16171a;
+  --workspace-float-shadow: 0 0 0 1px var(--workspace-pane-edge-active), 0 6px 20px #0005;
   --workspace-pane-edge: rgb(255 255 255 / 9%);
   --workspace-pane-edge-active: rgb(255 255 255 / 20%);
   --island-bg-color-alt: hsl(240, 12%, 12%);

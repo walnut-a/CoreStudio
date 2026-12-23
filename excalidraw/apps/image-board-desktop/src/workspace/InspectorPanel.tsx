@@ -1,4 +1,5 @@
 import { cardOf } from "../../kernel/cards";
+import { coverKey, saveCover } from "../ui/ProjectCover";
 import React, { useEffect, useMemo, useState, type ReactNode } from "react";
 import {
   getModelDefinition,
@@ -205,7 +206,19 @@ function RecordThumb({ record, client, projectId }: Pick<ImageInfoProps, "client
 }
 
 export function ImageInfoCard(props: ImageInfoProps) {
-  const { client, projectId, imageRecord: record, onCopyText, onReuseGeneration, onLocateFileId } = props;
+  const { client, projectId, imageRecord: record, onReuseGeneration, onLocateFileId } = props;
+  const [copyStatus, setCopyStatus] = useState("");
+  const copyTimer = React.useRef<number | undefined>(undefined);
+  useEffect(() => {
+    setCopyStatus("");
+    return () => window.clearTimeout(copyTimer.current);
+  }, [record.fileId]);
+  const onCopyText = async (text: string, label: string) => {
+    try { await props.onCopyText(text, label); setCopyStatus(`已复制${label}`); }
+    catch { setCopyStatus("复制失败，请重试"); }
+    window.clearTimeout(copyTimer.current);
+    copyTimer.current = window.setTimeout(() => setCopyStatus(""), 1400);
+  };
   const [expanded, setExpanded] = useState(false);
   const prompt = record.prompt;
   const [historyFile, setHistoryFile] = useState<string>();
@@ -231,6 +244,7 @@ export function ImageInfoCard(props: ImageInfoProps) {
   );
   return (
     <div ref={card} className="hud-image-info" data-expanded={expanded} key={record.fileId}>
+      {copyStatus && <span className="info-copy-status" role="status">{copyStatus}</span>}
       <header>
         <strong>{record.sourceType === "generated" ? copy.inspector.generatedImageTitle : copy.inspector.importedImageTitle}</strong>
         <button type="button" aria-expanded={expanded} onClick={() => {
@@ -277,7 +291,7 @@ export function ImageInfoCard(props: ImageInfoProps) {
         </button>
       )}
       <div className="hud-image-info__expand" aria-hidden={!expanded}>
-        <div>{(expanded || openedFile === record.fileId) && <ImageDetails {...props} />}</div>
+        <div>{(expanded || openedFile === record.fileId) && <ImageDetails {...props} onCopyText={onCopyText} />}</div>
       </div>
     </div>
   );
@@ -335,6 +349,8 @@ const SvgSourceSection: React.FC<{
 
 function ImageDetails({ client, projectId, imageRecord, projectPath,
   isDesktop, onCopyText, onRevealPath }: ImageInfoProps) {
+  const [coverStatus, setCoverStatus] = useState("");
+  useEffect(() => setCoverStatus(""), [imageRecord.fileId]);
 
   return (
     <div className="hud-image-info__details">
@@ -346,6 +362,13 @@ function ImageDetails({ client, projectId, imageRecord, projectPath,
                 </div>
               </dl>
 
+              {isDesktop && projectPath && <button type="button" className="hud-lineage-reuse"
+                onClick={async () => {
+                  try {
+                    await saveCover(coverKey(projectPath, projectId), { client, projectId }, [{ fileId: imageRecord.fileId, revision: imageRecord.contentHash }], true);
+                    setCoverStatus("已设为项目封面");
+                  } catch { setCoverStatus("设置失败，点击重试"); }
+                }}>{coverStatus || "设为项目封面"}</button>}
               <details className="image-inspector__disclosure">
                 <summary>{copy.inspector.technicalInfo}</summary>
                 <div className="image-inspector__disclosure-content">

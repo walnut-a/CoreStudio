@@ -95,6 +95,7 @@ export interface CanvasFileHudOverlayProps {
   onReloadHtml: (elementId: string) => void;
   onToggleInteractHtml: (elementId: string) => void;
   onToggleEditMarkdown?: (elementId: string) => void;
+  referenceHandle?: ReactNode;
   imageInfo: ReactNode;
   stylePopover: ReactNode;
 }
@@ -111,6 +112,7 @@ export function CanvasFileHudOverlay({
   onReloadHtml,
   onToggleInteractHtml,
   onToggleEditMarkdown,
+  referenceHandle,
   imageInfo,
   stylePopover,
 }: CanvasFileHudOverlayProps) {
@@ -308,6 +310,7 @@ export function CanvasFileHudOverlay({
             aria-label={selectedCard?.item.name ?? copy.workspace.fileActions}
             onPointerDown={(e) => e.stopPropagation()}
           >
+            {referenceHandle}
             <OpenAlongside
               pair={selectedIds.length === 2}
               onOpen={(below) => onOpenAlongside([...selectedIds], below)}

@@ -10,9 +10,22 @@
   background: var(--island-bg-color);
 }
 
-.settings-page > .app-settings-section {
-  margin-top: 0;
+.settings-general > .app-settings-section {
+  margin: 0;
+  border: 0;
+  border-radius: 0;
+  border-bottom: 1px solid var(--workspace-pane-edge);
+  padding: 16px 0;
 }
+.settings-general > .app-settings-section:last-child { border-bottom: 0; }
+.settings-general .app-settings-section__copy > span { font-weight: 500; }
+.settings-general .app-settings-section__select {
+  min-height: 32px;
+  border-radius: var(--workspace-control-radius);
+  background-color: var(--workspace-hover);
+  border-color: transparent;
+}
+.settings-general .app-settings-section__select:hover { border-color: var(--workspace-pane-edge-active); }
 
 .app-settings-section--stacked {
   align-items: stretch;

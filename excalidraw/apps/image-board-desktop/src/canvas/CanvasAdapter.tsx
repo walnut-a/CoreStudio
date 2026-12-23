@@ -211,6 +211,7 @@ export interface CanvasAdapterProps {
   onImageRecordAdded?: (record: ImageRecord) => void;
   onCroppingChange?: (cropping: boolean) => void;
   onToggleComposer?: () => void;
+  referenceHandle?: React.ReactNode;
   imageInfo: React.ReactNode;
   stylePopover: React.ReactNode;
   onSceneChange: (
@@ -250,6 +251,7 @@ export const CanvasAdapter: React.FC<CanvasAdapterProps> = ({
   onImageRecordAdded,
   onCroppingChange,
   onToggleComposer,
+  referenceHandle,
   imageInfo,
   stylePopover,
   onSceneChange,
@@ -1004,6 +1006,7 @@ export const CanvasAdapter: React.FC<CanvasAdapterProps> = ({
         onToggleEditMarkdown={readOnly ? undefined : (id) =>
           editingMarkdownId === id ? finishMarkdown() : setEditingMarkdownId(id)
         }
+        referenceHandle={referenceHandle}
         imageInfo={imageInfo}
         stylePopover={stylePopover}
       />

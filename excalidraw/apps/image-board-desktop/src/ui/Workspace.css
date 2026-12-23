@@ -71,14 +71,11 @@
   border-bottom: 0;
   height: 38px;
 }
-.workspace-rail[data-split="true"] .workspace-heading .materials-source strong {
-  font-weight: 500;
-}
 /* Only mute chrome. Image pixels, canvas content and popups stay untouched. */
-.workspace-panel[data-focused="false"]:not(:hover, :focus-within) .workspace-heading :is(.workspace-caption, .materials-source) {
+.workspace-panel[data-focused="false"]:not(:hover, :focus-within) .workspace-heading .workspace-caption {
   color: var(--corestudio-secondary-text-color);
 }
-.workspace-panel[data-focused="false"]:not(:hover, :focus-within) .workspace-heading :is(button, .workspace-caption svg):not(.materials-source, .materials-popup *, .image-pane-menu__popup *, [aria-pressed="true"], [aria-expanded="true"]) {
+.workspace-panel[data-focused="false"]:not(:hover, :focus-within) .workspace-heading :is(button, .workspace-caption svg):not(.materials-popup *, .image-pane-menu__popup *, [aria-pressed="true"], [aria-expanded="true"]) {
   color: color-mix(in srgb, var(--text-primary-color) 45%, transparent);
 }
 @media (prefers-reduced-motion: no-preference) {
@@ -298,9 +295,9 @@ button.workspace-open {
   top: calc(100% + 4px);
   padding: 5px;
   width: max-content;
-  border-radius: 10px;
+  border-radius: var(--workspace-pane-radius);
   background: var(--island-bg-color);
-  box-shadow: 0 0 0 1px var(--toolbar-line), 0 8px 24px #0002;
+  box-shadow: var(--workspace-float-shadow);
 }
 .image-pane-menu__popup button {
   display: flex;
@@ -392,7 +389,7 @@ button.workspace-open:focus-visible {
   overflow: visible;
 }
 :is(.workspace-heading, .canvas-file-hud__bar)
-  button[aria-label]:focus-visible::after,
+  button[aria-label]:focus-visible:not(.materials-header *)::after,
 .workspace-open:focus-visible::after {
   content: attr(aria-label);
   position: absolute;
@@ -436,7 +433,7 @@ button.workspace-open:focus-visible {
   font-size: var(--ui-text-size-sm);
   color: var(--corestudio-secondary-text-color);
   background: var(--island-bg-color);
-  box-shadow: 0 0 0 1px var(--workspace-pane-edge), 0 1px 3px #0001;
+  box-shadow: var(--workspace-tile-shadow);
   cursor: pointer;
 }
 .workspace-minimized .workspace-caption__icon {

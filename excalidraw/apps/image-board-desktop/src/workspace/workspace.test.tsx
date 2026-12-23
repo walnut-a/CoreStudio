@@ -9,10 +9,39 @@ import { createWorkspace, type GridPane } from "../ui/workspaceState";
 import { MaterialsBrowser, type CanvasMaterialItem } from "./MaterialsBrowser";
 import { QuickLookModal } from "./QuickLookModal";
 import { ImageInfoCard } from "./InspectorPanel";
+import { Comparison, fittedSize } from "./comparison";
+import { buildBrowseLayout } from "./browseLayout";
 import { generationHistory, generationLineage } from "./generationHistory";
 import type { PreviewTarget } from "./SplitPaneViewer";
 
 describe("CoreStudio v2 Workspace (M3)", () => {
+  it("uses image-relative coordinates and releases comparison listeners", () => {
+    expect(fittedSize(600, 300, 1)).toEqual({ w: 300, h: 300 });
+    expect(fittedSize(300, 600, 2)).toEqual({ w: 300, h: 150 });
+    const pair = new Comparison();
+    const seen = vi.fn();
+    const off = pair.subscribe(seen);
+    pair.publish({ scale: 2, x: .3, y: .2 });
+    expect(pair.snapshot()?.scale).toBe(2);
+    off();
+    pair.publish(null);
+    expect(seen).toHaveBeenCalledTimes(1);
+  });
+
+  it("fits more assets at compact density and stays within the gallery bounds", () => {
+    const ratios = Array.from({ length: 120 }, (_, i) => .4 + (i % 7) / 3);
+    const compact = buildBrowseLayout(ratios, 380, .6);
+    const large = buildBrowseLayout(ratios, 380, 2);
+    expect(compact.totalHeight).toBeLessThan(large.totalHeight);
+    expect([...compact.tiles, ...large.tiles].every(t => t.left + t.width < 380.01)).toBe(true);
+  });
+
+  it("packs narrow gallery rows without clipping or distorting square references", () => {
+    const { tiles, totalHeight } = buildBrowseLayout([1, 1, 1, 1], 288);
+    expect(tiles.map(tile => [tile.left, tile.top])).toEqual([[0, 0], [148, 0], [0, 148], [148, 148]]);
+    expect(tiles.every(tile => tile.width === 140 && tile.height === 140)).toBe(true);
+    expect(totalHeight).toBe(288);
+  });
   it("sanitizes untrusted tags in renderSafeMarkdown while preserving formatted Markdown", () => {
     const html = renderSafeMarkdown(
       "# 方案评审\n\n- **要点 1**\n\n<script>alert(1)</script><iframe src='https://evil.test'></iframe>",
@@ -184,6 +213,20 @@ describe("CoreStudio v2 Workspace (M3)", () => {
     expect(container.querySelectorAll("[data-source-row]").length).toBeLessThan(
       25,
     );
+    const search = screen.getByRole("button", { name: "搜索素材" });
+    fireEvent.click(search);
+    fireEvent.change(screen.getByRole("searchbox"), { target: { value: "Note 999" } });
+    expect(screen.queryByText("Note 0")).toBeNull();
+    fireEvent.click(screen.getByRole("button", { name: "取消搜索" }));
+    expect(screen.queryByRole("searchbox")).toBeNull();
+    expect(document.activeElement).toBe(search);
+    fireEvent.click(screen.getByRole("button", { name: "AI 生成" }));
+    expect(screen.getByText("当前项目还没有 AI 生成图片")).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: "项目素材" }));
+    fireEvent.click(search);
+    fireEvent.change(screen.getByRole("searchbox"), { target: { value: "Note 999" } });
+    fireEvent.keyDown(screen.getByRole("searchbox"), { key: "Enter" });
+    fireEvent.click(screen.getByRole("button", { name: "清除搜索" }));
     const first = screen.getByText("Note 0");
     fireEvent.click(first);
     expect(onLocate).toHaveBeenCalledWith(items[0]);

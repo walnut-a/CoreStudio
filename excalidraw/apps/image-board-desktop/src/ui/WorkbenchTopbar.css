@@ -135,7 +135,7 @@ html.image-board-desktop-project-renderer .workbench-topbar {
   cursor: pointer;
   color: var(--corestudio-secondary-text-color);
   background: var(--island-bg-color);
-  box-shadow: 0 0 0 1px var(--workspace-pane-edge), 0 1px 3px #0000000a;
+  box-shadow: var(--workspace-tile-shadow);
 }
 .workbench-topbar__menu-trigger svg { flex: none; width: 15px; height: 15px; }
 .workbench-topbar__menu-trigger svg:last-child { width: 12px; height: 12px; }
@@ -155,9 +155,9 @@ html.image-board-desktop-project-renderer .workbench-topbar {
   max-height: calc(100vh - 64px);
   overflow: auto;
   padding: 4px;
-  border-radius: 12px;
+  border-radius: var(--workspace-pane-radius);
   background: var(--island-bg-color);
-  box-shadow: 0 0 0 1px var(--toolbar-line), 0 8px 24px #0002;
+  box-shadow: var(--workspace-float-shadow);
   -webkit-app-region: no-drag;
 }
 .workbench-menu [role="menuitem"] {
@@ -171,7 +171,7 @@ html.image-board-desktop-project-renderer .workbench-topbar {
   border-radius: 8px;
   background: transparent;
   font: inherit;
-  font-size: 13px;
+  font-size: var(--ui-text-size-md);
   color: inherit;
   cursor: pointer;
 }

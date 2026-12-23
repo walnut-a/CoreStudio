@@ -3,10 +3,9 @@ import { copy } from "../ui/copy";
 import {
   LineIcon,
   checkIcon,
+  closeIcon,
   chevronDownIcon,
   gridViewIcon,
-  generateImageIcon,
-  projectBoardIcon,
   projectFolderIcon,
   recentProjectIcon,
   settingsGearIcon,
@@ -18,7 +17,7 @@ export interface MaterialSource {
   id: string;
   label: string;
   path?: string;
-  projectSource?: boolean;
+  count?: number;
 }
 const searchIcon = (
   <LineIcon>
@@ -32,26 +31,90 @@ const listIcon = (
   </LineIcon>
 );
 
-type Menu = "source" | "filter" | "search";
-export function MaterialsHeader({
-  sources,
-  source,
-  choose,
-  manage,
-  query,
-  search,
-  filtered,
-  filters,
-  list,
-  toggle,
-}: {
+export function MaterialSources({ sources, source, choose, manage }: {
   sources: MaterialSource[];
   source: string;
   choose: (source: string) => void;
   manage?: () => void;
+}) {
+  const [open, setOpen] = useState(false);
+  const root = useRef<HTMLDivElement>(null);
+  const trigger = useRef<HTMLButtonElement>(null);
+  const directory = sources.find(item => item.id === source);
+  const dismiss = () => {
+    setOpen(false);
+    trigger.current?.focus({ preventScroll: true });
+  };
+  useEffect(() => {
+    const node = root.current;
+    if (!node || !open) return;
+    const doc = node.ownerDocument;
+    const outside = (e: Event) => {
+      if (!node.contains(e.target as Node)) setOpen(false);
+    };
+    doc.addEventListener("pointerdown", outside, true);
+    doc.addEventListener("focusin", outside);
+    return () => {
+      doc.removeEventListener("pointerdown", outside, true);
+      doc.removeEventListener("focusin", outside);
+    };
+  }, [open]);
+  return (
+    <div className="material-sources" role="group" aria-label={copy.workspace.source}>
+      <button type="button" aria-pressed={source === "project"} onClick={() => choose("project")}>{copy.workspace.project}</button>
+      <button type="button" aria-pressed={source === "generated"} onClick={() => choose("generated")}>AI 生成</button>
+      <div ref={root} onKeyDown={e => {
+        if (e.key === "Escape" && open) { e.stopPropagation(); dismiss(); }
+        if (open && ["ArrowUp", "ArrowDown", "Home", "End"].includes(e.key)) {
+          e.preventDefault(); e.stopPropagation();
+          const choices = Array.from(e.currentTarget.querySelectorAll<HTMLButtonElement>('[role="menu"] button:enabled'));
+          const index = choices.indexOf(e.target as HTMLButtonElement);
+          const step = e.key === "ArrowUp" ? -1 : 1;
+          choices[e.key === "Home" ? 0 : e.key === "End" || (index < 0 && step < 0) ? choices.length - 1 : (index + step + choices.length) % choices.length]?.focus();
+        }
+      }}>
+        <button ref={trigger} type="button" className="materials-source" aria-haspopup="menu"
+          aria-expanded={open} aria-pressed={!!directory} title={directory?.path || directory?.label || copy.linked.settings}
+          onClick={() => setOpen(!open)}>
+          <span>{directory?.label || copy.linked.settings}</span>{chevronDownIcon()}
+        </button>
+        {open && <div role="menu" className="materials-popup" aria-label={copy.linked.settings}>
+          {sources.map(({ id, label, path, count }) => (
+            <button type="button" key={id} title={path || label} role="menuitemradio"
+              aria-checked={id === source} onClick={() => { choose(id); dismiss(); }}>
+              {id === "recent" ? recentProjectIcon : projectFolderIcon}
+              <span>{label}</span>
+              {count != null && <small>{count}</small>}
+              {id === source && checkIcon}
+            </button>
+          ))}
+          {manage && <><hr /><button type="button" role="menuitem" onClick={() => { dismiss(); manage(); }}>
+            {settingsGearIcon}{copy.linked.controls}
+          </button></>}
+        </div>}
+      </div>
+    </div>
+  );
+}
+
+type Menu = "filter" | "search";
+export function MaterialsHeader({
+  count,
+  query,
+  search,
+  filtered,
+  density = 1,
+  onDensity,
+  filters,
+  list,
+  toggle,
+}: {
+  count: number;
   query: string;
   search: (value: string) => void;
   filtered: boolean;
+  density?: number;
+  onDensity?: (value: number) => void;
   filters: (dismiss: () => void) => ReactNode;
   list: boolean;
   toggle: () => void;
@@ -59,9 +122,9 @@ export function MaterialsHeader({
   const [menu, setMenu] = useState<Menu | null>(null);
   const header = useRef<HTMLDivElement>(null);
   const origin = useRef<HTMLButtonElement | null>(null);
-  const active = sources.find((s) => s.id === source) ?? sources[0];
-  const labelParts = active.label.match(/^(.*) \((\d+)\)$/);
   const switchView = list ? copy.browse.openGrid : copy.workspace.list;
+  const searching = menu === "search";
+  const searchLabel = searching ? "取消搜索" : copy.workbench.search;
   const dismiss = () => {
     setMenu(null);
     origin.current?.focus({ preventScroll: true });
@@ -111,31 +174,22 @@ export function MaterialsHeader({
           />
         </label>
       ) : (
-        <button
-          className="materials-source"
-          type="button"
-          aria-label={copy.workspace.source}
-          title={active.path || active.label}
-          aria-haspopup="menu"
-          aria-expanded={menu === "source"}
-          onClick={(e) => show("source", e.currentTarget)}
-        >
-          <strong>{labelParts?.[1] ?? active.label}</strong>
-          {labelParts && <small>{labelParts[2]}</small>}
-          {chevronDownIcon()}
-        </button>
+        <small className="materials-count">{count}</small>
       )}
       <span className="materials-spacer" />
       <button
         type="button"
-        aria-label={copy.workbench.search}
-        aria-pressed={menu === "search" || !!query}
-        title={
-          query ? copy.workbench.search + " · " + query : copy.workbench.search
-        }
-        onClick={(e) => show("search", e.currentTarget)}
+        aria-label={searchLabel}
+        aria-expanded={searching}
+        aria-pressed={!searching && !!query}
+        title={!searching && query ? `${searchLabel} · ${query}` : searchLabel}
+        onClick={(e) => {
+          if (!searching) return show("search", e.currentTarget);
+          search("");
+          dismiss();
+        }}
       >
-        {searchIcon}
+        {searching ? closeIcon : searchIcon}
       </button>
       <button
         type="button"
@@ -158,78 +212,15 @@ export function MaterialsHeader({
       >
         {list ? gridViewIcon : listIcon}
       </button>
-      {menu === "source" && (
-        <div role="menu" className="materials-popup">
-          {sources
-            .filter(({ projectSource }) => projectSource)
-            .map(({ id, label, path }) => (
-              <button
-                type="button"
-                key={id}
-                title={path || label}
-                role="menuitemradio"
-                aria-checked={id === source}
-                onClick={() => {
-                  choose(id);
-                  dismiss();
-                }}
-              >
-                {id === "generated" ? generateImageIcon : projectBoardIcon()}
-                <span>{label}</span>
-                {id === source && checkIcon}
-              </button>
-            ))}
-          {sources.some(({ projectSource }) => !projectSource) && (
-            <>
-              <hr />
-              <div className="materials-group-label" role="presentation">
-                {copy.linked.settings}
-              </div>
-              {sources
-                .filter(({ projectSource }) => !projectSource)
-                .map(({ id, label, path }) => (
-                  <button
-                    type="button"
-                    key={id}
-                    title={path || label}
-                    role="menuitemradio"
-                    aria-checked={id === source}
-                    onClick={() => {
-                      choose(id);
-                      dismiss();
-                    }}
-                  >
-                    {id === "recent" ? recentProjectIcon : projectFolderIcon}
-                    <span>{label}</span>
-                    {id === source && checkIcon}
-                  </button>
-                ))}
-            </>
-          )}
-          {manage && (
-            <>
-              <hr />
-              <button
-                type="button"
-                role="menuitem"
-                onClick={() => {
-                  dismiss();
-                  manage();
-                }}
-              >
-                {settingsGearIcon}
-                {copy.linked.controls}
-              </button>
-            </>
-          )}
-        </div>
-      )}
       {menu === "filter" && (
         <div
           className="materials-popup materials-filter"
           role="group"
           aria-label={copy.workspace.filter}
         >
+          {!list && onDensity && <><label className="materials-density">缩略图大小
+            <input type="range" min="0.6" max="2" step="0.1" value={density} onChange={e => onDensity(e.target.valueAsNumber)} />
+          </label><hr /></>}
           {filters(dismiss)}
         </div>
       )}

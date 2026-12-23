@@ -85,6 +85,7 @@ const createPromptReferenceId = () =>
 export interface InlinePromptEditorHandle {
   focus: () => void;
   getParts: () => GenerationPromptPart[];
+  editReference: (id: string, direction: -1 | 0 | 1) => void;
   insertReference: (referenceId: string) => GenerationPromptPart[];
   confirmPendingReference: (referenceId: string) => GenerationPromptPart[];
 }
@@ -537,6 +538,21 @@ export const InlinePromptEditor = forwardRef<
       },
       getParts: () =>
         editorRef.current?.getEditorState().read($getPromptParts) ?? [],
+      editReference: (id, direction) => {
+        editorRef.current?.update(() => {
+          const live = $getPromptParts();
+          const indexes = live.flatMap((part, i) => part.type === "reference" ? [i] : []);
+          const index = live.findIndex(part => part.type === "reference" && part.referenceId === id);
+          if (index < 0) return;
+          if (!direction) live.splice(index, 1);
+          else {
+            const other = indexes[indexes.indexOf(index) + direction];
+            if (other === undefined) return;
+            [live[index], live[other]] = [live[other]!, live[index]!];
+          }
+          $setPromptParts(live);
+        }, { discrete: true, tag: HISTORY_PUSH_TAG });
+      },
       insertReference: (referenceId: string) => {
         const editor = editorRef.current;
         if (!editor) {

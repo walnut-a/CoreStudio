@@ -18,20 +18,16 @@ export interface BrowseLayout {
   totalHeight: number;
 }
 
-const ROW_TARGET_HEIGHT = 208;
-const ROW_MAX_HEIGHT = 260;
-const ROW_GAP = 24;
-
-/**
- * Authentic v1 justified horizontal photo wall layout:
- * preserves source order and exact aspect ratios, packing rows cleanly to
- * the container width around ROW_TARGET_HEIGHT (208px, capped at 260px).
- */
+/** Justify rows in source order; narrow panes need space for side-by-side references. */
 export function buildBrowseLayout(
   aspectRatios: readonly number[],
   availableWidth: number,
+  density = 1,
 ): BrowseLayout {
   const width = Math.max(1, availableWidth);
+  const targetHeight = Math.min(208, Math.max(126, width * .38)) * Math.max(.55, Math.min(2, density));
+  const maxHeight = targetHeight * 1.25;
+  const gap = width < 560 ? 8 : 12;
   const ratios = aspectRatios.map((r) =>
     Number.isFinite(r) && r > 0 ? Math.max(0.35, Math.min(3.5, r)) : 1,
   );
@@ -45,40 +41,38 @@ export function buildBrowseLayout(
     while (end < ratios.length) {
       const nextSum = sum + ratios[end]!;
       const count = end - start + 1;
-      const nextHeight = (width - ROW_GAP * (count - 1)) / nextSum;
+      const nextHeight = (width - gap * (count - 1)) / nextSum;
       if (end > start && nextHeight <= 0) break;
-      if (end > start && nextHeight < ROW_TARGET_HEIGHT) {
-        const previousHeight = Math.min(
-          ROW_MAX_HEIGHT,
-          (width - ROW_GAP * (count - 2)) / sum,
-        );
+      if (end > start && nextHeight < targetHeight) {
+        const previousHeight = (width - gap * (count - 2)) / sum;
         if (
-          Math.abs(previousHeight - ROW_TARGET_HEIGHT) <
-          Math.abs(nextHeight - ROW_TARGET_HEIGHT)
+          previousHeight <= maxHeight &&
+          Math.abs(previousHeight - targetHeight) <
+          Math.abs(nextHeight - targetHeight)
         ) {
           break;
         }
       }
       sum = nextSum;
       end += 1;
-      if (nextHeight <= ROW_TARGET_HEIGHT || count >= 12) break;
+      if (nextHeight <= targetHeight || count >= 12) break;
     }
-    const fittedHeight = (width - ROW_GAP * (end - start - 1)) / sum;
-    const height = Math.min(
-      fittedHeight,
-      end === ratios.length ? ROW_TARGET_HEIGHT : ROW_MAX_HEIGHT,
-    );
+    const fittedHeight = (width - gap * (end - start - 1)) / sum;
+    // Only cap a lone trailing image. A complete final row should align
+    // with the right edge of the rows above it.
+    const loneTail = end === ratios.length && end - start === 1;
+    const height = Math.min(fittedHeight, loneTail ? targetHeight : maxHeight);
     let left = 0;
     for (let index = start; index < end; index += 1) {
       const tileWidth = ratios[index]! * height;
       tiles.push({ left, top, width: tileWidth, height });
-      left += tileWidth + ROW_GAP;
+      left += tileWidth + gap;
     }
     rows.push({ start, end, top, height });
-    top += height + ROW_GAP;
+    top += height + gap;
     start = end;
   }
-  return { tiles, rows, totalHeight: Math.max(0, top - ROW_GAP) };
+  return { tiles, rows, totalHeight: Math.max(0, top - gap) };
 }
 
 export function getBrowseWindow(

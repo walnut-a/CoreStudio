@@ -205,11 +205,12 @@ export class RoomHub {
     return [...this.roomsById.values()];
   }
 
-  public async open(rawProjectPath: string): Promise<ProjectRoom> {
+  public async open(rawProjectPath: string, markVisited = false): Promise<ProjectRoom> {
     const canonical = await this.store.canonicalize(rawProjectPath);
     const existing = this.getByPath(canonical);
     if (existing && !existing.closed) {
       if (!existing.data.readOnlyReason) await existing.assertWritable();
+      if (markVisited) await this.store.rememberRecent(existing.data);
       return existing;
     }
     const inflight = this.openingByPath.get(canonical);

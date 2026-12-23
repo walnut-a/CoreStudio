@@ -14,7 +14,15 @@ export function usePreviewControlsIdle(
     if (!enabled || !surface) return;
     const win = surface.ownerDocument.defaultView!;
     let timer: number;
-    const wake = () => {
+    let lastX = -100, lastY = -100;
+    const wake = (event?: Event) => {
+      if (event?.type === "pointermove") {
+        const { clientX: x, clientY: y } = event as PointerEvent;
+        if (Math.hypot(x - lastX, y - lastY) < 6) return;
+        lastX = x; lastY = y;
+        const box = surface.getBoundingClientRect();
+        if (Math.min(x - box.left, box.right - x, y - box.top, box.bottom - y) > 90) return;
+      }
       setIdle(false);
       win.clearTimeout(timer);
       timer = win.setTimeout(() => setIdle(true), 2000);

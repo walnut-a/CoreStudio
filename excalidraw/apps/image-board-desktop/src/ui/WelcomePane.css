@@ -820,7 +820,9 @@
   flex-shrink: 0;
 }
 
-/* 桌面工作台模式的统一 Home 页（共享 46px 顶栏与精致工作室骨架） */
+.image-board-app:has(.welcome-topbar) {
+  --corestudio-topbar-height: 42px;
+}
 .welcome-pane.welcome-pane--workspace {
   display: flex;
   flex-direction: column;
@@ -829,15 +831,7 @@
   min-height: 0;
   padding: 0;
   overflow: hidden;
-  background: color-mix(
-    in srgb,
-    var(--color-surface-mid) 54%,
-    var(--color-surface-lowest)
-  );
-}
-
-.image-board-app[data-theme="dark"] .welcome-pane.welcome-pane--workspace {
-  background: var(--color-surface-lowest);
+  background: var(--workspace-desk);
 }
 
 .welcome-topbar {
@@ -850,11 +844,10 @@
   justify-content: space-between;
   gap: var(--ui-space-md);
   padding: 0 var(--corestudio-chrome-edge-gap, 12px);
-  background: var(--island-bg-color);
-  border-bottom: 1px solid var(--corestudio-chrome-border);
+  background: var(--workspace-desk);
   user-select: none;
   z-index: 2;
-  transition: padding-left 200ms cubic-bezier(0.33, 1, 0.68, 1);
+  transition: padding-left var(--nav-motion);
 }
 
 /* 仅当首页处于前台（未被项目 WebContentsView 覆盖）时声明窗口拖拽区，避免底壳吞掉项目顶栏点击 */
@@ -863,7 +856,7 @@
 }
 
 .image-board-app--nav-collapsed .welcome-topbar {
-  padding-left: var(--corestudio-nav-toggle-left);
+  padding-left: var(--corestudio-nav-collapsed-content-left);
 }
 
 .welcome-topbar button,
@@ -872,6 +865,7 @@
 }
 
 .welcome-topbar__left {
+  position: relative;
   display: flex;
   align-items: center;
   min-width: 0;
@@ -879,6 +873,8 @@
 }
 
 .welcome-topbar .project-nav-toggle {
+  position: absolute;
+  right: calc(100% + 8px);
   display: grid;
   place-items: center;
   flex: none;
@@ -903,84 +899,36 @@
   height: 18px;
 }
 
-.welcome-pane--workspace .welcome-topbar__title {
-  margin: 0 0 0 6px;
-  font-size: var(--ui-text-size-md);
-  font-weight: var(--font-weight-semibold);
-  line-height: 1.25;
-  color: var(--text-primary-color);
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
-}
-
 .welcome-workspace__body {
   position: relative;
   flex: 1 1 auto;
   min-height: 0;
   overflow-y: auto;
-  padding: 36px 28px 56px;
-}
-
-.welcome-workspace__body::before {
-  content: "";
-  position: absolute;
-  inset: 0 0 auto 0;
-  height: 280px;
-  pointer-events: none;
-  background-image: radial-gradient(
-    color-mix(in srgb, var(--text-primary-color) 11%, transparent) 1px,
-    transparent 1px
-  );
-  background-size: 22px 22px;
-  mask-image: linear-gradient(180deg, rgba(0, 0, 0, 0.55) 0%, transparent 100%);
-  -webkit-mask-image: linear-gradient(
-    180deg,
-    rgba(0, 0, 0, 0.55) 0%,
-    transparent 100%
-  );
+  container: project-library / inline-size;
+  margin: 0 8px 8px;
+  padding: clamp(22px, 4vw, 56px) clamp(16px, 5vw, 72px) 56px;
+  scrollbar-width: thin;
+  border-radius: var(--workspace-pane-radius);
+  background: var(--island-bg-color);
+  box-shadow: var(--workspace-tile-shadow);
 }
 
 .welcome-workspace__inner {
   position: relative;
   z-index: 1;
-  width: min(100%, 820px);
+  width: min(100%, 1000px);
   margin: 0 auto;
   display: grid;
-  gap: 28px;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 32px;
 }
 
-/* Hero & Quick Action Cards */
 .welcome-hero {
-  display: grid;
-  gap: 10px;
-}
-
-.welcome-hero__heading {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
-  gap: 10px;
-}
-
-.welcome-hero__brand-mark {
-  display: grid;
-  place-items: center;
-  width: 30px;
-  height: 30px;
-  border-radius: 8px;
-  border: 1px solid color-mix(in srgb, var(--color-primary) 22%, transparent);
-  background: color-mix(
-    in srgb,
-    var(--color-primary) 10%,
-    var(--island-bg-color)
-  );
-  color: var(--color-primary);
-  box-shadow: 0 1px 2px color-mix(in srgb, var(--color-primary) 8%, transparent);
-}
-
-.welcome-hero__brand-mark svg {
-  width: 18px;
-  height: 18px;
+  justify-content: space-between;
+  gap: 16px;
 }
 
 .welcome-pane--workspace .welcome-hero__title {
@@ -1000,128 +948,29 @@
 }
 
 .welcome-quick-actions {
-  display: grid;
-  grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: 12px;
-  margin-top: 8px;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+.welcome-quick-actions .image-board-button {
+  height: 34px;
+  border-radius: var(--workspace-control-radius);
+  padding-inline: 14px;
+  font-size: var(--ui-text-size-md);
 }
 
-.welcome-quick-card {
-  display: grid;
-  grid-template-columns: 38px minmax(0, 1fr) 18px;
-  align-items: center;
-  gap: 13px;
-  width: 100%;
-  padding: 14px 16px;
-  border: 1px solid var(--corestudio-chrome-border);
-  border-radius: 12px;
-  background: var(--island-bg-color);
-  color: var(--text-primary-color);
-  font: inherit;
-  text-align: left;
-  cursor: pointer;
-  box-shadow: 0 1px 2px
-    color-mix(in srgb, var(--text-primary-color) 4%, transparent);
-  transition: border-color 0.16s ease, box-shadow 0.16s ease,
-    transform 0.16s ease, background-color 0.16s ease;
-}
+.welcome-quick-actions svg { width: 16px; height: 16px; }
 
-.welcome-quick-card:enabled:hover {
-  box-shadow: 0 6px 18px -6px
-      color-mix(in srgb, var(--text-primary-color) 10%, transparent),
-    0 1px 2px color-mix(in srgb, var(--text-primary-color) 5%, transparent);
-  transform: translateY(-1px);
-}
-
-.welcome-quick-card:enabled:is(:hover, :focus-visible) {
-  border-color: color-mix(in srgb, var(--color-primary) 36%, transparent);
-}
-
-.welcome-quick-card:active {
-  transform: translateY(0);
-}
-
-.welcome-quick-card:focus-visible {
-  outline: 2px solid color-mix(in srgb, var(--color-primary) 42%, transparent);
-  outline-offset: 2px;
-}
-
-.welcome-quick-card:disabled {
-  cursor: progress;
-  transform: none;
-}
-
-.welcome-quick-card__icon {
-  display: grid;
-  place-items: center;
-  width: 38px;
-  height: 38px;
-  border-radius: 10px;
-  border: 1px solid
-    color-mix(in srgb, var(--text-primary-color) 7%, transparent);
-  background: color-mix(in srgb, var(--text-primary-color) 4%, transparent);
-  color: var(--corestudio-secondary-text-color);
-  transition: background-color 0.16s ease, color 0.16s ease,
-    border-color 0.16s ease;
-}
-
-.welcome-quick-card__icon svg {
-  width: 18px;
-  height: 18px;
-}
-
-.welcome-quick-card__icon--primary {
-  border-color: color-mix(in srgb, var(--color-primary) 20%, transparent);
-  background: color-mix(
-    in srgb,
-    var(--color-primary) 11%,
-    var(--island-bg-color)
-  );
-  color: var(--color-primary);
-}
-
-.welcome-quick-card:enabled:is(:hover, :focus-visible) .welcome-quick-card__icon {
-  background: var(--color-primary);
-  border-color: var(--color-primary);
-  color: var(--color-icon-white);
-}
-
-.welcome-quick-card__copy {
-  display: grid;
-  gap: 2px;
-  min-width: 0;
-}
-
-.welcome-quick-card__copy strong {
-  font-size: var(--ui-text-size-lg);
-  font-weight: var(--font-weight-semibold);
-  line-height: 1.3;
-  color: var(--text-primary-color);
-}
-
-.welcome-quick-card__copy span {
-  font-size: var(--ui-text-size-xs);
-  line-height: 1.4;
-  color: var(--corestudio-secondary-text-color);
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
-}
-
-.welcome-quick-card__arrow {
-  display: grid;
-  place-items: center;
-  color: var(--corestudio-secondary-text-color);
-  opacity: 0.45;
-  transition: transform 0.16s ease, opacity 0.16s ease, color 0.16s ease;
-}
-
-.welcome-quick-card:enabled:is(:hover, :focus-visible) .welcome-quick-card__arrow {
-  color: var(--color-primary);
-  opacity: 0.9;
-  transform: translateX(2px);
-}
-
+.library-controls, .library-toggle { display: flex; gap: 6px; align-items: center; }
+.library-toggle { height: 30px; font: inherit; font-weight: 500; color: inherit; background: transparent; border: 0; border-radius: 7px; cursor: pointer; }
+.library-controls { flex-wrap: wrap; min-width: 0; }
+.library-missing { color: var(--corestudio-secondary-text-color); font-size: 12px; }
+.library-toggle:hover, .library-toggle[aria-pressed=true] { background: var(--workspace-hover); }
+.library-controls .welcome-search { flex: 1 1 142px; min-width: 0; max-width: 220px; }
+.welcome-pane__recent-item[data-cover] .welcome-pane__recent-emblem { justify-self: center; }
+.welcome-pane__recent-emblem svg { width: 1.7em; height: 1.7em; }
+.welcome-project-actions svg { width: 15px; height: 15px; }
+.welcome-pane__recent-item:not(:hover, :focus-within) .welcome-project-actions { pointer-events: none; }
 /* Section header & inline search */
 .welcome-pane--workspace .welcome-pane__recent-header {
   display: flex;
@@ -1233,15 +1082,14 @@
 .welcome-pane--workspace .welcome-pane__recent-list {
   margin-top: 12px;
   overflow: hidden;
-  border: 1px solid var(--corestudio-chrome-border);
-  border-radius: 12px;
+  border: 0;
+  border-radius: var(--workspace-pane-radius);
   background: var(--island-bg-color);
-  box-shadow: 0 1px 2px
-    color-mix(in srgb, var(--text-primary-color) 4%, transparent);
+  box-shadow: var(--workspace-tile-shadow);
 }
 
 .welcome-pane--workspace .welcome-pane__recent-item {
-  grid-template-columns: minmax(0, 1fr) 42px;
+  grid-template-columns: minmax(0, 1fr) auto;
   column-gap: 4px;
 }
 
@@ -1475,10 +1323,113 @@
     color-mix(in srgb, var(--text-primary-color) 4%, transparent);
 }
 
-@media (max-width: 680px) {
-  .welcome-quick-actions {
-    grid-template-columns: 1fr;
+.welcome-project-cover {
+  display: grid;
+  grid-template-columns: 3fr 2fr;
+  grid-row: 1 / span 2;
+  gap: 2px;
+  width: 112px;
+  height: 70px;
+  overflow: hidden;
+  border-radius: 7px;
+  background: var(--workspace-desk);
+}
+.welcome-project-cover .v2-thumb {
+  width: 100%;
+  height: 100%;
+  min-height: 0;
+  border-radius: 0;
+  overflow: hidden;
+}
+.welcome-project-cover .v2-thumb:first-child { grid-row: span 2; }
+.welcome-project-cover .v2-thumb:only-child { grid-column: span 2; }
+.welcome-project-cover .v2-thumb:nth-child(2):last-child { grid-row: span 2; }
+.welcome-project-cover .v2-thumb img { width: 100%; height: 100%; object-fit: cover; }
+.welcome-pane__recent-item[data-cover] .welcome-pane__recent-open {
+  grid-template-columns: 112px minmax(0, 1fr) auto;
+}
+.welcome-pane__recent-item[data-cover] .welcome-pane__recent-heading { align-self: end; }
+.welcome-pane__recent-item[data-cover] .welcome-pane__recent-path { align-self: start; }
+.welcome-project-actions {
+  display: flex;
+  align-items: center;
+  padding-right: 10px;
+  opacity: 0;
+}
+.welcome-pane__recent-item:is(:hover, :focus-within) .welcome-project-actions { opacity: 1; }
+.welcome-project-actions button {
+  display: grid;
+  place-items: center;
+  width: 30px;
+  height: 30px;
+  border: none;
+  border-radius: 7px;
+  color: var(--corestudio-secondary-text-color);
+  background: transparent;
+  cursor: pointer;
+}
+.welcome-project-actions button:hover { background: var(--workspace-hover); }
+.welcome-pane__search-empty { overflow-wrap: anywhere; }
+.welcome-pane__search-empty button {
+  display: block;
+  margin: 12px auto 0;
+  border: 0;
+  background: transparent;
+  color: var(--color-primary);
+  cursor: pointer;
+}
+/* Keep a compact list for project selection and narrow windows. */
+@container project-library (min-width: 571px) {
+  .welcome-pane__projects[data-grid] .welcome-pane__recent-list {
+    display: grid;
+    grid-template-columns: repeat(auto-fill, minmax(260px, 1fr));
+    gap: 20px;
+    overflow: visible;
+    box-shadow: none;
+    margin-top: 18px;
   }
+  .welcome-pane__projects[data-grid] .welcome-pane__recent-item {
+    position: relative;
+    display: block;
+    border: 0;
+    border-radius: var(--workspace-pane-radius);
+    box-shadow: var(--workspace-tile-shadow);
+    overflow: hidden;
+    & .welcome-pane__recent-open {
+      grid-template-columns: minmax(0, 1fr) auto;
+      grid-template-rows: auto auto auto;
+      padding: 0 0 14px;
+      gap: 4px 8px;
+    }
+    & :is(.welcome-project-cover, .welcome-pane__recent-emblem) {
+      grid-area: 1 / 1 / 2 / -1;
+      width: 100%;
+      height: auto;
+      aspect-ratio: 1.85;
+      border: 0;
+      border-radius: 0;
+      margin-bottom: 9px;
+      font-size: 32px;
+    }
+    & .welcome-project-cover { grid-template-rows: repeat(2, minmax(0, 1fr)); }
+    & .welcome-pane__recent-heading { grid-area: 2 / 1; padding-left: 14px; }
+    & .welcome-pane__recent-time { grid-area: 2 / 2; padding-right: 14px; }
+    & .welcome-pane__recent-path { grid-area: 3 / 1 / 4 / -1; padding-inline: 14px; }
+    & .welcome-project-actions {
+      position: absolute;
+      top: 9px;
+      right: 9px;
+      padding: 0;
+      border-radius: 7px;
+      background: var(--island-bg-color);
+      box-shadow: var(--workspace-tile-shadow);
+    }
+  }
+}
+@container project-library (max-width: 570px) {
+  .welcome-project-actions { opacity: 1; }
+  .welcome-project-cover { width: 56px; height: 48px; }
+  .welcome-pane__recent-item[data-cover] .welcome-pane__recent-open { grid-template-columns: 56px minmax(0, 1fr); }
 
   .welcome-pane--workspace .welcome-pane__recent-header {
     flex-direction: column;

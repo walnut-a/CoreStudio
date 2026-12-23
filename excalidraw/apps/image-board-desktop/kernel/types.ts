@@ -24,6 +24,9 @@ export interface ImageRecord {
   referenceFileIds?: string[];
   referenceCrops?: Record<string, ImageCrop>;
   generationOrigin?: string;
+  generationJobId?: string;
+  aspectRatio?: string;
+  resolution?: string;
   [extra: string]: unknown;
 }
 

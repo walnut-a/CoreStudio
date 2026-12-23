@@ -12,7 +12,7 @@
   border-radius: var(--toolbar-radius);
   background: var(--island-bg-color);
   color: var(--text-primary-color);
-  box-shadow: 0 0 0 1px var(--toolbar-line), 0 6px 20px rgb(0 0 0 / 10%);
+  box-shadow: var(--workspace-float-shadow);
 }
 
 .image-browse-detail__pill-btn {

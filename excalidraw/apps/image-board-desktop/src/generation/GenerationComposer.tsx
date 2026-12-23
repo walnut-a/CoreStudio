@@ -36,6 +36,9 @@ export interface GenerationReuseDraft {
   model?: string;
   referenceFileIds?: string[];
   referenceCrops?: StartGenerationInput["referenceCrops"];
+  negativePrompt?: string;
+  aspectRatio?: string;
+  resolution?: string;
 }
 
 export interface ComposerDraft {
@@ -127,6 +130,7 @@ export const GenerationComposer: React.FC<GenerationComposerProps> = ({
   const [resolution, setResolution] = useState(draft.current?.resolution ?? "1K");
   const [negativePrompt, setNegativePrompt] = useState(draft.current?.negativePrompt ?? "");
   const [advancedOpen, setAdvancedOpen] = useState(false);
+  const [previewId, setPreviewId] = useState<string | null>(null);
   const [submitting, setSubmitting] = useState(false);
   const [submitError, setSubmitError] = useState<string | null>(null);
   const [thumbUrls, setThumbUrls] = useState<Record<string, string | undefined>>({});
@@ -158,6 +162,12 @@ export const GenerationComposer: React.FC<GenerationComposerProps> = ({
     if (!reuseDraft) return;
     if (reuseDraft.provider) setProvider(reuseDraft.provider);
     if (reuseDraft.model) setModel(reuseDraft.model);
+    setPreviewId(null);
+    setNegativePrompt(reuseDraft.negativePrompt ?? "");
+    setAspectRatio(reuseDraft.aspectRatio ?? "auto");
+    setResolution(reuseDraft.resolution ?? "1K");
+    setCount(1);
+    setSubmitError(null);
     const nextRefs: GenerationPromptReferencePayload[] = [];
     const nextParts: GenerationPromptPart[] = [];
     for (const fileId of reuseDraft.referenceFileIds ?? []) {
@@ -198,6 +208,10 @@ export const GenerationComposer: React.FC<GenerationComposerProps> = ({
     [activeProvider, model],
   );
 
+  useEffect(() => {
+    const ratios = activeModelMeta?.aspectRatios;
+    if (ratios?.length && !ratios.includes(aspectRatio)) setAspectRatio(ratios[0]!);
+  }, [activeModelMeta, aspectRatio]);
   const maxRefs = activeModelMeta?.supportsReferenceImages
     ? activeModelMeta.maxReferenceImageCount || 4
     : 0;
@@ -251,14 +265,14 @@ export const GenerationComposer: React.FC<GenerationComposerProps> = ({
     };
   }, [imageRecords, maxRefs, open, inlineRefFileIds.length, thumbUrls, unreferencedSelected]);
 
-  const confirmPendingReference = () => {
-    if (!unreferencedSelected.length || maxRefs === 0) return;
+  const insertReferences = (ids: string[], pending: boolean) => {
     const roomLeft = Math.max(0, maxRefs - inlineRefFileIds.length);
-    const toInsert = unreferencedSelected.slice(0, roomLeft);
+    if (!roomLeft) { setSubmitError(`当前模型最多支持 ${maxRefs} 张参考图`); return; }
+    const toInsert = ids.filter(id => !inlineRefFileIds.includes(id)).slice(0, roomLeft);
     if (!toInsert.length) return;
     const added: GenerationPromptReferencePayload[] = [];
     for (const fileId of toInsert) {
-      const crop = selectedImages.get(fileId);
+      const crop = pending ? selectedImages.get(fileId) : undefined;
       if (crop === null) {
         setSubmitError("同一张图片有不同裁剪，请只选择一个区域作为参考。");
         return;
@@ -277,7 +291,8 @@ export const GenerationComposer: React.FC<GenerationComposerProps> = ({
     setSubmitError(null);
     setReferences((prev) => [...prev, ...added]);
     if (added[0] && editorRef.current) {
-      editorRef.current.confirmPendingReference(added[0].id);
+      if (pending) editorRef.current.confirmPendingReference(added[0].id);
+      else editorRef.current.insertReference(added[0].id);
       for (let i = 1; i < added.length; i += 1) {
         editorRef.current.insertReference(added[i].id);
       }
@@ -285,15 +300,39 @@ export const GenerationComposer: React.FC<GenerationComposerProps> = ({
     }
   };
 
-  // Support pasting an image file directly into the prompt composer to embed as inline reference!
+  const confirmPendingReference = () => insertReferences(unreferencedSelected, true);
+  const previewIndex = active.findIndex(ref => ref.id === previewId);
+  const previewFile = active[previewIndex]?.source?.fileIds?.[0];
+  const referenceType = "application/x-corestudio-reference";
+  const acceptsDrop = (transfer: DataTransfer) => transfer.types.includes(referenceType) || transfer.types.includes("Files");
+  const handleDrop = (event: React.DragEvent) => {
+    if (!acceptsDrop(event.dataTransfer)) return;
+    event.preventDefault(); event.stopPropagation();
+    const payload = event.dataTransfer.getData(referenceType);
+    if (payload) {
+      try {
+        const [id, fileId, source] = JSON.parse(payload);
+        if (id === projectId && typeof fileId === "string" && Object.hasOwn(imageRecords, fileId)) insertReferences([fileId], source === "selection" && selectedImages.has(fileId));
+        else setSubmitError("请拖入当前项目的图片");
+      } catch { setSubmitError("无法读取参考图"); }
+      return;
+    }
+    const file = event.dataTransfer.files[0];
+    if (file?.type.startsWith("image/")) void uploadReference(file);
+    else setSubmitError("请拖入图片文件");
+  };
   const handleComposerPaste = async (e: React.ClipboardEvent) => {
-    if (maxRefs === 0 || inlineRefFileIds.length >= maxRefs) return;
     const items = Array.from(e.clipboardData?.items ?? []);
     const imageItem = items.find((item) => item.type.startsWith("image/"));
     if (!imageItem) return;
     const file = imageItem.getAsFile();
     if (!file) return;
     e.preventDefault();
+    await uploadReference(file);
+  };
+  const uploadReference = async (file: File) => {
+    if (inlineRefFileIds.length >= maxRefs) { setSubmitError(`当前模型最多支持 ${maxRefs} 张参考图`); return; }
+    setSubmitError(null);
     try {
       const record = await client.uploadImageBlob(projectId, file, file.name || "pasted-ref.png");
       const refId = `ref-${record.fileId}-${Date.now().toString(36)}`;
@@ -338,6 +377,9 @@ export const GenerationComposer: React.FC<GenerationComposerProps> = ({
         ...(fileIds.length ? { referenceFileIds: fileIds } : {}),
         ...(Object.keys(referenceCrops).length ? { referenceCrops } : {}),
       });
+      // Keep edits made while waiting for the server to accept the job.
+      if (JSON.stringify(editorRef.current?.getParts() ?? parts) !== JSON.stringify(liveParts)) return;
+      setPreviewId(null);
       setParts([]);
       setReferences([]);
       setResetKey((k) => k + 1);
@@ -380,17 +422,26 @@ export const GenerationComposer: React.FC<GenerationComposerProps> = ({
     <section
       className="canvas-generation"
       aria-label={copy.workbench.imageGeneration}
+      onKeyDownCapture={e => {
+        if (e.key === "Escape" && previewId) { e.stopPropagation(); setPreviewId(null); }
+      }}
+      onClickCapture={e => {
+        const id = (e.target as Element).closest<HTMLElement>("[data-reference-id]")?.dataset.referenceId;
+        if (id) setPreviewId(prev => prev === id ? null : id);
+      }}
       onKeyDown={(e) => e.stopPropagation()}
       onKeyUp={(e) => e.stopPropagation()}
       onPaste={(e) => void handleComposerPaste(e)}
+      onDragOverCapture={e => { if (acceptsDrop(e.dataTransfer)) { e.preventDefault(); e.stopPropagation(); e.dataTransfer.dropEffect = "copy"; } }}
+      onDropCapture={handleDrop}
     >
       <div className="canvas-panel-title">
         {generateImageIcon}
         <strong>{copy.workbench.imageGeneration}</strong>
         {maxRefs > 0 && inlineRefFileIds.length > 0 && (
-          <small>
+          <button type="button" className="reference-count" aria-expanded={!!previewFile} onClick={() => setPreviewId(previewFile ? null : active[0]?.id ?? null)}>
             参考图 {inlineRefFileIds.length}/{maxRefs}
-          </small>
+          </button>
         )}
         <button
           type="button"
@@ -402,6 +453,16 @@ export const GenerationComposer: React.FC<GenerationComposerProps> = ({
         </button>
       </div>
 
+      {previewFile && previewId && <div className="composer-reference" role="group" aria-label="参考图预览">
+        {thumbUrls[previewFile] && <img src={thumbUrls[previewFile]} alt={active[previewIndex]?.label} />}
+        <div>
+          {active.map((ref, i) => <button type="button" key={ref.id} aria-pressed={ref.id === previewId} onClick={() => setPreviewId(ref.id)}>{i + 1}</button>)}
+          <button type="button" disabled={!previewIndex} onClick={() => editorRef.current?.editReference(previewId, -1)}>前移</button>
+          <button type="button" disabled={previewIndex === active.length - 1} onClick={() => editorRef.current?.editReference(previewId, 1)}>后移</button>
+          <button type="button" onClick={() => { editorRef.current?.editReference(previewId, 0); setPreviewId(null); }}>移除</button>
+          <button type="button" aria-label="收起预览" onClick={() => setPreviewId(null)}>×</button>
+        </div>
+      </div>}
       {recentJobs.length > 0 && (
         <div className="v2-gen-jobs">
           {recentJobs.map((job) => (
@@ -549,6 +610,14 @@ export const GenerationComposer: React.FC<GenerationComposerProps> = ({
                     </span>
                   </DesktopButton>
 
+                  <select className="composer-option" title={copy.generateDialog.aspectRatio} aria-label={copy.generateDialog.aspectRatio}
+                    value={aspectRatio} onChange={e => setAspectRatio(e.target.value)}>
+                    {(activeModelMeta?.aspectRatios ?? ["auto"]).map(r => <option key={r} value={r}>{r === "auto" ? "自动" : r}</option>)}
+                  </select>
+                  <select className="composer-option" title={copy.generateDialog.imageCount} aria-label={copy.generateDialog.imageCount}
+                    value={count} onChange={e => setCount(Number(e.target.value))}>
+                    {[1, 2, 3, 4].map(n => <option key={n} value={n}>{n} 张</option>)}
+                  </select>
                   <DesktopButton
                     type="submit"
                     variant="primary"
@@ -626,36 +695,6 @@ export const GenerationComposer: React.FC<GenerationComposerProps> = ({
                   {(activeProvider?.models ?? []).map((m) => (
                     <option key={m.id} value={m.id}>
                       {m.label}
-                    </option>
-                  ))}
-                </select>
-              </label>
-
-              <label>
-                {copy.generateDialog.aspectRatio}
-                <select
-                  value={aspectRatio}
-                  onChange={(e) => setAspectRatio(e.target.value)}
-                >
-                  {(
-                    activeModelMeta?.aspectRatios ?? ["auto", "1:1", "4:3", "16:9"]
-                  ).map((r) => (
-                    <option key={r} value={r}>
-                      {r === "auto" ? copy.generateDialog.aspectRatioAuto : r}
-                    </option>
-                  ))}
-                </select>
-              </label>
-
-              <label>
-                {copy.generateDialog.imageCount}
-                <select
-                  value={count}
-                  onChange={(e) => setCount(Number(e.target.value))}
-                >
-                  {[1, 2, 3, 4].map((n) => (
-                    <option key={n} value={n}>
-                      {n} 张
                     </option>
                   ))}
                 </select>

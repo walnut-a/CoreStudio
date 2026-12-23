@@ -14,12 +14,22 @@ function timestamp(record: ImageRecord) {
 
 export function generationHistory(records: ImageRecordMap, items: CanvasMaterialItem[]): CanvasMaterialItem[] {
   const byFile = new Map(items.filter(item => item.fileId).map(item => [item.fileId, item]));
-  return Object.values(records)
-    .filter(record => record.sourceType === "generated")
-    .sort((a, b) => timestamp(b) - timestamp(a))
-    .map(record => {
+  const batches = new Map<string, ImageRecord[]>();
+  const sorted = Object.values(records).filter(record => record.sourceType === "generated")
+    .sort((a, b) => timestamp(b) - timestamp(a));
+  for (const record of sorted) {
+    const key = record.generationJobId ? `job:${record.generationJobId}` : `file:${record.fileId}`;
+    const batch = batches.get(key) ?? [];
+    batch.push(record);
+    batches.set(key, batch);
+  }
+  const today = new Date();
+  const yesterday = new Date(today);
+  yesterday.setDate(today.getDate() - 1);
+  return Array.from(batches.values()).flatMap(batch => batch.map((record, index): CanvasMaterialItem => {
       const item = byFile.get(record.fileId);
-      const date = timestamp(record);
+      const date = new Date(timestamp(record));
+      const day = date.toDateString() === today.toDateString() ? "今天" : date.toDateString() === yesterday.toDateString() ? "昨天" : date.toLocaleDateString("zh-CN");
       return {
         id: `generation:${record.fileId}`,
         // Project assets may have no surviving element on the board.
@@ -30,9 +40,9 @@ export function generationHistory(records: ImageRecordMap, items: CanvasMaterial
         revision: item?.revision ?? record.contentHash,
         aspectRatio: record.height ? record.width / record.height : 1,
         title: record.prompt?.trim().replace(/\s+/g, " ") || item?.title || record.fileName || "AI 生成图片",
-        meta: [date ? new Date(date).toLocaleString("zh-CN", { dateStyle: "short", timeStyle: "short" }) : "", record.model, !item && "未在画布中"].filter(Boolean).join(" · "),
+        meta: [batch.length > 1 && `${index + 1}/${batch.length}`, timestamp(record) && `${day} ${date.toLocaleTimeString("zh-CN", { timeStyle: "short" })}`, record.model, !item && "未在画布中"].filter(Boolean).join(" · "),
       };
-    });
+    }));
 }
 
 // Traverse in both directions independently; following siblings would include

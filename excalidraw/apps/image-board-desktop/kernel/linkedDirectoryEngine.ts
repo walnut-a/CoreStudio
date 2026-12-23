@@ -239,6 +239,19 @@ export class LinkedDirectoryEngine {
     };
   }
 
+  public async pauseDirectory(projectPath: string, rootId: string, paused: boolean) {
+    const project = await fs.realpath(projectPath);
+    const { manifest, grants } = await this.loadState(project);
+    const grant = grants.get(rootId);
+    if (!grant?.linked || grant.singleFile || !manifest.roots.some(root => root.linked && root.id === rootId)) {
+      throw kernelError("NOT_FOUND", "该目录未在本机关联");
+    }
+    // Scanning is a local preference, never propagate it to other devices.
+    grant.paused = paused;
+    await writeJsonAtomic(this.grantIndexPath(project), [...grants.values()]);
+    this.forget(project);
+  }
+
   public async unlinkDirectory(projectPath: string, rootId: string): Promise<boolean> {
     const realProject = await fs.realpath(projectPath).catch(() => path.resolve(projectPath));
     const { manifest, grants } = await this.loadState(realProject);

@@ -2,7 +2,7 @@ import { useState } from "react";
 import type { DragEvent, KeyboardEvent } from "react";
 
 import type { DesktopProjectTheme } from "./uiTypes";
-import { copy, DESKTOP_APP_NAME } from "./copy";
+import { copy } from "./copy";
 import {
   closeIcon,
   homeIcon,
@@ -13,7 +13,10 @@ import {
 
 import "./ProjectNavigation.css";
 
+import { ProjectCover, coverKey } from "./ProjectCover";
+
 export interface DesktopProjectTabItem {
+  projectId?: string;
   projectPath: string;
   name: string;
 }
@@ -23,6 +26,8 @@ interface ProjectNavigationProps {
   tabs: DesktopProjectTabItem[];
   onCollapse: () => void;
   activeProjectPath: string | null;
+  loadingPath?: string;
+  loadingHome?: boolean;
   theme?: DesktopProjectTheme;
   onShowHome: () => void;
   onActivateProject: (projectPath: string) => void;
@@ -60,6 +65,8 @@ export const ProjectNavigation = ({
   tabs,
   onCollapse,
   activeProjectPath,
+  loadingPath,
+  loadingHome,
   theme = "light",
   onShowHome,
   onActivateProject,
@@ -165,9 +172,10 @@ export const ProjectNavigation = ({
       aria-label={copy.projectNavigation.home}
       title={copy.projectNavigation.home}
       onClick={onShowHome}
+      aria-busy={loadingHome || undefined}
     >
-      <strong>{DESKTOP_APP_NAME}</strong>
-      {homeIcon}
+      {loadingHome ? <span className="project-spinner" aria-hidden="true" /> : homeIcon}
+      <span>{copy.projectNavigation.home}</span>
     </button>
   );
 
@@ -185,7 +193,6 @@ export const ProjectNavigation = ({
         <NavigationToggle collapsed={false} onClick={onCollapse} />
       </div>
       <div className="project-nav__actions">{home}</div>
-      {tabs.length > 0 && <div className="project-nav__section-label" aria-hidden="true">已打开的项目</div>}
       <div
         className="project-nav__list"
         role="tablist"
@@ -219,18 +226,23 @@ export const ProjectNavigation = ({
                 type="button"
                 role="tab"
                 aria-selected={active}
+                aria-busy={loadingPath === tab.projectPath || undefined}
                 aria-keyshortcuts={
                   canReorder ? "Alt+ArrowUp Alt+ArrowDown" : undefined
                 }
                 className="project-nav__tab"
                 draggable={canReorder}
-                title={tab.name}
+                title={`${tab.name}\n${tab.projectPath}`}
                 onClick={() => onActivateProject(tab.projectPath)}
                 onDragStart={(event) => startDragging(event, tab.projectPath)}
                 onDragEnd={finishDragging}
                 onKeyDown={(event) => reorderByKeyboard(event, tab.projectPath)}
               >
-                {projectBoardIcon("project-nav__board-icon")}
+                {loadingPath === tab.projectPath ? (
+                  <span className="project-spinner" aria-hidden="true" />
+                ) : tab.projectId ? (
+                  <ProjectCover compact cacheKey={coverKey(tab.projectPath, tab.projectId)} fallback={projectBoardIcon("project-nav__board-icon")} />
+                ) : projectBoardIcon("project-nav__board-icon")}
                 <span className="project-nav__label">{tab.name}</span>
               </button>
               <button

@@ -10,8 +10,8 @@
   padding: 14px;
   color: var(--text-primary-color);
   background: var(--island-bg-color, white);
-  border-radius: 12px;
-  box-shadow: 0 0 0 1px var(--toolbar-line), 0 8px 24px #0002;
+  border-radius: var(--workspace-pane-radius);
+  box-shadow: var(--workspace-float-shadow);
   --side-dock-content-padding-block: 8px;
   --side-dock-content-padding-inline: 0px;
 }
@@ -37,12 +37,29 @@
   .v2-gallery-detail-body .viewer-image-info { right: 72px; }
 }
 
+.canvas-reference-handle { cursor: grab; padding: 2px 5px; }
+.canvas-reference-handle .v2-thumb { width: 24px; height: 24px; border-radius: 5px; pointer-events: none; }
+.canvas-reference-handle img { width: 100%; height: 100%; object-fit: cover; }
+.info-copy-status {
+  position: absolute;
+  inset: 2px auto auto 50%;
+  transform: translateX(-50%);
+  z-index: 2;
+  pointer-events: none;
+  white-space: nowrap;
+  border-radius: var(--workspace-control-radius);
+  padding: 4px 9px;
+  font-size: 12px;
+  color: var(--text-primary-color);
+  background: var(--island-bg-color);
+  box-shadow: var(--workspace-float-shadow);
+}
 .hud-image-info {
+  position: relative;
   display: grid;
   grid-template-columns: minmax(0, 1fr);
   gap: 12px;
-  font-size: 13px;
-  line-height: 1.5;
+  font: 400 var(--ui-text-size-md) / 1.5 var(--ui-font);
 }
 
 .hud-image-info header,
@@ -54,8 +71,9 @@
 }
 
 .hud-image-info small {
-  margin-top: -10px;
-  font-size: 12px;
+  margin-top: -8px;
+  font-size: var(--ui-text-size-sm);
+  font-variant-numeric: tabular-nums;
   color: var(--corestudio-secondary-text-color, var(--color-gray-70));
 }
 
@@ -66,16 +84,17 @@
   align-items: center;
   padding: 4px;
   border: 0;
-  border-radius: 6px;
-  font-size: 12px;
-  color: inherit;
+  border-radius: var(--workspace-control-radius);
+  font-size: var(--ui-text-size-sm);
+  color: var(--corestudio-secondary-text-color);
   background: transparent;
   cursor: pointer;
 }
 
 .hud-image-info header button:hover,
 .hud-image-info__prompt > button:hover {
-  background: var(--button-hover-bg, #8882);
+  background: var(--workspace-hover);
+  color: var(--text-primary-color);
 }
 
 .hud-image-info .image-palette h3 { display: none; }
@@ -86,7 +105,9 @@
 .hud-image-info__prompt strong,
 .hud-image-info__references strong {
   display: block;
-  font-size: 12px;
+  font-size: var(--ui-text-size-sm);
+  font-weight: 500;
+  color: var(--corestudio-secondary-text-color);
   margin-bottom: 5px;
 }
 .hud-image-info__references > div { display: flex; gap: 6px; overflow-x: auto; scrollbar-width: thin; }

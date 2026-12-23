@@ -709,13 +709,19 @@ body,
   position: relative;
 }
 
-.v2-mat-row:hover {
-  background: var(--bg-hover);
+.v2-mat-row:is(:hover, :focus-within) {
+  background: var(--workspace-hover);
 }
 
 .v2-mat-row.is-selected {
-  background: var(--bg-selected);
-  border-color: var(--border-selected);
+  background: var(--workspace-selected);
+  border-color: color-mix(in srgb, var(--color-primary) 18%, transparent);
+}
+
+.v2-mat-row:focus-visible,
+.v2-mat-row .v2-row-icon-btn:focus-visible {
+  outline: 2px solid var(--color-primary);
+  outline-offset: -2px;
 }
 
 .v2-thumb {
@@ -763,17 +769,17 @@ body,
 }
 
 .v2-mat-row__title {
-  font-size: 12.5px;
-  font-weight: 500;
-  color: var(--text-primary);
+  font: 500 var(--ui-text-size-md) / 1.4 var(--ui-font);
+  color: var(--text-primary-color);
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
 }
 
 .v2-mat-row__meta {
-  font-size: 11px;
-  color: var(--text-muted);
+  font: 400 var(--ui-text-size-xs) / 1.4 var(--ui-font);
+  font-variant-numeric: tabular-nums;
+  color: var(--corestudio-secondary-text-color);
   margin-top: 2px;
   overflow: hidden;
   text-overflow: ellipsis;
@@ -787,9 +793,23 @@ body,
   transition: opacity 100ms ease;
 }
 
-.v2-mat-row:hover .v2-mat-row__actions,
-.v2-mat-row.is-selected .v2-mat-row__actions {
+.v2-mat-row .v2-mat-row__actions {
+  pointer-events: none;
+}
+.v2-mat-row:is(:hover, :focus-within, .is-selected) .v2-mat-row__actions {
   opacity: 1;
+  pointer-events: auto;
+}
+.v2-mat-row .v2-row-icon-btn {
+  color: var(--corestudio-secondary-text-color);
+  border-radius: var(--workspace-control-radius);
+  background: transparent;
+  box-shadow: none;
+}
+.v2-mat-row .v2-row-icon-btn:is(:hover, :focus-visible) {
+  color: var(--text-primary-color);
+  background: var(--island-bg-color);
+  box-shadow: var(--workspace-tile-shadow);
 }
 
 .v2-linked-root__name {
@@ -1436,24 +1456,14 @@ body,
   position: absolute;
   top: 50%;
   transform: translateY(-50%);
-  width: 40px;
-  height: 40px;
-  border-radius: 50%;
-  border: 1px solid var(--border-subtle);
-  background: var(--bg-surface);
-  color: var(--text-primary);
-  display: inline-grid;
-  place-items: center;
-  padding: 0;
-  cursor: pointer;
   z-index: 2;
-  box-shadow: 0 4px 12px rgba(0, 0, 0, 0.16);
 }
 
 .v2-ql-nav:disabled {
   cursor: default;
-  color: color-mix(in srgb, currentColor 35%, transparent);
+  color: var(--corestudio-secondary-text-color);
   box-shadow: none;
+  background: var(--workspace-hover);
 }
 
 .v2-ql-nav svg {
@@ -1886,6 +1896,9 @@ body,
 }
 
 .v2-materials-content--list {
+  scrollbar-width: thin;
+  scrollbar-gutter: stable;
+  overscroll-behavior: contain;
   overflow-anchor: none;
   display: flex;
   flex-direction: column;
@@ -1959,7 +1972,7 @@ body,
 
 .v2-materials-empty p {
   margin: 0;
-  font-size: 12px;
+  font-size: var(--ui-text-size-sm);
   line-height: 1.5;
   max-width: 240px;
 }
@@ -2107,6 +2120,8 @@ body,
 
 .v2-materials-browser .v2-gallery-wall {
   position: relative;
+  padding: 8px 10px 12px;
+  overscroll-behavior: contain;
   background: var(--island-bg-color);
 }
 
@@ -2230,28 +2245,24 @@ body,
   gap: 8px;
 }
 
-.v2-lightbox-circle-btn {
+:is(.v2-lightbox-circle-btn, .v2-ql-nav, .v2-lightbox-nav) {
   display: grid;
   place-items: center;
   width: 36px;
   height: 36px;
   padding: 0;
-  border: 1px solid rgb(255 255 255 / 16%);
-  border-radius: 999px;
-  background: rgb(24 26 34 / 72%);
-  -webkit-backdrop-filter: blur(14px);
-  backdrop-filter: blur(14px);
-  color: rgb(255 255 255 / 92%);
+  border: 0;
+  border-radius: 50%;
+  background: color-mix(in srgb, var(--island-bg-color) 92%, transparent);
+  backdrop-filter: blur(12px);
+  color: var(--text-primary-color);
   cursor: pointer;
-  box-shadow: 0 8px 24px rgb(0 0 0 / 28%);
-  transition: background-color 140ms ease, border-color 140ms ease,
-    transform 120ms ease;
+  box-shadow: var(--workspace-tile-shadow);
+  transition: background-color 140ms ease, transform 120ms ease;
 }
-
-.v2-lightbox-circle-btn:hover {
-  background: rgb(36 38 48 / 90%);
-  border-color: rgb(255 255 255 / 28%);
-  color: #ffffff;
+:is(.v2-lightbox-circle-btn, .v2-ql-nav, .v2-lightbox-nav):enabled:is(:hover, :focus-visible) {
+  background: var(--island-bg-color);
+  box-shadow: var(--workspace-float-shadow);
 }
 
 .v2-lightbox-circle-btn:active {
@@ -2269,27 +2280,11 @@ body,
   top: 50%;
   transform: translateY(-50%);
   z-index: 8;
-  display: grid;
-  place-items: center;
-  width: 40px;
-  height: 40px;
-  padding: 0;
-  border: 1px solid rgb(255 255 255 / 16%);
-  border-radius: 999px;
-  background: rgb(24 26 34 / 68%);
-  -webkit-backdrop-filter: blur(14px);
-  backdrop-filter: blur(14px);
-  color: rgb(255 255 255 / 92%);
-  cursor: pointer;
-  box-shadow: 0 8px 24px rgb(0 0 0 / 26%);
-  transition: background-color 140ms ease, border-color 140ms ease,
-    transform 120ms ease;
 }
 
-.v2-lightbox-nav:hover {
-  background: rgb(36 38 48 / 90%);
-  border-color: rgb(255 255 255 / 28%);
-  color: #ffffff;
+.v2-ql-nav, .v2-lightbox-nav {
+  width: 40px;
+  height: 40px;
 }
 
 .v2-lightbox-nav svg {
@@ -2327,7 +2322,7 @@ body,
   transition: opacity 180ms ease;
 }
 
-.v2-quicklook__chrome.is-idle {
+.v2-quicklook__chrome.is-idle:not(:hover, :has(:focus-visible), :focus-visible) {
   opacity: 0;
   pointer-events: none;
 }
@@ -2563,18 +2558,16 @@ body,
 .v2-settings-group {
   display: flex;
   flex-direction: column;
-  gap: 10px;
+  min-width: 0;
 }
+.v2-settings-row + .v2-settings-row { border-top: 1px solid var(--workspace-pane-edge); }
 
 .v2-settings-row {
   display: flex;
   align-items: center;
   justify-content: space-between;
   gap: 16px;
-  padding: 12px 14px;
-  border-radius: 10px;
-  border: 1px solid var(--corestudio-chrome-border);
-  background: var(--color-surface-mid);
+  padding: 15px 0;
 }
 
 .v2-settings-row p {
@@ -2594,7 +2587,7 @@ body,
 
 .v2-gen-settings-split {
   display: grid;
-  grid-template-columns: 184px minmax(0, 1fr);
+  grid-template-columns: 146px minmax(0, 1fr);
   gap: 16px;
   align-items: start;
 }
@@ -2603,10 +2596,9 @@ body,
   display: flex;
   flex-direction: column;
   gap: 3px;
-  padding: 6px;
-  border-radius: 10px;
-  border: 1px solid var(--corestudio-chrome-border);
-  background: var(--color-surface-mid);
+  padding: 5px;
+  border-radius: var(--workspace-pane-radius);
+  background: var(--workspace-desk);
 }
 
 .v2-gen-settings-list button {
@@ -2623,25 +2615,34 @@ body,
   cursor: pointer;
 }
 
+.v2-gen-settings-list button small {
+  font-size: 11px;
+  color: var(--corestudio-secondary-text-color);
+}
+.v2-gen-settings-list button { flex-direction: column; align-items: flex-start; gap: 3px; }
+.settings-code summary { cursor: pointer; padding-block: 8px; color: var(--corestudio-secondary-text-color); }
 .v2-gen-settings-list button:hover {
   background: var(--toolbar-hover);
 }
 
 .v2-gen-settings-list button.is-active {
-  background: var(--toolbar-selection);
-  color: var(--color-primary);
-  font-weight: 600;
+  background: var(--island-bg-color);
+  box-shadow: var(--workspace-tile-shadow);
+  color: var(--text-primary-color);
+  font-weight: 500;
 }
 
 .v2-gen-settings-form {
   display: flex;
   flex-direction: column;
-  gap: 12px;
-  padding: 14px 16px;
-  border-radius: 10px;
-  border: 1px solid var(--corestudio-chrome-border);
-  background: var(--island-bg-color);
+  gap: 14px;
+  min-width: 0;
+  padding: 6px 0 0 4px;
 }
+.v2-gen-settings-form :is(input, select) { min-width: 0; max-width: 100%; }
+.v2-gen-settings-form .v2-inline-add { flex-wrap: wrap; }
+.v2-gen-settings-form .v2-inline-add input { flex: 1 1 140px; }
+.v2-settings-modal__footer { flex-wrap: wrap; }
 
 .v2-gen-settings-title {
   display: flex;
@@ -2764,12 +2765,15 @@ body,
 .v2-materials-selection-bar {
   display: flex;
   align-items: center;
+  flex-wrap: wrap;
   justify-content: space-between;
-  gap: 8px;
-  padding: 8px 10px;
-  border-top: 1px solid var(--corestudio-chrome-border);
+  gap: 6px;
+  padding: 7px 10px;
+  margin: 4px 10px 10px;
+  border-radius: 9px;
+  box-shadow: var(--workspace-tile-shadow);
   background: var(--island-bg-color);
-  font-size: 12px;
+  font-size: var(--ui-text-size-sm);
 }
 
 .v2-materials-selection-bar__actions {

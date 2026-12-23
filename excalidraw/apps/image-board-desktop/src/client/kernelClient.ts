@@ -59,8 +59,12 @@ export class KernelHttpClient {
     return json.data as T;
   }
 
-  public listProjects(): Promise<{ projects: ProjectSummary[] }> {
-    return this.requestJson("GET", "/api/projects");
+  public listProjects(): Promise<{ projects: ProjectSummary[]; recent?: import("../../kernel/types").RecentProjectEntry[] }> {
+    return this.requestJson("GET", "/api/projects?recent=1");
+  }
+
+  public forgetProject(projectPath: string): Promise<void> {
+    return this.requestJson("POST", "/api/projects/forget", { projectPath });
   }
 
   public openProject(projectPath: string): Promise<ProjectSnapshotPayload> {
@@ -128,6 +132,10 @@ export class KernelHttpClient {
       `/api/projects/${encodeURIComponent(projectId)}/linked`,
       { dirPath },
     );
+  }
+
+  public pauseDirectory(projectId: string, rootId: string, paused: boolean): Promise<void> {
+    return this.requestJson("POST", `/api/projects/${encodeURIComponent(projectId)}/linked/${encodeURIComponent(rootId)}`, { paused });
   }
 
   public unlinkDirectory(

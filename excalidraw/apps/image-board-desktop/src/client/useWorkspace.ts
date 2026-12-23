@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useProjectLoading, type ProjectLoad } from "./useProjectLoading";
 import type {
   GenerationJob,
   StartGenerationInput,
@@ -17,7 +18,6 @@ import {
   type ImageRecord,
   type LinkedDirectorySnapshot,
   type ProjectSnapshotPayload,
-  type ProjectSummary,
   type RoomEvent,
   type SceneElement,
 } from "./types";
@@ -41,15 +41,18 @@ const message = (err: unknown) => err instanceof Error ? err.message : String(er
 export function useWorkspace() {
   const [host, setHost] = useState<HostContext | null>(null);
   const [bootError, setBootError] = useState<string | null>(null);
-  const [projects, setProjects] = useState<ProjectSummary[]>([]);
+  const [projects, setProjects] = useState<import("../ui/uiTypes").RecentProjectEntry[]>([]);
+  const [libraryStatus, setLibraryStatus] = useState<"loading" | "loaded" | "failed">("loading");
+  const libraryRequest = useRef(0);
   const [tabs, setTabs] = useState<OpenTab[]>([]);
   const [activeProjectId, setActiveProjectId] = useState<string | null>(null);
   const [snapshot, setSnapshot] = useState<ProjectSnapshotPayload | null>(null);
+  const [linkedReady, setLinkedReady] = useState(false);
   const [linked, setLinked] = useState<LinkedDirectorySnapshot>({ roots: [], files: [] });
   const [providerConfig, setProviderConfig] =
     useState<ProviderConfigSnapshot | null>(null);
   const [generationJobs, setGenerationJobs] = useState<GenerationJob[]>([]);
-  const [loadingProject, setLoadingProject] = useState(false);
+  const { loadingProject, projectFeedback, setPending } = useProjectLoading();
   const [error, setError] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
   const [deliveryNotice, setDeliveryNotice] = useState<DeliveryNotice | null>(null);
@@ -104,10 +107,22 @@ export function useWorkspace() {
 
   const refreshProjects = useCallback(async () => {
     if (!client || host?.mode !== "desktop") return;
+    const request = ++libraryRequest.current;
     try {
-      const { projects: list } = await client.listProjects();
-      setProjects(list);
+      const { projects: list, recent } = await client.listProjects();
+      if (request !== libraryRequest.current) return;
+      const available = new Map(list.map(p => [p.projectPath, p]));
+      const entries = recent ?? list.map(p => ({ ...p, lastOpenedAt: "" }));
+      setProjects(entries.map(entry => {
+        const match = available.get(entry.projectPath);
+        const valid = match && (match.projectId === entry.projectId || entry.projectId === entry.projectPath);
+        return { ...entry, name: valid ? match.name : entry.name,
+          selectionAvailability: valid ? "available" as const : "unavailable" as const };
+      }).sort((a, b) => (Date.parse(b.lastOpenedAt) || 0) - (Date.parse(a.lastOpenedAt) || 0)));
+      setLibraryStatus("loaded");
     } catch (err) {
+      if (request !== libraryRequest.current) return;
+      setLibraryStatus("failed");
       setError(err instanceof Error ? err.message : String(err));
     }
   }, [client, host?.mode]);
@@ -143,7 +158,7 @@ export function useWorkspace() {
       if (!client) return;
       try {
         const snap = await client.getLinkedDirectories(projectId);
-        if (current.current === projectId) setLinked(snap);
+        if (current.current === projectId) { setLinked(snap); setLinkedReady(true); }
       } catch {
         // Ignore linked fetch errors during transitions.
       }
@@ -183,6 +198,7 @@ export function useWorkspace() {
       setRoomClosed(!!snap?.readOnlyReason);
       setDeliveryNotice(null);
       setLocateSignal(null);
+      setLinkedReady(false);
       setLinked({ roots: [], files: [] });
       setGenerationJobs([]);
       viewportRef.current = null;
@@ -216,9 +232,9 @@ export function useWorkspace() {
     [client, refreshGenerationJobs, refreshLinked, refreshProviders],
   );
 
-  const navigate = useCallback(async (load: () => Promise<ProjectSnapshotPayload | null>) => {
+  const navigate = useCallback(async (target: ProjectLoad, load: () => Promise<ProjectSnapshotPayload | null>) => {
     const ticket = ++navigation.current;
-    setLoadingProject(true);
+    setPending(target);
     try {
       if (!(await flushPendingSave()) || ticket !== navigation.current) return false;
       const snap = await load();
@@ -231,28 +247,29 @@ export function useWorkspace() {
       if (ticket === navigation.current) setError(message(err));
       return false;
     } finally {
-      if (ticket === navigation.current) setLoadingProject(false);
+      if (ticket === navigation.current) setPending(null);
     }
-  }, [activateProjectSnapshot, flushPendingSave, refreshProjects]);
+  }, [activateProjectSnapshot, flushPendingSave, refreshProjects, setPending]);
 
-  const openProjectPath = useCallback(async (projectPath: string) => {
-    if (client) await navigate(() => client.openProject(projectPath));
+  const openProjectPath = useCallback(async (projectPath: string, source: "open" | "recent" | "sidebar" = "open") => {
+    if (client) await navigate(source === "open" ? { source } : { source, path: projectPath }, () => client.openProject(projectPath));
   }, [client, navigate]);
 
   const createProjectAtPath = useCallback(async (projectPath: string, name?: string) => {
-    if (client) await navigate(() => client.createProject(projectPath, name));
+    if (client) await navigate({ source: "create" }, () => client.createProject(projectPath, name));
   }, [client, navigate]);
 
   const selectTab = async (projectId: string | null) => {
     if (!client) return false;
     if (projectId === current.current && !roomClosed) {
       ++navigation.current;
-      setLoadingProject(false);
+      setPending(null);
       return true;
     }
-    if (!projectId) return navigate(async () => null);
+    if (!projectId) return navigate({ source: "home" }, async () => null);
     const path = tabs.find(t => t.projectId === projectId)?.projectPath;
-    return navigate(() => path ? client.openProject(path) : client.getSnapshot(projectId));
+    return navigate(path ? { source: "sidebar", path } : { source: "open" },
+      () => path ? client.openProject(path) : client.getSnapshot(projectId));
   };
 
   const closeTab = async (projectId: string) => {
@@ -281,14 +298,14 @@ export function useWorkspace() {
       void refreshProjects();
       void refreshProviders();
     } else if (host.initialProjectId) {
-      setLoadingProject(true);
+      setPending({ source: "open" });
       void client
         .getSnapshot(host.initialProjectId)
         .then((snap) => activateProjectSnapshot(snap))
         .catch((err) => setError(err instanceof Error ? err.message : String(err)))
-        .finally(() => setLoadingProject(false));
+        .finally(() => setPending(null));
     }
-  }, [activateProjectSnapshot, client, host, refreshProjects]);
+  }, [activateProjectSnapshot, client, host, refreshProjects, setPending]);
 
   // 3) Live WebSocket room subscription for the active project
   useEffect(() => {
@@ -496,6 +513,8 @@ export function useWorkspace() {
     client,
     bootError,
     projects,
+    libraryStatus,
+    linkedReady,
     tabs,
     activeProjectId,
     snapshot,
@@ -503,6 +522,7 @@ export function useWorkspace() {
     providerConfig,
     generationJobs,
     loadingProject,
+    projectFeedback,
     error,
     saveError,
     roomClosed,

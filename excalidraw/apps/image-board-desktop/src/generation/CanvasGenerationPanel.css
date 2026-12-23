@@ -8,22 +8,34 @@
   width: min(464px, calc(100% - 32px));
   max-height: calc(100% - 84px);
   overflow: auto;
+  overscroll-behavior: contain;
+  scrollbar-width: thin;
   display: grid;
   grid-template-columns: minmax(0, 1fr);
   gap: 8px;
   padding: 8px 12px 12px;
-  border-radius: 16px;
-  font: 13px/1.5 var(--ui-font, system-ui);
+  border-radius: var(--workspace-pane-radius);
+  font: var(--ui-text-size-md) / 1.5 var(--ui-font);
   color: var(--text-primary-color);
   background: var(--island-bg-color);
-  box-shadow: 0 0 0 1px var(--toolbar-line), 0 8px 28px #0002;
+  box-shadow: var(--workspace-float-shadow);
 }
 .canvas-generation .canvas-panel-title > svg {
   color: var(--color-primary);
 }
-.canvas-generation .canvas-panel-title > small {
-  font-size: 11px;
-  background: var(--toolbar-hover);
+.composer-reference { display: grid; gap: 6px; }
+.composer-reference img { width: 100%; height: min(160px, 20vh); object-fit: contain; border-radius: 7px; background: var(--workspace-desk); }
+.composer-reference > div { display: flex; gap: 4px; flex-wrap: wrap; justify-content: center; }
+.composer-reference button, .canvas-generation .canvas-panel-title .reference-count {
+  border: none; padding: 4px 6px; width: auto; height: auto; min-width: 24px;
+  color: var(--text-primary-color); background: transparent; font: inherit; font-size: 12px;
+  border-radius: 6px; cursor: pointer;
+}
+.composer-reference button:disabled { color: var(--corestudio-secondary-text-color); opacity: .5; cursor: default; }
+.composer-reference button:is(:enabled:hover, [aria-pressed=true]) { background: var(--workspace-selected); color: var(--color-primary); }
+.canvas-generation .canvas-panel-title > .reference-count {
+  font-size: var(--ui-text-size-xs);
+  background: var(--workspace-hover);
   padding: 0 4px;
   border-radius: 4px;
   color: var(--corestudio-secondary-text-color);
@@ -39,8 +51,9 @@
   align-items: center;
   gap: 8px;
   min-height: 28px;
-  font-size: 13px;
+  font-size: var(--ui-text-size-md);
 }
+.canvas-panel-title strong { font-weight: 500; }
 .canvas-panel-title svg {
   width: 16px;
   height: 16px;

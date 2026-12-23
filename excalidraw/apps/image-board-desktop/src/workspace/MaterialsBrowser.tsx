@@ -24,6 +24,7 @@ import {
   fileIcon,
   gridViewIcon,
   openAlongsideIcon,
+  generateImageIcon,
   playIcon,
   plusIcon,
   projectFolderIcon,
@@ -43,7 +44,7 @@ import {
   buildBrowseLayout,
   getBrowseWindow,
 } from "./browseLayout";
-import { MaterialsHeader, type MaterialSource } from "./MaterialsHeader";
+import { MaterialsHeader, MaterialSources, type MaterialSource } from "./MaterialsHeader";
 import "./MaterialsBrowser.css";
 import "./ImageBrowseView.css";
 
@@ -66,7 +67,14 @@ export interface CanvasMaterialItem {
   aspectRatio?: number;
 }
 
+export interface BrowseMemory {
+  filters?: { source: string; query: string; kindFilter: AssetKindFilter; imageOrigin: ImageOriginFilter;
+    linkedKindFilter: LinkedKind; linkedSort: LinkedSortMode; subDir: string; oldestFirst: boolean; density: number };
+  positions?: Map<string, number>;
+}
 export interface MaterialsBrowserProps {
+  memory?: BrowseMemory;
+  linkedReady?: boolean;
   pane: GridPane;
   client: KernelHttpClient;
   projectId: string;
@@ -97,9 +105,15 @@ export interface MaterialsBrowserProps {
 type AssetKindFilter = "all" | "image" | "html" | "markdown";
 type ImageOriginFilter = "all" | "generated" | "imported";
 type LinkedSortMode = "time" | "name";
+const linkedKindLabels = { image: "图片", html: "HTML", markdown: "Markdown", text: "文本" };
+type LinkedKind = "all" | keyof typeof linkedKindLabels;
+const projectKindLabels = { all: "全部素材", image: "图片", html: "HTML 演示", markdown: "Markdown 笔记" };
+const imageOriginLabels = { all: "图片", generated: "AI 生成图片", imported: "导入图片" };
 
 export const MaterialsBrowser: React.FC<MaterialsBrowserProps> = ({
   pane,
+  memory,
+  linkedReady = true,
   client,
   projectId,
   isDesktop,
@@ -125,13 +139,15 @@ export const MaterialsBrowser: React.FC<MaterialsBrowserProps> = ({
   onReuseGeneration,
 }) => {
   const workspace = useWorkspace()!;
-  const [source, setSource] = useState<string>("project");
-  const [query, setQuery] = useState("");
-  const [kindFilter, setKindFilter] = useState<AssetKindFilter>("all");
-  const [imageOrigin, setImageOrigin] = useState<ImageOriginFilter>("all");
-  const [linkedKindFilter, setLinkedKindFilter] = useState<string>("all");
-  const [linkedSort, setLinkedSort] = useState<LinkedSortMode>("time");
-  const [subDir, setSubDir] = useState<string>("");
+  const saved = memory?.filters;
+  const [source, setSource] = useState(saved?.source ?? "project");
+  const [query, setQuery] = useState(saved?.query ?? "");
+  const [kindFilter, setKindFilter] = useState<AssetKindFilter>(saved?.kindFilter ?? "all");
+  const [imageOrigin, setImageOrigin] = useState<ImageOriginFilter>(saved?.imageOrigin ?? "all");
+  const [linkedKindFilter, setLinkedKindFilter] = useState<LinkedKind>(saved?.linkedKindFilter ?? "all");
+  const [linkedSort, setLinkedSort] = useState<LinkedSortMode>(saved?.linkedSort ?? "time");
+  const [subDir, setSubDir] = useState(saved?.subDir ?? "");
+  const [density, setDensity] = useState(saved?.density ?? 1);
   const [dragOver, setDragOver] = useState(false);
   const [chosenIds, setChosenIds] = useState<string[]>([]);
   const [detailTarget, setDetailTarget] = useState<
@@ -141,7 +157,7 @@ export const MaterialsBrowser: React.FC<MaterialsBrowserProps> = ({
   >(null);
   const anchorRef = useRef<string | null>(null);
   const galleryScrollRef = useRef<HTMLDivElement | null>(null);
-  const offsets = useRef({ list: 0, gallery: 0 });
+  const offsets = useRef(memory?.positions ?? new Map<string, number>());
   const [galleryViewport, setGalleryViewport] = useState({
     width: 600,
     height: 600,
@@ -150,7 +166,7 @@ export const MaterialsBrowser: React.FC<MaterialsBrowserProps> = ({
 
   const history = source === "generated";
   const isLocal = source === "project" || history;
-  const [oldestFirst, setOldestFirst] = useState(false);
+  const [oldestFirst, setOldestFirst] = useState(saved?.oldestFirst ?? false);
   const isList = !pane.gallery;
 
   // Close in-pane gallery detail when switching back to List mode or changing source
@@ -159,20 +175,31 @@ export const MaterialsBrowser: React.FC<MaterialsBrowserProps> = ({
   }, [isList, source]);
 
   const view = isList ? "list" : "gallery";
+  const positionKey = JSON.stringify([view, source, subDir, query, kindFilter, imageOrigin, linkedKindFilter, linkedSort, oldestFirst]);
   const onScroll = (e: React.UIEvent<HTMLDivElement>) => {
     const scrollTop = e.currentTarget.scrollTop;
-    offsets.current[view] = scrollTop;
+    const positions = offsets.current;
+    positions.delete(positionKey);
+    positions.set(positionKey, scrollTop);
+    if (positions.size > 40) positions.delete(positions.keys().next().value!);
     setGalleryViewport(prev => prev.scrollTop === scrollTop ? prev : { ...prev, scrollTop });
   };
   useLayoutEffect(() => {
-    offsets.current = { list: 0, gallery: 0 };
-  }, [source, subDir, query, kindFilter, imageOrigin, linkedKindFilter, linkedSort, oldestFirst]);
+    if (!memory) return;
+    memory.filters = { source, subDir, query, kindFilter, imageOrigin, linkedKindFilter, linkedSort, oldestFirst, density };
+    memory.positions = offsets.current;
+  }, [memory, source, subDir, query, kindFilter, imageOrigin, linkedKindFilter, linkedSort, oldestFirst, density]);
 
   useLayoutEffect(() => {
     const el = galleryScrollRef.current;
     if (!el) return;
-    el.scrollTop = offsets.current[view];
+    const restore = offsets.current.get(positionKey) ?? 0;
+    let restoring = true;
     const measure = () => {
+      if (restoring && el.clientHeight && (isLocal || linkedReady)) {
+        el.scrollTop = restore;
+        if (!restore || el.scrollHeight > el.clientHeight) restoring = false;
+      }
       const style = el.ownerDocument.defaultView!.getComputedStyle(el);
       const padX =
         (parseFloat(style.paddingLeft) || 0) +
@@ -190,7 +217,7 @@ export const MaterialsBrowser: React.FC<MaterialsBrowserProps> = ({
     const obs = new ResizeObserver(measure);
     obs.observe(el);
     return () => obs.disconnect();
-  }, [view, source, subDir, query, kindFilter, imageOrigin, linkedKindFilter, linkedSort, oldestFirst]);
+  }, [view, positionKey, isLocal, linkedReady]);
   const activeRoots = useMemo(
     () => linked.roots.filter((r) => r.linked),
     [linked.roots],
@@ -199,18 +226,17 @@ export const MaterialsBrowser: React.FC<MaterialsBrowserProps> = ({
   const generations = useMemo(() => generationHistory(imageRecords ?? {}, canvasItems), [imageRecords, canvasItems]);
   const sources = useMemo<MaterialSource[]>(() => {
     const out: MaterialSource[] = [
-      { id: "project", projectSource: true, label: `${copy.workspace.project} (${canvasItems.length})` },
-      { id: "generated", projectSource: true, label: `AI 生成 (${generations.length})` },
-      { id: "all", label: `${copy.linked.all} (${linked.files.length})` },
+      { id: "all", label: copy.linked.all, count: linked.files.length },
       { id: "recent", label: copy.linked.recent },
       ...activeRoots.map((r) => ({
         id: r.id,
-        label: `${r.name} (${r.fileCount})`,
+        label: r.name,
+        count: r.fileCount,
         path: r.path,
       })),
     ];
     return out;
-  }, [activeRoots, canvasItems.length, generations.length, linked.files.length]);
+  }, [activeRoots, linked.files.length]);
 
   const q = query.trim().toLocaleLowerCase();
 
@@ -233,6 +259,12 @@ export const MaterialsBrowser: React.FC<MaterialsBrowserProps> = ({
     });
   }, [canvasItems, imageOrigin, kindFilter, q, history, generations, oldestFirst]);
 
+  const reuseButton = (item: CanvasMaterialItem) => {
+    const record = item.fileId && imageRecords?.[item.fileId];
+    if (!history || !record || !record.prompt || !onReuseGeneration) return null;
+    return <button type="button" className="v2-row-icon-btn" title="从此版再生成" aria-label="从此版再生成"
+      onClick={() => onReuseGeneration(record)}>{generateImageIcon}</button>;
+  };
   const onQuickLookCanvasItem = (item: CanvasMaterialItem) => {
     if (history) openPreview(item, filteredCanvas);
     else openPreview(item);
@@ -295,7 +327,17 @@ export const MaterialsBrowser: React.FC<MaterialsBrowserProps> = ({
     : q || filteredActive ? "没有匹配的画布素材"
     : isDesktop ? "画布暂无图片或卡片，拖入图片或按 ⌘G 开始生图" : "画布暂无图片或卡片，可以拖入图片";
 
+  useEffect(() => {
+    if (linkedReady && !isLocal && !sources.some(entry => entry.id === source)) {
+      setSource("all");
+      setSubDir("");
+      setChosenIds([]);
+      anchorRef.current = null;
+    }
+  }, [isLocal, source, sources, linkedReady]);
+
   const chooseSource = (next: string) => {
+    if (source === next && isLocal) return;
     setSource(next);
     setSubDir("");
     setChosenIds([]);
@@ -353,6 +395,7 @@ export const MaterialsBrowser: React.FC<MaterialsBrowserProps> = ({
     if (item.kind !== "image") return;
     e.dataTransfer.clearData();
     e.dataTransfer.setData("application/x-corestudio-project-image", item.id);
+    if (item.fileId) e.dataTransfer.setData("application/x-corestudio-reference", JSON.stringify([projectId, item.fileId]));
     e.dataTransfer.effectAllowed = "copy";
     workspace.materialDrop.current = placement => onSplitCanvasItems([item], placement);
   };
@@ -418,18 +461,29 @@ export const MaterialsBrowser: React.FC<MaterialsBrowserProps> = ({
     return () => window.removeEventListener("keydown", onKeyDown, true);
   }, [detailTarget, directFiles, filteredCanvas]);
 
+  const rowCount = isLocal ? filteredCanvas.length : folders.length + directFiles.length;
+  const localSummary = kindFilter === "image" ? imageOriginLabels[imageOrigin] : projectKindLabels[kindFilter];
+  const linkedSummary = [
+    linkedKindFilter !== "all" && linkedKindLabels[linkedKindFilter],
+    linkedSort === "name" && "按名称排序",
+  ].filter(Boolean).join(" · ");
+  const filterSummary = history ? "最早生成优先" : isLocal ? localSummary : linkedSummary;
+  const clearFilters = () => {
+    if (history) setOldestFirst(false);
+    else if (isLocal) { setKindFilter("all"); setImageOrigin("all"); }
+    else { setLinkedKindFilter("all"); setLinkedSort("time"); }
+  };
   const headerNode = (
     <>
       {navigationToggle}
       <MaterialsHeader
-      sources={sources}
-      source={source}
-      choose={chooseSource}
-      manage={isDesktop ? onManageLinked : undefined}
+      count={rowCount}
       query={query}
       search={setQuery}
       filtered={filteredActive}
       list={isList}
+      density={density}
+      onDensity={setDensity}
       toggle={() => workspace.dispatch({ type: "toggleView" })}
       filters={(dismiss) =>
         history ? (
@@ -446,10 +500,10 @@ export const MaterialsBrowser: React.FC<MaterialsBrowserProps> = ({
           <>
             {(
               [
-                ["all", "全部素材", gridViewIcon],
-                ["image", "图片", toolImageIcon],
-                ["html", "HTML 演示", playIcon],
-                ["markdown", "Markdown 笔记", toolTextIcon],
+                ["all", projectKindLabels.all, gridViewIcon],
+                ["image", projectKindLabels.image, toolImageIcon],
+                ["html", projectKindLabels.html, playIcon],
+                ["markdown", projectKindLabels.markdown, toolTextIcon],
               ] as const
             ).map(([val, label, icon]) => (
               <button
@@ -491,13 +545,12 @@ export const MaterialsBrowser: React.FC<MaterialsBrowserProps> = ({
               {copy.linked.type}
               <select
                 value={linkedKindFilter}
-                onChange={(e) => setLinkedKindFilter(e.currentTarget.value)}
+                onChange={(e) => setLinkedKindFilter(e.currentTarget.value as LinkedKind)}
               >
                 <option value="all">{copy.linked.allTypes}</option>
-                <option value="image">图片</option>
-                <option value="html">HTML</option>
-                <option value="markdown">Markdown</option>
-                <option value="text">文本</option>
+                {Object.entries(linkedKindLabels).map(([value, label]) => (
+                  <option key={value} value={value}>{label}</option>
+                ))}
               </select>
             </label>
             <label>
@@ -536,8 +589,8 @@ export const MaterialsBrowser: React.FC<MaterialsBrowserProps> = ({
     () =>
       isList
         ? null
-        : buildBrowseLayout(galleryRatios, galleryViewport.width),
-    [galleryRatios, galleryViewport.width, isList],
+        : buildBrowseLayout(galleryRatios, galleryViewport.width, density),
+    [galleryRatios, galleryViewport.width, isList, density],
   );
 
   const galleryWindow = useMemo(
@@ -557,7 +610,6 @@ export const MaterialsBrowser: React.FC<MaterialsBrowserProps> = ({
   const linkedIdList = useMemo(() => directFiles.map(f => f.id), [directFiles]);
   // 58px per row and a 4px gap. Preserve the full scroll extent and keyboard overscan.
   const rowPitch = 62;
-  const rowCount = isLocal ? filteredCanvas.length : folders.length + directFiles.length;
   const visibleRows = Math.ceil(galleryViewport.height / rowPitch) + 8;
   const first = Math.max(0, Math.min(Math.floor(galleryViewport.scrollTop / rowPitch) - 4, rowCount - visibleRows));
   const end = Math.min(rowCount, first + visibleRows);
@@ -576,6 +628,18 @@ export const MaterialsBrowser: React.FC<MaterialsBrowserProps> = ({
         onDragLeave={() => setDragOver(false)}
         onDrop={handleDrop}
       >
+        <MaterialSources sources={sources} source={source} choose={chooseSource}
+          manage={isDesktop ? onManageLinked : undefined} />
+        {(q || filteredActive) && (
+          <div className="material-conditions">
+            {q && <button type="button" aria-label="清除搜索" title={query} onClick={() => setQuery("")}>
+              <span>“{query.trim()}”</span>{closeIcon}
+            </button>}
+            {filteredActive && <button type="button" aria-label={`移除筛选：${filterSummary}`} onClick={clearFilters}>
+              <span>{filterSummary}</span>{closeIcon}
+            </button>}
+          </div>
+        )}
         {!isLocal && breadcrumbs.length > 0 && (
           <div className="v2-breadcrumbs">
             <button type="button" onClick={() => setSubDir("")}>
@@ -740,12 +804,13 @@ export const MaterialsBrowser: React.FC<MaterialsBrowserProps> = ({
                               className="v2-gallery-photo__actions"
                               onClick={(e) => e.stopPropagation()}
                             >
+                              {reuseButton(item)}
                               <button
                                 type="button"
                                 className="v2-row-icon-btn"
                                 title={copy.workspace.add}
                                 aria-label={copy.workspace.add}
-                                onClick={() => onSplitCanvasItems([item])}
+                                onClick={e => e.shiftKey ? onSplitCanvasItems([item], { target: pane.id, edge: "bottom" }) : onSplitCanvasItems([item])}
                               >
                                 {openAlongsideIcon}
                               </button>
@@ -863,7 +928,7 @@ export const MaterialsBrowser: React.FC<MaterialsBrowserProps> = ({
                                   type="button"
                                   className="v2-row-icon-btn"
                                   title={copy.workspace.add}
-                                  onClick={() => onSplitLinkedFiles([f])}
+                                  onClick={e => e.shiftKey ? onSplitLinkedFiles([f], { target: pane.id, edge: "bottom" }) : onSplitLinkedFiles([f])}
                                 >
                                   {openAlongsideIcon}
                                 </button>
@@ -941,9 +1006,7 @@ export const MaterialsBrowser: React.FC<MaterialsBrowserProps> = ({
                     className="v2-small-btn"
                     onClick={() => {
                       setQuery("");
-                      setKindFilter("all");
-                      setImageOrigin("all");
-                      setOldestFirst(false);
+                      clearFilters();
                     }}
                   >
                     清除筛选
@@ -1022,17 +1085,21 @@ export const MaterialsBrowser: React.FC<MaterialsBrowserProps> = ({
                       <div className="v2-mat-row__title" title={item.title}>
                         {item.title}
                       </div>
-                      {isList && <div className="v2-mat-row__meta">{item.meta}</div>}
+                      {isList && <div className="v2-mat-row__meta">
+                        {!history && item.sourceType === "generated" && <span className="material-origin">AI</span>}
+                        {item.meta}
+                      </div>}
                     </div>
                     <div
                       className="v2-mat-row__actions"
                       onClick={(e) => e.stopPropagation()}
                     >
+                      {reuseButton(item)}
                       <button
                         type="button"
                         className="v2-row-icon-btn"
                         title={copy.workspace.add}
-                        onClick={() => onSplitCanvasItems([item])}
+                        onClick={e => e.shiftKey ? onSplitCanvasItems([item], { target: pane.id, edge: "bottom" }) : onSplitCanvasItems([item])}
                       >
                         {openAlongsideIcon}
                       </button>

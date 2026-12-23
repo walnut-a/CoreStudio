@@ -215,6 +215,7 @@ export const QuickLookModal: React.FC<QuickLookModalProps> = ({
             projectId={projectId}
             asset={item.source === "linked" ? item.fileId : item.assetRef}
             inline={item.source === "canvas" ? item.markdown : undefined}
+            documentBundle={item.source === "canvas" ? item.documentBundle : undefined}
           />
         )}
 

@@ -1,6 +1,10 @@
 import { createHash, randomUUID } from "node:crypto";
 import path from "node:path";
 import type { AssetPipeline } from "./assetPipeline";
+import fs from "node:fs/promises";
+import { documentEntry, isDocumentFile } from "../documentEntry";
+import { copyDocumentResources, type DocumentResolver } from "./documentBundle";
+import { MAX_DOCUMENT_REWRITE, STYLE_MIME_BY_EXT } from "./documentResources";
 import {
   ALLOWED_HTML_EXTS,
   ALLOWED_MARKDOWN_EXTS,
@@ -9,6 +13,7 @@ import {
   isSensitivePath,
   openRegularFileNoFollow,
   readHandleBounded,
+  resolveInsideRoot,
 } from "./fsSafe";
 import type { LinkedDirectoryEngine } from "./linkedDirectoryEngine";
 import type { ProjectRoom } from "./roomHub";
@@ -49,7 +54,7 @@ export type DeliveryHistory = Map<string, { frameId: string; id: string; content
 function cardContent(el: SceneElement) {
   const data = el.customData;
   return createHash("sha256").update(JSON.stringify([
-    el.type, el.link, el.fileId, el.crop, data?.markdown, data?.textFormat, data?.title, data?.version, data?.presentationName,
+    el.type, el.link, el.fileId, el.crop, data?.markdown, data?.documentBundle, data?.textFormat, data?.title, data?.version, data?.presentationName,
   ])).digest("hex");
 }
 
@@ -97,11 +102,12 @@ export class DeliveryEngine {
     }
   }
 
-  /** Delivers 1–32 completed local artifacts into one shared task frame and auto-links source dirs. */
+  /** Explicit resource lists opt out of legacy source linking, including an empty list. */
   public async deliverFiles(
     room: ProjectRoom,
     input: {
       files: string[];
+      resourceFiles?: string[];
       task: string;
       artifactId?: string;
       prompt?: string;
@@ -114,6 +120,10 @@ export class DeliveryEngine {
       throw kernelError("BAD_REQUEST", "deliver requires between 1 and 32 files.");
     }
 
+    const allowed = input.resourceFiles && new Set(input.resourceFiles.map(file => {
+      if (!path.isAbsolute(file)) throw kernelError("BAD_REQUEST", "文档资源必须使用绝对路径。");
+      return path.resolve(file);
+    }));
     await room.assertWritable();
     const key = input.files.length === 1 && input.artifactId
       ? `${room.roomId}:${input.artifactId}` : "";
@@ -141,6 +151,8 @@ export class DeliveryEngine {
         });
         createdFileIds.push(record.fileId);
         el = imageCard(record);
+      } else if (allowed && isDocumentFile(filePath)) {
+        el = await this.prepareLocalDocument(room, path.dirname(filePath), path.basename(filePath), allowed);
       } else if (ALLOWED_HTML_EXTS.has(ext)) {
         el = htmlCard(await this.assets.ingestHtmlFromFile(room, filePath));
       } else if (ALLOWED_MARKDOWN_EXTS.has(ext)) {
@@ -156,14 +168,11 @@ export class DeliveryEngine {
       };
       createdElements.push(el);
 
-      // Auto-link source directory (skips system temp & project internal dirs)
-      const linked = await this.linkedDirs
-        .linkDirectory(room.projectPath, path.dirname(filePath), {
-          skipIfTempOrProject: true,
-        })
-        .catch(() => null);
-      if (linked?.root.path) {
-        linkedDirs.add(linked.root.path);
+      if (!allowed) {
+        const linked = await this.linkedDirs
+          .linkDirectory(room.projectPath, path.dirname(filePath), { skipIfTempOrProject: true })
+          .catch(() => null);
+        if (linked?.root.path) linkedDirs.add(linked.root.path);
       }
 
       if (input.onProgress) {
@@ -186,11 +195,13 @@ export class DeliveryEngine {
           code: "WRITEBACK_CONFLICT", elementId: previous?.id,
         });
       }
+      const customData = { ...card.customData, ...next.customData };
+      if (!next.customData?.documentBundle) delete customData.documentBundle;
       createdElements[0] = {
         ...card,
         fileId: next.fileId,
         link: next.link,
-        customData: { ...card.customData, ...next.customData },
+        customData,
         updated: next.updated,
         version: (card.version ?? 1) + 1,
         versionNonce: next.versionNonce,
@@ -410,20 +421,110 @@ export class DeliveryEngine {
     return { diagramId, elementIds: created.map((el) => el.id) };
   }
 
+  private async documentCard(room: ProjectRoom, name: string, text: string, resolve: DocumentResolver) {
+    if (ALLOWED_HTML_EXTS.has(path.extname(name).toLowerCase())) {
+      const bundle = await copyDocumentResources(room, resolve, text, "html");
+      return htmlCard(await this.assets.ingestHtmlFromString(room, text, name, bundle));
+    }
+    const format = textFileKind(name);
+    const element = noteCard(text, name, format);
+    if (format === "markdown") {
+      const bundle = await copyDocumentResources(room, resolve, text, "markdown");
+      if (bundle) element.customData = { ...element.customData, documentBundle: bundle };
+    }
+    return element;
+  }
+
+  // One desktop drop, not a persistent grant. Enumerate only top-level names;
+  // open just the entry and the static dependencies found by the bundle parser.
+  public async prepareDocumentFolder(room: ProjectRoom, folder: string) {
+    await room.assertWritable();
+    if (!path.isAbsolute(folder) || !(await fs.lstat(folder).catch(() => null))?.isDirectory()) {
+      throw kernelError("BAD_REQUEST", "请选择真实的文档目录，不能使用符号链接。");
+    }
+    const root = await fs.realpath(folder);
+    if (root === path.parse(root).root || await isSensitivePath(root) || root === room.projectPath ||
+        root.startsWith(room.projectPath + path.sep) || room.projectPath.startsWith(root + path.sep)) {
+      throw kernelError("FORBIDDEN", "请选择独立的设计提案目录。");
+    }
+    await this.linkedDirs.assertUnlinkedFolder(room.projectPath, root);
+    const docs = [];
+    let count = 0;
+    for await (const file of await fs.opendir(root)) {
+      if (++count > 2000) throw kernelError("PAYLOAD_TOO_LARGE", "目录条目过多，请拖入单独的设计提案目录。");
+      if (file.isFile() && !file.name.startsWith(".") && isDocumentFile(file.name)) docs.push(file);
+    }
+    let entry;
+    try { entry = documentEntry(docs); }
+    catch (error) { throw kernelError("BAD_REQUEST", (error as Error).message); }
+    if (!entry) throw kernelError("BAD_REQUEST", "目录顶层没有 HTML、Markdown 或 TXT 文档。");
+    return this.prepareLocalDocument(room, root, entry.name);
+  }
+
+  private async prepareLocalDocument(room: ProjectRoom, directory: string, entryName: string, allowed?: Set<string>) {
+    if (entryName.includes("\\")) throw kernelError("BAD_REQUEST", "文档文件名包含不支持的路径分隔符。");
+    // Folder imports already resolved and validated their root before enumeration.
+    const root = allowed ? await fs.realpath(directory) : directory;
+    const checkedPath = async (name: string) => {
+      const full = resolveInsideRoot(root, name);
+      if (await fs.realpath(full).catch(() => null) !== full || await isSensitivePath(full)) {
+        throw kernelError("FORBIDDEN", "文件缺失或路径不安全。");
+      }
+      return full;
+    };
+    const source = await checkedPath(entryName);
+    let text: string;
+    if (ALLOWED_HTML_EXTS.has(path.extname(source).toLowerCase())) {
+      const { handle } = await openRegularFileNoFollow(source);
+      try {
+        const bytes = await readHandleBounded(handle, MAX_DOCUMENT_REWRITE, "HTML");
+        text = bytes.toString("utf8");
+        if (!text.trim() || !Buffer.from(text).equals(bytes)) throw kernelError("BAD_REQUEST", "请选择非空的 UTF-8 HTML 文档。");
+      } finally { await handle.close(); }
+    } else text = await this.readLocalMarkdownFile(source);
+    const card = await this.documentCard(room, entryName, text, async name => {
+      // Check the declared path before probing the filesystem for a dependency.
+      if (allowed && !allowed.has(resolveInsideRoot(directory, name))) {
+        throw kernelError("FORBIDDEN", "未授权的文档资源。");
+      }
+      const ext = path.extname(name).toLowerCase();
+      const mimeType = IMAGE_MIME_BY_EXT[ext] ?? STYLE_MIME_BY_EXT[ext];
+      if (!mimeType) throw kernelError("FORBIDDEN", "不支持的文档资源。");
+      return { fullPath: await checkedPath(name), entry: { mimeType } };
+    });
+    await room.assertWritable();
+    return card;
+  }
+
   // Interactive views commit these through their own undo stack. Headless clients
   // can use the same preparation and let the room choose a free position.
   public async prepareLinkedFile(room: ProjectRoom, fileId: string) {
     const { entry, fullPath } = await this.linkedDirs.resolveLinkedFile(room.projectPath, fileId);
+    const resolve: DocumentResolver = name => this.linkedDirs.resolveDocumentResource(room.projectPath, fileId, name);
     let element: SceneElement;
     if (entry.kind === "image") {
       element = imageCard(await this.assets.ingestImageFromFile(room, fullPath, {
         sourceType: "linked-copy",
       }), 480);
     } else if (entry.kind === "html") {
-      element = htmlCard(await this.assets.ingestHtmlFromFile(room, fullPath, entry.name));
+      if (entry.size <= MAX_DOCUMENT_REWRITE) {
+        const { handle } = await openRegularFileNoFollow(fullPath);
+        let bytes: Buffer;
+        try { bytes = await readHandleBounded(handle, MAX_DOCUMENT_REWRITE, "HTML"); }
+        finally { await handle.close(); }
+        const source = bytes.toString("utf8");
+        if (source.trim() && Buffer.from(source).equals(bytes)) {
+          element = await this.documentCard(room, entry.name, source, resolve);
+        } else {
+          // Preserve the legacy byte-for-byte path for non-UTF-8 presentations.
+          element = htmlCard(await this.assets.ingestHtmlFromFile(room, fullPath, entry.name));
+        }
+      } else {
+        element = htmlCard(await this.assets.ingestHtmlFromFile(room, fullPath, entry.name));
+      }
     } else {
       const { text } = await this.linkedDirs.readLinkedText(room.projectPath, fileId);
-      element = noteCard(text, entry.name, textFileKind(entry.name));
+      element = await this.documentCard(room, entry.name, text, resolve);
     }
     element.customData = { ...element.customData, linkedFileId: fileId };
     return { element, name: entry.name, record: element.fileId ? room.data.imageRecords[element.fileId] : undefined };

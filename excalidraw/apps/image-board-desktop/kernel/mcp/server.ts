@@ -372,7 +372,7 @@ export function createCoreStudioMcpServer(
     {
       title: "Deliver Artifacts to Canvas",
       description:
-        "Deliver 1–32 completed local files (images up to 64 MiB, Markdown up to 16 MiB, HTML up to 128 MiB) into one shared task frame with zero-copy local transfer and automatic source-directory linking.",
+        "Deliver 1–32 local artifacts in a shared frame. For standalone delivery pass resourceFiles (even []): no source-directory linking; bundle explicitly authorized local dependencies of Markdown and UTF-8 HTML (illustrated documents and HTML up to 1 MiB). Omitting resourceFiles uses legacy single-file copies with automatic source-directory linking.",
       inputSchema: {
         project: projectSelector,
         file: nonEmpty.optional().describe("Absolute path of a single artifact."),
@@ -382,6 +382,9 @@ export function createCoreStudioMcpServer(
           .max(32)
           .optional()
           .describe("Absolute paths of 1–32 artifacts."),
+        resourceFiles: z.array(nonEmpty).max(256).optional().describe(
+          "Standalone delivery: absolute paths of permitted images, CSS and fonts under each document's parent, including CSS dependencies. Only referenced resources are copied. They are not canvas cards. Use [] for no dependencies."
+        ),
         task: z.string().trim().min(1).max(80),
         artifactId: nonEmpty.optional(),
         prompt: nonEmpty.optional(),
@@ -404,6 +407,7 @@ export function createCoreStudioMcpServer(
         const progressToken = extra._meta?.progressToken;
         const result = await kernel.delivery.deliverFiles(room, {
           files: input.file ? [input.file] : input.files!,
+          resourceFiles: input.resourceFiles,
           task: input.task,
           artifactId: input.artifactId,
           prompt: input.prompt,
@@ -418,7 +422,7 @@ export function createCoreStudioMcpServer(
                         progressToken,
                         progress: completed,
                         total,
-                        message: `Delivered ${completed}/${total}: ${path.basename(file)}`,
+                        message: `Prepared ${completed}/${total}: ${path.basename(file)}`,
                       },
                     })
                     .catch(() => {});

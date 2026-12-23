@@ -59,6 +59,7 @@ export type PreviewTarget =
       kind: "markdown" | "text";
       elementId: string;
       markdown: string;
+      documentBundle?: string;
       assetRef?: string;
       title: string;
     }
@@ -703,6 +704,7 @@ export const SplitPaneViewer: React.FC<SplitPaneViewerProps> = ({
             projectId={projectId}
             asset={pane.source === "linked" ? pane.fileId : pane.assetRef}
             inline={pane.source === "canvas" ? pane.markdown : undefined}
+            documentBundle={pane.source === "canvas" ? pane.documentBundle : undefined}
           />
         )}
 

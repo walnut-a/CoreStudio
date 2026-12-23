@@ -1,5 +1,5 @@
 import React from "react";
-import { fireEvent, render, screen } from "@testing-library/react";
+import { act, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { describe, expect, it, vi } from "vitest";
 import { KernelHttpClient } from "../client/kernelClient";
 import { markdownExcerpt, renderSafeMarkdown } from "./markdownRender";
@@ -278,6 +278,41 @@ describe("CoreStudio v2 Workspace (M3)", () => {
     expect(onPlaceLinked).toHaveBeenCalledWith([
       expect.objectContaining({ id: "lf-1", name: "spec.md" }),
     ]);
+  });
+
+  it("shares repeated linked image reads and releases URLs on mode changes, including late responses", async () => {
+    const client = new KernelHttpClient("http://localhost", "test");
+    const source = "![one](fig.png)\n\n![two](fig.png)\n\n![missing](gone.png)";
+    vi.spyOn(client, "fetchDocumentText").mockResolvedValue(source);
+    let finish!: (blob: Blob) => void;
+    const image = vi.spyOn(client, "fetchDocumentImage").mockImplementation(async (_, __, src) => {
+      if (src === "gone.png") throw Error("excluded");
+      return new Blob(["sample"], { type: "image/png" });
+    });
+    const create = vi.spyOn(URL, "createObjectURL").mockReturnValue("blob:doc-image");
+    const revoke = vi.spyOn(URL, "revokeObjectURL").mockImplementation(() => {});
+    const props = { client, projectId: "p", asset: "linked_doc" };
+    const view = render(<MarkdownBody {...props} />);
+    try {
+      await waitFor(() => expect(view.container.querySelectorAll('img[src="blob:doc-image"]')).toHaveLength(2));
+      expect(image).toHaveBeenCalledTimes(2);
+      expect(view.container.querySelector('img[alt="missing"]')?.hasAttribute("src")).toBe(false);
+      view.rerender(<MarkdownBody {...props} plainText />);
+      expect(revoke).toHaveBeenCalledWith("blob:doc-image");
+      expect(view.container.textContent).toBe(source);
+      image.mockImplementationOnce(() => new Promise<Blob>(resolve => { finish = resolve; }));
+      view.rerender(<MarkdownBody {...props} />);
+      view.unmount();
+      expect(image.mock.calls[2][3].aborted).toBe(true);
+      await act(async () => { finish(new Blob()); });
+      expect(create).toHaveBeenCalledTimes(1);
+      const copy = render(<MarkdownBody inline={source} client={client} projectId="p" />);
+      expect(image).toHaveBeenCalledTimes(4);
+      copy.unmount();
+    } finally {
+      create.mockRestore();
+      revoke.mockRestore();
+    }
   });
 
   it("switches document views locally without rewriting or refetching the file", async () => {

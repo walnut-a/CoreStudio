@@ -1,4 +1,4 @@
-import React, { useEffect, useMemo, useState } from "react";
+import React, { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import type { KernelHttpClient } from "../client/kernelClient";
 import { renderSafeMarkdown } from "./markdownRender";
 import { copy } from "../ui/copy";
@@ -30,26 +30,68 @@ interface MarkdownProps {
   projectId?: string;
   client?: KernelHttpClient;
   asset?: string;
+  documentBundle?: string;
 }
 
-export function MarkdownBody({ className = "", inline, plainText, client, projectId, asset }: MarkdownProps) {
-  const [file, setFile] = useState<{ id: string; text: string }>();
+export function MarkdownBody({ className = "", inline, plainText, client, projectId, asset, documentBundle }: MarkdownProps) {
+  const article = useRef<HTMLElement>(null);
+  const [file, setFile] = useState<{ projectId: string; id: string; text: string }>();
   useEffect(() => {
     if (!asset || !client || !projectId) return;
     const controller = new AbortController();
     void client.fetchDocumentText(projectId, asset, controller.signal).then(
-      (text) => setFile({ id: asset, text }),
+      (text) => { if (!controller.signal.aborted) setFile({ projectId, id: asset, text }); },
       () => {
-        if (!controller.signal.aborted) setFile({ id: asset, text: "无法读取文件，请检查文件或关联目录。" });
+        if (!controller.signal.aborted) setFile({ projectId, id: asset, text: "无法读取文件，请检查文件或关联目录。" });
       },
     );
     return () => controller.abort();
   }, [client, projectId, asset]);
 
-  const text = asset ? (file?.id === asset ? file.text : "读取中…") : inline ?? "";
+  const text = asset ? (file?.id === asset && file.projectId === projectId ? file.text : "读取中…") : inline ?? "";
   const html = useMemo(() => plainText ? "" : renderSafeMarkdown(text), [text, plainText]);
+  const imageSource = documentBundle ?? (asset && !asset.startsWith("files/") ? asset : undefined);
+  useLayoutEffect(() => {
+    if (plainText || !imageSource || !projectId || !client || !article.current) return;
+    // Keep relative URLs inert until the kernel checks the document's live grant.
+    const template = document.createElement("template");
+    template.innerHTML = html;
+    const images = new Map<string, HTMLImageElement[]>();
+    for (const img of template.content.querySelectorAll<HTMLImageElement>("img[src]")) {
+      const src = img.getAttribute("src")!.trim();
+      if (/^(?:[a-z][a-z\d+.-]*:|\/\/)/i.test(src)) continue;
+      img.removeAttribute("src");
+      img.removeAttribute("srcset");
+      if (!src || src.length > 1024 || src.startsWith("/") || src === "." || src === "..") continue;
+      const group = images.get(src);
+      if (group) group.push(img);
+      else if (images.size < 256) images.set(src, [img]);
+    }
+    article.current.replaceChildren(template.content);
+    const abort = new AbortController();
+    const urls: string[] = [];
+    const queue = images.entries();
+    const load = async () => {
+      for (const [src, group] of queue) {
+        if (abort.signal.aborted) return;
+        try {
+          const blob = await client.fetchDocumentImage(projectId, imageSource, src, abort.signal, !!documentBundle);
+          if (abort.signal.aborted) return;
+          const url = URL.createObjectURL(blob);
+          urls.push(url);
+          for (const img of group) img.src = url;
+        } catch { /* Missing or excluded: keep the original alt text. */ }
+      }
+    };
+    for (let i = 0; i < Math.min(4, images.size); i++) void load();
+    return () => {
+      abort.abort();
+      for (const url of urls) URL.revokeObjectURL(url);
+    };
+  }, [client, projectId, imageSource, documentBundle, html, plainText]);
   if (plainText) {
     return <article className={`v2-markdown-body ${className}`} style={{ whiteSpace: "pre-wrap", overflowWrap: "anywhere" }}>{text}</article>;
   }
-  return <article className={`v2-markdown-body ${className}`} dangerouslySetInnerHTML={{ __html: html }} />;
+  return <article ref={article} className={`v2-markdown-body ${className}`}
+    dangerouslySetInnerHTML={imageSource ? undefined : { __html: html }} />;
 }

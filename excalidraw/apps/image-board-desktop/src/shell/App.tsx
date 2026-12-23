@@ -128,6 +128,7 @@ function canvasItemToTarget(item: CanvasMaterialItem): PreviewTarget | null {
       elementId: item.elementId,
       assetRef: item.assetRef,
       markdown: item.markdown ?? "",
+      documentBundle: item.documentBundle,
       title: item.title,
     };
   }
@@ -177,6 +178,7 @@ function targetToSlide(target: PreviewTarget): Slide {
       kind: target.kind,
       asset: target.assetRef ?? "",
       inline: target.markdown,
+      documentBundle: target.documentBundle,
     };
   }
   return {
@@ -219,6 +221,7 @@ function slideToTarget(slide: Slide): PreviewTarget {
       elementId: slide.elementId || slide.id,
       assetRef: slide.asset || undefined,
       markdown: slide.inline ?? "",
+      documentBundle: slide.documentBundle,
       title: slide.name,
     };
   }
@@ -999,6 +1002,7 @@ const ProjectShell: React.FC<{
                 <LazyCanvasAdapter
                   key={ws.session}
                   placeLinkedRef={placeLinked}
+                  linked={ws.linked}
                   readOnly={ws.roomClosed}
                   client={ws.client}
                   snapshot={ws.snapshot}

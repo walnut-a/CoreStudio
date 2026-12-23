@@ -49,7 +49,8 @@ export function collectCanvasMaterials(
         meta: card.kind === "html" ? "HTML 演示" : card.attachment ? "项目附件" : "文档",
       };
       items.push(old?.id === row.id && old.title === row.title && old.meta === row.meta &&
-        old.assetRef === row.assetRef && old.markdown === row.markdown ? old : row);
+        old.assetRef === row.assetRef && old.markdown === row.markdown &&
+        old.documentBundle === row.documentBundle ? old : row);
     }
   }
   const unchanged = previous && items.length === previous.items.length &&

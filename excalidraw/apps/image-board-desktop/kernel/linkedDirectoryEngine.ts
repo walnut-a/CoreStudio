@@ -1,6 +1,7 @@
 import { createHash, randomUUID } from "node:crypto";
 import fs from "node:fs/promises";
 import path from "node:path";
+import { STYLE_MIME_BY_EXT } from "./documentResources";
 import {
   ALLOWED_HTML_EXTS,
   ALLOWED_MARKDOWN_EXTS,
@@ -113,6 +114,7 @@ export class LinkedDirectoryEngine {
   private readonly index = new Map<string, {
     revision: string;
     files: Map<string, { entry: LinkedFileEntry; fullPath: string }>;
+    styles: Map<string, string>;
   }>();
   constructor(private readonly settingsDir: string) {}
 
@@ -174,6 +176,18 @@ export class LinkedDirectoryEngine {
     await writeJsonAtomic(this.grantIndexPath(project), [...grants.values()]);
     await writeJsonAtomic(this.manifestPath(project), manifest);
     this.forget(project);
+  }
+
+  /** A folder drop must not silently bypass the rules of an existing grant. */
+  public async assertUnlinkedFolder(project: string, folder: string) {
+    const { manifest, grants } = await this.loadState(project);
+    for (const root of manifest.roots) {
+      const dir = grants.get(root.id)?.path;
+      if (!root.linked || !dir) continue;
+      if (folder === dir || folder.startsWith(dir + path.sep) || dir.startsWith(folder + path.sep)) {
+        throw kernelError("FORBIDDEN", "与已关联目录重叠，请检查关联目录的扫描范围和暂停状态后从素材栏添加。");
+      }
+    }
   }
 
   public async linkDirectory(
@@ -303,6 +317,7 @@ export class LinkedDirectoryEngine {
     const revision = await this.revision(realProject);
     const { manifest, grants } = await this.loadState(realProject);
     const lookup = new Map<string, { entry: LinkedFileEntry; fullPath: string }>();
+    const styles = new Map<string, string>();
     const roots: LinkedRoot[] = [];
     const files: LinkedFileEntry[] = [];
 
@@ -337,7 +352,9 @@ export class LinkedDirectoryEngine {
       const rootFiles: LinkedFileEntry[] = [];
       if (grant.linked && !grant.singleFile && !grant.paused) {
         const ids = new Map(grant.files.map(file => [file.relative, file.id]));
-        await this.walkRoot(grant, grantedPath, 0, rootFiles, ids, allowedBy(grant), ensureActive);
+        const resources = new Map<string, string>();
+        await this.walkRoot(grant, grantedPath, 0, rootFiles, ids, allowedBy(grant), ensureActive, resources);
+        for (const [relative, full] of resources) styles.set(`${root.id}\0${relative}`, full);
       }
       for (const entry of rootFiles) {
         lookup.set(entry.id, { entry, fullPath: resolveInsideRoot(grantedPath, entry.relative) });
@@ -356,13 +373,14 @@ export class LinkedDirectoryEngine {
     }
 
     ensureActive();
-    this.index.set(realProject, { revision, files: lookup });
+    this.index.set(realProject, { revision, files: lookup, styles });
     return { roots, files };
   }
 
   private async walkRoot(
     grant: Grant, currentDir: string, depth: number, out: LinkedFileEntry[],
     ids: Map<string, string>, allowed: ReturnType<typeof allowedBy>, ensureActive: () => void,
+    resources: Map<string, string>,
   ): Promise<void> {
     ensureActive();
     if (depth > MAX_SCAN_DEPTH || out.length >= MAX_FILES_PER_ROOT) return;
@@ -374,13 +392,18 @@ export class LinkedDirectoryEngine {
       const full = path.join(currentDir, entry.name);
       if (entry.isSymbolicLink()) continue;
       if (entry.isDirectory()) {
-        if (grant.rules?.recursive !== false) await this.walkRoot(grant, full, depth + 1, out, ids, allowed, ensureActive);
+        if (grant.rules?.recursive !== false) await this.walkRoot(grant, full, depth + 1, out, ids, allowed, ensureActive, resources);
         continue;
       }
       if (!entry.isFile()) continue;
       const classified = classifyFile(entry.name);
-      if (!classified) continue;
       const relative = path.relative(grant.path, full).replace(/\\/g, "/");
+      if (!classified) {
+        // Preview dependencies are not standalone materials or raw-file IDs.
+        if (resources.size < MAX_FILES_PER_ROOT && STYLE_MIME_BY_EXT[path.extname(entry.name).toLowerCase()] &&
+            allowed(relative, "other")) resources.set(relative, full);
+        continue;
+      }
       if (!allowed(relative, classified.kind)) continue;
       const stat = await fs.stat(full).catch(() => null);
       if (!stat) continue;
@@ -415,6 +438,39 @@ export class LinkedDirectoryEngine {
       throw kernelError("FORBIDDEN", "关联文件已更改或无法读取。");
     }
     return { entry, fullPath };
+  }
+
+  /** Only files admitted by the same live grant and its scan rules are eligible. */
+  public async resolveDocumentResource(projectPath: string, documentId: string, relative: string) {
+    const { entry: doc } = await this.resolveLinkedFile(projectPath, documentId);
+    if (doc.kind !== "markdown" && doc.kind !== "text" && doc.kind !== "html") {
+      throw kernelError("BAD_REQUEST", "Expected a document.");
+    }
+    const target = doc.relative.slice(0, doc.relative.lastIndexOf("/") + 1) + relative;
+    const index = this.index.get(projectPath);
+    if (index?.files.get(documentId)?.entry === doc) {
+      const mimeType = STYLE_MIME_BY_EXT[path.extname(target).toLowerCase()];
+      if (mimeType && doc.kind === "html") {
+        const fullPath = index.styles.get(`${doc.rootId}\0${target}`);
+        if (!fullPath || await fs.realpath(fullPath).catch(() => null) !== fullPath ||
+            await isSensitivePath(fullPath) || this.index.get(projectPath) !== index) {
+          throw kernelError("NOT_FOUND", "未授权或不可用的样式资源。");
+        }
+        return { entry: { mimeType }, fullPath };
+      }
+      // Most IDs are deterministic, but V1 grants can retain UUIDs.
+      let image = index.files.get(stableFileId(doc.rootId, target))?.entry;
+      if (!image) {
+        for (const { entry } of index.files.values()) {
+          if (entry.rootId === doc.rootId && entry.relative === target) { image = entry; break; }
+        }
+      }
+      if (image?.kind === "image" && image.rootId === doc.rootId && image.relative === target) {
+        const result = await this.resolveLinkedFile(projectPath, image.id);
+        if (result.entry === image && this.index.get(projectPath) === index) return result;
+      }
+    }
+    throw kernelError("NOT_FOUND", "图片未列入文档所在的关联目录。");
   }
 
   /** Safely reads a linked Markdown/text file up to 16 MiB. */

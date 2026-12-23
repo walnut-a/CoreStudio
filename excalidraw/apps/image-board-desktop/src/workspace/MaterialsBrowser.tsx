@@ -58,6 +58,7 @@ export interface CanvasMaterialItem {
   fileId?: string;
   assetRef?: string;
   markdown?: string;
+  documentBundle?: string;
   kind: "image" | "html" | "markdown" | "text";
   sourceType?: "generated" | "imported";
   title: string;

@@ -53,6 +53,7 @@ export interface Slide {
   kind: SlideKind;
   asset: string;
   inline?: string;
+  documentBundle?: string;
   meta?: string;
   imageZoom?: number;
   viewport?: unknown;

@@ -463,6 +463,7 @@ export class AssetPipeline {
     room: ProjectRoom,
     source: string,
     preferredName = "presentation.html",
+    documentBundle?: string,
   ): Promise<{ assetRef: string; name: string; size: number; sha256: string }> {
     if (!source.trim()) {
       throw kernelError("BAD_REQUEST", "HTML source must not be empty.");
@@ -472,7 +473,8 @@ export class AssetPipeline {
       throw kernelError("PAYLOAD_TOO_LARGE", "HTML source exceeds 128 MiB limit.");
     }
     const safeStem = this.sanitizeAssetName(preferredName, ".html").replace(/\.html?$/i, "");
-    const assetName = `${safeStem}-${randomUUID().slice(0, 8)}.html`;
+    const stem = documentBundle ? `bundle-${documentBundle}` : safeStem;
+    const assetName = `${stem}-${randomUUID().slice(0, 8)}.html`;
     const relPath = path.posix.join(
       room.data.meta.assetsDir,
       "presentations",

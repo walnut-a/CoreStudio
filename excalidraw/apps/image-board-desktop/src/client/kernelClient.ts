@@ -151,6 +151,10 @@ export class KernelHttpClient {
     );
   }
 
+  public prepareDocumentFolder(projectId: string, roomId: string, folder: string): Promise<{ element: SceneElement }> {
+    return this.requestJson("POST", `/api/projects/${encodeURIComponent(projectId)}/document-folder/prepare`, { folder, roomId });
+  }
+
   public prepareLinkedFile(
     projectId: string,
     fileId: string,
@@ -389,6 +393,16 @@ export class KernelHttpClient {
     });
     if (!res.ok) throw new Error(`Failed to read image (${res.status})`);
     return res.blob();
+  }
+
+  public async fetchDocumentImage(projectId: string, ref: string, src: string, signal: AbortSignal, bundled = false) {
+    const id = encodeURIComponent(bundled ? ref : ref.replace(/^linked_/, ""));
+    const route = `/api/projects/${encodeURIComponent(projectId)}/${bundled ? "bundles" : "linked"}/${id}/images/${encodeURIComponent(src)}`;
+    const response = await fetch(this.baseUrl + route, { headers: this.authHeaders(), signal });
+    if (!response.ok || !response.headers.get("content-type")?.startsWith("image/")) {
+      throw new Error("Document image unavailable");
+    }
+    return response.blob();
   }
 
   public async fetchDocumentText(projectId: string, ref: string, signal?: AbortSignal): Promise<string> {

@@ -18,7 +18,9 @@ export function cardOf(element: Pick<SceneElement, "link" | "customData">) {
     const title = typeof data?.title === "string" && data.title
       ? data.title : markdown.slice(0, 128).match(/\S[^\r\n]*/)?.[0].replace(/^#+\s*/, "") || "Markdown 笔记";
     const kind = data?.textFormat === "text" ? "text" as const : "markdown" as const;
-    return { kind, title: title.slice(0, 48), markdown };
+    const documentBundle = typeof data?.documentBundle === "string" && /^[a-f0-9]{64}$/.test(data.documentBundle)
+      ? data.documentBundle : undefined;
+    return { kind, title: title.slice(0, 48), markdown, documentBundle };
   }
   const prefix = [PRESENTATION_LINK_PREFIX, html, doc, source].find(p => link.startsWith(p));
   if (!prefix) return null;

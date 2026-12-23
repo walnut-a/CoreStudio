@@ -23,6 +23,7 @@ import type {
 import type { KernelHttpClient } from "../client/kernelClient";
 import type {
   ClientViewportState,
+  LinkedDirectorySnapshot,
   ImageRecord,
   ImageRecordMap,
   ProjectSnapshotPayload,
@@ -34,6 +35,8 @@ import { cardOf, htmlCard, imageCard, noteCard, textFileKind } from "../../kerne
 import { PresentationFrame } from "../workspace/PresentationFrame";
 import { MarkdownBody } from "../workspace/MarkdownBody";
 import { originalFiles } from "./originalFiles";
+import { linkedDocumentDrop } from "./documentDrop";
+import { isDocumentFile } from "../../documentEntry";
 import { BinaryImageLoader } from "./binaryImageLoader";
 import {
   CanvasFileHudOverlay,
@@ -143,12 +146,15 @@ const HtmlEmbedCard: React.FC<{
 
 const MarkdownEmbedCard: React.FC<{
   markdown: string;
+  client: KernelHttpClient;
+  projectId: string;
+  documentBundle?: string;
   plainText: boolean;
   editing: boolean;
   onStartEdit: () => void;
   onChange: (text: string) => void;
   onFinishEdit: () => void;
-}> = ({ markdown, plainText, editing, onStartEdit, onChange, onFinishEdit }) => {
+}> = ({ markdown, client, projectId, documentBundle, plainText, editing, onStartEdit, onChange, onFinishEdit }) => {
   const original = useRef<string | null>(null);
   if (!editing) original.current = null;
 
@@ -181,6 +187,9 @@ const MarkdownEmbedCard: React.FC<{
       ) : (
         <MarkdownBody
           inline={markdown}
+          client={client}
+          projectId={projectId}
+          documentBundle={documentBundle}
           plainText={plainText}
           className="v2-note-card__rendered"
         />
@@ -189,9 +198,12 @@ const MarkdownEmbedCard: React.FC<{
   );
 };
 
+type CanvasDrop = string | File | { folder: string };
+
 export interface CanvasAdapterProps {
   client: KernelHttpClient;
   snapshot: ProjectSnapshotPayload;
+  linked: LinkedDirectorySnapshot;
   theme: "light" | "dark";
   appRootRef: RefObject<HTMLElement | null>;
   wheelZoomSensitivity?: number;
@@ -237,6 +249,7 @@ export interface CanvasAdapterProps {
 export const CanvasAdapter: React.FC<CanvasAdapterProps> = ({
   client,
   snapshot,
+  linked: linkedSnapshot,
   theme,
   appRootRef,
   wheelZoomSensitivity = 0.0065,
@@ -744,7 +757,7 @@ export const CanvasAdapter: React.FC<CanvasAdapterProps> = ({
   }, [hudState.selectedIds, interactingHtmlId]);
 
   const placeFiles = useCallback(async (
-    files: (string | File)[],
+    files: CanvasDrop[],
     point?: { x: number; y: number },
   ) => {
     const api = apiRef.current;
@@ -759,6 +772,9 @@ export const CanvasAdapter: React.FC<CanvasAdapterProps> = ({
           const { element, record } = await client.prepareLinkedFile(snapshot.projectId, file);
           placed.add(file);
           if (record) onImageRecordAdded?.(record);
+          created.push(element);
+        } else if ("folder" in file) {
+          const { element } = await client.prepareDocumentFolder(snapshot.projectId, snapshot.roomId, file.folder);
           created.push(element);
         } else if (/\.html?$/i.test(file.name)) {
           created.push(htmlCard(await client.uploadHtmlPresentation(snapshot.projectId, await file.text(), file.name)));
@@ -796,19 +812,39 @@ export const CanvasAdapter: React.FC<CanvasAdapterProps> = ({
       captureUpdate: CaptureUpdateAction.IMMEDIATELY,
     });
     if (!point) api.setViewport({ target: added, fit: "scale-down", animation: { duration: 180 } });
-  }, [client, onImageRecordAdded, onNotice, readOnly, snapshot.projectId]);
+  }, [client, onImageRecordAdded, onNotice, readOnly, snapshot.projectId, snapshot.roomId]);
 
   useImperativeHandle(placeLinkedRef, () => (ids) => void placeFiles(ids), [placeFiles]);
 
   const handleCanvasDropCapture = (e: React.DragEvent<HTMLDivElement>) => {
     const linked = e.dataTransfer.getData("application/x-corestudio-linked-file");
     const files = Array.from(e.dataTransfer.files);
-    if (!linked && !files.some((f) => /\.(html?|md|markdown|txt)$/i.test(f.name))) return;
+    const items = Array.from(e.dataTransfer.items).filter(item => item.kind === "file");
+    const folders = items.map(item => item.webkitGetAsEntry?.()?.isDirectory === true);
+    if (!linked && !folders.includes(true) && !files.some(f => isDocumentFile(f.name))) return;
     e.preventDefault();
     e.stopPropagation();
     const state = apiRef.current?.getAppState();
     if (!state) return;
-    void placeFiles(linked ? linked.split(",") : files, {
+    const incoming: CanvasDrop[] = linked ? linked.split(",") : [];
+    if (!linked) {
+      const host = e.currentTarget.ownerDocument.defaultView?.corestudioHost;
+      for (const [index, file] of files.entries()) {
+        const folder = folders[index] === true;
+        try {
+          const path = (folder || isDocumentFile(file.name)) && host?.getPathForFile?.(file);
+          const id = path && linkedDocumentDrop(linkedSnapshot, path, folder);
+          if (id) incoming.push(id);
+          else if (folder && path) incoming.push({ folder: path });
+          else if (folder) onNotice?.("请在桌面端拖入文档目录。");
+          else incoming.push(file);
+        } catch (error) {
+          onNotice?.(error instanceof Error ? error.message : String(error));
+        }
+      }
+    }
+    if (!incoming.length) return;
+    void placeFiles(incoming, {
       x: (e.clientX - state.offsetLeft) / state.zoom.value - state.scrollX,
       y: (e.clientY - state.offsetTop) / state.zoom.value - state.scrollY,
     });
@@ -860,6 +896,9 @@ export const CanvasAdapter: React.FC<CanvasAdapterProps> = ({
         return (
           <MarkdownEmbedCard
             markdown={card.markdown ?? ""}
+            client={client}
+            projectId={snapshot.projectId}
+            documentBundle={card.documentBundle}
             plainText={card.kind === "text"}
             editing={editingMarkdownId === element.id}
             onStartEdit={() => { if (!readOnly) setEditingMarkdownId(element.id); }}

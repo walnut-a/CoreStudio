@@ -21,6 +21,8 @@ import { PROVIDER_IDS } from "./generation/providerCatalog";
 import type { CustomProviderModel, ProviderId } from "./generation/providerTypes";
 import type { ProjectRoom } from "./roomHub";
 import { sendThumbnails } from "./thumbnailBatch";
+import { localResourcePath, mapHtmlResources, mapStyleUrls, MAX_DOCUMENT_REWRITE, MAX_STYLE_BYTES, MAX_FONT_BYTES, STYLE_MIME_BY_EXT } from "./documentResources";
+import { resolveBundleResource } from "./documentBundle";
 import { type ScenePatch, validElements } from "./scenePatch";
 import type { CoreStudioKernel } from "./kernel";
 import { createCoreStudioMcpServer } from "./mcp/server";
@@ -146,7 +148,7 @@ async function readJsonBody<T = Record<string, unknown>>(req: IncomingMessage, l
 
 // Sandboxed frames cannot bubble key events to their host. Append the exit
 // gesture to the preview stream only, leaving the original HTML untouched.
-async function serveHtml(res: ServerResponse, handle: fs.FileHandle, preview: boolean) {
+async function serveHtml(res: ServerResponse, handle: fs.FileHandle, preview: boolean, resourceUrl?: (src: string) => string) {
   res.writeHead(200, {
     "Content-Type": "text/html; charset=utf-8",
     "Content-Security-Policy": "sandbox allow-scripts allow-forms allow-popups",
@@ -155,7 +157,17 @@ async function serveHtml(res: ServerResponse, handle: fs.FileHandle, preview: bo
     "Cache-Control": "no-store",
   });
   try {
-    await pipeline(handle.createReadStream(), res, { end: false });
+    if (resourceUrl) {
+      // Only small illustrated previews need HTML parsing. Keep large presentations streaming.
+      const bytes = await readHandleBounded(handle, MAX_DOCUMENT_REWRITE, "HTML preview");
+      let output: string | Buffer = bytes;
+      try {
+        output = mapHtmlResources(new TextDecoder("utf-8", { fatal: true }).decode(bytes), resourceUrl);
+      } catch { /* Preserve the original bytes on unsupported input. */ }
+      res.write(output);
+    } else {
+      await pipeline(handle.createReadStream(), res, { end: false });
+    }
     res.end(preview ? `<script>window.addEventListener("keydown", e => {
       if (e.isTrusted && !e.isComposing && !e.defaultPrevented && e.key === "Escape")
         parent.postMessage("corestudio:exit-presentation-fullscreen", "*")
@@ -178,6 +190,13 @@ export async function startKernelServer(
 
   let boundPort = options.port ?? 0;
   const getBaseUrl = () => `http://127.0.0.1:${boundPort}`;
+  const previewTicket = (projectId: string, pathname: string) =>
+    createHmac("sha256", getBoardToken(projectId)).update(pathname).digest("hex");
+  const documentResourceUrl = (projectId: string, base: string) => (relative: string) => {
+    const route = STYLE_MIME_BY_EXT[path.extname(relative).toLowerCase()] ? "resources" : "images";
+    const resourcePath = `${base}/${route}/${encodeURIComponent(relative)}`;
+    return `${getBaseUrl()}${resourcePath}?view=${previewTicket(projectId, resourcePath)}`;
+  };
   const getBoardUrl = (projectId: string) =>
     `${getBaseUrl()}/board/${encodeURIComponent(projectId)}?token=${getBoardToken(projectId)}`;
 
@@ -514,8 +533,9 @@ export async function startKernelServer(
           const sub = projectMatch[2] ?? "";
           // Never place the desktop or board token inside untrusted HTML.
           const canPreview = method === "GET" && /^\/(presentations\/[^/]+|linked\/[^/]+\/raw)$/.test(sub);
-          const ticket = canPreview ? createHmac("sha256", getBoardToken(projectId)).update(pathname).digest("hex") : "";
-          const preview = canPreview && safeTokenEqual(url.searchParams.get("view") ?? "", ticket);
+          const resource = method === "GET" && sub.match(/^\/(linked|bundles)\/([^/]+)\/(images|resources)\/([^/]+)$/);
+          const ticket = canPreview || resource ? previewTicket(projectId, pathname) : "";
+          const preview = !!ticket && safeTokenEqual(url.searchParams.get("view") ?? "", ticket);
           const { isDesktop } = preview ? { isDesktop: false } : authorize(req, url, projectId);
           if (canPreview && !preview && url.searchParams.has("frame")) {
             sendJson(res, 200, { ok: true, data: { url: `${getBaseUrl()}${pathname}?view=${ticket}` } });
@@ -695,8 +715,11 @@ export async function startKernelServer(
           const presMatch = sub.match(/^\/presentations\/(.+)$/);
           if (method === "GET" && presMatch) {
             const assetRef = decodeURIComponent(presMatch[1]);
-            const { handle } = await kernel.assets.openPresentationHtml(room, assetRef);
-            await serveHtml(res, handle, preview);
+            const { handle, size } = await kernel.assets.openPresentationHtml(room, assetRef);
+            const bundle = /^bundle-([a-f0-9]{64})-[a-f0-9]{8}\.html$/.exec(assetRef)?.[1];
+            const resourceUrl = preview && bundle && size <= MAX_DOCUMENT_REWRITE
+              ? documentResourceUrl(projectId, `/api/projects/${encodeURIComponent(projectId)}/bundles/${bundle}`) : undefined;
+            await serveHtml(res, handle, preview, resourceUrl);
             return;
           }
 
@@ -719,6 +742,16 @@ export async function startKernelServer(
             const linked = await kernel.linkedDirs.linkDirectory(room.projectPath, body.dirPath);
             room.emit({ type: "linked.updated", projectId });
             sendJson(res, 200, { ok: true, data: linked });
+            return;
+          }
+
+          if (method === "POST" && sub === "/document-folder/prepare") {
+            if (!isDesktop) throw kernelError("FORBIDDEN", "Only Desktop may import a local folder.");
+            const body = await readJsonBody<{ folder?: string; roomId?: string }>(req);
+            if (body.roomId !== room.roomId) throw kernelError("CONFLICT", "项目已重新打开，请重新拖入目录。");
+            if (typeof body.folder !== "string") throw kernelError("BAD_REQUEST", "请选择文档目录。");
+            const element = await kernel.delivery.prepareDocumentFolder(room, body.folder);
+            sendJson(res, 200, { ok: true, data: { element } });
             return;
           }
 
@@ -755,6 +788,61 @@ export async function startKernelServer(
             return;
           }
 
+          // Style dependencies are preview-only; a ticket names exactly one
+          // resource in one document and never grants directory access.
+          if (resource) {
+            const id = decodeURIComponent(resource[2]);
+            // Signed URLs already contain a normalized path. Markdown sends
+            // the original (possibly URL-encoded) source as a route segment.
+            const relative = localResourcePath(preview ? resource[4] : decodeURIComponent(resource[4]));
+            if (!relative) throw kernelError("BAD_REQUEST", "Invalid document resource path.");
+            const styleMime = STYLE_MIME_BY_EXT[path.extname(relative).toLowerCase()];
+            if (styleMime ? !preview || resource[3] !== "resources" : resource[3] !== "images") {
+              throw kernelError("FORBIDDEN", "Invalid document resource scope.");
+            }
+            const { entry, fullPath } = resource[1] === "bundles"
+              ? await resolveBundleResource(room, id, relative)
+              : await kernel.linkedDirs.resolveDocumentResource(room.projectPath, id, relative);
+            if (styleMime !== undefined ? entry.mimeType !== styleMime : !entry.mimeType.startsWith("image/")) {
+              throw kernelError("FORBIDDEN", "Unexpected resource type.");
+            }
+            // Font loading in an opaque iframe requires CORS. Only retain the
+            // existing null-origin permission for a browser font request.
+            const font = entry.mimeType.startsWith("font/");
+            if (preview && !(font && req.headers.origin === "null" && req.headers["sec-fetch-dest"] === "font")) {
+              res.removeHeader("Access-Control-Allow-Origin");
+            }
+            const { handle, stat } = await openRegularFileNoFollow(fullPath);
+            if (room.closed || res.destroyed) {
+              await handle.close();
+              throw kernelError("NOT_FOUND", "Document unavailable.");
+            }
+            if (font && stat.size > MAX_FONT_BYTES) {
+              await handle.close();
+              throw kernelError("PAYLOAD_TOO_LARGE", "字体文件过大。");
+            }
+            let css: Buffer | undefined;
+            if (entry.mimeType === "text/css") {
+              try {
+                const raw = await readHandleBounded(handle, MAX_STYLE_BYTES, "CSS");
+                const base = pathname.slice(0, pathname.lastIndexOf("/resources/"));
+                css = Buffer.from(mapStyleUrls(new TextDecoder("utf-8", { fatal: true }).decode(raw),
+                  relative, documentResourceUrl(projectId, base)));
+              } finally { await handle.close(); }
+            }
+            res.writeHead(200, {
+              "Content-Type": css ? "text/css; charset=utf-8" : entry.mimeType,
+              "Content-Length": css?.length ?? Number(stat.size),
+              "Content-Security-Policy": "sandbox; default-src 'none'",
+              "X-Content-Type-Options": "nosniff",
+              "Referrer-Policy": "no-referrer",
+              "Cache-Control": "no-store",
+            });
+            if (css) res.end(css);
+            else await pipeline(handle.createReadStream(), res).catch(() => {});
+            return;
+          }
+
           // Stream a linked file safely for preview / split / thumbnail (O_NOFOLLOW + CSP sandbox for HTML)
           const linkedRawMatch = sub.match(/^\/linked\/([^/]+)\/raw$/);
           if (method === "GET" && linkedRawMatch) {
@@ -768,7 +856,9 @@ export async function startKernelServer(
               : null;
             const { handle, stat } = await openRegularFileNoFollow(image?.filePath ?? fullPath);
             if (entry.kind === "html") {
-              await serveHtml(res, handle, preview);
+              const resourceUrl = preview && stat.size <= MAX_DOCUMENT_REWRITE
+                ? documentResourceUrl(projectId, pathname.slice(0, -"/raw".length)) : undefined;
+              await serveHtml(res, handle, preview, resourceUrl);
               return;
             }
             const headers: Record<string, string | number> = {

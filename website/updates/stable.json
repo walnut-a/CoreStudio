@@ -1,26 +1,26 @@
 {
   "schemaVersion": 1,
   "channel": "stable",
-  "version": "1.1.77",
-  "publishedAt": "2026-12-22T17:38:14Z",
+  "version": "1.1.78",
+  "publishedAt": "2026-12-23T13:07:50Z",
   "minimumSystemVersion": "13.0",
   "downloadPageURL": "https://getcorestudio.com/",
-  "releaseNotesURL": "https://github.com/walnut-a/CoreStudio/releases/tag/v1.1.77",
+  "releaseNotesURL": "https://github.com/walnut-a/CoreStudio/releases/tag/v1.1.78",
   "asset": {
-    "url": "https://github.com/walnut-a/CoreStudio/releases/download/v1.1.77/CoreStudio-1.1.77-arm64.dmg",
-    "size": 137980714,
-    "sha256": "b86282871fb4cb99cd5e8d884cc0c3b9035d25d28f3e05de9b46bbd44f9011b9"
+    "url": "https://github.com/walnut-a/CoreStudio/releases/download/v1.1.78/CoreStudio-1.1.78-arm64.dmg",
+    "size": 137416380,
+    "sha256": "218ce844d083379eb0352c2e8e3612924b14cf3ebdc75f787d3f74b72da0ed05"
   },
   "summary": {
     "zh-CN": [
-      "从关联目录放到画布的图片会保存为独立副本，并保留原图比例。",
-      "桌面端关闭时，Agent 也能投递作品。请在设置中更新 Agent 集成并重新连接 MCP。",
-      "改进图片加载和分栏定位，修复外部文件访问与项目重载问题。"
+      "全新工作台支持拖拽分屏、双图同步缩放和批量加载缩略图。",
+      "Markdown 和 TXT 可切换原文与格式化阅读，导入提案文件夹可保留配图、样式和字体。",
+      "Agent 支持独立交付多份成品。请在设置中更新 Agent 集成至 3.4.0 并重新连接 MCP。"
     ],
     "en": [
-      "Images added to the canvas from linked folders are saved as independent copies with their original proportions.",
-      "Agents can deliver work while the desktop app is closed. Update the Agent integration in Settings and reconnect MCP.",
-      "Improved image loading and pane positioning. Fixed issues with external file access and project reloads."
+      "Drag to split panes, zoom two images in sync and load thumbnails in batches.",
+      "Switch between source and formatted text. Import proposal folders with local images, styles and fonts.",
+      "Agents can deliver standalone files with dependencies. Update the Agent integration to 3.4.0 in Settings and reconnect MCP."
     ]
   }
 }

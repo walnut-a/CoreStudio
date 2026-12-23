@@ -10,6 +10,7 @@ import { KernelHttpClient } from "../src/client/kernelClient";
 import { SceneSync } from "../src/client/sceneSync";
 import { runIntegrationSetup } from "./mcp/setupAgent";
 import { CoreStudioKernel } from "./kernel";
+import { cardOf } from "./cards";
 import { startKernelServer, type RunningKernelServer } from "./server";
 import type { RoomEvent, SceneElement } from "./types";
 
@@ -205,6 +206,41 @@ describe("CoreStudio v2 Kernel (M1)", () => {
     }
     expect(thumbGen).toHaveBeenCalledTimes(1);
     expect(room.data.imageRecords).toEqual({});
+  });
+
+  it("preserves TXT, Markdown and HTML copies after removing the linked sources and reopening", async () => {
+    const { projectsDir, kernel, deliverablesDir, server } = await setupEnv();
+    const room = await kernel.rooms.createAndOpen(path.join(projectsDir, "documents"));
+    const source = "# 样机\n\n**材料**\t<零件>\n";
+    const html = "<!doctype html><title>样机</title><button>方案</button>";
+    for (const ext of ["TXT", "markdown", "htm"]) {
+      await fs.writeFile(path.join(deliverablesDir, `review.${ext}`), ext === "htm" ? html : source);
+    }
+    await kernel.linkedDirs.linkDirectory(room.projectPath, deliverablesDir);
+    const { files } = await kernel.linkedDirs.getSnapshot(room.projectPath, { includeHostPaths: false });
+    expect(files.map(f => f.kind).sort()).toEqual(["html", "markdown", "text"]);
+    for (const file of files) {
+      await kernel.delivery.placeLinkedFileOnCanvas(room, file.id);
+      await fs.unlink(path.join(deliverablesDir, file.name));
+    }
+    await kernel.rooms.close(room.projectId);
+    const reopened = await kernel.rooms.open(room.projectPath);
+    const cards = reopened.data.scene.elements.map(cardOf);
+    expect(cards).toHaveLength(3);
+    for (const kind of ["text", "markdown"]) {
+      expect(cards.find(card => card?.kind === kind)).toMatchObject({ kind, markdown: source });
+    }
+    const asset = cards.find(card => card?.kind === "html")?.assetRef;
+    expect(asset).toBeTruthy();
+    const { handle } = await kernel.assets.openPresentationHtml(reopened, asset!);
+    try { expect(await handle.readFile("utf8")).toBe(html); } finally { await handle.close(); }
+    const client = new KernelHttpClient(server.baseUrl, server.kernelToken);
+    const response = await fetch(await client.presentationUrl(reopened.projectId, asset!));
+    expect(response.headers.get("content-security-policy")).toContain("sandbox");
+    // Streaming adds an Escape bridge; it must not be persisted in the project file.
+    const preview = await response.text();
+    expect(preview.startsWith(html)).toBe(true);
+    expect(preview).toContain("corestudio:exit-presentation-fullscreen");
   });
 
   it("prepares linked files without committing a scene edit and preserves extreme aspect ratios", async () => {

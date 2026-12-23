@@ -30,7 +30,7 @@ import type {
 } from "../client/types";
 import { CoreStudioHelpHeader } from "../ui/CoreStudioHelp";
 import { copy, DESKTOP_LANG_CODE } from "../ui/copy";
-import { cardOf, htmlCard, imageCard, noteCard } from "../../kernel/cards";
+import { cardOf, htmlCard, imageCard, noteCard, textFileKind } from "../../kernel/cards";
 import { PresentationFrame } from "../workspace/PresentationFrame";
 import { MarkdownBody } from "../workspace/MarkdownBody";
 import { originalFiles } from "./originalFiles";
@@ -143,11 +143,12 @@ const HtmlEmbedCard: React.FC<{
 
 const MarkdownEmbedCard: React.FC<{
   markdown: string;
+  plainText: boolean;
   editing: boolean;
   onStartEdit: () => void;
   onChange: (text: string) => void;
   onFinishEdit: () => void;
-}> = ({ markdown, editing, onStartEdit, onChange, onFinishEdit }) => {
+}> = ({ markdown, plainText, editing, onStartEdit, onChange, onFinishEdit }) => {
   const original = useRef<string | null>(null);
   if (!editing) original.current = null;
 
@@ -180,6 +181,7 @@ const MarkdownEmbedCard: React.FC<{
       ) : (
         <MarkdownBody
           inline={markdown}
+          plainText={plainText}
           className="v2-note-card__rendered"
         />
       )}
@@ -761,7 +763,7 @@ export const CanvasAdapter: React.FC<CanvasAdapterProps> = ({
         } else if (/\.html?$/i.test(file.name)) {
           created.push(htmlCard(await client.uploadHtmlPresentation(snapshot.projectId, await file.text(), file.name)));
         } else if (/\.(md|markdown|txt)$/i.test(file.name)) {
-          created.push(noteCard(await file.text(), file.name));
+          created.push(noteCard(await file.text(), file.name, textFileKind(file.name)));
         } else if (file.type.startsWith("image/")) {
           const record = await client.uploadImageBlob(snapshot.projectId, file, file.name);
           onImageRecordAdded?.(record);
@@ -840,7 +842,7 @@ export const CanvasAdapter: React.FC<CanvasAdapterProps> = ({
           />
         );
       }
-      if (card?.kind === "markdown") {
+      if (card?.kind === "markdown" || card?.kind === "text") {
         if (card.assetRef || card.attachment) {
           return (
             <div className="v2-note-card">
@@ -850,6 +852,7 @@ export const CanvasAdapter: React.FC<CanvasAdapterProps> = ({
                 projectId={snapshot.projectId}
                 asset={card.assetRef}
                 inline={card.markdown}
+                plainText={card.kind === "text"}
               />
             </div>
           );
@@ -857,6 +860,7 @@ export const CanvasAdapter: React.FC<CanvasAdapterProps> = ({
         return (
           <MarkdownEmbedCard
             markdown={card.markdown ?? ""}
+            plainText={card.kind === "text"}
             editing={editingMarkdownId === element.id}
             onStartEdit={() => { if (!readOnly) setEditingMarkdownId(element.id); }}
             onChange={(text) => updateMarkdownElement(element.id, text)}

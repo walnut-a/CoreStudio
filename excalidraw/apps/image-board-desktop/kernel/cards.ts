@@ -6,6 +6,10 @@ const html = "https://html.corestudio.invalid/";
 const doc = "https://file.corestudio.invalid/";
 const source = "https://source.corestudio.invalid/";
 
+export function textFileKind(name: string) {
+  return /\.txt$/i.test(name) ? "text" as const : "markdown" as const;
+}
+
 export function cardOf(element: Pick<SceneElement, "link" | "customData">) {
   const { customData: data, link } = element;
   if (!link || typeof link !== "string") return null;
@@ -13,7 +17,8 @@ export function cardOf(element: Pick<SceneElement, "link" | "customData">) {
     const markdown = typeof data?.markdown === "string" ? data.markdown : "";
     const title = typeof data?.title === "string" && data.title
       ? data.title : markdown.slice(0, 128).match(/\S[^\r\n]*/)?.[0].replace(/^#+\s*/, "") || "Markdown 笔记";
-    return { kind: "markdown" as const, title: title.slice(0, 48), markdown };
+    const kind = data?.textFormat === "text" ? "text" as const : "markdown" as const;
+    return { kind, title: title.slice(0, 48), markdown };
   }
   const prefix = [PRESENTATION_LINK_PREFIX, html, doc, source].find(p => link.startsWith(p));
   if (!prefix) return null;
@@ -24,14 +29,14 @@ export function cardOf(element: Pick<SceneElement, "link" | "customData">) {
   if (prefix === doc) {
     if (!/^files\/[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}\/[^/\\\x00-\x1f]+$/i.test(asset)) return null;
     return /\.(md|markdown|txt)$/i.test(asset)
-      ? { kind: "markdown" as const, title, assetRef: asset }
+      ? { kind: textFileKind(asset), title, assetRef: asset }
       : { kind: "markdown" as const, title, markdown: "项目附件 · " + title, attachment: true };
   }
   if (prefix === source) {
     if (!/^[a-f0-9-]{36}$/i.test(asset)) return null;
     const assetRef = "linked_" + asset;
     return /\.(md|markdown|txt)$/i.test(title)
-      ? { kind: "markdown" as const, title, assetRef }
+      ? { kind: textFileKind(title), title, assetRef }
       : { kind: "html" as const, title, assetRef };
   }
   if (!/^[^/\\\x00-\x1f]+\.html?$/i.test(asset)) return null;
@@ -102,10 +107,10 @@ export function htmlCard(html: { name: string; assetRef: string; size: number; s
   });
 }
 
-export function noteCard(markdown: string, title?: string) {
+export function noteCard(markdown: string, title?: string, format: "markdown" | "text" = "markdown") {
   return baseElement("embeddable", 0, 0, 440, 340, {
     strokeColor: "transparent",
     link: NOTE_LINK,
-    customData: { markdown, title },
+    customData: { markdown, title, ...(format === "text" ? { textFormat: format } : {}) },
   });
 }

@@ -3,6 +3,8 @@ import { fireEvent, render, screen } from "@testing-library/react";
 import { describe, expect, it, vi } from "vitest";
 import { KernelHttpClient } from "../client/kernelClient";
 import { markdownExcerpt, renderSafeMarkdown } from "./markdownRender";
+import { MarkdownBody } from "./MarkdownBody";
+import { cardOf, noteCard } from "../../kernel/cards";
 import { WorkspaceProvider } from "../ui/Workspace";
 import { paneTitles } from "../ui/paneTitles";
 import { createWorkspace, type GridPane } from "../ui/workspaceState";
@@ -13,7 +15,7 @@ import { Comparison, fittedSize } from "./comparison";
 import { buildBrowseLayout } from "./browseLayout";
 import * as historyModule from "./generationHistory";
 import { generationHistory, generationLineage } from "./generationHistory";
-import type { PreviewTarget } from "./SplitPaneViewer";
+import { SplitPaneViewer, type PreviewTarget } from "./SplitPaneViewer";
 
 describe("CoreStudio v2 Workspace (M3)", () => {
   it("uses image-relative coordinates and releases comparison listeners", () => {
@@ -43,6 +45,21 @@ describe("CoreStudio v2 Workspace (M3)", () => {
     expect(tiles.every(tile => tile.width === 140 && tile.height === 140)).toBe(true);
     expect(totalHeight).toBe(288);
   });
+  it("keeps TXT literal across rendering and distinguishes file imports from Markdown titles", () => {
+    const source = "# 评审\n  **材料**\t<样品>\n<img src='missing.png'>\n";
+    const view = render(<MarkdownBody inline={source} plainText />);
+    expect(view.container.textContent).toBe(source);
+    expect(view.container.querySelector("img, strong, h1")).toBeNull();
+    view.rerender(<MarkdownBody inline={source} />);
+    expect(view.container.querySelector("h1")?.textContent).toBe("评审");
+    expect(cardOf(noteCard(source, "design.txt"))?.kind).toBe("markdown");
+    const file = noteCard(source, "a".repeat(50) + ".TXT", "text");
+    expect(cardOf(JSON.parse(JSON.stringify(file)))).toMatchObject({ kind: "text", markdown: source });
+    const id = "12345678-1234-1234-1234-123456789012";
+    expect(cardOf({ link: `https://file.corestudio.invalid/files/${id}/a.txt` })?.kind).toBe("text");
+    expect(cardOf({ link: `https://source.corestudio.invalid/${id}`, customData: { presentationName: "a.TXT" } })?.kind).toBe("text");
+  });
+
   it("sanitizes untrusted tags in renderSafeMarkdown while preserving formatted Markdown", () => {
     const html = renderSafeMarkdown(
       "# 方案评审\n\n- **要点 1**\n\n<script>alert(1)</script><iframe src='https://evil.test'></iframe>",
@@ -152,7 +169,7 @@ describe("CoreStudio v2 Workspace (M3)", () => {
       (_, i) => ({
         id: "md:" + i,
         elementId: "el-" + i,
-        kind: "markdown",
+        kind: i === 1 ? "text" : i === 2 ? "html" : "markdown",
         title: "Note " + i,
         meta: "Markdown",
       }),
@@ -215,6 +232,14 @@ describe("CoreStudio v2 Workspace (M3)", () => {
     expect(container.querySelectorAll("[data-source-row]").length).toBeLessThan(
       25,
     );
+    const filter = screen.getByRole("button", { name: "筛选素材" });
+    fireEvent.click(filter);
+    fireEvent.click(screen.getByRole("button", { name: "文档" }));
+    expect(screen.getByText("Note 0")).toBeTruthy();
+    expect(screen.getByText("Note 1")).toBeTruthy();
+    expect(screen.queryByText("Note 2")).toBeNull();
+    fireEvent.click(filter);
+    fireEvent.click(screen.getByRole("button", { name: "全部素材" }));
     const search = screen.getByRole("button", { name: "搜索素材" });
     fireEvent.click(search);
     fireEvent.change(screen.getByRole("searchbox"), { target: { value: "Note 999" } });
@@ -253,6 +278,21 @@ describe("CoreStudio v2 Workspace (M3)", () => {
     expect(onPlaceLinked).toHaveBeenCalledWith([
       expect.objectContaining({ id: "lf-1", name: "spec.md" }),
     ]);
+  });
+
+  it("switches document views locally without rewriting or refetching the file", async () => {
+    const client = new KernelHttpClient("http://localhost", "test");
+    const read = vi.spyOn(client, "fetchDocumentText").mockResolvedValue("# 原文\n\n**内容**");
+    const pane: PreviewTarget = { source: "linked", key: "linked:1", kind: "text", fileId: "1", title: "a.txt", relative: "a.txt" };
+    const split = render(<SplitPaneViewer client={client} projectId="p" pane={pane}
+      onClose={vi.fn()} onQuickLook={vi.fn()} />);
+    await screen.findByText(/# 原文/);
+    fireEvent.click(screen.getByRole("button", { name: "格式化阅读" }));
+    expect(split.container.querySelector("h1")?.textContent).toBe("原文");
+    fireEvent.click(screen.getByRole("button", { name: "查看原文" }));
+    expect(split.container.querySelector("article")?.textContent).toBe("# 原文\n\n**内容**");
+    expect(read).toHaveBeenCalledTimes(1);
+    expect(pane.kind).toBe("text");
   });
 
   it("navigates QuickLookModal with ArrowRight and closes on Escape", () => {
@@ -296,6 +336,10 @@ describe("CoreStudio v2 Workspace (M3)", () => {
     expect(document.activeElement).toBe(dialog);
     expect(dialog.querySelector(".file-view-heading")).toBeNull();
     expect(dialog.querySelector('.v2-lightbox-top-actions [aria-keyshortcuts="Escape"]')).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: "查看原文" }));
+    expect(dialog.querySelector("article")?.textContent).toBe("# First");
+    fireEvent.click(screen.getByRole("button", { name: "格式化阅读" }));
+    expect(dialog.querySelector("h1")?.textContent).toBe("First");
     fireEvent.keyDown(dialog, { key: "ArrowRight" });
     expect(onIndexChange).toHaveBeenCalledWith(1);
 

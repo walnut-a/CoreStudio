@@ -2782,11 +2782,8 @@ body,
   gap: 6px;
 }
 
+/* Anchor the floating file toolbar to the pane, not its scrolling body. */
 .v2-split-pane {
-  position: relative;
-}
-
-.v2-split-pane__body {
   position: relative;
 }
 

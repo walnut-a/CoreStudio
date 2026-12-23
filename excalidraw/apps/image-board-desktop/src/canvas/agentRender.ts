@@ -37,11 +37,11 @@ export async function renderForAgent(request: RenderRequest, host: CoreStudioNat
       continue;
     }
     let caption = card.title;
-    if (card.kind === "markdown") {
+    if (card.kind === "markdown" || card.kind === "text") {
       const text = card.assetRef
         ? await client.fetchDocumentText(projectId, card.assetRef).catch(() => "")
         : card.markdown;
-      caption = markdownExcerpt(text ?? "") || caption;
+      caption = (card.kind === "text" ? text?.slice(0, 160) : markdownExcerpt(text ?? "")) || caption;
     }
     preview.push({ ...element, link: caption, backgroundColor: "#f4f5f7", fillStyle: "solid" });
   }

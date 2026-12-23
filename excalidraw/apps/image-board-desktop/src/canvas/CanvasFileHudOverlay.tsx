@@ -2,6 +2,7 @@ import { useEffect, useRef, useState, type CSSProperties, type ReactNode } from 
 import "./SelectionPopover.css";
 import type { SceneElement } from "../client/types";
 import {
+  fileIcon,
   quickLookIcon,
   refreshIcon,
   settingsSlidersIcon,
@@ -25,7 +26,7 @@ export interface CanvasViewportSnapshot {
 
 export interface CanvasFileOverlayItem {
   id: string;
-  kind: "html" | "markdown";
+  kind: "html" | "markdown" | "text";
   editable: boolean;
   name: string;
   x: number;
@@ -46,7 +47,7 @@ export function extractCanvasFileOverlayItems(
         id: el.id,
         kind: card.kind,
         name: card.title,
-        editable: card.kind === "markdown" && !card.assetRef && !card.attachment,
+        editable: card.kind !== "html" && !card.assetRef && !card.attachment,
         x: el.x,
         y: el.y,
         width: el.width,
@@ -266,7 +267,7 @@ export function CanvasFileHudOverlay({
           <div
             key={item.id}
             className="canvas-file-hud__label"
-            data-kind={item.kind}
+            data-kind={item.kind === "html" ? "html" : "document"}
             data-selected={isSelected}
             data-interacting={isInteracting}
             style={{
@@ -277,7 +278,7 @@ export function CanvasFileHudOverlay({
             }}
           >
             <span className="canvas-file-hud__kind">
-              {item.kind === "html" ? "HTML" : "MD"}
+              {item.kind === "html" ? "HTML" : fileIcon}
             </span>
             <span className="canvas-file-hud__name" title={item.name}>
               {item.name}
@@ -359,9 +360,9 @@ export function CanvasFileHudOverlay({
                 title={
                   editingMarkdownId === selectedCard.item.id
                     ? "完成编辑"
-                    : "编辑 Markdown"
+                    : copy.workspace.editDocument
                 }
-                aria-label="编辑 Markdown"
+                aria-label={copy.workspace.editDocument}
                 data-active={editingMarkdownId === selectedCard.item.id}
                 onMouseDown={(event) => event.preventDefault()}
                 onClick={() => onToggleEditMarkdown(selectedCard.item.id)}

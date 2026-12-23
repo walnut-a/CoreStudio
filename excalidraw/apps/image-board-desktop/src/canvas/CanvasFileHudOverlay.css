@@ -103,7 +103,13 @@
   color: color-mix(in srgb, #8c5ce6 85%, var(--text-primary-color));
 }
 
-.canvas-file-hud__label[data-kind="markdown"]:not([data-interacting="true"]) .canvas-file-hud__kind {
+.canvas-file-hud__kind svg {
+  display: block;
+  width: 13px;
+  height: 13px;
+}
+
+.canvas-file-hud__label[data-kind="document"]:not([data-interacting="true"]) .canvas-file-hud__kind {
   color: var(--color-primary);
 }
 

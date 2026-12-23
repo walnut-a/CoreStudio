@@ -15,7 +15,7 @@ import type { ProjectRoom } from "./roomHub";
 import { validElements } from "./scenePatch";
 import { kernelError, type DiagramSource, type SceneElement } from "./types";
 
-import { baseElement, cardOf, htmlCard, imageCard, noteCard, PRESENTATION_LINK_PREFIX } from "./cards";
+import { baseElement, cardOf, htmlCard, imageCard, noteCard, textFileKind, PRESENTATION_LINK_PREFIX } from "./cards";
 
 const FRAME_PADDING = 40;
 const ITEM_GAP = 32;
@@ -49,7 +49,7 @@ export type DeliveryHistory = Map<string, { frameId: string; id: string; content
 function cardContent(el: SceneElement) {
   const data = el.customData;
   return createHash("sha256").update(JSON.stringify([
-    el.type, el.link, el.fileId, el.crop, data?.markdown, data?.title, data?.version, data?.presentationName,
+    el.type, el.link, el.fileId, el.crop, data?.markdown, data?.textFormat, data?.title, data?.version, data?.presentationName,
   ])).digest("hex");
 }
 
@@ -144,7 +144,7 @@ export class DeliveryEngine {
       } else if (ALLOWED_HTML_EXTS.has(ext)) {
         el = htmlCard(await this.assets.ingestHtmlFromFile(room, filePath));
       } else if (ALLOWED_MARKDOWN_EXTS.has(ext)) {
-        el = noteCard(await this.readLocalMarkdownFile(filePath), path.basename(filePath));
+        el = noteCard(await this.readLocalMarkdownFile(filePath), path.basename(filePath), textFileKind(filePath));
       } else {
         throw kernelError("BAD_REQUEST", `Unsupported artifact type: ${ext || "(none)"}`);
       }
@@ -423,7 +423,7 @@ export class DeliveryEngine {
       element = htmlCard(await this.assets.ingestHtmlFromFile(room, fullPath, entry.name));
     } else {
       const { text } = await this.linkedDirs.readLinkedText(room.projectPath, fileId);
-      element = noteCard(text, entry.name);
+      element = noteCard(text, entry.name, textFileKind(entry.name));
     }
     element.customData = { ...element.customData, linkedFileId: fileId };
     return { element, name: entry.name, record: element.fileId ? room.data.imageRecords[element.fileId] : undefined };

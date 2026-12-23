@@ -11,7 +11,7 @@ import {
 } from "../ui/CoreStudioIcons";
 import { copy } from "../ui/copy";
 import { PresentationFrame } from "./PresentationFrame";
-import { MarkdownBody } from "./MarkdownBody";
+import { MarkdownBody, useDocumentView } from "./MarkdownBody";
 import { ImageDetailStage, type PreviewTarget } from "./SplitPaneViewer";
 import { usePreviewControlsIdle } from "./usePreviewControlsIdle";
 import "./FileToolbar.css";
@@ -61,6 +61,7 @@ export const QuickLookModal: React.FC<QuickLookModalProps> = ({
   onReuseGeneration,
 }) => {
   const item = items[activeIndex];
+  const documentView = useDocumentView(projectId, item);
   const [reloadNonce, setReloadNonce] = useState(0);
   const deckRef = useRef<HTMLDivElement | null>(null);
   const idle = usePreviewControlsIdle(deckRef, Boolean(item));
@@ -196,7 +197,7 @@ export const QuickLookModal: React.FC<QuickLookModalProps> = ({
 
         {item.kind === "html" && (
           <PresentationFrame
-            key={reloadNonce}
+            key={`${documentView.key}:${reloadNonce}`}
             client={client}
             projectId={projectId}
             title={item.title}
@@ -208,6 +209,8 @@ export const QuickLookModal: React.FC<QuickLookModalProps> = ({
 
         {(item.kind === "markdown" || item.kind === "text") && (
           <MarkdownBody
+            key={documentView.key}
+            plainText={documentView.plainText}
             client={client}
             projectId={projectId}
             asset={item.source === "linked" ? item.fileId : item.assetRef}
@@ -240,6 +243,7 @@ export const QuickLookModal: React.FC<QuickLookModalProps> = ({
           role="toolbar"
           aria-label={copy.workspace.fileActions}
         >
+          {documentView.toggle}
           {item.kind === "html" && (
             <div className="file-view-group">
               <button

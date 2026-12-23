@@ -240,7 +240,6 @@ function paneSymbol(pane: WorkspacePane) {
   );
   if (pane.kind === "grid") return gridViewIcon;
   if (pane.file.kind === "html") return <LineIcon><path d="m7 7-5 5 5 5m10-10 5 5-5 5M14 4l-4 16" /></LineIcon>;
-  if (pane.file.kind === "markdown") return <LineIcon><path d="M3 18V6l5 6 5-6v12m6-12v12m-3-3 3 3 3-3" /></LineIcon>;
   return fileIcon;
 }
 

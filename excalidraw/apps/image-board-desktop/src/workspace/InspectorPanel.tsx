@@ -601,7 +601,7 @@ export function InspectorPanel({ element, shapeSlotRef }: {
         </section>
       )}
 
-      {card?.kind === "markdown" && (
+      {(card?.kind === "markdown" || card?.kind === "text") && (
         <section className="image-inspector">
           <div className="image-inspector__scroll">
             <section className="image-inspector__group">
@@ -611,11 +611,11 @@ export function InspectorPanel({ element, shapeSlotRef }: {
               <dl className="image-inspector__detail-grid">
                 <div className="image-inspector__detail-item">
                   <dt>类型</dt>
-                  <dd>可编辑 Markdown 笔记卡</dd>
+                  <dd>{card.attachment ? "项目附件" : card.kind === "text" ? "纯文本" : "Markdown 笔记"}</dd>
                 </div>
                 <div className="image-inspector__detail-item">
                   <dt>提示</dt>
-                  <dd>双击卡片或点击上方悬浮栏编辑按钮即可进入编辑模式</dd>
+                  <dd>{card.assetRef || card.attachment ? "文件预览，只读" : "双击卡片或点击上方悬浮栏编辑按钮即可进入编辑模式"}</dd>
                 </div>
               </dl>
             </section>

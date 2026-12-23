@@ -30,7 +30,6 @@ import {
   projectFolderIcon,
   quickLookIcon,
   toolImageIcon,
-  toolTextIcon,
 } from "../ui/CoreStudioIcons";
 import { DesktopButton } from "../ui/DesktopButton";
 import { WorkspacePanel, useWorkspace } from "../ui/Workspace";
@@ -59,7 +58,7 @@ export interface CanvasMaterialItem {
   fileId?: string;
   assetRef?: string;
   markdown?: string;
-  kind: "image" | "html" | "markdown";
+  kind: "image" | "html" | "markdown" | "text";
   sourceType?: "generated" | "imported";
   title: string;
   meta: string;
@@ -69,7 +68,7 @@ export interface CanvasMaterialItem {
 
 export interface BrowseMemory {
   filters?: { source: string; query: string; kindFilter: AssetKindFilter; imageOrigin: ImageOriginFilter;
-    linkedKindFilter: LinkedKind; linkedSort: LinkedSortMode; subDir: string; oldestFirst: boolean; density: number };
+    linkedKindFilter: AssetKindFilter; linkedSort: LinkedSortMode; subDir: string; oldestFirst: boolean; density: number };
   positions?: Map<string, number>;
 }
 export interface MaterialsBrowserProps {
@@ -102,12 +101,16 @@ export interface MaterialsBrowserProps {
   onReuseGeneration?: (record: ImageRecord) => void;
 }
 
-type AssetKindFilter = "all" | "image" | "html" | "markdown";
+type AssetKindFilter = "all" | "image" | "html" | "document";
+function matchesKind(kind: string, filter: AssetKindFilter) {
+  if (filter === "document") return kind === "markdown" || kind === "text";
+  return filter === "all" || kind === filter;
+}
 type ImageOriginFilter = "all" | "generated" | "imported";
 type LinkedSortMode = "time" | "name";
-const linkedKindLabels = { image: "图片", html: "HTML", markdown: "Markdown", text: "文本" };
-type LinkedKind = "all" | keyof typeof linkedKindLabels;
-const projectKindLabels = { all: "全部素材", image: "图片", html: "HTML 演示", markdown: "Markdown 笔记" };
+function fileBadge(kind: string) {
+  return matchesKind(kind, "document") ? fileIcon : kind.toUpperCase();
+}
 const imageOriginLabels = { all: "图片", generated: "AI 生成图片", imported: "导入图片" };
 
 export const MaterialsBrowser: React.FC<MaterialsBrowserProps> = ({
@@ -144,7 +147,7 @@ export const MaterialsBrowser: React.FC<MaterialsBrowserProps> = ({
   const [query, setQuery] = useState(saved?.query ?? "");
   const [kindFilter, setKindFilter] = useState<AssetKindFilter>(saved?.kindFilter ?? "all");
   const [imageOrigin, setImageOrigin] = useState<ImageOriginFilter>(saved?.imageOrigin ?? "all");
-  const [linkedKindFilter, setLinkedKindFilter] = useState<LinkedKind>(saved?.linkedKindFilter ?? "all");
+  const [linkedKindFilter, setLinkedKindFilter] = useState<AssetKindFilter>(saved?.linkedKindFilter ?? "all");
   const [linkedSort, setLinkedSort] = useState<LinkedSortMode>(saved?.linkedSort ?? "time");
   const [subDir, setSubDir] = useState(saved?.subDir ?? "");
   const [density, setDensity] = useState(saved?.density ?? 1);
@@ -249,7 +252,7 @@ export const MaterialsBrowser: React.FC<MaterialsBrowserProps> = ({
       return oldestFirst ? matches.reverse() : matches;
     }
     return canvasItems.filter((item) => {
-      if (kindFilter !== "all" && item.kind !== kindFilter) return false;
+      if (!matchesKind(item.kind, kindFilter)) return false;
       if (
         kindFilter === "image" &&
         imageOrigin !== "all" &&
@@ -279,7 +282,7 @@ export const MaterialsBrowser: React.FC<MaterialsBrowserProps> = ({
       files = files.filter((f) => f.rootId === source);
     }
     if (linkedKindFilter !== "all") {
-      files = files.filter((f) => f.kind === linkedKindFilter);
+      files = files.filter((f) => matchesKind(f.kind, linkedKindFilter));
     }
     if (q) {
       files = files.filter(
@@ -465,6 +468,8 @@ export const MaterialsBrowser: React.FC<MaterialsBrowserProps> = ({
   }, [detailTarget, directFiles, filteredCanvas]);
 
   const rowCount = isLocal ? filteredCanvas.length : folders.length + directFiles.length;
+  const linkedKindLabels = { image: "图片", html: "HTML", document: copy.workspace.document };
+  const projectKindLabels = { ...linkedKindLabels, all: "全部素材", html: "HTML 演示" };
   const localSummary = kindFilter === "image" ? imageOriginLabels[imageOrigin] : projectKindLabels[kindFilter];
   const linkedSummary = [
     linkedKindFilter !== "all" && linkedKindLabels[linkedKindFilter],
@@ -506,7 +511,7 @@ export const MaterialsBrowser: React.FC<MaterialsBrowserProps> = ({
                 ["all", projectKindLabels.all, gridViewIcon],
                 ["image", projectKindLabels.image, toolImageIcon],
                 ["html", projectKindLabels.html, playIcon],
-                ["markdown", projectKindLabels.markdown, toolTextIcon],
+                ["document", projectKindLabels.document, fileIcon],
               ] as const
             ).map(([val, label, icon]) => (
               <button
@@ -548,7 +553,7 @@ export const MaterialsBrowser: React.FC<MaterialsBrowserProps> = ({
               {copy.linked.type}
               <select
                 value={linkedKindFilter}
-                onChange={(e) => setLinkedKindFilter(e.currentTarget.value as LinkedKind)}
+                onChange={(e) => setLinkedKindFilter(e.currentTarget.value as AssetKindFilter)}
               >
                 <option value="all">{copy.linked.allTypes}</option>
                 {Object.entries(linkedKindLabels).map(([value, label]) => (
@@ -797,7 +802,7 @@ export const MaterialsBrowser: React.FC<MaterialsBrowserProps> = ({
                                   className={`v2-thumb v2-thumb--kind v2-thumb--${item.kind}`}
                                 >
                                   <span>
-                                    {item.kind === "html" ? "HTML" : "MD"}
+                                    {fileBadge(item.kind)}
                                   </span>
                                   <small>{item.title}</small>
                                 </div>
@@ -910,7 +915,7 @@ export const MaterialsBrowser: React.FC<MaterialsBrowserProps> = ({
                                   <div
                                     className={`v2-thumb v2-thumb--kind v2-thumb--${f.kind}`}
                                   >
-                                    <span>{f.kind.toUpperCase()}</span>
+                                    <span>{fileBadge(f.kind)}</span>
                                     <small>{f.name}</small>
                                   </div>
                                 )}
@@ -1080,7 +1085,7 @@ export const MaterialsBrowser: React.FC<MaterialsBrowserProps> = ({
                         <div
                           className={`v2-thumb v2-thumb--kind v2-thumb--${item.kind}`}
                         >
-                          <span>{item.kind === "html" ? "HTML" : "MD"}</span>
+                          <span>{fileBadge(item.kind)}</span>
                         </div>
                       )}
                     </div>
@@ -1221,7 +1226,7 @@ export const MaterialsBrowser: React.FC<MaterialsBrowserProps> = ({
                           <div
                             className={`v2-thumb v2-thumb--kind v2-thumb--${f.kind}`}
                           >
-                            <span>{f.kind === "html" ? "HTML" : "MD"}</span>
+                            <span>{fileBadge(f.kind)}</span>
                           </div>
                         )}
                       </div>

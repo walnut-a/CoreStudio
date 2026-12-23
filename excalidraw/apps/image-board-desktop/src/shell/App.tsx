@@ -120,11 +120,11 @@ function canvasItemToTarget(item: CanvasMaterialItem): PreviewTarget | null {
       title: item.title,
     };
   }
-  if (item.kind === "markdown") {
+  if (item.kind === "markdown" || item.kind === "text") {
     return {
       key: `canvas:${item.elementId}`,
       source: "canvas",
-      kind: "markdown",
+      kind: item.kind,
       elementId: item.elementId,
       assetRef: item.assetRef,
       markdown: item.markdown ?? "",
@@ -174,7 +174,7 @@ function targetToSlide(target: PreviewTarget): Slide {
       sourceType: "canvas",
       elementId: target.elementId,
       name: target.title,
-      kind: "markdown",
+      kind: target.kind,
       asset: target.assetRef ?? "",
       inline: target.markdown,
     };
@@ -211,11 +211,11 @@ function slideToTarget(slide: Slide): PreviewTarget {
       title: slide.name,
     };
   }
-  if (slide.kind === "markdown") {
+  if (slide.kind === "markdown" || slide.kind === "text") {
     return {
       key: slide.id,
       source: "canvas",
-      kind: "markdown",
+      kind: slide.kind,
       elementId: slide.elementId || slide.id,
       assetRef: slide.asset || undefined,
       markdown: slide.inline ?? "",

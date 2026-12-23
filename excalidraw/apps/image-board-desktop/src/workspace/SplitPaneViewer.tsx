@@ -26,7 +26,7 @@ import { usePreviewControlsIdle } from "./usePreviewControlsIdle";
 import { fittedSize, type Comparison } from "./comparison";
 import { copy } from "../ui/copy";
 import { PresentationFrame } from "./PresentationFrame";
-import { MarkdownBody } from "./MarkdownBody";
+import { MarkdownBody, useDocumentView } from "./MarkdownBody";
 import "./FileToolbar.css";
 import "./ImageBrowseView.css";
 
@@ -56,7 +56,7 @@ export type PreviewTarget =
   | {
       key: string;
       source: "canvas";
-      kind: "markdown";
+      kind: "markdown" | "text";
       elementId: string;
       markdown: string;
       assetRef?: string;
@@ -646,6 +646,7 @@ export const SplitPaneViewer: React.FC<SplitPaneViewerProps> = ({
   onReuseGeneration,
 }) => {
   const [reloadNonce, setReloadNonce] = useState(0);
+  const documentView = useDocumentView(projectId, pane);
 
   if (pane.kind === "image") {
     return (
@@ -683,7 +684,7 @@ export const SplitPaneViewer: React.FC<SplitPaneViewerProps> = ({
       <div className="v2-split-pane__body">
         {pane.kind === "html" && (
           <PresentationFrame
-            key={reloadNonce}
+            key={`${documentView.key}:${reloadNonce}`}
             client={client}
             projectId={projectId}
             title={pane.title}
@@ -695,6 +696,8 @@ export const SplitPaneViewer: React.FC<SplitPaneViewerProps> = ({
 
         {(pane.kind === "markdown" || pane.kind === "text") && (
           <MarkdownBody
+            key={documentView.key}
+            plainText={documentView.plainText}
             className="v2-split-markdown"
             client={client}
             projectId={projectId}
@@ -714,6 +717,7 @@ export const SplitPaneViewer: React.FC<SplitPaneViewerProps> = ({
           role="toolbar"
           aria-label={copy.workspace.fileActions}
         >
+          {documentView.toggle}
           {pane.kind === "html" && (
             <div className="file-view-group">
               <button

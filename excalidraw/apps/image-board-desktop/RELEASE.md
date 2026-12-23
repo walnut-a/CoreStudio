@@ -1481,3 +1481,12 @@ sha256: c9f4565fee75fb87de2c5672ff6efb7c5fa22585b4ffaf59ac2f145f3e4fc673
 - 17 个接入文件及中英文官网核对通过。包内 Skill 迁移、CLI、MCP 握手、正式及 QA 启动测试通过。
 - Apple 公证 2284657d-747f-4dfe-be57-c6d496709f7d 已批准，App 和 DMG 的 Gatekeeper 校验、磁盘映像完整性检查通过。
 - [公开 DMG](https://github.com/walnut-a/CoreStudio/releases/download/v1.1.77/CoreStudio-1.1.77-arm64.dmg) 已下载并与公证包逐字节核对，SHA-256 为 `b86282871fb4cb99cd5e8d884cc0c3b9035d25d28f3e05de9b46bbd44f9011b9`。
+
+## 1.1.78 发布说明
+
+- 全新工作台支持拖拽分屏、收起和恢复窗口。两张图片可同步缩放、平移，方便对照设计细节。
+- Markdown 和 TXT 统一为文档，可切换原文与格式化阅读。拖入提案文件夹时，可将文档引用的本地图片、HTML 样式表和字体保存到项目中。
+- 批量加载画布缩略图，改进大型素材库浏览、项目切换保存和编辑撤销。
+- Agent 可独立交付多份成品及其资源，不必长期关联工作目录。使用 Agent 的用户请在设置中更新集成至 3.4.0，并重新连接 MCP。
+
+适用于 Apple Silicon Mac，macOS 13 或更高版本。升级前建议备份重要项目。

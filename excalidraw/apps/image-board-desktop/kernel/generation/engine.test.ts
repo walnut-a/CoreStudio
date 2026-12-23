@@ -138,6 +138,8 @@ describe("CoreStudio v2 GenerationEngine (M4)", () => {
     expect(failedJob.status).toBe("error");
     expect(failedJob.errorMessage).toContain("rate limited");
 
+    const failed = room.data.scene.elements.find(el => el.id === failedJob.placeholderElementId)!;
+    room.appendElements([{ ...failed, x: 876, y: 654, version: 5 }], "ui");
     shouldFail = false;
     const retryRes = await fetch(
       `${server.baseUrl}/api/projects/${room.projectId}/generation/jobs/${failedJob.jobId}/retry`,
@@ -148,5 +150,55 @@ describe("CoreStudio v2 GenerationEngine (M4)", () => {
     const jobsAfterRetry = kernel.generation.listJobs(room.projectId);
     expect(jobsAfterRetry[0].status).toBe("done");
     expect(jobsAfterRetry[0].resultFileIds).toHaveLength(1);
+    expect(jobsAfterRetry[0].placeholderElementId).toBe(failed.id);
+    expect(room.data.scene.elements.find(el => el.id === jobsAfterRetry[0].resultElementIds[0]))
+      .toMatchObject({ x: 876, y: 654 });
+    await expect(kernel.generation.retryJob(room, jobsAfterRetry[0].jobId))
+      .rejects.toMatchObject({ code: "CONFLICT" });
+  });
+
+  it("cancels deleted and closed placeholders without bringing them back on completion", async () => {
+    const settingsDir = await fs.mkdtemp(path.join(os.tmpdir(), "cs-gen-close-"));
+    dirs.push(settingsDir);
+    let release!: () => void;
+    const gate = new Promise<void>(resolve => { release = resolve; });
+    const kernel = new CoreStudioKernel({ settingsDir, generationRunner: async ({ request }) => {
+      await gate;
+      return { provider: request.provider, model: request.model, seed: null, createdAt: "",
+        images: [{ dataBase64: TINY_PNG_BASE64, mimeType: "image/png", fileName: "x.png", width: 1, height: 1 }] };
+    } });
+    stops.push(() => kernel.close());
+    const room = await kernel.rooms.createAndOpen(path.join(settingsDir, "project"));
+    const input = { provider: "gemini" as const, model: "test", prompt: "test" };
+    const gone = await kernel.generation.startJob(room, input);
+    room.appendElements([], "ui", new Set([gone.placeholderElementId]));
+    const closed = await kernel.generation.startJob(room, input);
+    await kernel.rooms.close(room.projectId);
+    release();
+    await vi.waitFor(() => expect([gone.status, closed.status]).toEqual(["cancelled", "cancelled"]));
+    const reopened = await kernel.rooms.open(room.projectPath);
+    expect(reopened.data.scene.elements.filter(el => !el.isDeleted)).toEqual([]);
+    expect(reopened.data.imageRecords).toEqual({});
+    expect(kernel.generation.listJobs(room.projectId)).toEqual([]);
+    reopened.data.readOnlyReason = "conflict";
+    await expect(kernel.generation.startJob(reopened, input)).rejects.toMatchObject({ code: "CONFLICT" });
+    expect(kernel.generation.listJobs(room.projectId)).toEqual([]);
+  });
+
+  it("does not submit missing or unresolvable cropped originals to the provider", async () => {
+    const settingsDir = await fs.mkdtemp(path.join(os.tmpdir(), "cs-gen-ref-"));
+    dirs.push(settingsDir);
+    const runner = vi.fn().mockRejectedValue(new Error("provider should never run"));
+    const kernel = new CoreStudioKernel({ settingsDir, generationRunner: runner });
+    stops.push(() => kernel.close());
+    const room = await kernel.rooms.createAndOpen(path.join(settingsDir, "project"));
+    const rec = await kernel.assets.ingestImageFromBuffer(room, { buffer: TINY_PNG, mimeType: "image/png" });
+    const input = { provider: "gemini" as const, model: "test", prompt: "test" };
+    const missing = await kernel.generation.startJob(room, { ...input, referenceFileIds: ["missing"] });
+    room.appendElements([{ id: "cropped", type: "image", fileId: rec.fileId, x: 0, y: 0, width: 2, height: 2,
+      crop: { x: 1, y: 2, width: 10, height: 10, naturalWidth: 32, naturalHeight: 32 } }], "ui");
+    const cropped = await kernel.generation.startJob(room, { ...input, referenceFileIds: [rec.fileId] });
+    await vi.waitFor(() => expect([missing.status, cropped.status]).toEqual(["error", "error"]));
+    expect(runner).not.toHaveBeenCalled();
   });
 });

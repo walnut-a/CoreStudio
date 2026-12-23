@@ -20,12 +20,14 @@ import {
   kernelError,
   type AssetRendition,
   type ImageRecord,
+  type ImageCrop,
 } from "./types";
 
 export type RenditionGenerator = (input: {
   sourcePath: string;
   mimeType: string;
   maxDimension: number;
+  crop?: ImageCrop;
 }) => Promise<{ buffer: Buffer; mimeType: string; width: number; height: number } | null>;
 
 export interface ResolvedAssetStream {
@@ -47,6 +49,27 @@ export class AssetPipeline {
   private readonly inflightRenditions = new Map<string, Promise<string | null>>();
 
   constructor(private readonly renditionGenerator?: RenditionGenerator) {}
+
+  public async readReference(room: ProjectRoom, fileId: string, crop?: ImageCrop) {
+    const record = room.data.imageRecords[fileId];
+    if (!record) throw kernelError("NOT_FOUND", "参考图已丢失，请重新选择。");
+    const sourcePath = resolveInsideRoot(room.projectPath, record.assetPath);
+    if (crop) {
+      const result = await this.renditionGenerator?.({
+        sourcePath, crop, mimeType: record.mimeType, maxDimension: 2048,
+      });
+      if (!result?.buffer.length) throw kernelError("BAD_REQUEST", "无法读取裁剪区域，未发送原图。");
+      return { mimeType: result.mimeType, dataBase64: result.buffer.toString("base64") };
+    }
+    const { handle } = await openRegularFileNoFollow(sourcePath);
+    try {
+      const bytes = await readHandleBounded(handle, MAX_IMAGE_BYTES, "参考图");
+      if (!bytes.length) throw kernelError("BAD_REQUEST", "参考图为空。");
+      return { mimeType: record.mimeType, dataBase64: bytes.toString("base64") };
+    } finally {
+      await handle.close();
+    }
+  }
 
   private sanitizeAssetName(rawName: string, fallbackExt: string): string {
     const base = path
@@ -70,9 +93,24 @@ export class AssetPipeline {
       throw kernelError("NOT_FOUND", `Image asset not found: ${fileId}`);
     }
     const originalPath = resolveInsideRoot(room.projectPath, record.assetPath);
-    const origStat = await fs.stat(originalPath).catch(() => null);
+    return this.resolveRendition(room, fileId, originalPath, record, requested);
+  }
+
+  public async resolveLinkedThumbnail(room: ProjectRoom, fullPath: string, mimeType: string) {
+    const cacheId = "linked-" + createHash("sha256").update(fullPath).digest("hex").slice(0, 24);
+    return this.resolveRendition(room, cacheId, fullPath, { width: 0, height: 0, mimeType }, "thumb");
+  }
+
+  private async resolveRendition(
+    room: ProjectRoom,
+    fileId: string,
+    originalPath: string,
+    record: Pick<ImageRecord, "mimeType" | "width" | "height" | "contentHash">,
+    requested: AssetRendition,
+  ): Promise<ResolvedAssetStream> {
+    const origStat = await fs.lstat(originalPath).catch(() => null);
     if (!origStat || !origStat.isFile()) {
-      throw kernelError("NOT_FOUND", `Image file missing on disk: ${record.assetPath}`);
+      throw kernelError("NOT_FOUND", `Image file missing on disk: ${fileId}`);
     }
 
     const revTag = record.contentHash
@@ -316,6 +354,7 @@ export class AssetPipeline {
       room.data.meta.assetsDir,
       `${timestamp}_${fileId}${ext}`,
     );
+    await room.assertWritable();
     const destPath = resolveInsideRoot(room.projectPath, assetRelPath);
     const { sha256 } = await copyFileVerifiedNoFollow(resolved, destPath, {
       maxBytes: MAX_IMAGE_BYTES,
@@ -362,6 +401,7 @@ export class AssetPipeline {
       room.data.meta.assetsDir,
       `${timestamp}_${fileId}${ext}`,
     );
+    await room.assertWritable();
     const destPath = resolveInsideRoot(room.projectPath, assetRelPath);
     await writeBufferAtomic(destPath, input.buffer);
 
@@ -405,6 +445,7 @@ export class AssetPipeline {
       "presentations",
       assetName,
     );
+    await room.assertWritable();
     const destPath = resolveInsideRoot(room.projectPath, relPath);
     const { sha256, byteLength } = await copyFileVerifiedNoFollow(resolved, destPath, {
       maxBytes: MAX_HTML_BYTES,
@@ -437,6 +478,7 @@ export class AssetPipeline {
       "presentations",
       assetName,
     );
+    await room.assertWritable();
     const destPath = resolveInsideRoot(room.projectPath, relPath);
     await writeBufferAtomic(destPath, buf);
     const sha256 = createHash("sha256").update(buf).digest("hex");

@@ -1450,6 +1450,12 @@ body,
   box-shadow: 0 4px 12px rgba(0, 0, 0, 0.16);
 }
 
+.v2-ql-nav:disabled {
+  cursor: default;
+  color: color-mix(in srgb, currentColor 35%, transparent);
+  box-shadow: none;
+}
+
 .v2-ql-nav svg {
   width: var(--side-dock-icon-size, 20px);
   height: var(--side-dock-icon-size, 20px);
@@ -1874,7 +1880,13 @@ body,
   padding: 8px;
 }
 
+.v2-materials-content--list .v2-mat-row {
+  box-sizing: border-box;
+  flex: 0 0 58px;
+}
+
 .v2-materials-content--list {
+  overflow-anchor: none;
   display: flex;
   flex-direction: column;
   gap: 4px;
@@ -1976,11 +1988,16 @@ body,
   position: relative;
   display: flex;
   flex-direction: column;
-  padding-top: 40px;
+  padding-top: 0;
 }
 
-.v2-presentation-deck-overlay[data-window-controls="true"] > .presentation-deck__stage {
-  padding-top: var(--corestudio-topbar-height, 48px);
+.v2-presentation-deck-overlay > .v2-lightbox-top-actions {
+  -webkit-app-region: no-drag;
+}
+
+.v2-presentation-deck-overlay > .v2-lightbox-top-actions:focus-within {
+  opacity: 1;
+  pointer-events: auto;
 }
 
 .v2-split-pane .image-browse-detail,
@@ -2008,6 +2025,10 @@ body,
   justify-content: center;
   overflow: hidden;
   user-select: none;
+  background: var(--island-bg-color);
+}
+
+.v2-presentation-deck-overlay .image-browse-detail__stage {
   background: var(--bg-app);
 }
 
@@ -2084,9 +2105,9 @@ body,
   }
 }
 
-.v2-gallery-wall {
+.v2-materials-browser .v2-gallery-wall {
   position: relative;
-  background: var(--browse-background, color-mix(in srgb, var(--color-surface-lowest) 97%, var(--text-primary-color)));
+  background: var(--island-bg-color);
 }
 
 .v2-gallery-photo {

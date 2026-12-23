@@ -32,12 +32,6 @@ export type ThemePreference = "system" | "light" | "dark";
 export type TrackpadZoomSpeed = "gentle" | "standard" | "fast";
 export type InputDeviceMode = "auto" | "trackpad" | "mouse";
 
-export const ZOOM_SPEED_MULTIPLIER: Record<TrackpadZoomSpeed, number> = {
-  gentle: 0.65,
-  standard: 1,
-  fast: 1.5,
-};
-
 export interface ApplicationSettingsDialogProps {
   initialTab?: SettingsTab;
   themePreference: ThemePreference;

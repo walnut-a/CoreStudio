@@ -145,12 +145,14 @@ export async function readHandleBounded(
 export async function writeBufferAtomic(
   targetPath: string,
   data: Buffer | string,
+  beforeReplace?: () => Promise<void>,
 ): Promise<void> {
   const dir = path.dirname(targetPath);
-  await fs.mkdir(dir, { recursive: true });
+  if (!beforeReplace) await fs.mkdir(dir, { recursive: true });
   const tempPath = path.join(dir, `.${path.basename(targetPath)}.${randomUUID()}.tmp`);
   try {
     await fs.writeFile(tempPath, data);
+    await beforeReplace?.();
     await fs.rename(tempPath, targetPath);
   } catch (error) {
     await fs.unlink(tempPath).catch(() => {});

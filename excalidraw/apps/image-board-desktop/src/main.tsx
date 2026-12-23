@@ -14,6 +14,11 @@ try {
 
 const rootEl = document.getElementById("root");
 if (rootEl) {
+  const host = rootEl.ownerDocument.defaultView?.corestudioHost;
+  host?.onRender?.(async (request) => {
+    const { renderForAgent } = await import("./canvas/agentRender");
+    return renderForAgent(request, host);
+  });
   createRoot(rootEl).render(
     <React.StrictMode>
       <App />

@@ -26,7 +26,6 @@ function recordRevision(rec: ImageRecord): string {
 
 function desiredRenditionForElement(
   el: SceneElement,
-  rec: ImageRecord,
   zoom: number,
   dpr: number,
   inViewport: boolean,
@@ -45,7 +44,15 @@ function desiredRenditionForElement(
   return "original";
 }
 
+interface Request {
+  fileId: string;
+  rendition: AssetRendition;
+  revision: string;
+  priority: number;
+}
+
 interface LoadedEntry {
+  requested: AssetRendition;
   rendition: AssetRendition;
   revision: string;
   objectUrl: string | null;
@@ -61,6 +68,11 @@ export class BinaryImageLoader {
   private readonly loaded = new Map<string, LoadedEntry>();
   private readonly failedUntil = new Map<string, number>();
   private readonly inflight = new Set<string>();
+  private queue: Request[] = [];
+  private pending = new Map<string, BinaryFileData>();
+  private batchTimer?: ReturnType<typeof setTimeout>;
+  private wanted = new Map<string, { rendition: AssetRendition; priority: number }>();
+  private running?: Promise<void>;
   private abortController = new AbortController();
   private disposed = false;
   private scheduleTimer: ReturnType<typeof setTimeout> | null = null;
@@ -74,7 +86,7 @@ export class BinaryImageLoader {
 
   public schedule(delayMs = 40): void {
     if (this.disposed) return;
-    if (this.scheduleTimer) clearTimeout(this.scheduleTimer);
+    if (this.scheduleTimer) return;
     this.scheduleTimer = setTimeout(() => {
       this.scheduleTimer = null;
       void this.sync();
@@ -124,7 +136,10 @@ export class BinaryImageLoader {
         elBottom >= viewTop - padY &&
         (el.y || 0) <= viewBottom + padY;
 
-      const target = desiredRenditionForElement(el, rec, zoom, dpr, inViewport);
+      // Do not fetch distant files. Only revisit them to release a large rendition.
+      const loaded = this.loaded.get(el.fileId);
+      if (!inViewport && !inBuffer && (!loaded || loaded.requested === "thumb")) continue;
+      const target = desiredRenditionForElement(el, zoom, dpr, inViewport);
       const priority = inViewport ? 0 : inBuffer ? 1 : 2;
       const prev = desiredByFileId.get(el.fileId);
       if (
@@ -143,19 +158,17 @@ export class BinaryImageLoader {
     }
 
     const now = Date.now();
-    const queue: Array<{
-      fileId: string;
-      rendition: AssetRendition;
-      revision: string;
-      priority: number;
-    }> = [];
+    this.wanted = desiredByFileId;
+    const queue: Request[] = [];
 
     for (const [fileId, { rendition, priority }] of desiredByFileId.entries()) {
       const rec = records[fileId];
       if (!rec) continue;
       const rev = recordRevision(rec);
       const cur = this.loaded.get(fileId);
-      if (cur && cur.revision === rev && RANK[cur.rendition] >= RANK[rendition]) {
+      if (cur && cur.revision === rev &&
+          (cur.requested === rendition ||
+           (RANK[cur.requested] < RANK[rendition] && RANK[cur.rendition] >= RANK[rendition]))) {
         continue;
       }
       const key = `${fileId}:${rendition}:${rev}`;
@@ -165,86 +178,95 @@ export class BinaryImageLoader {
       queue.push({ fileId, rendition, revision: rev, priority });
     }
 
-    if (queue.length === 0) return;
-
     // Sort: viewport first, then buffer, then offscreen; thumbnails before high-res upgrades
     queue.sort((a, b) => {
       if (a.priority !== b.priority) return a.priority - b.priority;
       return RANK[a.rendition] - RANK[b.rendition];
     });
 
+    // Replace stale queued work rather than starting another pool on every scroll.
+    this.queue = queue.reverse();
+    if (this.running) return this.running;
+    if (!queue.length) return;
+    this.running = Promise.all(Array.from({ length: CONCURRENCY }, () => this.drain()))
+      .finally(() => { this.running = undefined; this.publish(); }).then(() => {});
+    return this.running;
+  }
+
+  // replaceFiles copies the file map and re-renders the scene once per call.
+  private publish() {
+    clearTimeout(this.batchTimer);
+    this.batchTimer = undefined;
+    if (this.pending.size && !this.disposed) this.getApi()?.replaceFiles([...this.pending.values()]);
+    this.pending.clear();
+  }
+
+  private async drain() {
     const signal = this.abortController.signal;
-    let cursor = 0;
-    const workers = Math.min(CONCURRENCY, queue.length);
+    while (this.queue.length && !this.disposed) {
+      const item = this.queue.pop()!;
+      const key = `${item.fileId}:${item.rendition}:${item.revision}`;
+      this.inflight.add(key);
+      try {
+        const { blob, mimeType, actualRendition } =
+          await this.client.fetchAssetBlob(
+            this.projectId,
+            item.fileId,
+            item.rendition,
+            signal,
+          );
+        if (this.disposed || signal.aborted) return;
 
-    await Promise.all(
-      Array.from({ length: workers }, async () => {
-        while (cursor < queue.length && !this.disposed && !signal.aborted) {
-          const item = queue[cursor++];
-          const key = `${item.fileId}:${item.rendition}:${item.revision}`;
-          this.inflight.add(key);
-          try {
-            const { blob, mimeType, actualRendition } =
-              await this.client.fetchAssetBlob(
-                this.projectId,
-                item.fileId,
-                item.rendition,
-                signal,
-              );
-            if (this.disposed || signal.aborted) return;
-
-            let dataURL: DataURL;
-            let objectUrl: string | null = null;
-            if (mimeType === "image/svg+xml") {
-              const svgText = await blob.text();
-              dataURL = `data:image/svg+xml;charset=utf-8,${encodeURIComponent(
-                svgText,
-              )}` as DataURL;
-            } else {
-              objectUrl = URL.createObjectURL(blob);
-              dataURL = objectUrl as DataURL;
-            }
-
-            const activeApi = this.getApi();
-            if (!activeApi || this.disposed) {
-              if (objectUrl) URL.revokeObjectURL(objectUrl);
-              return;
-            }
-
-            const prevEntry = this.loaded.get(item.fileId);
-            const effectiveRendition =
-              RANK[actualRendition] > RANK[item.rendition]
-                ? actualRendition
-                : item.rendition;
-            this.loaded.set(item.fileId, {
-              rendition: effectiveRendition,
-              revision: item.revision,
-              objectUrl,
-            });
-
-            const fileData: BinaryFileData = {
-              id: item.fileId as FileId,
-              mimeType: mimeType as BinaryFileData["mimeType"],
-              dataURL,
-              created: Date.now(),
-            };
-            activeApi.replaceFiles([fileData]);
-
-            // Revoke previous Object URL after swap settles
-            if (prevEntry?.objectUrl && prevEntry.objectUrl !== objectUrl) {
-              const oldUrl = prevEntry.objectUrl;
-              setTimeout(() => URL.revokeObjectURL(oldUrl), 3000);
-            }
-          } catch {
-            if (!this.disposed && !signal.aborted) {
-              this.failedUntil.set(key, Date.now() + 8000);
-            }
-          } finally {
-            this.inflight.delete(key);
-          }
+        let dataURL: DataURL;
+        let objectUrl: string | null = null;
+        if (mimeType === "image/svg+xml") {
+          const svgText = await blob.text();
+          dataURL = `data:image/svg+xml;charset=utf-8,${encodeURIComponent(
+            svgText,
+          )}` as DataURL;
+        } else {
+          objectUrl = URL.createObjectURL(blob);
+          dataURL = objectUrl as DataURL;
         }
-      }),
-    );
+
+        const activeApi = this.getApi();
+        const record = this.getRecords()[item.fileId];
+        if (!activeApi || this.disposed || !record || recordRevision(record) !== item.revision ||
+            this.wanted.get(item.fileId)?.rendition !== item.rendition) {
+          if (objectUrl) URL.revokeObjectURL(objectUrl);
+          continue;
+        }
+
+        const prevEntry = this.loaded.get(item.fileId);
+        this.loaded.set(item.fileId, {
+          requested: item.rendition,
+          rendition: actualRendition,
+          revision: item.revision,
+          objectUrl,
+        });
+
+        const fileData: BinaryFileData = {
+          id: item.fileId as FileId,
+          mimeType: mimeType as BinaryFileData["mimeType"],
+          dataURL,
+          created: Date.now(),
+        };
+        this.pending.set(item.fileId, fileData);
+        this.batchTimer ??= setTimeout(() => this.publish(), 16);
+
+        // Revoke previous Object URL after swap settles
+        if (prevEntry?.objectUrl && prevEntry.objectUrl !== objectUrl) {
+          const oldUrl = prevEntry.objectUrl;
+          setTimeout(() => URL.revokeObjectURL(oldUrl), 3000);
+        }
+      } catch {
+        if (!this.disposed && !signal.aborted) {
+          this.failedUntil.set(key, Date.now() + 8000);
+        }
+      } finally {
+        this.inflight.delete(key);
+      }
+    }
   }
 
   public dispose(): void {
@@ -254,12 +276,16 @@ export class BinaryImageLoader {
       this.scheduleTimer = null;
     }
     this.abortController.abort();
+    clearTimeout(this.batchTimer);
+    this.pending.clear();
     for (const entry of this.loaded.values()) {
       if (entry.objectUrl) {
         URL.revokeObjectURL(entry.objectUrl);
       }
     }
     this.loaded.clear();
+    this.queue = [];
+    this.wanted.clear();
     this.inflight.clear();
     this.failedUntil.clear();
   }

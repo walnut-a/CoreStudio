@@ -1,4 +1,4 @@
-import { randomUUID } from "node:crypto";
+import { createHash, randomUUID } from "node:crypto";
 import path from "node:path";
 import type { AssetPipeline } from "./assetPipeline";
 import {
@@ -12,51 +12,13 @@ import {
 } from "./fsSafe";
 import type { LinkedDirectoryEngine } from "./linkedDirectoryEngine";
 import type { ProjectRoom } from "./roomHub";
-import { kernelError, type SceneElement } from "./types";
+import { validElements } from "./scenePatch";
+import { kernelError, type DiagramSource, type SceneElement } from "./types";
 
-export const PRESENTATION_LINK_PREFIX = "corestudio-presentation://";
-export const NOTE_LINK = "corestudio-note://markdown";
+import { baseElement, cardOf, htmlCard, imageCard, noteCard, PRESENTATION_LINK_PREFIX } from "./cards";
 
 const FRAME_PADDING = 40;
 const ITEM_GAP = 32;
-
-function baseElement(
-  type: string,
-  x: number,
-  y: number,
-  width: number,
-  height: number,
-  extra: Record<string, unknown> = {},
-): SceneElement {
-  return {
-    id: randomUUID(),
-    type,
-    x: Math.round(x),
-    y: Math.round(y),
-    width: Math.round(width),
-    height: Math.round(height),
-    angle: 0,
-    strokeColor: "#1e1e1e",
-    backgroundColor: "transparent",
-    fillStyle: "solid",
-    strokeWidth: 1,
-    strokeStyle: "solid",
-    roughness: 0,
-    opacity: 100,
-    groupIds: [],
-    frameId: null,
-    roundness: null,
-    seed: Math.floor(Math.random() * 2_000_000_000),
-    version: 1,
-    versionNonce: Math.floor(Math.random() * 2_000_000_000),
-    isDeleted: false,
-    boundElements: null,
-    updated: Date.now(),
-    link: null,
-    locked: false,
-    ...extra,
-  };
-}
 
 function findPlacementOrigin(room: ProjectRoom): { x: number; y: number } {
   const live = room.data.scene.elements.filter((el) => !el.isDeleted);
@@ -81,14 +43,14 @@ function findPlacementOrigin(room: ProjectRoom): { x: number; y: number } {
   return { x: Math.round(maxRight + 120), y: Math.round(minTop) };
 }
 
-function fitCardSize(rawW: number, rawH: number, maxEdge = 560) {
-  const w = Math.max(1, rawW || 400);
-  const h = Math.max(1, rawH || 300);
-  const scale = Math.min(1, maxEdge / Math.max(w, h));
-  return {
-    width: Math.max(120, Math.round(w * scale)),
-    height: Math.max(120, Math.round(h * scale)),
-  };
+// Kept only by the originating MCP session. Never infer ownership from a visible artifactId.
+export type DeliveryHistory = Map<string, { frameId: string; id: string; content: string }>;
+
+function cardContent(el: SceneElement) {
+  const data = el.customData;
+  return createHash("sha256").update(JSON.stringify([
+    el.type, el.link, el.fileId, el.crop, data?.markdown, data?.title, data?.version, data?.presentationName,
+  ])).digest("hex");
 }
 
 export interface DeliverResult {
@@ -103,6 +65,7 @@ export class DeliveryEngine {
   constructor(
     private readonly assets: AssetPipeline,
     private readonly linkedDirs: LinkedDirectoryEngine,
+    private readonly convertDiagram?: (source: DiagramSource) => Promise<SceneElement[]>,
   ) {}
 
   /** Reads a local UTF-8 Markdown file with O_NOFOLLOW, realpath sensitive-path check, and 16 MiB cap. */
@@ -145,41 +108,20 @@ export class DeliveryEngine {
       referenceFileIds?: string[];
       onProgress?: (completed: number, total: number, file: string) => void | Promise<void>;
     },
+    history?: DeliveryHistory,
   ): Promise<DeliverResult> {
     if (input.files.length === 0 || input.files.length > 32) {
       throw kernelError("BAD_REQUEST", "deliver requires between 1 and 32 files.");
     }
 
-    const origin = findPlacementOrigin(room);
-    const frameId = randomUUID();
+    await room.assertWritable();
+    const key = input.files.length === 1 && input.artifactId
+      ? `${room.roomId}:${input.artifactId}` : "";
+    const previous = key ? history?.get(key) : undefined;
+    const frameId = previous?.frameId ?? randomUUID();
     const createdElements: SceneElement[] = [];
     const createdFileIds: string[] = [];
     const linkedDirs = new Set<string>();
-    const replaceIds = new Set<string>();
-
-    // In-place update for single artifactId if existing live element is unlocked
-    if (input.files.length === 1 && input.artifactId) {
-      const existing = room.data.scene.elements.find(
-        (el) =>
-          !el.isDeleted &&
-          (el.customData?.corestudio as Record<string, unknown> | undefined)
-            ?.artifactId === input.artifactId,
-      );
-      if (existing) {
-        if (existing.locked) {
-          throw kernelError(
-            "CONFLICT",
-            `Existing artifact "${input.artifactId}" was locked by the designer.`,
-            { code: "WRITEBACK_CONFLICT", elementId: existing.id },
-          );
-        }
-        replaceIds.add(existing.id);
-      }
-    }
-
-    let cursorX = origin.x + FRAME_PADDING;
-    const cursorY = origin.y + FRAME_PADDING;
-    let maxRowHeight = 0;
 
     for (let i = 0; i < input.files.length; i += 1) {
       const filePath = input.files[i];
@@ -198,57 +140,21 @@ export class DeliveryEngine {
             : {}),
         });
         createdFileIds.push(record.fileId);
-        const { width, height } = fitCardSize(record.width, record.height, 560);
-        el = baseElement("image", cursorX, cursorY, width, height, {
-          fileId: record.fileId,
-          status: "saved",
-          scale: [1, 1],
-          frameId,
-          customData: {
-            corestudio: {
-              task: input.task,
-              ...(input.artifactId ? { artifactId: input.artifactId } : {}),
-            },
-          },
-        });
+        el = imageCard(record);
       } else if (ALLOWED_HTML_EXTS.has(ext)) {
-        const html = await this.assets.ingestHtmlFromFile(room, filePath);
-        el = baseElement("embeddable", cursorX, cursorY, 720, 480, {
-          strokeColor: "transparent",
-          link: PRESENTATION_LINK_PREFIX + encodeURIComponent(html.assetRef),
-          frameId,
-          customData: {
-            presentationName: html.name,
-            size: html.size,
-            version: html.sha256.slice(0, 12),
-            corestudio: {
-              task: input.task,
-              ...(input.artifactId ? { artifactId: input.artifactId } : {}),
-            },
-          },
-        });
+        el = htmlCard(await this.assets.ingestHtmlFromFile(room, filePath));
       } else if (ALLOWED_MARKDOWN_EXTS.has(ext)) {
-        const text = await this.readLocalMarkdownFile(filePath);
-        el = baseElement("embeddable", cursorX, cursorY, 440, 340, {
-          strokeColor: "transparent",
-          link: NOTE_LINK,
-          frameId,
-          customData: {
-            markdown: text,
-            title: path.basename(filePath),
-            corestudio: {
-              task: input.task,
-              ...(input.artifactId ? { artifactId: input.artifactId } : {}),
-            },
-          },
-        });
+        el = noteCard(await this.readLocalMarkdownFile(filePath), path.basename(filePath));
       } else {
         throw kernelError("BAD_REQUEST", `Unsupported artifact type: ${ext || "(none)"}`);
       }
 
+      el.frameId = frameId;
+      el.customData = {
+        ...el.customData,
+        corestudio: { task: input.task, artifactId: input.artifactId },
+      };
       createdElements.push(el);
-      cursorX += el.width + ITEM_GAP;
-      if (el.height > maxRowHeight) maxRowHeight = el.height;
 
       // Auto-link source directory (skips system temp & project internal dirs)
       const linked = await this.linkedDirs
@@ -267,17 +173,48 @@ export class DeliveryEngine {
       }
     }
 
-    const totalWidth = Math.max(320, cursorX - origin.x - ITEM_GAP + FRAME_PADDING);
-    const totalHeight = Math.max(240, maxRowHeight + FRAME_PADDING * 2);
-    const frame = baseElement("frame", origin.x, origin.y, totalWidth, totalHeight, {
-      id: frameId,
-      name: input.task,
-      strokeColor: "#b8bec8",
-      backgroundColor: "transparent",
-    });
-
-    const allNew = [frame, ...createdElements];
-    room.appendElements(allNew, "agent:deliver", replaceIds);
+    // Re-read immediately before committing. File import above can take long enough
+    // for the owner to move, edit or delete the target.
+    if (previous || (key && history?.has(key))) {
+      const card = room.data.scene.elements.find((el) => el.id === previous?.id);
+      const frame = room.data.scene.elements.find((el) => el.id === frameId);
+      const next = createdElements[0];
+      if (!previous || previous !== history?.get(key) || !card || card.isDeleted || card.locked ||
+          !frame || frame.isDeleted || frame.locked || cardContent(card) !== previous.content ||
+          card.type !== next.type || cardOf(card)?.kind !== cardOf(next)?.kind) {
+        throw kernelError("CONFLICT", "成品已修改、锁定或删除，请保留现有内容或换一个成品标识。", {
+          code: "WRITEBACK_CONFLICT", elementId: previous?.id,
+        });
+      }
+      createdElements[0] = {
+        ...card,
+        fileId: next.fileId,
+        link: next.link,
+        customData: { ...card.customData, ...next.customData },
+        updated: next.updated,
+        version: (card.version ?? 1) + 1,
+        versionNonce: next.versionNonce,
+      };
+      room.appendElements(createdElements, "agent:deliver");
+    } else {
+      const origin = findPlacementOrigin(room);
+      let x = origin.x + FRAME_PADDING;
+      for (const el of createdElements) {
+        el.x = x;
+        el.y = origin.y + FRAME_PADDING;
+        x += el.width + ITEM_GAP;
+      }
+      const width = Math.max(320, x - origin.x - ITEM_GAP + FRAME_PADDING);
+      const height = Math.max(240, Math.max(...createdElements.map(el => el.height)) + FRAME_PADDING * 2);
+      const frame = baseElement("frame", origin.x, origin.y, width, height, {
+        id: frameId, name: input.task, strokeColor: "#b8bec8",
+      });
+      room.appendElements([frame, ...createdElements], "agent:deliver");
+    }
+    if (key) {
+      const [card] = createdElements;
+      history?.set(key, { frameId, id: card.id, content: cardContent(card) });
+    }
     await room.flush();
 
     if (linkedDirs.size > 0) {
@@ -337,7 +274,7 @@ export class DeliveryEngine {
         throw kernelError("CONFLICT", "HTML card is locked by the designer.");
       }
       const currentVer = existing.customData?.version;
-      if (currentVer && currentVer !== input.expectedVersion) {
+      if (existing.type !== "embeddable" || cardOf(existing)?.kind !== "html" || currentVer !== input.expectedVersion) {
         throw kernelError(
           "CONFLICT",
           `Version mismatch (expected ${input.expectedVersion}, actual ${currentVer}).`,
@@ -347,6 +284,7 @@ export class DeliveryEngine {
         ...existing,
         link: PRESENTATION_LINK_PREFIX + encodeURIComponent(html.assetRef),
         version: (existing.version ?? 1) + 1,
+        versionNonce: Math.floor(Math.random() * 2_000_000_000),
         updated: Date.now(),
         customData: {
           ...(existing.customData ?? {}),
@@ -361,15 +299,7 @@ export class DeliveryEngine {
     }
 
     const origin = findPlacementOrigin(room);
-    const card = baseElement("embeddable", origin.x, origin.y, 720, 480, {
-      strokeColor: "transparent",
-      link: PRESENTATION_LINK_PREFIX + encodeURIComponent(html.assetRef),
-      customData: {
-        presentationName: html.name,
-        size: html.size,
-        version,
-      },
-    });
+    const card = { ...htmlCard(html), ...origin };
     room.appendElements([card], "agent:write_html");
     await room.flush();
     return { elementId: card.id, assetRef: html.assetRef, version };
@@ -388,15 +318,9 @@ export class DeliveryEngine {
     if (!text) {
       throw kernelError("BAD_REQUEST", "Markdown content must not be empty.");
     }
+    await room.assertWritable();
     const origin = findPlacementOrigin(room);
-    const card = baseElement("embeddable", origin.x, origin.y, 440, 340, {
-      strokeColor: "transparent",
-      link: NOTE_LINK,
-      customData: {
-        markdown: text,
-        ...(input.title ? { title: input.title } : {}),
-      },
-    });
+    const card = { ...noteCard(text, input.title), ...origin };
     room.appendElements([card], "agent:write_markdown");
     await room.flush();
     return { elementId: card.id };
@@ -409,8 +333,6 @@ export class DeliveryEngine {
     if (!input.files.length || input.files.length > 32) {
       throw kernelError("BAD_REQUEST", "write_image requires 1–32 image paths.");
     }
-    const origin = findPlacementOrigin(room);
-    let x = origin.x;
     const elements: SceneElement[] = [];
     const fileIds: string[] = [];
     for (const filePath of input.files) {
@@ -422,15 +344,12 @@ export class DeliveryEngine {
           : {}),
       });
       fileIds.push(record.fileId);
-      const { width, height } = fitCardSize(record.width, record.height, 560);
-      elements.push(
-        baseElement("image", x, origin.y, width, height, {
-          fileId: record.fileId,
-          status: "saved",
-          scale: [1, 1],
-        }),
-      );
-      x += width + ITEM_GAP;
+      elements.push(imageCard(record));
+    }
+    const origin = findPlacementOrigin(room);
+    for (const element of elements) {
+      Object.assign(element, origin);
+      origin.x += element.width + ITEM_GAP;
     }
     room.appendElements(elements, "agent:write_image");
     await room.flush();
@@ -439,123 +358,83 @@ export class DeliveryEngine {
 
   public async writeDiagram(
     room: ProjectRoom,
-    input: {
-      elements?: Record<string, unknown>[];
-      mermaid?: string;
-      diagramId?: string;
-      replace?: boolean;
-    },
+    input: DiagramSource & { diagramId?: string; replace?: boolean },
   ): Promise<{ diagramId: string; elementIds: string[] }> {
     const diagramId = input.diagramId?.trim() || `diagram-${randomUUID().slice(0, 8)}`;
-    const origin = findPlacementOrigin(room);
-    const replaceIds = new Set<string>();
-    if (input.replace && input.diagramId) {
-      for (const el of room.data.scene.elements) {
-        if (
-          !el.isDeleted &&
-          (el.customData?.corestudio as Record<string, unknown> | undefined)
-            ?.diagramId === input.diagramId
-        ) {
-          replaceIds.add(el.id);
-        }
-      }
+    if (!!input.elements?.length === !!input.mermaid?.trim()) {
+      throw kernelError("BAD_REQUEST", "请提供一组图形或一段 Mermaid 定义。");
     }
-
-    const created: SceneElement[] = [];
-    if (Array.isArray(input.elements) && input.elements.length > 0) {
-      for (const raw of input.elements) {
-        const type = typeof raw.type === "string" ? raw.type : "rectangle";
-        const x = origin.x + (typeof raw.x === "number" ? raw.x : 0);
-        const y = origin.y + (typeof raw.y === "number" ? raw.y : 0);
-        const w = typeof raw.width === "number" ? raw.width : 180;
-        const h = typeof raw.height === "number" ? raw.height : 76;
-        created.push(
-          baseElement(type, x, y, w, h, {
-            ...raw,
-            id: typeof raw.id === "string" ? `${diagramId}:${raw.id}` : randomUUID(),
-            x,
-            y,
-            width: w,
-            height: h,
-            customData: {
-              ...((raw.customData as Record<string, unknown> | undefined) ?? {}),
-              corestudio: { diagramId },
-            },
-          }),
-        );
-      }
-    } else if (typeof input.mermaid === "string" && input.mermaid.trim()) {
-      created.push(
-        baseElement("embeddable", origin.x, origin.y, 640, 420, {
-          strokeColor: "transparent",
-          link: NOTE_LINK,
-          customData: {
-            markdown: "```mermaid\n" + input.mermaid.trim() + "\n```",
-            corestudio: { diagramId, format: "mermaid" },
-          },
-        }),
-      );
+    const matches = () => room.data.scene.elements.filter(
+      (el) => !el.isDeleted && (el.customData?.corestudio as { diagramId?: string })?.diagramId === diagramId,
+    );
+    const previous = matches();
+    if (!!input.replace !== !!previous.length || previous.some((el) => el.locked)) {
+      throw kernelError("CONFLICT", "图表不存在、已锁定或与已有图表重名。");
+    }
+    let elements: SceneElement[];
+    if (this.convertDiagram) {
+      elements = await this.convertDiagram({ mermaid: input.mermaid, elements: input.elements });
     } else {
-      throw kernelError(
-        "BAD_REQUEST",
-        "write_diagram requires either non-empty `elements` or `mermaid`.",
-      );
+      // Headless mode can place simple geometry without a browser or font metrics.
+      if (!input.elements || input.elements.some((el) => el.label || el.start || el.end)) {
+        throw kernelError("BAD_REQUEST", "请在 CoreStudio 桌面版运行时连接 MCP 绘制 Mermaid 或带标签的图表。");
+      }
+      elements = input.elements.map((raw) => baseElement(String(raw.type || "rectangle"),
+        Number(raw.x ?? 0), Number(raw.y ?? 0), Number(raw.width ?? 180), Number(raw.height ?? 76),
+        { ...raw, id: randomUUID() },
+      ));
     }
-
-    room.appendElements(created, "agent:write_diagram", replaceIds);
+    if (!elements.length || !validElements(elements) || elements.some(el =>
+      el.type === "image" && (!el.fileId || !room.data.imageRecords[el.fileId]))) {
+      throw kernelError("BAD_REQUEST", "图表为空、含无效图形或引用了未登记的图片。");
+    }
+    await room.assertWritable();
+    const current = matches();
+    if (current.length !== previous.length || current.some((el, i) => el !== previous[i])) {
+      throw kernelError("CONFLICT", "图表在转换期间已更改。");
+    }
+    const topLeft = (items: SceneElement[]) => ({
+      x: Math.min(...items.map((el) => el.x)),
+      y: Math.min(...items.map((el) => el.y)),
+    });
+    const origin = previous.length ? topLeft(previous) : findPlacementOrigin(room);
+    const start = topLeft(elements);
+    const created = elements.map((el) => ({
+      ...el,
+      x: el.x + origin.x - start.x,
+      y: el.y + origin.y - start.y,
+      customData: { ...el.customData, corestudio: { diagramId } },
+    }));
+    room.appendElements(created, "agent:write_diagram", new Set(previous.map((el) => el.id)));
     await room.flush();
-    return { diagramId, elementIds: created.map((e) => e.id) };
+    return { diagramId, elementIds: created.map((el) => el.id) };
   }
 
-  /** Places a file from a Linked Directory onto the canvas as an independent copy (1:1 live element). */
-  public async placeLinkedFileOnCanvas(
-    room: ProjectRoom,
-    fileId: string,
-  ): Promise<{ elementId: string; fileId?: string; name: string }> {
-    const { entry, fullPath } = await this.linkedDirs.resolveLinkedFile(
-      room.projectPath,
-      fileId,
-    );
-    const origin = findPlacementOrigin(room);
+  // Interactive views commit these through their own undo stack. Headless clients
+  // can use the same preparation and let the room choose a free position.
+  public async prepareLinkedFile(room: ProjectRoom, fileId: string) {
+    const { entry, fullPath } = await this.linkedDirs.resolveLinkedFile(room.projectPath, fileId);
     let element: SceneElement;
-    let newFileId: string | undefined;
-
     if (entry.kind === "image") {
-      const record = await this.assets.ingestImageFromFile(room, fullPath, {
+      element = imageCard(await this.assets.ingestImageFromFile(room, fullPath, {
         sourceType: "linked-copy",
-      });
-      newFileId = record.fileId;
-      const { width, height } = fitCardSize(record.width, record.height, 480);
-      element = baseElement("image", origin.x, origin.y, width, height, {
-        fileId: record.fileId,
-        status: "saved",
-        scale: [1, 1],
-      });
+      }), 480);
     } else if (entry.kind === "html") {
-      const html = await this.assets.ingestHtmlFromFile(room, fullPath, entry.name);
-      element = baseElement("embeddable", origin.x, origin.y, 720, 480, {
-        strokeColor: "transparent",
-        link: PRESENTATION_LINK_PREFIX + encodeURIComponent(html.assetRef),
-        customData: {
-          presentationName: html.name,
-          size: html.size,
-          version: html.sha256.slice(0, 12),
-        },
-      });
+      element = htmlCard(await this.assets.ingestHtmlFromFile(room, fullPath, entry.name));
     } else {
       const { text } = await this.linkedDirs.readLinkedText(room.projectPath, fileId);
-      element = baseElement("embeddable", origin.x, origin.y, 440, 340, {
-        strokeColor: "transparent",
-        link: NOTE_LINK,
-        customData: {
-          markdown: text,
-          title: entry.name,
-        },
-      });
+      element = noteCard(text, entry.name);
     }
+    element.customData = { ...element.customData, linkedFileId: fileId };
+    return { element, name: entry.name, record: element.fileId ? room.data.imageRecords[element.fileId] : undefined };
+  }
 
+  public async placeLinkedFileOnCanvas(room: ProjectRoom, fileId: string) {
+    const { element, name } = await this.prepareLinkedFile(room, fileId);
+    await room.assertWritable();
+    Object.assign(element, findPlacementOrigin(room));
     room.appendElements([element], "ui:place_linked");
     await room.flush();
-    return { elementId: element.id, ...(newFileId ? { fileId: newFileId } : {}), name: entry.name };
+    return { elementId: element.id, fileId: element.fileId, name };
   }
 }

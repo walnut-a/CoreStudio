@@ -1,12 +1,16 @@
 import { createHash } from "node:crypto";
 import fs from "node:fs/promises";
 import path from "node:path";
+import { writeBufferAtomic, writeJsonAtomic } from "../fsSafe";
 
 interface IntegrationRecord {
   schemaVersion: 3;
   integrationVersion: string;
   skillPath?: string;
   managedSha256?: string;
+  skillSha256?: string;
+  cliSha256?: string;
+  guideSha256?: string;
   cliPath?: string;
   hosts?: Record<string, { skillPath: string; managedSha256: string }>;
 }
@@ -17,7 +21,8 @@ const sha256 = (content: string) =>
 async function readTextIfExists(filePath: string): Promise<string | null> {
   try {
     return await fs.readFile(filePath, "utf8");
-  } catch {
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException).code !== "ENOENT") throw error;
     return null;
   }
 }
@@ -72,28 +77,50 @@ export async function runIntegrationSetup(
   );
   const sharedSkillPath = path.join(sharedSkillDir, "SKILL.md");
 
-  // Protect user edits to shared SKILL.md
-  const existingSkill = await readTextIfExists(sharedSkillPath);
-  if (existingSkill !== null && existingSkill !== bundledSkill) {
-    const existingHash = sha256(existingSkill);
-    if (prevState.managedSha256 && prevState.managedSha256 !== existingHash) {
-      return {
-        ok: false,
-        error: `检测到 ${sharedSkillPath} 存在手动修改，已跳过覆盖。`,
-      };
-    }
-    if (!prevState.managedSha256) {
-      return {
-        ok: false,
-        error: `检测到已有未托管的 ${sharedSkillPath}，已跳过覆盖。`,
-      };
-    }
+  // Install ~/.local/bin/corestudio CLI/MCP wrapper pointing to bundled app executable
+  const contentsDir = path.resolve(context.resourcesPath, "..");
+  const macOsDir = path.join(contentsDir, "MacOS");
+  const executables = await fs.readdir(macOsDir);
+  const executableName =
+    executables.find((name) => name === "CoreStudio") ||
+    executables.find((name) => name.startsWith("CoreStudio")) ||
+    executables[0];
+  if (!executableName) {
+    return { ok: false, error: "未找到 CoreStudio 可执行文件。" };
   }
 
-  await fs.mkdir(sharedSkillDir, { recursive: true });
-  await fs.writeFile(sharedSkillPath, bundledSkill, "utf8");
-  if (bundledGuide !== null) {
-    await fs.writeFile(path.join(sharedSkillDir, "USER_GUIDE.md"), bundledGuide, "utf8");
+  const cliDir = path.join(context.homeDir, ".local", "bin");
+  const cliPath = path.join(cliDir, "corestudio");
+  const quote = (value: string) => "'" + value.replaceAll("'", "'\\''") + "'";
+  const wrapper = [
+    "#!/bin/bash",
+    "set -euo pipefail",
+    `APP_EXEC=${quote(path.join(macOsDir, executableName))}`,
+    `CLI_ENTRY=${quote(path.join(context.resourcesPath, "app.asar", "bin", "corestudio.cjs"))}`,
+    'exec env ELECTRON_RUN_AS_NODE=1 "$APP_EXEC" "$CLI_ENTRY" "$@"',
+    "",
+  ].join("\n");
+  // Validate both destinations before upgrading either one, including V1 receipts.
+  for (const [file, content, hash] of [
+    [cliPath, wrapper, prevState.cliSha256],
+    [sharedSkillPath, bundledSkill, prevState.skillSha256 ?? prevState.managedSha256],
+  ] as const) {
+    const existing = await readTextIfExists(file);
+    const stat = await fs.lstat(file).catch(() => null);
+    if (stat?.isSymbolicLink() || (existing !== null && existing !== content && sha256(existing) !== hash)) {
+      return { ok: false, error: `检测到自定义文件，已保留 ${file}` };
+    }
+  }
+  await writeBufferAtomic(cliPath, wrapper);
+  await fs.chmod(cliPath, 0o755);
+  await writeBufferAtomic(sharedSkillPath, bundledSkill);
+  const guidePath = path.join(sharedSkillDir, "USER_GUIDE.md");
+  const previousGuide = await readTextIfExists(guidePath);
+  let guideSha256 = prevState.guideSha256;
+  if (bundledGuide !== null && (previousGuide === null || previousGuide === bundledGuide ||
+      sha256(previousGuide) === guideSha256)) {
+    await writeBufferAtomic(guidePath, bundledGuide);
+    guideSha256 = sha256(bundledGuide);
   }
 
   // Migrate legacy managed host SKILL.md files to symlink -> sharedSkillPath; preserve user-edited files
@@ -109,41 +136,17 @@ export async function runIntegrationSetup(
     }
   }
 
-  // Install ~/.local/bin/corestudio CLI/MCP wrapper pointing to bundled app executable
-  const contentsDir = path.resolve(context.resourcesPath, "..");
-  const macOsDir = path.join(contentsDir, "MacOS");
-  const executables = await fs.readdir(macOsDir);
-  const executableName =
-    executables.find((name) => name === "CoreStudio") ||
-    executables.find((name) => name.startsWith("CoreStudio")) ||
-    executables[0];
-  if (!executableName) {
-    return { ok: false, error: "未找到 CoreStudio 可执行文件。" };
-  }
-
-  const cliDir = path.join(context.homeDir, ".local", "bin");
-  const cliPath = path.join(cliDir, "corestudio");
-  const wrapper = [
-    "#!/bin/bash",
-    "set -euo pipefail",
-    `APP_EXEC=${JSON.stringify(path.join(macOsDir, executableName))}`,
-    `CLI_ENTRY=${JSON.stringify(path.join(context.resourcesPath, "app.asar", "bin", "corestudio.cjs"))}`,
-    'exec env ELECTRON_RUN_AS_NODE=1 "$APP_EXEC" "$CLI_ENTRY" "$@"',
-    "",
-  ].join("\n");
-  await fs.mkdir(cliDir, { recursive: true });
-  await fs.writeFile(cliPath, wrapper, { mode: 0o755 });
-  await fs.chmod(cliPath, 0o755);
-
   const nextState: IntegrationRecord = {
     schemaVersion: 3,
     integrationVersion: contract.integrationVersion,
     skillPath: sharedSkillPath,
+    skillSha256: sha256(bundledSkill),
     managedSha256: sha256(bundledSkill),
+    cliSha256: sha256(wrapper),
+    guideSha256,
     cliPath,
   };
-  await fs.mkdir(settingsDir, { recursive: true });
-  await fs.writeFile(statePath, JSON.stringify(nextState, null, 2), "utf8");
+  await writeJsonAtomic(statePath, nextState);
 
   return {
     ok: true,

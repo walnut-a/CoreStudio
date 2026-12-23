@@ -1,3 +1,4 @@
+import { createHash, randomUUID } from "node:crypto";
 import fs from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
@@ -5,9 +6,10 @@ import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { StreamableHTTPClientTransport } from "@modelcontextprotocol/sdk/client/streamableHttp.js";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { WebSocket } from "ws";
+import { runIntegrationSetup } from "./mcp/setupAgent";
 import { CoreStudioKernel } from "./kernel";
 import { startKernelServer, type RunningKernelServer } from "./server";
-import type { RoomEvent } from "./types";
+import type { RoomEvent, SceneElement } from "./types";
 
 // Valid 1x1 PNG (67 bytes)
 const TINY_PNG = Buffer.from(
@@ -61,7 +63,9 @@ describe("CoreStudio v2 Kernel (M1)", () => {
           }
         : {}),
     });
+    await fs.writeFile(path.join(root, "index.html"), '<head><script src="./assets/app.js"></script></head>');
     const server: RunningKernelServer = await startKernelServer({
+      webDistDir: root,
       kernel,
       sessionFilePath: path.join(settingsDir, "kernel-session.json"),
     });
@@ -72,6 +76,395 @@ describe("CoreStudio v2 Kernel (M1)", () => {
 
     return { root, settingsDir, projectsDir, deliverablesDir, kernel, server, thumbGen };
   }
+
+  const rect: SceneElement = {
+    id: "box", type: "rectangle", x: 7, y: 4, width: 10, height: 15, angle: 0, version: 1,
+  };
+
+  it("serves only the referenced V1 text document and rejects non-HTML update targets", async () => {
+    const { projectsDir, kernel, server } = await setupEnv();
+    const room = await kernel.rooms.createAndOpen(path.join(projectsDir, "legacy"));
+    const ref = `files/${randomUUID()}/test.md`;
+    const full = path.join(room.projectPath, "assets", ref);
+    await fs.mkdir(path.dirname(full), { recursive: true });
+    await fs.writeFile(full, "# Design");
+    const read = () => fetch(`${server.baseUrl}/api/projects/${room.projectId}/documents/${encodeURIComponent(ref)}`, {
+      headers: { Authorization: `Bearer ${server.kernelToken}` },
+    });
+    expect((await read()).ok).toBe(false);
+    room.appendElements([{ ...rect, type: "embeddable", link: "https://file.corestudio.invalid/" + encodeURIComponent(ref) }], "legacy");
+    expect(await (await read()).text()).toBe("# Design");
+    await expect(kernel.delivery.writeHtmlCard(room, {
+      elementId: rect.id, expectedVersion: "unknown", source: "<html>different</html>",
+    })).rejects.toMatchObject({ code: "CONFLICT" });
+    await fs.unlink(full);
+    await fs.symlink(path.join(room.projectPath, "project.json"), full);
+    expect((await read()).ok).toBe(false);
+  });
+
+  it("shares cached linked thumbnails and does not add an original to the project for a preview", async () => {
+    const { projectsDir, deliverablesDir, kernel, server, thumbGen } = await setupEnv({ withThumbGen: true });
+    const room = await kernel.rooms.createAndOpen(path.join(projectsDir, "gallery"));
+    await fs.writeFile(path.join(deliverablesDir, "photo.png"), TINY_PNG);
+    await kernel.linkedDirs.linkDirectory(room.projectPath, deliverablesDir);
+    const { files } = await kernel.linkedDirs.getSnapshot(room.projectPath, { includeHostPaths: false });
+    const get = () => fetch(`${server.baseUrl}/api/projects/${room.projectId}/linked/${files[0].id}/raw?r=thumb`, {
+      headers: { Authorization: `Bearer ${server.kernelToken}` },
+    });
+    for (const result of await Promise.all([get(), get()])) {
+      expect(result.status).toBe(200);
+      expect(result.headers.get("x-corestudio-rendition")).toBe("thumb");
+      expect(Buffer.from(await result.arrayBuffer())).toEqual(TINY_PNG);
+    }
+    expect(thumbGen).toHaveBeenCalledTimes(1);
+    expect(room.data.imageRecords).toEqual({});
+  });
+
+  it("prepares linked files without committing a scene edit and preserves extreme aspect ratios", async () => {
+    const { projectsDir, kernel, deliverablesDir, server } = await setupEnv();
+    const room = await kernel.rooms.createAndOpen(path.join(projectsDir, "placement"));
+    const file = path.join(deliverablesDir, "banner.svg");
+    await fs.writeFile(file, '<svg xmlns="http://www.w3.org/2000/svg" width="1600" height="100"></svg>');
+    await kernel.delivery.writeImages(room, { files: [file] });
+    expect(room.data.scene.elements[0]).toMatchObject({ width: 560, height: 35 });
+    await kernel.linkedDirs.linkDirectory(room.projectPath, deliverablesDir);
+    const { files } = await kernel.linkedDirs.getSnapshot(room.projectPath, { includeHostPaths: false });
+    const res = await fetch(`${server.baseUrl}/api/projects/${room.projectId}/linked/${files[0].id}/prepare`, {
+      method: "POST", headers: { Authorization: `Bearer ${server.kernelToken}` },
+    });
+    expect(res.status).toBe(200);
+    const { data } = await res.json();
+    expect(data.element).toMatchObject({ width: 480, height: 30, fileId: data.record.fileId });
+    expect(room.data.scene.elements).toHaveLength(1);
+  });
+
+  it("preserves custom CLI files before changing anything and upgrades V1 managed files", async () => {
+    const { root } = await setupEnv();
+    const homeDir = path.join(root, "home");
+    const resourcesPath = path.join(root, "Contents", "Resources");
+    const cli = path.join(homeDir, ".local/bin/corestudio");
+    const skill = path.join(homeDir, ".agents/skills/corestudio/SKILL.md");
+    const receipt = path.join(homeDir, "Library/Application Support/Excalidraw Image Board/agent-integration.json");
+    const bundle = path.join(resourcesPath, "agent-integration");
+    const exe = path.join(resourcesPath, "../MacOS/CoreStudio");
+    const setup = () => runIntegrationSetup([], { homeDir, resourcesPath, appVersion: "2" });
+    const hash = (s: string) => createHash("sha256").update(s).digest("hex");
+    for (const file of [cli, skill, receipt, exe, path.join(bundle, "contract.json")]) {
+      await fs.mkdir(path.dirname(file), { recursive: true });
+    }
+    await fs.writeFile(exe, "fixture");
+    await fs.writeFile(path.join(bundle, "contract.json"), '{"integrationVersion":"2"}');
+    await fs.writeFile(path.join(bundle, "SKILL.md"), "new");
+    await fs.writeFile(cli, "private");
+    expect((await setup()).ok).toBe(false);
+    expect(await fs.readFile(cli, "utf8")).toBe("private");
+    await expect(fs.access(skill)).rejects.toMatchObject({ code: "ENOENT" });
+    await fs.writeFile(skill, "old");
+    await fs.writeFile(cli, "managed");
+    await fs.writeFile(receipt, JSON.stringify({ skillSha256: hash("old"), cliSha256: hash("managed") }));
+    expect((await setup()).ok).toBe(true);
+    expect(await fs.readFile(skill, "utf8")).toBe("new");
+    const installed = JSON.parse(await fs.readFile(receipt, "utf8"));
+    expect(installed.cliSha256).toBe(hash(await fs.readFile(cli, "utf8")));
+    expect(installed.skillSha256).toBe(hash("new"));
+    await fs.writeFile(cli, "hand edit");
+    expect((await setup()).ok).toBe(false);
+    expect(await fs.readFile(cli, "utf8")).toBe("hand edit");
+  });
+
+  it("updates the same artifact only in its MCP session and preserves the designer's layout", async () => {
+    const { projectsDir, deliverablesDir, kernel, server } = await setupEnv();
+    const room = await kernel.rooms.createAndOpen(path.join(projectsDir, "design"));
+    const file = path.join(deliverablesDir, "notes.md");
+    const connect = async () => {
+      const client = new Client({ name: "studio", version: "2" });
+      await client.connect(new StreamableHTTPClientTransport(new URL(server.mcpUrl), {
+        requestInit: { headers: { Authorization: `Bearer ${server.kernelToken}` } },
+      }));
+      cleanups.push(() => client.close());
+      return async (value: string) => {
+        await fs.writeFile(file, value);
+        const res = await client.callTool({ name: "deliver", arguments: { file, artifactId: "shared", task: "Design" } });
+        return JSON.parse((res.content as { text: string }[])[0].text);
+      };
+    };
+    const a = await connect(), b = await connect();
+    const first = (await a("a1")).data;
+    const card = () => room.data.scene.elements.find(el => el.id === first.elementIds[0])!;
+    const layout = { x: 101, y: 88, width: 200, height: 300, angle: 0.3, groupIds: ["ordered"] };
+    room.appendElements([{ ...card(), ...layout, version: 2 }], "user");
+    const second = (await b("b1")).data;
+    expect(second.elementIds).not.toEqual(first.elementIds);
+    expect(card()?.customData?.markdown).toBe("a1");
+    expect((await a("a2")).data).toMatchObject({ frameId: first.frameId, elementIds: first.elementIds });
+    expect(card()).toMatchObject({ ...layout, version: 3, customData: { markdown: "a2" } });
+    expect(room.data.scene.elements.filter(el => el.type === "frame")).toHaveLength(2);
+    room.appendElements([{ ...card(), customData: { ...card().customData, markdown: "mine" }, version: 4 }], "user");
+    expect((await a("a3")).error?.details?.code).toBe("WRITEBACK_CONFLICT");
+    expect(card().customData?.markdown).toBe("mine");
+    room.appendElements([{ ...card(), isDeleted: true }], "user");
+    expect((await a("a4")).error?.details?.code).toBe("WRITEBACK_CONFLICT");
+  });
+
+  it("never substitutes a code card for a diagram, and replaces only an unlocked diagram at its old position", async () => {
+    const { settingsDir, projectsDir, kernel } = await setupEnv();
+    const headless = await kernel.rooms.createAndOpen(path.join(projectsDir, "offline"));
+    await expect(kernel.delivery.writeDiagram(headless, { mermaid: "graph TD; A-->B" }))
+      .rejects.toMatchObject({ code: "BAD_REQUEST" });
+    expect(headless.data.scene.elements).toHaveLength(0);
+    const convertDiagram = vi.fn(async () => [{ ...rect, id: randomUUID() }]);
+    const host = new CoreStudioKernel({ settingsDir, convertDiagram });
+    cleanups.push(() => host.close("done"));
+    const room = await host.rooms.createAndOpen(path.join(projectsDir, "diagrams"));
+    const input = { mermaid: "graph TD; A-->B", diagramId: "concept" };
+    await host.delivery.writeDiagram(room, input);
+    expect(convertDiagram).toHaveBeenCalled();
+    const first = room.data.scene.elements[0];
+    expect(first.type).toBe("rectangle");
+    room.appendElements([{ ...first, x: 70, y: 55, version: 2 }], "user");
+    await expect(host.delivery.writeDiagram(room, input)).rejects.toMatchObject({ code: "CONFLICT" });
+    await host.delivery.writeDiagram(room, { ...input, replace: true });
+    expect(room.data.scene.elements).toHaveLength(1);
+    const next = room.data.scene.elements[0];
+    expect(next).toMatchObject({ x: 70, y: 55 });
+    room.appendElements([{ ...next, locked: true }], "user");
+    await expect(host.delivery.writeDiagram(room, { ...input, replace: true })).rejects.toMatchObject({ code: "CONFLICT" });
+  });
+
+  it("rejects stale snapshots and ACKs only the durable patch, preserving Agent edits", async () => {
+    const { kernel, projectsDir, server } = await setupEnv();
+    const room = await kernel.rooms.createAndOpen(path.join(projectsDir, "edits"));
+    const save = (body: object) => fetch(`${server.baseUrl}/api/projects/${room.projectId}/scene`, {
+      method: "PUT", headers: { Authorization: `Bearer ${server.kernelToken}` },
+      body: JSON.stringify({ roomId: room.roomId, ...body }),
+    });
+    room.appendElements([{ ...rect, id: "agent" }], "agent");
+    expect((await save({ elements: [rect] })).status).toBe(400);
+    expect((await save({ baseSeq: 0, upsert: [rect], remove: [] })).status).toBe(409);
+    expect((await save({ baseSeq: 1, upsert: [rect], remove: [] })).status).toBe(200);
+    const disk = await kernel.store.readProject(room.projectPath);
+    expect(disk.scene.elements.map(e => e.id)).toEqual(["agent", "box"]);
+    expect(disk.meta.layout).toMatchObject({ elements: { box: { x: 7 } } });
+    const invalid = await save({ baseSeq: 2, upsert: [{ id: "box" }], remove: [] });
+    expect(invalid.status).toBe(400);
+    expect(room.seq).toBe(2);
+    const events: RoomEvent[] = [];
+    const stop = room.subscribe(event => events.push(event));
+    const pin = await save({ baseSeq: 2, upsert: [{ ...rect, version: 2, x: 77 }], remove: [] });
+    expect(pin.status).toBe(200);
+    expect(JSON.stringify(events)).not.toContain('"id":"agent"');
+    const ack = await save({ baseSeq: 3, upsert: [], remove: [] });
+    expect((await ack.json()).data.seq).toBe(3);
+    expect(events).toHaveLength(1);
+    stop();
+  });
+
+  it("expires scene saves, board URLs and closes from a previous opening, even at the same sequence", async () => {
+    const { kernel, projectsDir, server } = await setupEnv();
+    const room = await kernel.rooms.createAndOpen(path.join(projectsDir, "old"));
+    const oldToken = server.getBoardToken(room.projectId);
+    const url = server.baseUrl + "/api/projects/" + room.projectId;
+    const headers = { Authorization: "Bearer " + server.kernelToken };
+    const { data } = await (await fetch(url + "/snapshot", { headers })).json();
+    await kernel.rooms.close(room.projectId);
+    const next = await kernel.rooms.open(room.projectPath);
+    const res = await fetch(url + "/scene", {
+      method: "PUT", headers,
+      body: JSON.stringify({ roomId: data.roomId, baseSeq: data.seq, upsert: [rect], remove: [] }),
+    });
+    expect(res.status).toBe(409);
+    expect(next.data.scene.elements).toHaveLength(0);
+    expect(server.getBoardToken(next.projectId)).not.toBe(oldToken);
+    await fetch(url + "/close?clientId=old&roomId=" + data.roomId, { method: "POST", headers });
+    expect(kernel.rooms.get(next.projectId)).toBe(next);
+  });
+
+  it("keeps a dirty room available after a failed close and refuses competing writers", async () => {
+    const { kernel, projectsDir, settingsDir } = await setupEnv();
+    const room = await kernel.rooms.createAndOpen(path.join(projectsDir, "one"));
+    const other = new CoreStudioKernel({ settingsDir });
+    cleanups.push(() => other.close());
+    await expect(other.rooms.open(room.projectPath)).rejects.toMatchObject({ code: "CONFLICT" });
+    const copy = path.join(projectsDir, "copy");
+    await fs.cp(room.projectPath, copy, { recursive: true });
+    await expect(kernel.rooms.open(copy)).rejects.toMatchObject({ code: "CONFLICT" });
+    room.appendElements([rect], "ui");
+    vi.spyOn(kernel.store, "saveScene").mockRejectedValueOnce(new Error("disk full"));
+    await expect(kernel.rooms.close(room.projectId)).rejects.toThrow("disk full");
+    expect(kernel.rooms.get(room.projectId)).toBe(room);
+    expect(room.closed).toBe(false);
+    await kernel.rooms.close(room.projectId);
+    expect((await other.rooms.open(room.projectPath)).data.scene.elements).toEqual([rect]);
+  });
+
+  it("never initializes or writes over missing, malformed or externally replaced project data", async () => {
+    const { kernel, projectsDir } = await setupEnv();
+    const dir = path.join(projectsDir, "data");
+    const project = await kernel.store.createProject(dir);
+    const scene = path.join(dir, project.meta.sceneFile);
+    const meta = path.join(dir, "project.json");
+    const valid = await fs.readFile(scene);
+    await fs.writeFile(scene, '{"elements":{}}');
+    await expect(kernel.rooms.open(dir)).rejects.toMatchObject({ code: "BAD_REQUEST" });
+    await fs.writeFile(scene, valid);
+    const room = await kernel.rooms.open(dir);
+    await fs.writeFile(scene, '{"elements":[],"edits":"external"}');
+    await expect(room.assertWritable()).rejects.toMatchObject({ code: "CONFLICT" });
+    await expect(kernel.delivery.writeMarkdownCard(room, { source: "stale" })).rejects.toMatchObject({ code: "CONFLICT" });
+    expect(room.data.scene.elements).toHaveLength(0);
+    room.appendElements([rect], "ui");
+    await expect(room.flush()).rejects.toMatchObject({ code: "CONFLICT" });
+    expect(await fs.readFile(scene, "utf8")).toContain("external");
+    await fs.writeFile(scene, valid);
+    await fs.writeFile(meta, JSON.stringify({ ...project.meta, intake: { future: 1 } }));
+    await kernel.rooms.close(room.projectId);
+    expect(JSON.parse(await fs.readFile(meta, "utf8")).intake).toEqual({ future: 1 });
+    await fs.unlink(meta);
+    await expect(kernel.store.createProject(dir)).rejects.toMatchObject({ code: "CONFLICT" });
+    expect(JSON.parse(await fs.readFile(scene, "utf8")).elements).toEqual([rect]);
+  });
+
+  it("never substitutes an unrelated scene for the file declared by a project", async () => {
+    const { kernel, projectsDir } = await setupEnv();
+    const project = await kernel.store.createProject(path.join(projectsDir, "declared"));
+    const file = path.join(project.projectPath, "project.json");
+    const meta = JSON.parse(await fs.readFile(file, "utf8"));
+    await fs.writeFile(file, JSON.stringify({ ...meta, sceneFile: "missing.json" }));
+    await expect(kernel.rooms.open(project.projectPath)).rejects.toMatchObject({ code: "NOT_FOUND" });
+    await fs.writeFile(file, JSON.stringify({ ...meta, imageRecords: { broken: null } }));
+    await expect(kernel.rooms.open(project.projectPath)).rejects.toMatchObject({ code: "BAD_REQUEST" });
+    await fs.writeFile(file, JSON.stringify({ ...meta, layout: { order: [null] } }));
+    expect((await kernel.rooms.open(project.projectPath)).data.readOnlyReason).toBeTruthy();
+  });
+
+  it("resumes an interrupted scene + layout save only if both files still match the commit", async () => {
+    const { kernel, projectsDir } = await setupEnv();
+    const room = await kernel.rooms.createAndOpen(path.join(projectsDir, "commit"));
+    const project = path.join(room.projectPath, "project.json");
+    const marker = path.join(room.projectPath, "cache", "scene-commit.json");
+    room.appendElements([rect], "ui");
+    const rename = fs.rename;
+    const interrupt = vi.spyOn(fs, "rename").mockImplementation(async (from, to) => {
+      if (to === project) throw new Error("interrupted");
+      await rename(from, to);
+    });
+    try {
+      await expect(room.flush()).rejects.toThrow("interrupted");
+    } finally {
+      interrupt.mockRestore();
+    }
+
+    const copy = path.join(projectsDir, "interrupted");
+    await fs.cp(room.projectPath, copy, { recursive: true });
+    const pending = JSON.parse(await fs.readFile(marker, "utf8"));
+    expect(pending.schemaVersion).toBe(1);
+    await kernel.rooms.close(room.projectId);
+    await expect(fs.stat(marker)).rejects.toMatchObject({ code: "ENOENT" });
+
+    const file = path.join(copy, "project.json");
+    const external = JSON.stringify({ ...JSON.parse(pending.projectBefore), name: "external" });
+    await fs.writeFile(file, external);
+    await expect(kernel.rooms.open(copy)).rejects.toMatchObject({ code: "CONFLICT" });
+    expect(await fs.readFile(file, "utf8")).toBe(external);
+    await fs.writeFile(file, pending.projectBefore);
+    const reopened = await kernel.rooms.open(copy);
+    expect(reopened.data.readOnlyReason).toBeUndefined();
+    expect(reopened.data.scene.elements).toEqual([rect]);
+    expect(await fs.readFile(file, "utf8")).toBe(pending.projectAfter);
+    await expect(fs.stat(path.join(copy, "cache", "scene-commit.json"))).rejects.toMatchObject({ code: "ENOENT" });
+  });
+
+  it("accepts explicit layout edits on a matching scene and preserves divergent files read-only", async () => {
+    const { projectsDir, kernel } = await setupEnv();
+    const project = path.join(projectsDir, "placements");
+    const file = path.join(project, "project.json");
+    const scene = path.join(project, "scene.excalidraw.json");
+    const room = await kernel.rooms.createAndOpen(project);
+    room.appendElements([rect], "user");
+    await kernel.rooms.close(room.projectId);
+    const meta = JSON.parse(await fs.readFile(file, "utf8"));
+    const original = await fs.readFile(scene, "utf8");
+    meta.layout.elements.box.x = 101;
+    await fs.writeFile(file, JSON.stringify(meta));
+    const next = await kernel.rooms.open(project);
+    expect(next.data.scene.elements[0]).toMatchObject({ x: 101, y: 4, version: 2 });
+    expect(await fs.readFile(scene, "utf8")).toBe(original);
+    next.appendElements([{ ...rect, id: "another" }], "ui");
+    await kernel.rooms.close(room.projectId);
+    const after = JSON.parse(await fs.readFile(scene, "utf8"));
+    expect(after.elements[0].x).toBe(101);
+    after.elements[0].x = 404;
+    await fs.writeFile(scene, JSON.stringify(after));
+    const stale = await kernel.rooms.open(project);
+    expect(stale.data.readOnlyReason).toBeTruthy();
+    expect(stale.data.scene.elements[0].x).toBe(404);
+    expect(() => stale.appendElements([rect], "ui")).toThrow();
+    await expect(stale.assertWritable()).rejects.toMatchObject({ code: "CONFLICT" });
+    await kernel.rooms.close(room.projectId);
+    expect(JSON.parse(await fs.readFile(file, "utf8")).layout.elements.box.x).toBe(101);
+  });
+
+  it("lists closed projects without opening their scenes and skips a different project at the same path", async () => {
+    const { projectsDir, kernel } = await setupEnv();
+    const project = path.join(projectsDir, "recent");
+    const loaded = await kernel.store.createProject(project);
+    const read = vi.spyOn(kernel.store, "readProject");
+    expect(await kernel.rooms.listAvailableProjects()).toHaveLength(1);
+    expect(read).not.toHaveBeenCalled();
+    await fs.writeFile(path.join(project, "project.json"), JSON.stringify({ ...loaded.meta, projectId: randomUUID() }));
+    expect(await kernel.rooms.listAvailableProjects()).toHaveLength(0);
+  });
+
+  it("does not recreate a renamed project or silently save to a replacement directory", async () => {
+    const { kernel, projectsDir } = await setupEnv();
+    const dir = path.join(projectsDir, "moved");
+    const room = await kernel.rooms.createAndOpen(dir);
+    await fs.rename(dir, dir + "-new");
+    try {
+      await expect(kernel.assets.ingestImageFromBuffer(room, {
+        buffer: TINY_PNG, mimeType: "image/png",
+      })).rejects.toMatchObject({ code: "CONFLICT" });
+      await expect(fs.stat(dir)).rejects.toMatchObject({ code: "ENOENT" });
+      room.appendElements([rect], "ui");
+      await expect(room.flush()).rejects.toMatchObject({ code: "CONFLICT" });
+      await expect(fs.stat(dir)).rejects.toMatchObject({ code: "ENOENT" });
+    } finally {
+      await fs.rename(dir + "-new", dir).catch(() => {});
+    }
+  });
+
+  it("round-trips v1 grants, filters, and pinned references without rescanning on each request", async () => {
+    const { kernel, settingsDir, projectsDir, deliverablesDir } = await setupEnv();
+    const { projectPath } = await kernel.rooms.createAndOpen(path.join(projectsDir, "old"));
+    const id = randomUUID(), fileId = randomUUID();
+    const original = { id, linked: true, paused: false, name: "docs", rules: { includeTypes: "md" },
+      references: [{ id: fileId, relative: "one.md" }] };
+    const manifest = path.join(projectPath, "linked-directories.json");
+    const hash = createHash("sha256").update(projectPath).digest("hex");
+    const grants = path.join(settingsDir, "linked-directories", hash + ".json");
+    await fs.writeFile(manifest, JSON.stringify({ version: 1, roots: [original] }));
+    await fs.mkdir(path.dirname(grants), { recursive: true });
+    await fs.writeFile(grants, JSON.stringify([{ ...original, path: deliverablesDir,
+      files: [{ ...original.references[0], pinned: true }], folders: [] }]));
+    await fs.writeFile(path.join(deliverablesDir, "one.md"), "one");
+    await fs.writeFile(path.join(deliverablesDir, "excluded.txt"), "hidden");
+    const dirs = kernel.linkedDirs;
+    const snap = await dirs.getSnapshot(projectPath, { includeHostPaths: false });
+    expect(snap.files.map(file => file.id)).toEqual([fileId]);
+    const scan = vi.spyOn(dirs, "getSnapshot");
+    for (let i = 0; i < 3; i++) expect((await dirs.readLinkedText(projectPath, fileId)).text).toBe("one");
+    expect(scan).not.toHaveBeenCalled();
+    await dirs.linkDirectory(projectPath, projectsDir);
+    const stored = JSON.parse(await fs.readFile(manifest, "utf8"));
+    expect(stored.roots[0]).toEqual(original);
+    expect(stored.roots[1].references).toEqual([]);
+    expect(JSON.stringify(stored)).not.toContain(deliverablesDir);
+    await fs.writeFile(grants, "[]");
+    await expect(dirs.resolveLinkedFile(projectPath, fileId)).rejects.toThrow();
+    await fs.writeFile(manifest, "{broken");
+    await expect(dirs.linkDirectory(projectPath, projectsDir)).rejects.toThrow();
+    expect(await fs.readFile(manifest, "utf8")).toBe("{broken");
+  });
 
   it("streams binary image assets with ETag/304, 3-tier cache, and strict Desktop vs Embedded Board token isolation", async () => {
     const { projectsDir, deliverablesDir, server, thumbGen } = await setupEnv({
@@ -96,6 +489,13 @@ describe("CoreStudio v2 Kernel (M1)", () => {
     };
     const projectId = created.data.projectId;
     const boardToken = server.getBoardToken(projectId);
+    const board = await fetch(server.getBoardUrl(projectId));
+    expect(await board.text()).toContain('<base href="/">');
+    expect((await fetch(`${server.baseUrl}/board/assets/missing.js`)).status).toBe(404);
+    const unauthorizedJob = await fetch(`${server.baseUrl}/api/projects/${projectId}/generation/jobs`, {
+      method: "POST", headers: { Authorization: `Bearer ${boardToken}` }, body: "{}",
+    });
+    expect(unauthorizedJob.status).toBe(403);
 
     // Upload raw binary image (no Base64 JSON)
     const uploadRes = await fetch(
@@ -313,6 +713,16 @@ describe("CoreStudio v2 Kernel (M1)", () => {
     expect(csp).toContain("sandbox allow-scripts");
     expect(csp).not.toContain("allow-same-origin");
     expect(await htmlResp.text()).toContain("Coffee Showcase");
+    const ticket = await fetch(htmlResp.url + "?frame=1", {
+      headers: { Authorization: `Bearer ${server.kernelToken}` },
+    });
+    const frame = (await ticket.json()).data.url;
+    expect(frame).not.toContain(server.kernelToken);
+    const served = await (await fetch(frame)).text();
+    expect(served).toContain("Coffee Showcase");
+    expect(served).toContain("corestudio:exit-presentation-fullscreen");
+    const denied = await fetch(frame.replace(/\/presentations\/[^?]+/, "/snapshot"));
+    expect(denied.status).toBe(401);
 
     // 5) Security: reject parent-directory symlink to /etc and disallowed extension
     const etcLink = path.join(root, "etc-link");
@@ -351,6 +761,9 @@ describe("CoreStudio v2 Kernel (M1)", () => {
     expect(htmlConflict.body.error.code).toBe("CONFLICT");
 
     // 7) read_preview returns native MCP ImageContent inline
+    room.setClientViewport("view", {
+      selectedElementIds: delivered.body.data.elementIds, scrollX: 0, scrollY: 0, zoom: 1, width: 800, height: 600,
+    });
     const preview = await callJson("read_preview", { maxDimension: 1024 });
     expect(preview.body.ok).toBe(true);
     const imageBlock = (
@@ -375,5 +788,12 @@ describe("CoreStudio v2 Kernel (M1)", () => {
     const resWorkspace = await client.readResource({ uri: "corestudio://workspace" });
     const firstWs = resWorkspace.contents[0];
     expect("text" in firstWs ? firstWs.text : "").toContain("咖啡机概念设计");
+
+    // Closing A must never redirect a bound session's writes to the remaining project B.
+    await kernel.rooms.close(room.projectId);
+    const other = await kernel.rooms.createAndOpen(path.join(projectsDir, "other"));
+    const stale = await callJson("write_markdown", { source: "for A" });
+    expect(stale.body.error?.code).toBe("CONFLICT");
+    expect(other.data.scene.elements).toEqual([]);
   });
 });

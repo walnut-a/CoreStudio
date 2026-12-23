@@ -93,10 +93,7 @@ export async function runMcpStdioProxy(
 
   // Standalone pure-Node Kernel fallback (Desktop closed)
   const kernel = new CoreStudioKernel({ settingsDir: defaultSettingsDir() });
-  const mcpServer = createCoreStudioMcpServer(kernel, {
-    getBoardUrl: (projectId: string) =>
-      `http://127.0.0.1:60909/board/${encodeURIComponent(projectId)}`,
-  });
+  const mcpServer = createCoreStudioMcpServer(kernel);
   stdio.onclose = () => {
     void kernel.close("mcp-stdio-closed");
   };

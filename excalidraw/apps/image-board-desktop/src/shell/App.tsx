@@ -3,19 +3,22 @@ import React, {
   lazy,
   useCallback,
   useEffect,
+  useLayoutEffect,
   useMemo,
   useReducer,
   useRef,
   useState,
 } from "react";
-import type { LinkedFileEntry } from "../client/types";
+import type { ImageCrop, ImageRecord, LinkedFileEntry } from "../client/types";
 import { useWorkspace as useKernelWorkspace } from "../client/useWorkspace";
-import type { GenerationReuseDraft } from "../generation/GenerationComposer";
+import type { ComposerDraft, GenerationReuseDraft } from "../generation/GenerationComposer";
 import {
   MaterialsBrowser,
   type CanvasMaterialItem,
 } from "../workspace/MaterialsBrowser";
 import type { PreviewTarget } from "../workspace/SplitPaneViewer";
+import { AssetThumb } from "../workspace/AssetThumb";
+import { paneTitles } from "../ui/paneTitles";
 import type {
   InputDeviceMode,
   SettingsTab,
@@ -23,22 +26,21 @@ import type {
   TrackpadZoomSpeed,
 } from "../ui/ApplicationSettingsDialog";
 
-const ZOOM_SPEED_MULTIPLIER: Record<TrackpadZoomSpeed, number> = {
-  gentle: 0.65,
-  standard: 1,
-  fast: 1.5,
+const ZOOM_SENSITIVITY: Record<TrackpadZoomSpeed, number> = {
+  gentle: 0.005,
+  standard: 0.0065,
+  fast: 0.0085,
 };
 import {
   NavigationToggle,
   ProjectNavigation,
   type DesktopProjectTabItem,
 } from "../ui/ProjectNavigation";
-import { closeIcon } from "../ui/CoreStudioIcons";
 import { WelcomePane } from "../ui/WelcomePane";
 import { WorkbenchTopbar } from "../ui/WorkbenchTopbar";
-import { AssetThumb } from "../workspace/AssetThumb";
-import { paneTitles } from "../ui/paneTitles";
 import { WorkspacePanel, WorkspaceProvider, WorkspaceRail, WorkspaceTools } from "../ui/Workspace";
+import type { Placement } from "../ui/splitLayout";
+import { cardOf } from "../../kernel/cards";
 import { copy } from "../ui/copy";
 import type { RecentProjectEntry, Slide } from "../ui/uiTypes";
 import {
@@ -71,6 +73,10 @@ const LazyQuickLookModal = lazy(async () => {
   return { default: mod.QuickLookModal };
 });
 
+const LazyImageInfoCard = lazy(async () => {
+  const mod = await import("../workspace/InspectorPanel");
+  return { default: mod.ImageInfoCard };
+});
 const LazyInspectorPanel = lazy(async () => {
   const mod = await import("../workspace/InspectorPanel");
   return { default: mod.InspectorPanel };
@@ -86,13 +92,11 @@ const LazyApplicationSettingsDialog = lazy(async () => {
   return { default: mod.ApplicationSettingsDialog };
 });
 
-const PRESENTATION_PREFIX = "corestudio-presentation://";
-const NOTE_LINK = "corestudio-note://markdown";
 
 function canvasItemToTarget(item: CanvasMaterialItem): PreviewTarget | null {
   if (item.kind === "image" && item.fileId) {
     return {
-      key: `canvas:${item.elementId}`,
+      key: item.elementId ? `canvas:${item.elementId}` : `generation:${item.fileId}`,
       source: "canvas",
       kind: "image",
       elementId: item.elementId,
@@ -117,6 +121,7 @@ function canvasItemToTarget(item: CanvasMaterialItem): PreviewTarget | null {
       source: "canvas",
       kind: "markdown",
       elementId: item.elementId,
+      assetRef: item.assetRef,
       markdown: item.markdown ?? "",
       title: item.title,
     };
@@ -165,7 +170,7 @@ function targetToSlide(target: PreviewTarget): Slide {
       elementId: target.elementId,
       name: target.title,
       kind: "markdown",
-      asset: "",
+      asset: target.assetRef ?? "",
       inline: target.markdown,
     };
   }
@@ -207,6 +212,7 @@ function slideToTarget(slide: Slide): PreviewTarget {
       source: "canvas",
       kind: "markdown",
       elementId: slide.elementId || slide.id,
+      assetRef: slide.asset || undefined,
       markdown: slide.inline ?? "",
       title: slide.name,
     };
@@ -215,18 +221,47 @@ function slideToTarget(slide: Slide): PreviewTarget {
     key: slide.id,
     source: "canvas",
     kind: "image",
-    elementId: slide.elementId || slide.id,
+    elementId: slide.elementId ?? slide.id,
     fileId: slide.fileId || slide.asset,
     title: slide.name,
     meta: slide.meta,
   };
 }
 
+interface TabState {
+  layout: ReturnType<typeof createWorkspace>;
+  composerOpen: boolean;
+  draft: React.MutableRefObject<ComposerDraft | undefined>;
+}
+
 export const App: React.FC = () => {
   const ws = useKernelWorkspace();
   const [navCollapsed, setNavCollapsed] = useState(false);
-  const [inspectorDockOpen, setInspectorDockOpen] = useState(false);
-  const [composerOpen, setComposerOpen] = useState(false);
+  const [tabOrder, setTabOrder] = useState<string[]>([]);
+  const states = useRef(new Map<string, TabState>());
+  const key = ws.snapshot?.roomId ?? "";
+  const tab = useMemo(() => states.current.get(key) ?? {
+    layout: createWorkspace(), composerOpen: false, draft: { current: undefined },
+  }, [key]);
+  useLayoutEffect(() => {
+    if (key) states.current.set(key, tab);
+    for (const id of states.current.keys()) {
+      if (!ws.tabs.some(t => t.roomId === id)) states.current.delete(id);
+    }
+  }, [key, tab, ws.tabs]);
+
+  return <ProjectShell key={key} {...{ ws, tab, navCollapsed, setNavCollapsed, tabOrder, setTabOrder }} />;
+};
+
+const ProjectShell: React.FC<{
+  ws: ReturnType<typeof useKernelWorkspace>;
+  tab: TabState;
+  navCollapsed: boolean;
+  setNavCollapsed: React.Dispatch<React.SetStateAction<boolean>>;
+  tabOrder: string[];
+  setTabOrder: (paths: string[]) => void;
+}> = ({ ws, tab, navCollapsed, setNavCollapsed, tabOrder, setTabOrder }) => {
+  const [composerOpen, setComposerOpen] = useState(tab.composerOpen);
   const [reuseDraft, setReuseDraft] = useState<GenerationReuseDraft | null>(null);
   const [settingsTab, setSettingsTab] = useState<SettingsTab | null>(null);
   const [selectedIds, setSelectedIds] = useState<string[]>([]);
@@ -235,8 +270,29 @@ export const App: React.FC = () => {
   const [gridToggleSignal, setGridToggleSignal] = useState(0);
   const [helpSignal, setHelpSignal] = useState(0);
   const [isImageCropping, setIsImageCropping] = useState(false);
-  const [tabOrder, setTabOrder] = useState<string[]>([]);
+  const placeLinked = useRef<((ids: string[]) => void) | null>(null);
   const appRootRef = useRef<HTMLDivElement | null>(null);
+  const { hasPendingSave, flushPendingSave, host } = ws;
+  useEffect(() => {
+    const view = appRootRef.current?.ownerDocument.defaultView;
+    if (!view) return;
+    const beforeUnload = (event: BeforeUnloadEvent) => {
+      if (!hasPendingSave()) return;
+      event.preventDefault();
+      event.returnValue = true;
+      void flushPendingSave().then(saved => host?.native?.finishClose?.(saved));
+    };
+    const save = () => { if (hasPendingSave()) void flushPendingSave(); };
+    view.addEventListener("beforeunload", beforeUnload);
+    view.addEventListener("pagehide", save);
+    view.addEventListener("blur", save);
+    return () => {
+      view.removeEventListener("beforeunload", beforeUnload);
+      view.removeEventListener("pagehide", save);
+      view.removeEventListener("blur", save);
+    };
+  }, [host, hasPendingSave, flushPendingSave]);
+
   const [shapeInspectorHost, setShapeInspectorHost] =
     useState<HTMLDivElement | null>(null);
   const [quickLookState, setQuickLookState] = useState<{
@@ -290,8 +346,7 @@ export const App: React.FC = () => {
   // Authentic v1 multi-column Workspace reducer (resize dividers, drag reorder, minimize pills, Solo fullscreen, list<->gallery swap!)
   const [rawWorkspaceState, workspaceDispatch] = useReducer(
     updateWorkspace,
-    undefined,
-    createWorkspace,
+    tab.layout,
   );
   const workspaceState = useMemo(
     () => workspaceLayout(rawWorkspaceState),
@@ -299,14 +354,24 @@ export const App: React.FC = () => {
   );
   const workspaceController = useMemo(
     () => ({ state: workspaceState, dispatch: workspaceDispatch }),
-    [workspaceState],
+    [workspaceState, workspaceDispatch],
   );
 
-  // Reset per-project ephemeral state when switching active project
-  useEffect(() => {
-    setSelectedIds([]);
-    setQuickLookState(null);
-  }, [ws.activeProjectId]);
+  useLayoutEffect(() => {
+    tab.layout = rawWorkspaceState;
+    tab.composerOpen = composerOpen;
+  }, [tab, rawWorkspaceState, composerOpen]);
+
+  const reuseGeneration = (rec: ImageRecord) => {
+    if (ws.host?.mode !== "desktop") return;
+    setReuseDraft({
+      seq: Date.now(), prompt: rec.prompt ?? "", model: rec.model,
+      provider: rec.provider as GenerationReuseDraft["provider"],
+      referenceFileIds: rec.referenceFileIds?.length ? rec.referenceFileIds : rec.parentFileId ? [rec.parentFileId] : undefined,
+      referenceCrops: rec.referenceCrops,
+    });
+    setComposerOpen(true);
+  };
 
   // Wire native OS menu actions (`Cmd+O`, `Cmd+Shift+N`)
   useEffect(() => {
@@ -323,7 +388,7 @@ export const App: React.FC = () => {
         });
       }
     });
-  }, [ws]);
+  }, [ws.host?.native, ws.openProjectPath, ws.createProjectAtPath]);
 
   // Global workbench keyboard shortcuts (`⌘G`, `⌘B`, `⌘\`)
   useEffect(() => {
@@ -331,7 +396,7 @@ export const App: React.FC = () => {
       const mod = e.metaKey || e.ctrlKey;
       if (!mod || e.altKey) return;
       const key = e.key.toLowerCase();
-      if (key === "g" && ws.snapshot) {
+      if (key === "g" && ws.snapshot && !ws.roomClosed && ws.host?.mode === "desktop") {
         e.preventDefault();
         setComposerOpen((v) => !v);
       } else if (key === "b" && ws.snapshot) {
@@ -351,7 +416,7 @@ export const App: React.FC = () => {
     };
     window.addEventListener("keydown", onKeyDown);
     return () => window.removeEventListener("keydown", onKeyDown);
-  }, [rawWorkspaceState.panes, ws.host?.mode, ws.snapshot]);
+  }, [rawWorkspaceState.panes, ws.host?.mode, ws.snapshot, ws.roomClosed]);
 
   // Silently refresh linked directories when returning to window
   useEffect(() => {
@@ -359,7 +424,7 @@ export const App: React.FC = () => {
     const onFocus = () => void ws.refreshLinked();
     window.addEventListener("focus", onFocus);
     return () => window.removeEventListener("focus", onFocus);
-  }, [ws]);
+  }, [ws.activeProjectId, ws.refreshLinked]);
 
   // Strict 1:1 live on-canvas items (images + HTML cards + Markdown notes)
   const canvasItems = useMemo<CanvasMaterialItem[]>(() => {
@@ -399,42 +464,13 @@ export const App: React.FC = () => {
               : undefined,
         });
       } else if (el.type === "embeddable") {
-        const link = el.link ?? "";
-        if (link.startsWith(PRESENTATION_PREFIX)) {
-          const assetRef = decodeURIComponent(
-            link.slice(PRESENTATION_PREFIX.length),
-          );
-          const title =
-            typeof el.customData?.presentationName === "string"
-              ? el.customData.presentationName
-              : assetRef;
+        const card = cardOf(el);
+        if (card) {
           items.push({
-            id: `html:${el.id}`,
+            ...card,
+            id: `${card.kind}:${el.id}`,
             elementId: el.id,
-            assetRef,
-            kind: "html",
-            title,
-            meta: "HTML 演示",
-          });
-        } else if (link === NOTE_LINK) {
-          const md =
-            typeof el.customData?.markdown === "string"
-              ? el.customData.markdown
-              : "";
-          const firstLine =
-            (typeof el.customData?.title === "string" && el.customData.title) ||
-            md
-              .split("\n")
-              .map((l) => l.replace(/^#+\s*/, "").trim())
-              .find(Boolean) ||
-            "Markdown 笔记";
-          items.push({
-            id: `md:${el.id}`,
-            elementId: el.id,
-            markdown: md,
-            kind: "markdown",
-            title: firstLine.slice(0, 48),
-            meta: "Markdown",
+            meta: card.kind === "html" ? "HTML 演示" : card.attachment ? "项目附件" : "Markdown",
           });
         }
       }
@@ -450,39 +486,51 @@ export const App: React.FC = () => {
     [canvasItems],
   );
 
-  const openSplit = useCallback((target: PreviewTarget) => {
-    const slide = targetToSlide(target);
-    workspaceDispatch({ type: "open", files: [slide], ids: [slide.id] });
+  const liveTargets = useMemo(
+    () => new Map(canvasTargets.map((target) => [target.key, target])),
+    [canvasTargets],
+  );
+
+  const openSlides = useCallback((files: Slide[], source?: string, placement?: Placement) => {
+    if (!files.length) return;
+    workspaceDispatch({
+      type: "open",
+      files,
+      ids: files.map((s) => s.id),
+      replace: files.length === 2 ? source : undefined,
+      placement,
+    });
   }, []);
 
+  const openSplit = useCallback(
+    (target: PreviewTarget) => openSlides([targetToSlide(target)]),
+    [openSlides],
+  );
+
   const openQuickLookForCanvasItem = useCallback(
-    (item: CanvasMaterialItem) => {
-      const idx = canvasTargets.findIndex(
-        (t) => t.source === "canvas" && t.elementId === item.elementId,
-      );
+    (item: CanvasMaterialItem, sequence?: CanvasMaterialItem[]) => {
+      const items = sequence
+        ? sequence.map(canvasItemToTarget).filter((target): target is PreviewTarget => target !== null)
+        : canvasTargets;
+      const key = canvasItemToTarget(item)?.key;
+      const idx = items.findIndex(target => target.key === key);
       if (idx >= 0) {
-        setQuickLookState({ items: canvasTargets, index: idx });
+        setQuickLookState({ items, index: idx });
       }
     },
     [canvasTargets],
   );
 
   const openSplitElements = useCallback(
-    (elementIds: string[]) => {
+    (elementIds: string[], below = false) => {
       const targets = elementIds
         .map((id) => canvasItems.find((i) => i.elementId === id))
         .filter((i): i is CanvasMaterialItem => Boolean(i))
         .map(canvasItemToTarget)
         .filter((t): t is PreviewTarget => t !== null);
-      if (!targets.length) return;
-      const slides = targets.map(targetToSlide);
-      workspaceDispatch({
-        type: "open",
-        files: slides,
-        ids: slides.map((s) => s.id),
-      });
+      openSlides(targets.map(targetToSlide), "canvas", below ? { target: "canvas", edge: "bottom" } : undefined);
     },
-    [canvasItems],
+    [canvasItems, openSlides],
   );
 
   const openQuickLookForElements = useCallback(
@@ -522,47 +570,47 @@ export const App: React.FC = () => {
     return () => window.removeEventListener("keydown", onKeyDown);
   }, [ws.host?.mode]);
 
-  // Spacebar opens Quick Look for selected image/HTML/Markdown card (when not editing text)
+  // Excalidraw owns Space while panning. Only a short tap opens Quick Look.
   useEffect(() => {
-    if (!ws.snapshot || quickLookState || selectedIds.length !== 1) return;
-    const onKeyDown = (e: KeyboardEvent) => {
-      if (e.key !== " " || e.metaKey || e.ctrlKey || e.altKey || e.shiftKey) return;
-      const target = e.target as HTMLElement | null;
-      if (
-        target &&
-        (target.tagName === "INPUT" ||
-          target.tagName === "TEXTAREA" ||
-          target.isContentEditable)
-      ) {
-        return;
-      }
-      const match = canvasItems.find((i) => i.elementId === selectedIds[0]);
-      if (match) {
-        e.preventDefault();
-        openQuickLookForCanvasItem(match);
-      }
+    const doc = appRootRef.current?.ownerDocument;
+    if (!doc || settingsTab || quickLookState || selectedIds.length !== 1) return;
+    const item = canvasItems.find((i) => i.elementId === selectedIds[0]);
+    if (!item) return;
+    let start: number | null = null;
+    const cancel = () => { start = null; };
+    const down = (e: KeyboardEvent) => {
+      if (e.code !== "Space" || e.repeat || e.isComposing || e.metaKey || e.ctrlKey || e.altKey || e.shiftKey) return;
+      if ((e.target as HTMLElement)?.closest?.("button,input,textarea,select,[contenteditable=true],[role=dialog],.v2-split-pane")) return;
+      start = e.timeStamp;
     };
-    window.addEventListener("keydown", onKeyDown);
-    return () => window.removeEventListener("keydown", onKeyDown);
-  }, [canvasItems, openQuickLookForCanvasItem, quickLookState, selectedIds, ws.snapshot]);
+    const up = (e: KeyboardEvent) => {
+      if (e.code !== "Space") return;
+      if (start !== null && e.timeStamp - start < 250) openQuickLookForCanvasItem(item);
+      cancel();
+    };
+    doc.addEventListener("keydown", down);
+    doc.addEventListener("keyup", up);
+    doc.addEventListener("pointerdown", cancel, true);
+    return () => {
+      doc.removeEventListener("keydown", down);
+      doc.removeEventListener("keyup", up);
+      doc.removeEventListener("pointerdown", cancel, true);
+    };
+  }, [canvasItems, openQuickLookForCanvasItem, quickLookState, selectedIds, settingsTab]);
 
-  const selectedImageFileIds = useMemo(() => {
-    if (!ws.snapshot || selectedIds.length === 0) return [];
-    const selectedSet = new Set(selectedIds);
-    const out: string[] = [];
-    for (const el of ws.snapshot.scene.elements) {
-      if (
-        !el.isDeleted &&
-        selectedSet.has(el.id) &&
-        el.type === "image" &&
-        typeof el.fileId === "string" &&
-        !out.includes(el.fileId)
-      ) {
-        out.push(el.fileId);
-      }
+  const selectedImages = useMemo(() => {
+    const ids = new Set(selectedIds);
+    // Undefined is an uncropped selection. Null marks competing crops of one file.
+    const files = new Map<string, ImageCrop | null | undefined>();
+    if (!ids.size) return files;
+    for (const el of ws.snapshot?.scene.elements ?? []) {
+      if (el.isDeleted || !ids.has(el.id) || el.type !== "image" || !el.fileId) continue;
+      const crop = el.crop ?? undefined;
+      const ambiguous = files.has(el.fileId) && JSON.stringify(files.get(el.fileId)) !== JSON.stringify(crop);
+      files.set(el.fileId, ambiguous ? null : crop);
     }
-    return out;
-  }, [selectedIds, ws.snapshot]);
+    return files;
+  }, [selectedIds, ws.snapshot?.scene.elements]);
 
   const selectedElement = useMemo(() => {
     if (!ws.snapshot || selectedIds.length !== 1) return null;
@@ -594,7 +642,7 @@ export const App: React.FC = () => {
       }
       ws.showNotice(`已复制${label}`);
     },
-    [ws],
+    [ws.host?.native, ws.showNotice],
   );
 
   const orderedNavTabs = useMemo<DesktopProjectTabItem[]>(() => {
@@ -669,7 +717,7 @@ export const App: React.FC = () => {
     (p): p is FilePane => p.kind === "file",
   );
 
-  const fileTargets = filePanes.map(pane => slideToTarget(pane.file));
+  const fileTargets = filePanes.map(pane => liveTargets.get(pane.file.id) ?? slideToTarget(pane.file));
   const fileLabels = paneTitles(fileTargets, ws.snapshot?.imageRecords ?? {});
   const captions = new Map(filePanes.map((pane, index) => {
     const target = fileTargets[index]!;
@@ -819,9 +867,16 @@ export const App: React.FC = () => {
                           onClose={() =>
                             workspaceDispatch({ type: "close", id: pane.id })
                           }
-                          onQuickLook={(t) =>
-                            setQuickLookState({ items: [t], index: 0 })
-                          }
+                          onExitFullscreen={workspaceState.solo === pane.id
+                            ? () => workspaceDispatch({ type: "solo", id: null })
+                            : undefined}
+                          onQuickLook={(t) => {
+                            if (t.kind === "html") {
+                              workspaceDispatch({ type: "solo", id: workspaceState.solo ? null : pane.id });
+                            } else {
+                              setQuickLookState({ items: [t], index: 0 });
+                            }
+                          }}
                           onLocate={locateCanvasElement}
                           onLocateFileId={(fileId) => {
                             const canvasPane = workspaceState.panes[0];
@@ -834,7 +889,7 @@ export const App: React.FC = () => {
                             }
                           }}
                           onPlaceLinked={(fileId) =>
-                            void ws.placeLinkedFile(fileId)
+                            placeLinked.current?.([fileId])
                           }
                           onCopyText={(text, label) =>
                             void copyTextWithNotice(text, label)
@@ -845,20 +900,7 @@ export const App: React.FC = () => {
                                   void ws.host!.native!.revealInFinder(fullPath)
                               : undefined
                           }
-                          onReuseGeneration={(rec) => {
-                            setReuseDraft({
-                              seq: Date.now(),
-                              prompt: rec.prompt || "",
-                              provider: rec.provider as GenerationReuseDraft["provider"],
-                              model: rec.model,
-                              referenceFileIds: rec.referenceFileIds?.length
-                                ? rec.referenceFileIds
-                                : rec.parentFileId
-                                ? [rec.parentFileId]
-                                : undefined,
-                            });
-                            setComposerOpen(true);
-                          }}
+                          onReuseGeneration={isDesktop && !ws.roomClosed ? reuseGeneration : undefined}
                         />
                       </Suspense>
                     </WorkspacePanel>
@@ -903,32 +945,13 @@ export const App: React.FC = () => {
                             void ws.host!.native!.revealInFinder(fullPath)
                         : undefined
                     }
-                    onReuseGeneration={(rec) => {
-                      setReuseDraft({
-                        seq: Date.now(),
-                        prompt: rec.prompt || "",
-                        provider: rec.provider as GenerationReuseDraft["provider"],
-                        model: rec.model,
-                        referenceFileIds: rec.referenceFileIds?.length
-                          ? rec.referenceFileIds
-                          : rec.parentFileId
-                          ? [rec.parentFileId]
-                          : undefined,
-                      });
-                      setComposerOpen(true);
-                    }}
-                    onSplitCanvasItems={(items) => {
+                    onReuseGeneration={isDesktop && !ws.roomClosed ? reuseGeneration : undefined}
+                    onSplitCanvasItems={(items, placement) => {
                       const slides = items
                         .map(canvasItemToTarget)
                         .filter((t): t is PreviewTarget => t !== null)
                         .map(targetToSlide);
-                      if (slides.length) {
-                        workspaceDispatch({
-                          type: "open",
-                          files: slides,
-                          ids: slides.map((s) => s.id),
-                        });
-                      }
+                      openSlides(slides, materialsId, placement);
                     }}
                     onQuickLookCanvasItem={openQuickLookForCanvasItem}
                     onLinkDirectory={() => void handleLinkDirectory()}
@@ -938,19 +961,13 @@ export const App: React.FC = () => {
                     onUnlinkDirectory={(id) => void ws.unlinkDirectory(id)}
                     onRefreshLinked={() => void ws.refreshLinked()}
                     onPlaceLinkedFiles={(files) => {
-                      for (const f of files) void ws.placeLinkedFile(f.id);
+                      placeLinked.current?.(files.map((file) => file.id));
                     }}
-                    onSplitLinkedFiles={(files) => {
+                    onSplitLinkedFiles={(files, placement) => {
                       const slides = files
                         .map(linkedFileToTarget)
                         .map(targetToSlide);
-                      if (slides.length) {
-                        workspaceDispatch({
-                          type: "open",
-                          files: slides,
-                          ids: slides.map((s) => s.id),
-                        });
-                      }
+                      openSlides(slides, materialsId, placement);
                     }}
                     onQuickLookLinkedFile={(file) => {
                       const linkedTargets =
@@ -969,28 +986,7 @@ export const App: React.FC = () => {
               </>
             }
           >
-            <div
-              className="image-board-canvas"
-              onDragOver={(e) => {
-                if (
-                  e.dataTransfer.types.includes(
-                    "application/x-corestudio-linked-file",
-                  )
-                ) {
-                  e.preventDefault();
-                  e.dataTransfer.dropEffect = "copy";
-                }
-              }}
-              onDrop={(e) => {
-                const linkedFileId = e.dataTransfer.getData(
-                  "application/x-corestudio-linked-file",
-                );
-                if (linkedFileId) {
-                  e.preventDefault();
-                  void ws.placeLinkedFile(linkedFileId);
-                }
-              }}
-            >
+            <div className="image-board-canvas">
               <Suspense
                 fallback={
                   <div className="v2-center-state">
@@ -999,11 +995,14 @@ export const App: React.FC = () => {
                 }
               >
                 <LazyCanvasAdapter
+                  key={ws.session}
+                  placeLinkedRef={placeLinked}
+                  readOnly={ws.roomClosed}
                   client={ws.client}
                   snapshot={ws.snapshot}
                   theme={theme}
                   appRootRef={appRootRef}
-                  wheelZoomSensitivity={ZOOM_SPEED_MULTIPLIER[trackpadZoomSpeed]}
+                  wheelZoomSensitivity={ZOOM_SENSITIVITY[trackpadZoomSpeed]}
                   remoteSceneVersion={ws.remoteSceneVersion}
                   locateSignal={ws.locateSignal}
                   fitSignal={fitSignal}
@@ -1014,9 +1013,36 @@ export const App: React.FC = () => {
                   shapeInspectorHost={shapeInspectorHost}
                   onImageRecordAdded={ws.upsertImageRecord}
                   onCroppingChange={setIsImageCropping}
-                  onToggleComposer={() => setComposerOpen((v) => !v)}
-                  onInspect={() => setInspectorDockOpen(true)}
+                  onToggleComposer={isDesktop && !ws.roomClosed ? () => setComposerOpen(v => !v) : undefined}
+                  imageInfo={!composerOpen && !isImageCropping && !quickLookState && selectedImageRecord && selectedElement && (
+                    <Suspense fallback={null}>
+                      <LazyImageInfoCard
+                        client={ws.client}
+                        projectId={ws.snapshot.projectId}
+                        imageRecord={selectedImageRecord}
+                        onCopyText={(text, label) => void copyTextWithNotice(text, label)}
+                        allImageRecords={ws.snapshot.imageRecords}
+                        projectPath={ws.snapshot.projectPath}
+                        isDesktop={isDesktop}
+                        onLocateFileId={(fileId) => ws.triggerLocate({ fileId })}
+                        onRevealPath={ws.host.native ? (path) => void ws.host?.native?.revealInFinder(path) : undefined}
+                        onReuseGeneration={isDesktop && !ws.roomClosed ? reuseGeneration : undefined}
+                      />
+                    </Suspense>
+                  )}
+                  stylePopover={!composerOpen && !isImageCropping && !quickLookState && (
+                    selectedElement?.type === "embeddable" ? (
+                      <Suspense fallback={null}>
+                        <LazyInspectorPanel
+                          element={selectedElement}
+                          shapeSlotRef={setShapeInspectorHost}
+                        />
+                      </Suspense>
+                    ) : <div ref={setShapeInspectorHost} />
+                  )}
                   onSceneChange={ws.scheduleSceneSave}
+                  onRestoreFailure={ws.onRestoreFailure}
+                  onEditEnd={() => void flushPendingSave()}
                   onViewportChange={ws.reportViewport}
                   onSelectionChange={setSelectedIds}
                   onQuickLookElements={openQuickLookForElements}
@@ -1025,15 +1051,16 @@ export const App: React.FC = () => {
                 />
               </Suspense>
 
-              {(composerOpen || hasRunningJobs) && (
+              {isDesktop && !ws.roomClosed && (composerOpen || hasRunningJobs) && (
                 <Suspense fallback={null}>
                   <LazyGenerationComposer
                     open={composerOpen}
-                    onClose={() => setComposerOpen(false)}
+                    onClose={() => { setReuseDraft(null); setComposerOpen(false); }}
                     client={ws.client}
                     projectId={ws.snapshot.projectId}
                     imageRecords={ws.snapshot.imageRecords}
-                    selectedImageFileIds={selectedImageFileIds}
+                    draft={tab.draft}
+                    selectedImages={selectedImages}
                     providerConfig={ws.providerConfig}
                     jobs={ws.generationJobs}
                     isDesktop={isDesktop}
@@ -1047,88 +1074,6 @@ export const App: React.FC = () => {
                 </Suspense>
               )}
 
-              {/* Authentic v1 Floating Top-Left Canvas Inspector Card */}
-              {inspectorDockOpen && !composerOpen && !isImageCropping && (
-                <section
-                  className="canvas-inspector"
-                  aria-label={copy.workbench.inspect}
-                  onKeyDown={(e) => {
-                    if (
-                      e.key === "Escape" &&
-                      !e.nativeEvent.isComposing &&
-                      !e.defaultPrevented
-                    ) {
-                      setInspectorDockOpen(false);
-                    }
-                    e.stopPropagation();
-                  }}
-                >
-                  <div className="canvas-panel-title">
-                    <strong>{copy.workbench.inspect}</strong>
-                    <button
-                      type="button"
-                      aria-label={copy.sideDock.close(copy.workbench.inspect)}
-                      title={copy.sideDock.close(copy.workbench.inspect)}
-                      onClick={() => setInspectorDockOpen(false)}
-                    >
-                      {closeIcon}
-                    </button>
-                  </div>
-                  <Suspense fallback={null}>
-                    <LazyInspectorPanel
-                      visible={true}
-                      client={ws.client}
-                      projectId={ws.snapshot.projectId}
-                      element={selectedElement}
-                      imageRecord={selectedImageRecord}
-                      allImageRecords={ws.snapshot.imageRecords}
-                      selectedCount={selectedIds.length}
-                      projectPath={ws.snapshot.projectPath}
-                      isDesktop={isDesktop}
-                      shapeSlotRef={setShapeInspectorHost}
-                      onCopyText={(text, label) => void copyTextWithNotice(text, label)}
-                      onRevealPath={
-                        ws.host.native
-                          ? (fullPath) =>
-                              void ws.host!.native!.revealInFinder(fullPath)
-                          : undefined
-                      }
-                      onLocateFileId={(fileId) => {
-                        const canvasPane = workspaceState.panes[0];
-                        if (canvasPane?.hidden) {
-                          workspaceDispatch({ type: "restore", id: "canvas" });
-                          setTimeout(() => ws.triggerLocate({ fileId }), 200);
-                        } else {
-                          workspaceDispatch({ type: "focus", id: "canvas" });
-                          ws.triggerLocate({ fileId });
-                        }
-                      }}
-                      onReuseGeneration={(rec) => {
-                        setReuseDraft({
-                          seq: Date.now(),
-                          prompt: rec.prompt || "",
-                          provider: rec.provider as GenerationReuseDraft["provider"],
-                          model: rec.model,
-                          referenceFileIds: rec.referenceFileIds?.length
-                            ? rec.referenceFileIds
-                            : rec.parentFileId
-                            ? [rec.parentFileId]
-                            : undefined,
-                        });
-                        setComposerOpen(true);
-                      }}
-                      onSplitOpen={() => {
-                        if (selectedElement) openSplitElements([selectedElement.id]);
-                      }}
-                      onQuickLook={() => {
-                        if (selectedElement)
-                          openQuickLookForElements([selectedElement.id]);
-                      }}
-                      onClose={() => setInspectorDockOpen(false)}
-                    />
-                  </Suspense>
-                </section>
-              )}
             </div>
           </WorkspaceRail>
         </WorkspaceProvider>
@@ -1140,18 +1085,17 @@ export const App: React.FC = () => {
           <LazyQuickLookModal
             client={ws.client}
             projectId={ws.snapshot.projectId}
-            items={quickLookState.items}
+            items={quickLookState.items.map((t) => liveTargets.get(t.key) ?? t)}
             activeIndex={quickLookState.index}
             imageRecords={ws.snapshot.imageRecords}
             projectPath={ws.snapshot.projectPath}
             isDesktop={isDesktop}
-            isMacDesktop={isMacDesktop}
             onIndexChange={(index) =>
               setQuickLookState((prev) => (prev ? { ...prev, index } : null))
             }
             onClose={() => setQuickLookState(null)}
             onOpenInSplit={openSplit}
-            onPlaceLinked={(fileId) => void ws.placeLinkedFile(fileId)}
+            onPlaceLinked={(fileId) => placeLinked.current?.([fileId])}
             onLocate={locateCanvasElement}
             onLocateFileId={(fileId) => {
               const canvasPane = workspaceState.panes[0];
@@ -1169,20 +1113,7 @@ export const App: React.FC = () => {
                 ? (fullPath) => void ws.host!.native!.revealInFinder(fullPath)
                 : undefined
             }
-            onReuseGeneration={(rec) => {
-              setReuseDraft({
-                seq: Date.now(),
-                prompt: rec.prompt || "",
-                provider: rec.provider as GenerationReuseDraft["provider"],
-                model: rec.model,
-                referenceFileIds: rec.referenceFileIds?.length
-                  ? rec.referenceFileIds
-                  : rec.parentFileId
-                  ? [rec.parentFileId]
-                  : undefined,
-              });
-              setComposerOpen(true);
-            }}
+            onReuseGeneration={isDesktop && !ws.roomClosed ? reuseGeneration : undefined}
           />
         </Suspense>
       )}
@@ -1231,7 +1162,23 @@ export const App: React.FC = () => {
       )}
 
       {/* ── Authentic v1 Status Toast & Agent Delivery Notice ── */}
-      {ws.deliveryNotice && (
+      {(ws.error || ws.saveError) ? (
+        <div className="project-status-toast project-status-toast--failed" role="alert">
+          <span>{ws.saveError ? `尚未保存 · ${ws.saveError}` : ws.error}</span>
+          {ws.conflicted ? (
+            <>
+              <button className="project-status-toast__action" onClick={() => ws.resolveConflict(true)}>保留本地</button>
+              <button className="project-status-toast__action" onClick={() => ws.resolveConflict(false)}>采用对方</button>
+            </>
+          ) : ws.saveError ? (
+            <button className="project-status-toast__action" onClick={() => void ws.flushPendingSave()}>重试</button>
+          ) : (
+            <button className="project-status-toast__action" onClick={ws.clearError}>关闭</button>
+          )}
+        </div>
+      ) : ws.loadingProject ? (
+        <div className="project-status-toast" role="status">正在打开项目…</div>
+      ) : ws.deliveryNotice && (
         <div className="project-status-toast project-status-toast--success" role="status" aria-live="polite">
           <span className="project-status-toast__dot project-status-toast__dot--success" aria-hidden="true" />
           <span>
@@ -1260,7 +1207,7 @@ export const App: React.FC = () => {
           </button>
         </div>
       )}
-      {ws.notice && !ws.deliveryNotice && (
+      {ws.notice && !ws.deliveryNotice && !ws.error && !ws.saveError && !ws.loadingProject && (
         <div className="project-status-toast" role="status" aria-live="polite">
           <span className="project-status-toast__dot" aria-hidden="true" />
           <span>{ws.notice}</span>

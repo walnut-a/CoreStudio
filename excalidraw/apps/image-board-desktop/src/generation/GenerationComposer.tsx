@@ -12,13 +12,14 @@ import type {
 } from "../../kernel/generation/providerTypes";
 import type { ProviderConfigSnapshot } from "../../kernel/generation/settingsStore";
 import type { KernelHttpClient } from "../client/kernelClient";
-import type { ImageRecordMap } from "../client/types";
+import type { ImageCrop, ImageRecordMap } from "../client/types";
 import {
   closeIcon,
   generateImageIcon,
   sendIcon,
   settingsSlidersIcon,
 } from "../ui/CoreStudioIcons";
+import { loadThumbnail } from "../workspace/AssetThumb";
 import { DesktopButton } from "../ui/DesktopButton";
 import { copy } from "../ui/copy";
 import {
@@ -34,6 +35,18 @@ export interface GenerationReuseDraft {
   provider?: ProviderId;
   model?: string;
   referenceFileIds?: string[];
+  referenceCrops?: StartGenerationInput["referenceCrops"];
+}
+
+export interface ComposerDraft {
+  parts: GenerationPromptPart[];
+  references: GenerationPromptReferencePayload[];
+  provider: ProviderId;
+  model: string;
+  aspectRatio: string;
+  count: number;
+  resolution: string;
+  negativePrompt: string;
 }
 
 export interface GenerationComposerProps {
@@ -42,7 +55,8 @@ export interface GenerationComposerProps {
   client: KernelHttpClient;
   projectId: string;
   imageRecords: ImageRecordMap;
-  selectedImageFileIds: string[];
+  selectedImages: ReadonlyMap<string, ImageCrop | null | undefined>;
+  draft: React.MutableRefObject<ComposerDraft | undefined>;
   providerConfig: ProviderConfigSnapshot | null;
   jobs: GenerationJob[];
   isDesktop: boolean;
@@ -54,12 +68,14 @@ export interface GenerationComposerProps {
   onOpenSettings: () => void;
 }
 
-function partsToPromptText(
+export function partsToPromptText(
   parts: readonly GenerationPromptPart[],
   refs: readonly GenerationPromptReferencePayload[],
-): { text: string; fileIds: string[] } {
+) {
+  const referenceCrops: NonNullable<StartGenerationInput["referenceCrops"]> = {};
   const refMap = new Map(refs.map((r) => [r.id, r]));
   const orderedIds: string[] = [];
+  const active = new Set<GenerationPromptReferencePayload>();
   const pieces: string[] = [];
   for (const part of parts) {
     if (part.type === "text") {
@@ -67,17 +83,19 @@ function partsToPromptText(
     } else {
       const ref = refMap.get(part.referenceId);
       const fid = ref?.source?.fileIds?.[0];
-      if (fid) {
+      if (ref && fid) {
+        active.add(ref);
         let idx = orderedIds.indexOf(fid);
         if (idx < 0) {
           idx = orderedIds.length;
           orderedIds.push(fid);
+          if (ref?.source?.crop) referenceCrops[fid] = ref.source.crop;
         }
         pieces.push(`图${idx + 1}`);
       }
     }
   }
-  return { text: pieces.join("").trim(), fileIds: orderedIds };
+  return { text: pieces.join("").trim(), fileIds: orderedIds, referenceCrops, active: [...active] };
 }
 
 export const GenerationComposer: React.FC<GenerationComposerProps> = ({
@@ -86,7 +104,8 @@ export const GenerationComposer: React.FC<GenerationComposerProps> = ({
   client,
   projectId,
   imageRecords,
-  selectedImageFileIds,
+  selectedImages,
+  draft,
   providerConfig,
   jobs,
   isDesktop,
@@ -98,19 +117,23 @@ export const GenerationComposer: React.FC<GenerationComposerProps> = ({
   onOpenSettings,
 }) => {
   const editorRef = useRef<InlinePromptEditorHandle | null>(null);
-  const [parts, setParts] = useState<GenerationPromptPart[]>([]);
-  const [references, setReferences] = useState<GenerationPromptReferencePayload[]>([]);
+  const [parts, setParts] = useState<GenerationPromptPart[]>(draft.current?.parts ?? []);
+  const [references, setReferences] = useState<GenerationPromptReferencePayload[]>(draft.current?.references ?? []);
   const [resetKey, setResetKey] = useState(0);
-  const [provider, setProvider] = useState<ProviderId>("gemini");
-  const [model, setModel] = useState("");
-  const [aspectRatio, setAspectRatio] = useState("auto");
-  const [count, setCount] = useState(1);
-  const [resolution, setResolution] = useState("1K");
-  const [negativePrompt, setNegativePrompt] = useState("");
+  const [provider, setProvider] = useState<ProviderId>(draft.current?.provider ?? "gemini");
+  const [model, setModel] = useState(draft.current?.model ?? "");
+  const [aspectRatio, setAspectRatio] = useState(draft.current?.aspectRatio ?? "auto");
+  const [count, setCount] = useState(draft.current?.count ?? 1);
+  const [resolution, setResolution] = useState(draft.current?.resolution ?? "1K");
+  const [negativePrompt, setNegativePrompt] = useState(draft.current?.negativePrompt ?? "");
   const [advancedOpen, setAdvancedOpen] = useState(false);
   const [submitting, setSubmitting] = useState(false);
   const [submitError, setSubmitError] = useState<string | null>(null);
-  const [thumbUrls, setThumbUrls] = useState<Record<string, string>>({});
+  const [thumbUrls, setThumbUrls] = useState<Record<string, string | undefined>>({});
+
+  useEffect(() => {
+    draft.current = { parts, references, provider, model, aspectRatio, count, resolution, negativePrompt };
+  }, [draft, parts, references, provider, model, aspectRatio, count, resolution, negativePrompt]);
 
   useEffect(() => {
     if (!providerConfig) return;
@@ -147,8 +170,7 @@ export const GenerationComposer: React.FC<GenerationComposerProps> = ({
         enabled: true,
         elementCount: 1,
         textCount: 0,
-        thumbnailDataUrl: thumbUrls[fileId],
-        source: { fileIds: [fileId] },
+        source: { fileIds: [fileId], crop: reuseDraft.referenceCrops?.[fileId] },
       });
       nextParts.push({ type: "reference", referenceId: refId });
       nextParts.push({ type: "text", text: " " });
@@ -162,48 +184,6 @@ export const GenerationComposer: React.FC<GenerationComposerProps> = ({
     setTimeout(() => editorRef.current?.focus(), 40);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [reuseDraft?.seq]);
-
-  const neededThumbFileIds = useMemo(() => {
-    const ids = new Set<string>(selectedImageFileIds);
-    for (const r of references) {
-      const fid = r.source?.fileIds?.[0];
-      if (fid) ids.add(fid);
-    }
-    return Array.from(ids);
-  }, [references, selectedImageFileIds]);
-
-  useEffect(() => {
-    let cancelled = false;
-    const toFetch = neededThumbFileIds.filter((id) => !thumbUrls[id]);
-    if (!toFetch.length) return;
-    void Promise.all(
-      toFetch.map(async (fileId) => {
-        try {
-          const { blob } = await client.fetchAssetBlob(projectId, fileId, "thumb");
-          if (cancelled) return;
-          const url = URL.createObjectURL(blob);
-          setThumbUrls((prev) => ({ ...prev, [fileId]: url }));
-        } catch {
-          // Ignore unavailable thumb
-        }
-      }),
-    );
-    return () => {
-      cancelled = true;
-    };
-  }, [client, neededThumbFileIds, projectId, thumbUrls]);
-
-  const hydratedRefs = useMemo(
-    () =>
-      references.map((r) => {
-        const fid = r.source?.fileIds?.[0];
-        const url = fid ? thumbUrls[fid] : undefined;
-        return url && r.thumbnailDataUrl !== url
-          ? { ...r, thumbnailDataUrl: url }
-          : r;
-      }),
-    [references, thumbUrls],
-  );
 
   const activeProvider = useMemo(
     () => providerConfig?.providers.find((p) => p.provider === provider) ?? null,
@@ -222,28 +202,39 @@ export const GenerationComposer: React.FC<GenerationComposerProps> = ({
     ? activeModelMeta.maxReferenceImageCount || 4
     : 0;
 
-  const referencedFileIds = useMemo(() => {
-    const usedIds = new Set(
-      parts
-        .filter((p): p is { type: "reference"; referenceId: string } => p.type === "reference")
-        .map((p) => p.referenceId),
-    );
-    return new Set(
-      hydratedRefs
-        .filter((r) => usedIds.has(r.id))
-        .map((r) => r.source?.fileIds?.[0])
-        .filter((id): id is string => Boolean(id)),
-    );
-  }, [hydratedRefs, parts]);
-
-  const unreferencedSelected = useMemo(
-    () => selectedImageFileIds.filter((id) => !referencedFileIds.has(id)),
-    [referencedFileIds, selectedImageFileIds],
+  // Keep removed references for undo. Display and submit only the live parts, in order.
+  const { text: promptText, fileIds: inlineRefFileIds, active } = useMemo(
+    () => partsToPromptText(parts, references), [parts, references],
   );
+  const unreferencedSelected = useMemo(
+    () => [...selectedImages.keys()].filter(id => !inlineRefFileIds.includes(id)),
+    [inlineRefFileIds, selectedImages],
+  );
+  const thumbnailIds = JSON.stringify(unreferencedSelected.length === 1 && inlineRefFileIds.length < maxRefs
+    ? [...inlineRefFileIds, unreferencedSelected[0]] : inlineRefFileIds);
+  useEffect(() => {
+    let cancelled = false;
+    const ids: string[] = JSON.parse(thumbnailIds);
+    void Promise.all(ids.map(async fileId => {
+      const rec = imageRecords[fileId];
+      const url = await loadThumbnail({
+        source: "canvas", client, projectId, fileId, revision: rec?.contentHash ?? rec?.assetPath,
+      });
+      return [fileId, url ?? undefined] as const;
+    })).then(entries => {
+      if (!cancelled) setThumbUrls(Object.fromEntries(entries));
+    });
+    return () => { cancelled = true; };
+  }, [client, imageRecords, projectId, thumbnailIds]);
+
+  const hydratedRefs = useMemo(() => active.map(ref => {
+    const id = ref.source?.fileIds?.[0];
+    return id && thumbUrls[id] ? { ...ref, thumbnailDataUrl: thumbUrls[id] } : ref;
+  }), [active, thumbUrls]);
 
   const pendingReference = useMemo<GenerationReferencePayload | null>(() => {
     if (!open || maxRefs === 0 || unreferencedSelected.length === 0) return null;
-    if (referencedFileIds.size >= maxRefs) return null;
+    if (inlineRefFileIds.length >= maxRefs) return null;
     return {
       enabled: true,
       elementCount: unreferencedSelected.length,
@@ -258,15 +249,20 @@ export const GenerationComposer: React.FC<GenerationComposerProps> = ({
       })),
       source: { fileIds: unreferencedSelected },
     };
-  }, [imageRecords, maxRefs, open, referencedFileIds.size, thumbUrls, unreferencedSelected]);
+  }, [imageRecords, maxRefs, open, inlineRefFileIds.length, thumbUrls, unreferencedSelected]);
 
   const confirmPendingReference = () => {
     if (!unreferencedSelected.length || maxRefs === 0) return;
-    const roomLeft = Math.max(0, maxRefs - referencedFileIds.size);
+    const roomLeft = Math.max(0, maxRefs - inlineRefFileIds.length);
     const toInsert = unreferencedSelected.slice(0, roomLeft);
     if (!toInsert.length) return;
     const added: GenerationPromptReferencePayload[] = [];
     for (const fileId of toInsert) {
+      const crop = selectedImages.get(fileId);
+      if (crop === null) {
+        setSubmitError("同一张图片有不同裁剪，请只选择一个区域作为参考。");
+        return;
+      }
       const rec = imageRecords[fileId];
       const refId = `ref-${fileId}-${Date.now().toString(36)}`;
       added.push({
@@ -275,10 +271,10 @@ export const GenerationComposer: React.FC<GenerationComposerProps> = ({
         enabled: true,
         elementCount: 1,
         textCount: 0,
-        thumbnailDataUrl: thumbUrls[fileId],
-        source: { fileIds: [fileId] },
+        source: { fileIds: [fileId], crop },
       });
     }
+    setSubmitError(null);
     setReferences((prev) => [...prev, ...added]);
     if (added[0] && editorRef.current) {
       editorRef.current.confirmPendingReference(added[0].id);
@@ -291,7 +287,7 @@ export const GenerationComposer: React.FC<GenerationComposerProps> = ({
 
   // Support pasting an image file directly into the prompt composer to embed as inline reference!
   const handleComposerPaste = async (e: React.ClipboardEvent) => {
-    if (maxRefs === 0 || referencedFileIds.size >= maxRefs) return;
+    if (maxRefs === 0 || inlineRefFileIds.length >= maxRefs) return;
     const items = Array.from(e.clipboardData?.items ?? []);
     const imageItem = items.find((item) => item.type.startsWith("image/"));
     if (!imageItem) return;
@@ -300,8 +296,6 @@ export const GenerationComposer: React.FC<GenerationComposerProps> = ({
     e.preventDefault();
     try {
       const record = await client.uploadImageBlob(projectId, file, file.name || "pasted-ref.png");
-      const thumbObjUrl = URL.createObjectURL(file);
-      setThumbUrls((prev) => ({ ...prev, [record.fileId]: thumbObjUrl }));
       const refId = `ref-${record.fileId}-${Date.now().toString(36)}`;
       setReferences((prev) => [
         ...prev,
@@ -311,7 +305,6 @@ export const GenerationComposer: React.FC<GenerationComposerProps> = ({
           enabled: true,
           elementCount: 1,
           textCount: 0,
-          thumbnailDataUrl: thumbObjUrl,
           source: { fileIds: [record.fileId] },
         },
       ]);
@@ -321,14 +314,9 @@ export const GenerationComposer: React.FC<GenerationComposerProps> = ({
     }
   };
 
-  const { text: promptText, fileIds: inlineRefFileIds } = useMemo(
-    () => partsToPromptText(parts, hydratedRefs),
-    [hydratedRefs, parts],
-  );
-
   const handleSubmit = async () => {
     const liveParts = editorRef.current?.getParts() ?? parts;
-    const { text: trimmed, fileIds } = partsToPromptText(liveParts, hydratedRefs);
+    const { text: trimmed, fileIds, referenceCrops } = partsToPromptText(liveParts, references);
     if (!trimmed || submitting) return;
     if (!activeProvider?.hasApiKey) {
       setSubmitError(`尚未配置 ${activeProvider?.label || provider} API Key`);
@@ -338,14 +326,7 @@ export const GenerationComposer: React.FC<GenerationComposerProps> = ({
     setSubmitting(true);
     setSubmitError(null);
     try {
-      const allRefIds = Array.from(
-        new Set([
-          ...fileIds,
-          ...(fileIds.length === 0 && pendingReference
-            ? unreferencedSelected.slice(0, maxRefs)
-            : []),
-        ]),
-      );
+      if (fileIds.length > maxRefs) throw new Error(`当前模型最多支持 ${maxRefs} 张参考图`);
       await onStartGeneration({
         provider,
         model: model || activeProvider.model,
@@ -354,7 +335,8 @@ export const GenerationComposer: React.FC<GenerationComposerProps> = ({
         aspectRatio,
         resolution,
         count,
-        ...(allRefIds.length ? { referenceFileIds: allRefIds } : {}),
+        ...(fileIds.length ? { referenceFileIds: fileIds } : {}),
+        ...(Object.keys(referenceCrops).length ? { referenceCrops } : {}),
       });
       setParts([]);
       setReferences([]);
@@ -405,9 +387,9 @@ export const GenerationComposer: React.FC<GenerationComposerProps> = ({
       <div className="canvas-panel-title">
         {generateImageIcon}
         <strong>{copy.workbench.imageGeneration}</strong>
-        {maxRefs > 0 && referencedFileIds.size > 0 && (
+        {maxRefs > 0 && inlineRefFileIds.length > 0 && (
           <small>
-            参考图 {referencedFileIds.size}/{maxRefs}
+            参考图 {inlineRefFileIds.length}/{maxRefs}
           </small>
         )}
         <button
@@ -445,7 +427,7 @@ export const GenerationComposer: React.FC<GenerationComposerProps> = ({
                 {job.status === "error" && (
                   <button
                     type="button"
-                    onClick={() => void onRetryJob(job.jobId)}
+                    onClick={() => void onRetryJob(job.jobId).catch(err => setSubmitError(err.message))}
                   >
                     重试
                   </button>
@@ -475,7 +457,7 @@ export const GenerationComposer: React.FC<GenerationComposerProps> = ({
           {(() => {
             const limitReached =
               maxRefs > 0 &&
-              referencedFileIds.size >= maxRefs &&
+              inlineRefFileIds.length >= maxRefs &&
               unreferencedSelected.length > 0;
             const modelFullName = activeModelMeta?.label || model || "未选择模型";
             const modelShortName = getCompactModelLabel(modelFullName);

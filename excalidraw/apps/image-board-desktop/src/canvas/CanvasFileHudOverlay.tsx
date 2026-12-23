@@ -1,4 +1,5 @@
-import type { CSSProperties } from "react";
+import { useEffect, useRef, useState, type CSSProperties, type ReactNode } from "react";
+import "./SelectionPopover.css";
 import type { SceneElement } from "../client/types";
 import {
   quickLookIcon,
@@ -10,8 +11,7 @@ import { OpenAlongside } from "../ui/Workspace";
 import { copy } from "../ui/copy";
 import "./CanvasFileHudOverlay.css";
 
-const PRESENTATION_PREFIX = "corestudio-presentation://";
-const NOTE_LINK = "corestudio-note://markdown";
+import { cardOf } from "../../kernel/cards";
 
 export interface CanvasViewportSnapshot {
   scrollX: number;
@@ -26,6 +26,7 @@ export interface CanvasViewportSnapshot {
 export interface CanvasFileOverlayItem {
   id: string;
   kind: "html" | "markdown";
+  editable: boolean;
   name: string;
   x: number;
   y: number;
@@ -39,39 +40,13 @@ export function extractCanvasFileOverlayItems(
   const result: CanvasFileOverlayItem[] = [];
   for (const el of elements) {
     if (el.isDeleted || el.type !== "embeddable") continue;
-    const link = el.link ?? "";
-    if (link.startsWith(PRESENTATION_PREFIX)) {
-      const asset = decodeURIComponent(link.slice(PRESENTATION_PREFIX.length));
-      const name =
-        typeof el.customData?.presentationName === "string" &&
-        el.customData.presentationName
-          ? el.customData.presentationName
-          : asset;
+    const card = cardOf(el);
+    if (card) {
       result.push({
         id: el.id,
-        kind: "html",
-        name,
-        x: el.x,
-        y: el.y,
-        width: el.width,
-        height: el.height,
-      });
-    } else if (link === NOTE_LINK) {
-      const md =
-        typeof el.customData?.markdown === "string"
-          ? el.customData.markdown
-          : "";
-      const name =
-        (typeof el.customData?.title === "string" && el.customData.title) ||
-        md
-          .split("\n")
-          .map((l) => l.replace(/^#+\s*/, "").trim())
-          .find(Boolean) ||
-        "Markdown 笔记";
-      result.push({
-        id: el.id,
-        kind: "markdown",
-        name: name.slice(0, 48),
+        kind: card.kind,
+        name: card.title,
+        editable: card.kind === "markdown" && !card.assetRef && !card.attachment,
         x: el.x,
         y: el.y,
         width: el.width,
@@ -93,9 +68,7 @@ export function getSelectionOverlayBounds(
   if (picked.length !== selectedIds.length) return null;
   const isMedia = (el: SceneElement) =>
     (el.type === "image" && typeof el.fileId === "string") ||
-    (el.type === "embeddable" &&
-      (String(el.link ?? "").startsWith(PRESENTATION_PREFIX) ||
-        el.link === NOTE_LINK));
+    (el.type === "embeddable" && !!cardOf(el));
   if (!picked.every(isMedia)) return null;
   let minX = Infinity;
   let minY = Infinity;
@@ -118,11 +91,12 @@ export interface CanvasFileHudOverlayProps {
   editingMarkdownId: string | null;
   interactingHtmlId: string | null;
   onQuickLook: (ids: string[]) => void;
-  onOpenAlongside: (ids: string[]) => void;
+  onOpenAlongside: (ids: string[], below: boolean) => void;
   onReloadHtml: (elementId: string) => void;
   onToggleInteractHtml: (elementId: string) => void;
-  onToggleEditMarkdown: (elementId: string) => void;
-  onInspect: () => void;
+  onToggleEditMarkdown?: (elementId: string) => void;
+  imageInfo: ReactNode;
+  stylePopover: ReactNode;
 }
 
 export function CanvasFileHudOverlay({
@@ -137,8 +111,41 @@ export function CanvasFileHudOverlay({
   onReloadHtml,
   onToggleInteractHtml,
   onToggleEditMarkdown,
-  onInspect,
+  imageInfo,
+  stylePopover,
 }: CanvasFileHudOverlayProps) {
+  const anchor = useRef<HTMLDivElement>(null);
+  const [panel, setPanel] = useState<"info" | "style" | null>(null);
+  const content = panel === "info" ? imageInfo : stylePopover;
+  const available = Boolean(selectionBounds && viewport && content);
+  useEffect(() => {
+    if (!panel) return;
+    if (!available) {
+      setPanel(null);
+      return;
+    }
+    const dismiss = (event: PointerEvent) => {
+      const target = event.target as Element;
+      if (anchor.current?.contains(target)) return;
+      // Selection changes drive the card. Clicking a blank area clears selection.
+      if (panel === "info" && target.matches("canvas") &&
+          anchor.current?.closest(".image-board-canvas")?.contains(target)) return;
+      setPanel(null);
+    };
+    const escape = (event: KeyboardEvent) => {
+      if (event.key !== "Escape" || event.isComposing || event.defaultPrevented) return;
+      event.preventDefault();
+      event.stopPropagation();
+      anchor.current?.querySelector<HTMLButtonElement>('[aria-expanded="true"]')?.focus();
+      setPanel(null);
+    };
+    document.addEventListener("pointerdown", dismiss, true);
+    document.addEventListener("keydown", escape, true);
+    return () => {
+      document.removeEventListener("pointerdown", dismiss, true);
+      document.removeEventListener("keydown", escape, true);
+    };
+  }, [panel, available]);
   if (!viewport || (!items.length && !selectionBounds)) return null;
 
   const { scrollX, scrollY, zoom, offsetLeft, offsetTop, width, height } =
@@ -184,6 +191,29 @@ export function CanvasFileHudOverlay({
         return Math.max(viewTop, barTarget.top) + 28;
       })()
     : 0;
+
+  // Prefer either side of the image. In narrow panes use the larger space
+  // above/below the toolbar, reserving the canvas tools at the bottom.
+  const cardWidth = Math.min(272, Math.max(0, width - 16));
+  const right = barTarget ? barTarget.left + barTarget.w + 12 : 0;
+  const left = barTarget ? barTarget.left - cardWidth - 12 : 0;
+  const side = right + cardWidth <= viewRight - 8 ? right : left >= viewLeft + 8 ? left : null;
+  const center = barTarget ? barTarget.left + barTarget.w / 2 : viewLeft;
+  const barBottom = barTop + toolbarHeight;
+  const safeTop = side === null && barTarget ? Math.min(barTop, barTarget.top) : barTop;
+  const safeBottom = side === null && barTarget ? Math.max(barBottom, barTarget.top + barTarget.h) : barBottom;
+  const fitsOutside = Math.max(safeTop - viewTop - 16, viewBottom - safeBottom - 88) >= (panel === "info" ? 240 : 340);
+  const upper = fitsOutside ? safeTop : barTop;
+  const lower = fitsOutside ? safeBottom : barBottom;
+  const above = upper - viewTop - 16;
+  const below = viewBottom - lower - 88;
+  const popoverStyle: CSSProperties = {
+    width: cardWidth,
+    left: side ?? Math.max(viewLeft + 8, Math.min(center - cardWidth / 2, viewRight - cardWidth - 8)),
+    maxHeight: Math.max(48, Math.min(height * 0.65, Math.max(above, below))),
+    top: below >= above ? lower + 8 : upper - 8,
+    transform: below >= above ? undefined : "translateY(-100%)",
+  };
 
   return (
     <div
@@ -262,6 +292,7 @@ export function CanvasFileHudOverlay({
       {/* Floating action pill bar above selected image / HTML / Markdown card(s) */}
       {barTarget && isVisible(barTarget) && (
         <div
+          ref={anchor}
           className="canvas-file-hud__anchor"
           style={
             {
@@ -279,7 +310,7 @@ export function CanvasFileHudOverlay({
           >
             <OpenAlongside
               pair={selectedIds.length === 2}
-              onOpen={() => onOpenAlongside([...selectedIds])}
+              onOpen={(below) => onOpenAlongside([...selectedIds], below)}
             />
             <button
               type="button"
@@ -319,7 +350,7 @@ export function CanvasFileHudOverlay({
                 </button>
               </>
             )}
-            {selectedCard?.item.kind === "markdown" && (
+            {selectedCard?.item.editable && onToggleEditMarkdown && (
               <button
                 type="button"
                 title={
@@ -329,20 +360,37 @@ export function CanvasFileHudOverlay({
                 }
                 aria-label="编辑 Markdown"
                 data-active={editingMarkdownId === selectedCard.item.id}
+                onMouseDown={(event) => event.preventDefault()}
                 onClick={() => onToggleEditMarkdown(selectedCard.item.id)}
               >
                 {toolFreedrawIcon}
               </button>
             )}
-            <button
-              type="button"
-              title={copy.workbench.inspect}
-              aria-label={copy.workbench.inspect}
-              onClick={onInspect}
-            >
-              {settingsSlidersIcon}
-            </button>
+            {imageInfo && (
+              <button type="button" title="图片信息" aria-label="图片信息"
+                aria-expanded={panel === "info"} data-active={panel === "info"}
+                onClick={() => setPanel(panel === "info" ? null : "info")}>
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" aria-hidden="true">
+                  <circle cx="12" cy="12" r="9"/><path d="M12 11v5m0-9v.2"/>
+                </svg>
+              </button>
+            )}
+            {stylePopover && (
+              <button type="button" title="元素样式" aria-label="元素样式"
+                aria-expanded={panel === "style"} data-active={panel === "style"}
+                onClick={() => setPanel(panel === "style" ? null : "style")}>
+                {settingsSlidersIcon}
+              </button>
+            )}
           </div>
+          {panel && content && (
+            <div className="selection-popover" style={popoverStyle} role="group"
+              aria-label={panel === "info" ? "图片信息" : "元素样式"}
+              onPointerDown={(e) => e.stopPropagation()}
+              onWheel={(e) => e.stopPropagation()}>
+              {content}
+            </div>
+          )}
         </div>
       )}
     </div>

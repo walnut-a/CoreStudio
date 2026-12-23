@@ -22,7 +22,7 @@
   -webkit-backdrop-filter: blur(8px);
 }
 
-.presentation-deck button:not(:where(.image-browse-detail *)) {
+.presentation-deck button:not(:where(.image-browse-detail *, .v2-lightbox-circle-btn)) {
   display: inline-flex;
   align-items: center;
   justify-content: center;
@@ -41,7 +41,7 @@
 }
 
 .presentation-deck
-  button:not(:where(.image-browse-detail *)):hover:not(:disabled) {
+  button:not(:where(.image-browse-detail *, .v2-lightbox-circle-btn)):hover:not(:disabled) {
   background: color-mix(in srgb, var(--text-primary-color) 6%, transparent);
 }
 

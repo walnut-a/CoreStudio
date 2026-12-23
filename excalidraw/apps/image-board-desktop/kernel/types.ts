@@ -1,5 +1,10 @@
 export type AssetRendition = "thumb" | "preview" | "original";
 
+export interface ImageCrop {
+  x: number; y: number; width: number; height: number;
+  naturalWidth: number; naturalHeight: number;
+}
+
 export interface ImageRecord {
   fileId: string;
   assetPath: string;
@@ -17,6 +22,7 @@ export interface ImageRecord {
   seed?: number | null;
   parentFileId?: string | null;
   referenceFileIds?: string[];
+  referenceCrops?: Record<string, ImageCrop>;
   generationOrigin?: string;
   [extra: string]: unknown;
 }
@@ -55,10 +61,22 @@ export interface SceneElement {
   versionNonce?: number;
   index?: string | null;
   fileId?: string | null;
+  crop?: ImageCrop | null;
   link?: string | null;
   frameId?: string | null;
   customData?: Record<string, unknown>;
   [extra: string]: unknown;
+}
+
+export interface DiagramSource {
+  elements?: Record<string, unknown>[];
+  mermaid?: string;
+}
+
+export interface PreviewRequest {
+  projectId: string;
+  elements: SceneElement[];
+  maxDimension: number;
 }
 
 export interface SceneDocument {
@@ -72,6 +90,7 @@ export interface SceneDocument {
 }
 
 export interface LoadedProject {
+  readOnlyReason?: string;
   projectPath: string;
   meta: ProjectMeta;
   scene: SceneDocument;
@@ -136,13 +155,13 @@ export interface ClientViewportState {
 }
 
 export type RoomEvent =
+  | { type: "room.ready"; projectId: string; roomId: string; seq: number; assetCount: number }
   | {
       type: "scene.updated";
       projectId: string;
       seq: number;
       origin: string;
-      elements: SceneElement[];
-      appState?: Record<string, unknown>;
+      patch: import("./scenePatch").ScenePatch;
     }
   | {
       type: "assets.updated";

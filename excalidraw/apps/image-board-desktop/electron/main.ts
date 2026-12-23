@@ -8,9 +8,11 @@ import {
   dialog,
   ipcMain,
   Menu,
+  MessageChannelMain,
   shell,
   type MenuItemConstructorOptions,
 } from "electron";
+import type { RenderRequest, RenderResult } from "./preload";
 import { CoreStudioKernel } from "../kernel/kernel";
 import { startKernelServer, type RunningKernelServer } from "../kernel/server";
 import { resolveDesktopRuntimeConfig } from "./desktopRuntimeConfig";
@@ -150,6 +152,11 @@ function installApplicationMenu() {
 
 const isSmokeTest = process.env.CORESTUDIO_SMOKE_TEST === "1";
 
+// A dirty renderer vetoes beforeunload until its last scene patch is durable.
+const closing = new WeakSet<BrowserWindow>();
+let quitting = false;
+app.on("before-quit", () => { quitting = true; });
+
 async function createMainWindow(): Promise<BrowserWindow> {
   const win = new BrowserWindow({
     width: 1440,
@@ -170,6 +177,7 @@ async function createMainWindow(): Promise<BrowserWindow> {
     },
   });
 
+  win.on("close", () => { closing.add(win); });
   win.webContents.setWindowOpenHandler(({ url }) => {
     if (url.startsWith("https://") || url.startsWith("http://127.0.0.1:")) {
       void shell.openExternal(url);
@@ -186,6 +194,13 @@ async function createMainWindow(): Promise<BrowserWindow> {
 }
 
 function registerNativeIpc() {
+  ipcMain.on("corestudio:finish-close", (event, saved: boolean) => {
+    const win = BrowserWindow.fromWebContents(event.sender);
+    if (!win || !closing.delete(win)) return;
+    if (!saved) quitting = false;
+    else if (quitting) app.quit();
+    else win.close();
+  });
   ipcMain.handle("corestudio:get-bootstrap", () => {
     if (!kernelServer) {
       throw new Error("CoreStudio Kernel is not running.");
@@ -286,10 +301,47 @@ function registerNativeIpc() {
   });
 }
 
+// Borrow the existing renderer for font measurement and canvas export only.
+async function requestRender(request: RenderRequest): Promise<RenderResult> {
+  const win = BrowserWindow.getAllWindows().find((w) =>
+    !closing.has(w) && !w.webContents.isLoadingMainFrame() && !w.webContents.isCrashed(),
+  );
+  if (!win) throw new Error("请先打开 CoreStudio 窗口。");
+  const { port1, port2 } = new MessageChannelMain();
+  return new Promise<RenderResult>((resolve, reject) => {
+    const timer = setTimeout(() => {
+      port1.close();
+      reject(new Error("画布渲染超时。"));
+    }, 20000);
+    port1.once("message", ({ data }) => {
+      if (data.error) reject(new Error(data.error));
+      else resolve(data.result);
+      port1.close();
+    });
+    port1.on("close", () => {
+      clearTimeout(timer);
+      reject(new Error("渲染窗口已关闭。"));
+    });
+    port1.start();
+    win.webContents.postMessage("corestudio:render", request, [port2]);
+  });
+}
+
 async function boot() {
   kernel = new CoreStudioKernel({
     settingsDir: runtimeConfig.settingsDirectory,
     renditionGenerator: createElectronRenditionGenerator(),
+    convertDiagram: async (source) => {
+      const result = await requestRender({ type: "diagram", source });
+      if (!Array.isArray(result)) throw new Error("图形转换失败。");
+      return result;
+    },
+    renderPreviewPng: async (source) => {
+      const result = await requestRender({ type: "preview", source });
+      if (Array.isArray(result)) throw new Error("预览失败。");
+      const png = Buffer.from(result);
+      return { png, width: png.readUInt32BE(16), height: png.readUInt32BE(20) };
+    },
   });
   kernelServer = await startKernelServer({
     kernel,
@@ -329,11 +381,41 @@ async function boot() {
   registerNativeIpc();
   const win = await createMainWindow();
   if (isSmokeTest) {
-    // Verify renderer loaded and local Kernel responded cleanly before signaling smoke-ready
-    await win.webContents.executeJavaScript("document.readyState");
+    const waitForView = (target: BrowserWindow, selector: string) =>
+      target.webContents.executeJavaScript(`new Promise((resolve, reject) => {
+        const deadline = performance.now() + 8000;
+        function check() {
+          const view = document.querySelector(${JSON.stringify(selector)});
+          if (view?.clientWidth && view.clientHeight > innerHeight / 2) resolve(true);
+          else if (performance.now() >= deadline) reject(new Error("View did not render"));
+          else setTimeout(check, 50);
+        }
+        check();
+      })`);
+    await waitForView(win, ".image-board-app--home");
     const healthRes = await fetch(`${kernelServer.baseUrl}/api/health`);
     if (!healthRes.ok) {
       throw new Error(`Smoke test health check failed: HTTP ${healthRes.status}`);
+    }
+    if (runtimeConfig.mode === "qa") {
+      // Use the isolated packaged smoke directory and the same IPC as MCP.
+      const room = await kernel.rooms.createAndOpen(path.join(kernel.settingsDir, "board-smoke"));
+      await kernel.delivery.writeDiagram(room, {
+        elements: [{ type: "rectangle", x: 0, y: 0, width: 160, height: 80, label: { text: "OK" } }],
+      });
+      const { elements } = room.data.scene;
+      const preview = await kernel.renderPreviewPng?.({ projectId: room.projectId, elements, maxDimension: 320 });
+      if (!elements.some(el => el.type === "text") || !preview?.width || !preview.height) {
+        throw new Error("Packaged diagram or PNG renderer failed");
+      }
+      // No desktop preload. The embedded board must load its JS, CSS and room over HTTP.
+      const board = new BrowserWindow({ show: false, webPreferences: { sandbox: true } });
+      try {
+        await board.loadURL(kernelServer.getBoardUrl(room.projectId));
+        await waitForView(board, "canvas.interactive");
+      } finally {
+        board.destroy();
+      }
     }
     console.log("[corestudio:smoke-ready]");
     app.quit();
@@ -375,13 +457,20 @@ app.on("will-quit", (event) => {
   cleanupStarted = true;
 
   void (async () => {
+    try {
+      await kernel?.close("app-closed");
+    } catch (err) {
+      cleanupStarted = false;
+      quitting = false;
+      dialog.showErrorBox("项目未保存，已暂停退出", err instanceof Error ? err.message : String(err));
+      if (!BrowserWindow.getAllWindows().length) await createMainWindow();
+      return;
+    }
     await kernelServer?.stop().catch((err) => console.error("[kernel:stop-failed]", err));
-    await kernel?.close("app-closed").catch((err) => console.error("[kernel:close-failed]", err));
     await removeDesktopStartupIdentity(identityPath, process.pid).catch(() => {});
-  })().finally(() => {
     cleanupFinished = true;
     app.quit();
-  });
+  })().catch(err => console.error("[kernel:quit-failed]", err));
 });
 
 app.on("window-all-closed", () => {

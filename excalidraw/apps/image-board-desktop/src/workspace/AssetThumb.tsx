@@ -29,6 +29,33 @@ export interface AssetThumbProps {
   alt: string;
 }
 
+type Thumbnail = Omit<AssetThumbProps, "alt">;
+const thumbnailKey = ({ source, projectId, fileId, revision = "" }: Thumbnail) =>
+  `${source}:${projectId}:${fileId}:${revision}`;
+
+// The material list and composer share the same URL lifetime and in-flight request.
+export function loadThumbnail(input: Thumbnail): Promise<string | null> {
+  const key = thumbnailKey(input);
+  const cached = thumbUrlCache.get(key);
+  if (cached) {
+    cachePut(key, cached);
+    return Promise.resolve(cached);
+  }
+  const inflight = inflightThumbs.get(key);
+  if (inflight) return inflight;
+  const { source, client, projectId, fileId } = input;
+  const request = source === "canvas"
+    ? client.fetchAssetBlob(projectId, fileId, "thumb").then(result => result.blob)
+    : client.fetchLinkedImage(projectId, fileId, true);
+  const promise = request.then(blob => {
+    const url = URL.createObjectURL(blob);
+    cachePut(key, url);
+    return url;
+  }).catch(() => null).finally(() => inflightThumbs.delete(key));
+  inflightThumbs.set(key, promise);
+  return promise;
+}
+
 export const AssetThumb: React.FC<AssetThumbProps> = ({
   client,
   projectId,
@@ -37,7 +64,7 @@ export const AssetThumb: React.FC<AssetThumbProps> = ({
   revision = "",
   alt,
 }) => {
-  const key = `${source}:${projectId}:${fileId}:${revision}`;
+  const key = thumbnailKey({ client, source, projectId, fileId, revision });
   const [url, setUrl] = useState<string | null>(() => thumbUrlCache.get(key) ?? null);
   const hostRef = useRef<HTMLDivElement | null>(null);
   const [visible, setVisible] = useState(() => thumbUrlCache.has(key));
@@ -50,11 +77,12 @@ export const AssetThumb: React.FC<AssetThumbProps> = ({
       return;
     }
     const node = hostRef.current;
-    if (!node || typeof IntersectionObserver === "undefined") {
+    const Observer = node?.ownerDocument.defaultView?.IntersectionObserver;
+    if (!node || !Observer) {
       setVisible(true);
       return;
     }
-    const observer = new IntersectionObserver(
+    const observer = new Observer(
       (entries) => {
         if (entries.some((e) => e.isIntersecting)) {
           setVisible(true);
@@ -69,43 +97,14 @@ export const AssetThumb: React.FC<AssetThumbProps> = ({
 
   useEffect(() => {
     if (!visible) return;
-    const cached = thumbUrlCache.get(key);
-    if (cached) {
-      setUrl(cached);
-      return;
-    }
     let cancelled = false;
-    let promise = inflightThumbs.get(key);
-    if (!promise) {
-      promise = (async () => {
-        try {
-          if (source === "canvas") {
-            const { blob } = await client.fetchAssetBlob(projectId, fileId, "thumb");
-            const objUrl = URL.createObjectURL(blob);
-            cachePut(key, objUrl);
-            return objUrl;
-          }
-          const res = await fetch(client.linkedFileRawUrl(projectId, fileId));
-          if (!res.ok) return null;
-          const blob = await res.blob();
-          const objUrl = URL.createObjectURL(blob);
-          cachePut(key, objUrl);
-          return objUrl;
-        } catch {
-          return null;
-        } finally {
-          inflightThumbs.delete(key);
-        }
-      })();
-      inflightThumbs.set(key, promise);
-    }
-    void promise.then((resolved) => {
+    void loadThumbnail({ client, source, projectId, fileId, revision }).then((resolved) => {
       if (!cancelled && resolved) setUrl(resolved);
     });
     return () => {
       cancelled = true;
     };
-  }, [client, fileId, key, projectId, source, visible]);
+  }, [client, fileId, revision, projectId, source, visible]);
 
   return (
     <div ref={hostRef} className="v2-thumb">

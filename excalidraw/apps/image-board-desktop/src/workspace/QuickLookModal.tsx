@@ -1,4 +1,4 @@
-import React, { useEffect, useRef, useState } from "react";
+import React, { useLayoutEffect, useRef, useState } from "react";
 import type { KernelHttpClient } from "../client/kernelClient";
 import type { ImageRecord, ImageRecordMap } from "../client/types";
 import {
@@ -10,7 +10,8 @@ import {
   refreshIcon,
 } from "../ui/CoreStudioIcons";
 import { copy } from "../ui/copy";
-import { renderSafeMarkdown } from "./markdownRender";
+import { PresentationFrame } from "./PresentationFrame";
+import { MarkdownBody } from "./MarkdownBody";
 import { ImageDetailStage, type PreviewTarget } from "./SplitPaneViewer";
 import { usePreviewControlsIdle } from "./usePreviewControlsIdle";
 import "./FileToolbar.css";
@@ -24,7 +25,6 @@ export interface QuickLookModalProps {
   imageRecords?: ImageRecordMap;
   projectPath?: string;
   isDesktop?: boolean;
-  isMacDesktop?: boolean;
   onIndexChange: (index: number) => void;
   onClose: () => void;
   onOpenInSplit?: (target: PreviewTarget) => void;
@@ -39,8 +39,8 @@ export interface QuickLookModalProps {
 /**
  * Authentic v1 Full-Bleed PresentationDeck Quick Look:
  * - Edge-to-edge full window surface respecting macOS traffic lights (`data-window-controls`)
- * - Authentic `.file-view-heading` bar + auto-hiding `.file-tools` bottom pill
- * - Reuses `ImageDetailStage` for smooth zero-flash image zoom/pan & toggleable Inspector drawer
+ * - Floating actions and bottom controls share the preview idle state.
+ * - Reuses `ImageDetailStage` for smooth zero-flash image zoom/pan & inline image information
  */
 export const QuickLookModal: React.FC<QuickLookModalProps> = ({
   client,
@@ -50,7 +50,6 @@ export const QuickLookModal: React.FC<QuickLookModalProps> = ({
   imageRecords,
   projectPath,
   isDesktop = true,
-  isMacDesktop = false,
   onIndexChange,
   onClose,
   onOpenInSplit,
@@ -62,69 +61,35 @@ export const QuickLookModal: React.FC<QuickLookModalProps> = ({
   onReuseGeneration,
 }) => {
   const item = items[activeIndex];
-  const [markdownHtml, setMarkdownHtml] = useState<string | null>(null);
   const [reloadNonce, setReloadNonce] = useState(0);
   const deckRef = useRef<HTMLDivElement | null>(null);
   const idle = usePreviewControlsIdle(deckRef, Boolean(item));
 
-  useEffect(() => {
-    const onKeyDown = (e: KeyboardEvent) => {
-      if (e.key === "Escape") {
-        e.preventDefault();
-        onClose();
-      } else if (e.key === " " && !(e.target as HTMLElement)?.closest("button,input,textarea")) {
-        e.preventDefault();
-        onClose();
-      } else if (e.key === "ArrowLeft" && activeIndex > 0) {
-        e.preventDefault();
-        onIndexChange(activeIndex - 1);
-      } else if (e.key === "ArrowRight" && activeIndex < items.length - 1) {
-        e.preventDefault();
-        onIndexChange(activeIndex + 1);
-      }
-    };
-    window.addEventListener("keydown", onKeyDown);
-    return () => window.removeEventListener("keydown", onKeyDown);
-  }, [activeIndex, items.length, onClose, onIndexChange]);
+  useLayoutEffect(() => {
+    const deck = deckRef.current;
+    const previous = deck?.ownerDocument.activeElement as HTMLElement | null;
+    deck?.focus({ preventScroll: true });
+    return () => previous?.focus?.({ preventScroll: true });
+  }, []);
 
-  const itemKey = item?.key ?? "";
-  const itemSource = item?.source ?? "canvas";
-  const itemKind = item?.kind ?? "image";
-  const itemFileId = item && "fileId" in item ? item.fileId : "";
-  const itemMarkdown =
-    item && item.source === "canvas" && item.kind === "markdown"
-      ? item.markdown
-      : "";
-
-  useEffect(() => {
-    if (!itemKey) return;
-    let cancelled = false;
-    setMarkdownHtml(null);
-    if (itemKind === "markdown" || itemKind === "text") {
-      if (itemSource === "canvas") {
-        setMarkdownHtml(renderSafeMarkdown(itemMarkdown));
-      } else if (itemFileId) {
-        void client
-          .fetchLinkedText(projectId, itemFileId)
-          .then((text) => {
-            if (!cancelled) setMarkdownHtml(renderSafeMarkdown(text));
-          })
-          .catch(() => {});
-      }
+  const onKeyDown = (e: React.KeyboardEvent) => {
+    const target = e.target as HTMLElement;
+    if (e.defaultPrevented || e.nativeEvent.isComposing ||
+        target.closest("input,textarea,select,[contenteditable=true]")) return;
+    if (e.key === "Escape" || (e.key === " " && !target.closest("button"))) {
+      onClose();
+    } else if (e.key === "ArrowLeft" && activeIndex > 0) {
+      onIndexChange(activeIndex - 1);
+    } else if (e.key === "ArrowRight" && activeIndex < items.length - 1) {
+      onIndexChange(activeIndex + 1);
+    } else {
+      return;
     }
-    return () => {
-      cancelled = true;
-    };
-  }, [client, itemFileId, itemKey, itemKind, itemMarkdown, itemSource, projectId]);
+    e.preventDefault();
+    e.stopPropagation();
+  };
 
   if (!item) return null;
-
-  const htmlSrc =
-    item.kind === "html"
-      ? item.source === "canvas"
-        ? client.presentationUrl(projectId, item.assetRef)
-        : client.linkedFileRawUrl(projectId, item.fileId)
-      : null;
 
   const titleLabel =
     items.length > 1
@@ -134,18 +99,18 @@ export const QuickLookModal: React.FC<QuickLookModalProps> = ({
   return (
     <div
       ref={deckRef}
+      tabIndex={-1}
+      onKeyDown={onKeyDown}
       className="presentation-deck v2-presentation-deck-overlay"
       role="dialog"
       aria-modal="true"
-      aria-label={item.title}
-      data-window-controls={isMacDesktop ? "true" : undefined}
+      aria-label={titleLabel}
     >
-      {/* Authentic v1 `.file-view-heading` bar respecting macOS traffic lights */}
-      <div className="file-view-heading">
-        <span title={item.title}>{titleLabel}</span>
+      <div className={`v2-lightbox-top-actions v2-quicklook__chrome ${idle ? "is-idle" : ""}`}>
         {onOpenInSplit && (
           <button
             type="button"
+            className="v2-lightbox-circle-btn"
             title={copy.workspace.add}
             aria-label={copy.workspace.add}
             onClick={() => {
@@ -158,6 +123,7 @@ export const QuickLookModal: React.FC<QuickLookModalProps> = ({
         )}
         <button
           type="button"
+          className="v2-lightbox-circle-btn"
           title={copy.htmlPresentation.deck.exit}
           aria-keyshortcuts="Escape"
           aria-label={copy.htmlPresentation.deck.exit}
@@ -168,9 +134,10 @@ export const QuickLookModal: React.FC<QuickLookModalProps> = ({
       </div>
 
       <div className="presentation-deck__stage">
-        {activeIndex > 0 && (
+        {items.length > 1 && (
           <button
             type="button"
+            disabled={activeIndex === 0}
             className={`v2-ql-nav v2-ql-nav--prev v2-quicklook__chrome ${
               idle ? "is-idle" : ""
             }`}
@@ -227,28 +194,31 @@ export const QuickLookModal: React.FC<QuickLookModalProps> = ({
           />
         )}
 
-        {item.kind === "html" && htmlSrc && (
-          <iframe
+        {item.kind === "html" && (
+          <PresentationFrame
             key={reloadNonce}
+            client={client}
+            projectId={projectId}
             title={item.title}
-            src={htmlSrc}
-            sandbox="allow-scripts allow-forms allow-popups"
+            asset={item.source === "canvas" ? item.assetRef : "linked_" + item.fileId}
+            onExit={onClose}
             className="v2-ql-iframe"
           />
         )}
 
         {(item.kind === "markdown" || item.kind === "text") && (
-          <article
-            className="v2-markdown-body"
-            dangerouslySetInnerHTML={{
-              __html: markdownHtml ?? "<p>读取中…</p>",
-            }}
+          <MarkdownBody
+            client={client}
+            projectId={projectId}
+            asset={item.source === "linked" ? item.fileId : item.assetRef}
+            inline={item.source === "canvas" ? item.markdown : undefined}
           />
         )}
 
-        {activeIndex < items.length - 1 && (
+        {items.length > 1 && (
           <button
             type="button"
+            disabled={activeIndex === items.length - 1}
             className={`v2-ql-nav v2-ql-nav--next v2-quicklook__chrome ${
               idle ? "is-idle" : ""
             }`}

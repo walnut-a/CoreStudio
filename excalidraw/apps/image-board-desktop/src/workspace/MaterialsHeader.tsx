@@ -5,6 +5,7 @@ import {
   checkIcon,
   chevronDownIcon,
   gridViewIcon,
+  generateImageIcon,
   projectBoardIcon,
   projectFolderIcon,
   recentProjectIcon,
@@ -17,6 +18,7 @@ export interface MaterialSource {
   id: string;
   label: string;
   path?: string;
+  projectSource?: boolean;
 }
 const searchIcon = (
   <LineIcon>
@@ -159,7 +161,7 @@ export function MaterialsHeader({
       {menu === "source" && (
         <div role="menu" className="materials-popup">
           {sources
-            .filter(({ id }) => id === "project")
+            .filter(({ projectSource }) => projectSource)
             .map(({ id, label, path }) => (
               <button
                 type="button"
@@ -172,19 +174,19 @@ export function MaterialsHeader({
                   dismiss();
                 }}
               >
-                {projectBoardIcon()}
+                {id === "generated" ? generateImageIcon : projectBoardIcon()}
                 <span>{label}</span>
                 {id === source && checkIcon}
               </button>
             ))}
-          {sources.some(({ id }) => id !== "project") && (
+          {sources.some(({ projectSource }) => !projectSource) && (
             <>
               <hr />
               <div className="materials-group-label" role="presentation">
                 {copy.linked.settings}
               </div>
               {sources
-                .filter(({ id }) => id !== "project")
+                .filter(({ projectSource }) => !projectSource)
                 .map(({ id, label, path }) => (
                   <button
                     type="button"

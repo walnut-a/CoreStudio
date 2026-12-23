@@ -2,6 +2,7 @@ import { AssetPipeline, type RenditionGenerator } from "./assetPipeline";
 import { DeliveryEngine } from "./deliveryEngine";
 import { GenerationEngine, type GenerationRunner } from "./generation/engine";
 import { LinkedDirectoryEngine } from "./linkedDirectoryEngine";
+import type { DiagramSource, PreviewRequest, SceneElement } from "./types";
 import { ProjectStore } from "./projectStore";
 import { RoomHub } from "./roomHub";
 
@@ -10,11 +11,8 @@ export interface CoreStudioKernelOptions {
   persistDebounceMs?: number;
   renditionGenerator?: RenditionGenerator;
   generationRunner?: GenerationRunner;
-  renderPreviewPng?: (input: {
-    projectId: string;
-    diagramId?: string;
-    maxDimension: number;
-  }) => Promise<{ png: Buffer; width: number; height: number } | null>;
+  convertDiagram?: (source: DiagramSource) => Promise<SceneElement[]>;
+  renderPreviewPng?: (input: PreviewRequest) => Promise<{ png: Buffer; width: number; height: number } | null>;
 }
 
 /**
@@ -36,10 +34,14 @@ export class CoreStudioKernel {
     this.store = new ProjectStore(options.settingsDir);
     this.rooms = new RoomHub(this.store, {
       persistDebounceMs: options.persistDebounceMs,
+      beforeClose: (room) => {
+        this.generation.closeRoom(room);
+        this.linkedDirs.forget(room.projectPath);
+      },
     });
     this.assets = new AssetPipeline(options.renditionGenerator);
     this.linkedDirs = new LinkedDirectoryEngine(options.settingsDir);
-    this.delivery = new DeliveryEngine(this.assets, this.linkedDirs);
+    this.delivery = new DeliveryEngine(this.assets, this.linkedDirs, options.convertDiagram);
     this.generation = new GenerationEngine(options.settingsDir, this.assets, {
       runner: options.generationRunner,
     });

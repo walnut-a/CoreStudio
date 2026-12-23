@@ -26,6 +26,17 @@ interface StoredManifestRoot {
   name: string;
   linked: boolean;
   paused?: boolean;
+  singleFile?: boolean;
+  rules?: Partial<typeof defaults>;
+  references?: { id: string; relative: string }[];
+}
+
+const defaults = { recursive: true, all: false, includeTypes: "", excludeTypes: "", includePaths: "", excludePaths: "" };
+interface Grant extends StoredManifestRoot {
+  path: string;
+  files: { id: string; relative: string; pinned?: boolean }[];
+  folders: unknown[];
+  status: string;
 }
 
 interface StoredManifest {
@@ -33,9 +44,31 @@ interface StoredManifest {
   roots: StoredManifestRoot[];
 }
 
-interface StoredGrantIndex {
-  version: 1;
-  paths: Record<string, string>;
+function allowedBy(grant: Grant) {
+  const rules = { ...defaults, ...grant.rules };
+  const split = (value: string) => value.toLowerCase().split(/[,，;\n]/).map(s => s.trim()).filter(Boolean);
+  const types = (value: string) => split(value).map(s => s.replace(/^\*?\./, ""));
+  const include = types(rules.includeTypes), exclude = types(rules.excludeTypes);
+  const patterns = (value: string) => split(value).map(s => s.replaceAll("\\", "/").replace(/\/$/, "/**"));
+  const allow = patterns(rules.includePaths), skip = patterns(rules.excludePaths);
+  return (relative: string, kind: LinkedFileKind) => {
+    const name = relative.toLowerCase();
+    const ext = path.extname(name).slice(1);
+    const matches = (pattern: string) => /[*?]/.test(pattern)
+      ? path.posix.matchesGlob(name, pattern) : name === pattern || name.startsWith(pattern + "/");
+    return (!include.length || include.includes(kind) || include.includes(ext)) &&
+      !exclude.includes(kind) && !exclude.includes(ext) &&
+      (!allow.length || allow.some(matches)) && !skip.some(matches);
+  };
+}
+
+async function readOptional(file: string) {
+  try {
+    return JSON.parse(await fs.readFile(file, "utf8"));
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException).code === "ENOENT") return undefined;
+    throw kernelError("BAD_REQUEST", "关联目录记录损坏，已保留原文件。");
+  }
 }
 
 const MAX_SCAN_DEPTH = 4;
@@ -77,68 +110,63 @@ function stableFileId(rootId: string, relative: string): string {
  * Reads fresh from disk on every mutation / manifest stat change — never clobbers grants.
  */
 export class LinkedDirectoryEngine {
+  private readonly index = new Map<string, {
+    revision: string;
+    files: Map<string, { entry: LinkedFileEntry; fullPath: string }>;
+  }>();
   constructor(private readonly settingsDir: string) {}
+
+  public forget(projectPath: string) { this.index.delete(projectPath); }
 
   private manifestPath(projectPath: string): string {
     return path.join(projectPath, "linked-directories.json");
   }
 
-  private grantIndexPath(projectPath: string): string {
-    const hash = createHash("sha256").update(path.resolve(projectPath)).digest("hex").slice(0, 24);
-    return path.join(this.settingsDir, "linked-directories", `${hash}.json`);
+  private grantIndexPath(projectPath: string, short = false): string {
+    const hash = createHash("sha256").update(path.resolve(projectPath)).digest("hex");
+    return path.join(this.settingsDir, "linked-directories", (short ? hash.slice(0, 24) : hash) + ".json");
   }
 
-  private async loadState(projectPath: string): Promise<{
-    manifest: StoredManifest;
-    grants: StoredGrantIndex;
-  }> {
-    const manifest: StoredManifest = { version: 1, roots: [] };
-    try {
-      const raw = JSON.parse(await fs.readFile(this.manifestPath(projectPath), "utf8"));
-      if (raw && Array.isArray(raw.roots)) {
-        for (const r of raw.roots) {
-          if (r && typeof r.id === "string" && typeof r.name === "string") {
-            manifest.roots.push({
-              id: r.id,
-              name: r.name,
-              linked: r.linked !== false,
-              ...(r.paused ? { paused: true } : {}),
-            });
-          }
-        }
-      }
-    } catch {
-      // No linked directories yet.
-    }
+  private async revision(project: string) {
+    const files = [this.manifestPath(project), this.grantIndexPath(project), this.grantIndexPath(project, true)];
+    return (await Promise.all(files.map(async file => {
+      const st = await fs.stat(file).catch(() => null);
+      return st ? [st.ino, st.mtimeMs, st.size].join(":") : "-";
+    }))).join("|");
+  }
 
-    const grants: StoredGrantIndex = { version: 1, paths: {} };
-    try {
-      const raw = JSON.parse(await fs.readFile(this.grantIndexPath(projectPath), "utf8"));
-      if (raw && raw.paths && typeof raw.paths === "object") {
-        for (const [id, p] of Object.entries(raw.paths)) {
-          if (typeof p === "string") grants.paths[id] = p;
-        }
-      } else if (raw && Array.isArray(raw.roots)) {
-        // Legacy v1 index format stored `{ roots: [{ id, path }] }`
-        for (const r of raw.roots) {
-          if (r && typeof r.id === "string" && typeof r.path === "string") {
-            grants.paths[r.id] = r.path;
-          }
-        }
+  private async loadState(project: string) {
+    const manifest: StoredManifest = (await readOptional(this.manifestPath(project))) ?? { version: 1, roots: [] };
+    if (manifest.version !== 1 || !Array.isArray(manifest.roots) ||
+        !manifest.roots.every(r => r && typeof r.id === "string" && typeof r.name === "string")) {
+      throw kernelError("BAD_REQUEST", "关联目录清单无效，已保留原文件。");
+    }
+    // Only local grants can authorize a scan. Early v2 builds used a short filename and a path map.
+    const raw = await readOptional(this.grantIndexPath(project)) ??
+      await readOptional(this.grantIndexPath(project, true));
+    const grants = new Map<string, Grant>();
+    if (Array.isArray(raw)) {
+      for (const grant of raw) grants.set(grant.id, grant);
+    } else if (raw) {
+      const paths = raw.paths ?? (Array.isArray(raw.roots) && Object.fromEntries(raw.roots.map((r: Grant) => [r.id, r.path])));
+      if (!paths || typeof paths !== "object") throw kernelError("BAD_REQUEST", "本机关联目录记录无效。");
+      for (const { id, name } of manifest.roots) {
+        if (typeof paths[id] === "string") grants.set(id, { id, name, path: paths[id], linked: true, paused: false,
+          rules: defaults, files: [], folders: [], status: "ready" });
       }
-    } catch {
-      // No local grants yet.
     }
     return { manifest, grants };
   }
 
-  private async saveState(
-    projectPath: string,
-    manifest: StoredManifest,
-    grants: StoredGrantIndex,
-  ): Promise<void> {
-    await writeJsonAtomic(this.manifestPath(projectPath), manifest);
-    await writeJsonAtomic(this.grantIndexPath(projectPath), grants);
+  private async saveState(project: string, manifest: StoredManifest, grants: Map<string, Grant>) {
+    // Keep the portable manifest free of local paths and preserve v1 references.
+    for (const root of manifest.roots) {
+      root.rules ??= defaults;
+      root.references ??= [];
+    }
+    await writeJsonAtomic(this.grantIndexPath(project), [...grants.values()]);
+    await writeJsonAtomic(this.manifestPath(project), manifest);
+    this.forget(project);
   }
 
   public async linkDirectory(
@@ -175,12 +203,14 @@ export class LinkedDirectoryEngine {
     const { manifest, grants } = await this.loadState(realProject);
     // Deduplicate by canonical path
     for (const existing of manifest.roots) {
-      const granted = grants.paths[existing.id];
-      if (!granted) continue;
+      const grant = grants.get(existing.id);
+      if (!grant?.path || grant.singleFile) continue;
+      const granted = grant.path;
       const realGranted = await fs.realpath(granted).catch(() => path.resolve(granted));
       if (realGranted === realDir) {
         if (!existing.linked) {
           existing.linked = true;
+          grant.linked = true;
           await this.saveState(realProject, manifest, grants);
         }
         return {
@@ -199,8 +229,9 @@ export class LinkedDirectoryEngine {
 
     const id = randomUUID();
     const name = path.basename(realDir) || realDir;
-    manifest.roots.push({ id, name, linked: true });
-    grants.paths[id] = realDir;
+    const root = { id, name, linked: true, paused: false, rules: defaults };
+    manifest.roots.push(root);
+    grants.set(id, { ...root, path: realDir, files: [], folders: [], status: "ready" });
     await this.saveState(realProject, manifest, grants);
     return {
       root: { id, name, path: realDir, status: "ready", linked: true, fileCount: 0 },
@@ -211,10 +242,16 @@ export class LinkedDirectoryEngine {
   public async unlinkDirectory(projectPath: string, rootId: string): Promise<boolean> {
     const realProject = await fs.realpath(projectPath).catch(() => path.resolve(projectPath));
     const { manifest, grants } = await this.loadState(realProject);
-    const before = manifest.roots.length;
-    manifest.roots = manifest.roots.filter((r) => r.id !== rootId);
-    delete grants.paths[rootId];
-    if (manifest.roots.length === before) return false;
+    const root = manifest.roots.find(r => r.id === rootId);
+    if (!root) return false;
+    const grant = grants.get(rootId);
+    if (root.references?.length) {
+      root.linked = false;
+      if (grant) grant.linked = false;
+    } else {
+      manifest.roots = manifest.roots.filter(r => r.id !== rootId);
+      grants.delete(rootId);
+    }
     await this.saveState(realProject, manifest, grants);
     return true;
   }
@@ -224,13 +261,16 @@ export class LinkedDirectoryEngine {
     options: { includeHostPaths: boolean },
   ): Promise<LinkedDirectorySnapshot> {
     const realProject = await fs.realpath(projectPath).catch(() => path.resolve(projectPath));
+    const revision = await this.revision(realProject);
     const { manifest, grants } = await this.loadState(realProject);
+    const lookup = new Map<string, { entry: LinkedFileEntry; fullPath: string }>();
     const roots: LinkedRoot[] = [];
     const files: LinkedFileEntry[] = [];
 
     for (const root of manifest.roots) {
       if (!root.linked) continue;
-      const grantedPath = grants.paths[root.id];
+      const grant = grants.get(root.id);
+      const grantedPath = grant?.path;
       if (!grantedPath) {
         roots.push({
           id: root.id,
@@ -241,8 +281,8 @@ export class LinkedDirectoryEngine {
         });
         continue;
       }
-      const stat = await fs.stat(grantedPath).catch(() => null);
-      if (!stat || !stat.isDirectory()) {
+      const real = await fs.realpath(grantedPath).catch(() => null);
+      if (real !== grantedPath || await isSensitivePath(grantedPath)) {
         roots.push({
           id: root.id,
           name: root.name,
@@ -255,7 +295,13 @@ export class LinkedDirectoryEngine {
       }
 
       const rootFiles: LinkedFileEntry[] = [];
-      await this.walkRoot(grantedPath, grantedPath, root.id, 0, rootFiles);
+      if (grant.linked && !grant.singleFile && !grant.paused) {
+        const ids = new Map(grant.files.map(file => [file.relative, file.id]));
+        await this.walkRoot(grant, grantedPath, 0, rootFiles, ids, allowedBy(grant));
+      }
+      for (const entry of rootFiles) {
+        lookup.set(entry.id, { entry, fullPath: resolveInsideRoot(grantedPath, entry.relative) });
+      }
       rootFiles.sort((a, b) => b.modifiedAt - a.modifiedAt);
       files.push(...rootFiles);
       roots.push({
@@ -264,19 +310,18 @@ export class LinkedDirectoryEngine {
         ...(options.includeHostPaths ? { path: grantedPath } : {}),
         status: "ready",
         linked: true,
+        paused: grant.paused,
         fileCount: rootFiles.length,
       });
     }
 
+    this.index.set(realProject, { revision, files: lookup });
     return { roots, files };
   }
 
   private async walkRoot(
-    rootDir: string,
-    currentDir: string,
-    rootId: string,
-    depth: number,
-    out: LinkedFileEntry[],
+    grant: Grant, currentDir: string, depth: number, out: LinkedFileEntry[],
+    ids: Map<string, string>, allowed: ReturnType<typeof allowedBy>,
   ): Promise<void> {
     if (depth > MAX_SCAN_DEPTH || out.length >= MAX_FILES_PER_ROOT) return;
     const entries = await fs.readdir(currentDir, { withFileTypes: true }).catch(() => []);
@@ -286,18 +331,19 @@ export class LinkedDirectoryEngine {
       const full = path.join(currentDir, entry.name);
       if (entry.isSymbolicLink()) continue;
       if (entry.isDirectory()) {
-        await this.walkRoot(rootDir, full, rootId, depth + 1, out);
+        if (grant.rules?.recursive !== false) await this.walkRoot(grant, full, depth + 1, out, ids, allowed);
         continue;
       }
       if (!entry.isFile()) continue;
       const classified = classifyFile(entry.name);
       if (!classified) continue;
+      const relative = path.relative(grant.path, full).replace(/\\/g, "/");
+      if (!allowed(relative, classified.kind)) continue;
       const stat = await fs.stat(full).catch(() => null);
       if (!stat) continue;
-      const relative = path.relative(rootDir, full).replace(/\\/g, "/");
       out.push({
-        id: stableFileId(rootId, relative),
-        rootId,
+        id: ids.get(relative) ?? stableFileId(grant.id, relative),
+        rootId: grant.id,
         relative,
         name: entry.name,
         kind: classified.kind,
@@ -316,18 +362,14 @@ export class LinkedDirectoryEngine {
     projectPath: string,
     fileId: string,
   ): Promise<{ entry: LinkedFileEntry; fullPath: string }> {
-    const snapshot = await this.getSnapshot(projectPath, { includeHostPaths: true });
-    const entry = snapshot.files.find((f) => f.id === fileId);
-    if (!entry) {
-      throw kernelError("NOT_FOUND", `Linked file not found: ${fileId}`);
+    if (this.index.get(projectPath)?.revision !== await this.revision(projectPath)) {
+      await this.getSnapshot(projectPath, { includeHostPaths: false });
     }
-    const root = snapshot.roots.find((r) => r.id === entry.rootId);
-    if (!root?.path) {
-      throw kernelError("NOT_FOUND", `Linked directory is not available: ${entry.rootId}`);
-    }
-    const fullPath = resolveInsideRoot(root.path, entry.relative);
-    if (await isSensitivePath(fullPath)) {
-      throw kernelError("FORBIDDEN", "Cannot read from sensitive directory.");
+    const cached = this.index.get(projectPath)?.files.get(fileId);
+    if (!cached) throw kernelError("NOT_FOUND", "关联文件已不可用，请刷新目录。");
+    const { entry, fullPath } = cached;
+    if (await fs.realpath(fullPath).catch(() => null) !== fullPath || await isSensitivePath(fullPath)) {
+      throw kernelError("FORBIDDEN", "关联文件已更改或无法读取。");
     }
     return { entry, fullPath };
   }

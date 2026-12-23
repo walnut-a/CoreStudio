@@ -14,9 +14,10 @@ import type {
   LinkedDirectorySnapshot,
   ProjectSnapshotPayload,
   ProjectSummary,
-  RoomEvent,
   SceneElement,
+  RoomEvent,
 } from "./types";
+import type { ScenePatch } from "../../kernel/scenePatch";
 
 export class KernelHttpClient {
   constructor(
@@ -36,20 +37,24 @@ export class KernelHttpClient {
     path: string,
     body?: unknown,
   ): Promise<T> {
+    const payload = body === undefined ? undefined : JSON.stringify(body);
     const res = await fetch(`${this.baseUrl}${path}`, {
       method,
       headers: this.authHeaders(
         body !== undefined ? { "Content-Type": "application/json" } : {},
       ),
-      ...(body !== undefined ? { body: JSON.stringify(body) } : {}),
+      body: payload,
+      keepalive: path.endsWith("/scene") && !!payload && payload.length <= 20000,
     });
     const json = (await res.json()) as {
       ok: boolean;
       data?: T;
-      error?: { code?: string; message?: string };
+      error?: { code?: string; message?: string; details?: { seq?: number } };
     };
     if (!res.ok || !json.ok) {
-      throw new Error(json.error?.message || `Request failed (${res.status})`);
+      throw Object.assign(new Error(json.error?.message || `请求失败（${res.status}）`), {
+        status: res.status, stale: res.status === 409 && json.error?.details?.seq !== undefined,
+      });
     }
     return json.data as T;
   }
@@ -69,10 +74,10 @@ export class KernelHttpClient {
     return this.requestJson("POST", "/api/projects/create", { projectPath, name });
   }
 
-  public closeProject(projectId: string): Promise<{ closed: boolean }> {
+  public closeProject(projectId: string, clientId: string, roomId: string): Promise<{ closed: boolean }> {
     return this.requestJson(
       "POST",
-      `/api/projects/${encodeURIComponent(projectId)}/close`,
+      `/api/projects/${encodeURIComponent(projectId)}/close?clientId=${encodeURIComponent(clientId)}&roomId=${encodeURIComponent(roomId)}`,
     );
   }
 
@@ -85,11 +90,7 @@ export class KernelHttpClient {
 
   public updateScene(
     projectId: string,
-    input: {
-      elements: SceneElement[];
-      appState?: Record<string, unknown>;
-      origin?: string;
-    },
+    input: ScenePatch & { roomId: string; baseSeq: number; origin: string },
   ): Promise<{ seq: number }> {
     return this.requestJson(
       "PUT",
@@ -141,15 +142,15 @@ export class KernelHttpClient {
     );
   }
 
-  public placeLinkedFile(
+  public prepareLinkedFile(
     projectId: string,
     fileId: string,
-  ): Promise<{ elementId: string; fileId?: string; name: string }> {
+  ): Promise<{ element: SceneElement; record?: ImageRecord }> {
     return this.requestJson(
       "POST",
       `/api/projects/${encodeURIComponent(projectId)}/linked/${encodeURIComponent(
         fileId,
-      )}/place`,
+      )}/prepare`,
     );
   }
 
@@ -329,32 +330,33 @@ export class KernelHttpClient {
     };
   }
 
-  /** Builds a direct sandboxed HTML presentation iframe URL (token passed in query for iframe src). */
-  public presentationUrl(projectId: string, assetRef: string): string {
-    return `${this.baseUrl}/api/projects/${encodeURIComponent(
-      projectId,
-    )}/presentations/${encodeURIComponent(assetRef)}?token=${encodeURIComponent(
-      this.token,
-    )}`;
+  public async presentationUrl(projectId: string, ref: string): Promise<string> {
+    const path = ref.startsWith("linked_")
+      ? `linked/${encodeURIComponent(ref.slice(7))}/raw`
+      : `presentations/${encodeURIComponent(ref)}`;
+    const result = await this.requestJson<{ url: string }>("GET",
+      `/api/projects/${encodeURIComponent(projectId)}/${path}?frame=1`);
+    return result.url;
   }
 
-  /** Builds a direct URL for previewing a linked file (HTML sandboxed, images/markdown raw). */
-  public linkedFileRawUrl(projectId: string, fileId: string): string {
-    return `${this.baseUrl}/api/projects/${encodeURIComponent(
-      projectId,
-    )}/linked/${encodeURIComponent(fileId)}/raw?token=${encodeURIComponent(
-      this.token,
-    )}`;
+  public async fetchLinkedImage(projectId: string, fileId: string, thumb = false, signal?: AbortSignal) {
+    const path = `/api/projects/${encodeURIComponent(projectId)}/linked/${encodeURIComponent(fileId)}/raw`;
+    const res = await fetch(this.baseUrl + path + (thumb ? "?r=thumb" : ""), {
+      headers: this.authHeaders(), signal,
+    });
+    if (!res.ok) throw new Error(`Failed to read image (${res.status})`);
+    return res.blob();
   }
 
-  public async fetchLinkedText(projectId: string, fileId: string): Promise<string> {
-    const res = await fetch(
-      `${this.baseUrl}/api/projects/${encodeURIComponent(
-        projectId,
-      )}/linked/${encodeURIComponent(fileId)}/raw`,
-      { headers: this.authHeaders() },
-    );
-    if (!res.ok) throw new Error(`Failed to read linked file (${res.status})`);
+  public async fetchDocumentText(projectId: string, ref: string, signal?: AbortSignal): Promise<string> {
+    const route = ref.startsWith("files/")
+      ? `documents/${encodeURIComponent(ref)}`
+      : `linked/${encodeURIComponent(ref.replace(/^linked_/, ""))}/raw`;
+    const res = await fetch(`${this.baseUrl}/api/projects/${encodeURIComponent(projectId)}/${route}`, {
+      headers: this.authHeaders(),
+      signal,
+    });
+    if (!res.ok) throw new Error(`Failed to read document (${res.status})`);
     return res.text();
   }
 
@@ -376,10 +378,19 @@ export class KernelHttpClient {
     let closed = false;
     let reconnectTimer: ReturnType<typeof setTimeout> | null = null;
 
+    let latestViewport: ClientViewportState | null = null;
+    const sendViewport = (viewport: ClientViewportState) => {
+      latestViewport = viewport;
+      if (ws?.readyState === WebSocket.OPEN) {
+        ws.send(JSON.stringify({ type: "viewport.update", viewport }));
+      }
+    };
     const connect = () => {
       if (closed) return;
       ws = new WebSocket(wsUrl);
+      ws.onopen = () => { if (latestViewport) sendViewport(latestViewport); };
       ws.onmessage = (ev) => {
+        if (closed) return;
         try {
           onEvent(JSON.parse(String(ev.data)) as RoomEvent);
         } catch {
@@ -395,11 +406,7 @@ export class KernelHttpClient {
     connect();
 
     return {
-      sendViewport: (viewport) => {
-        if (ws && ws.readyState === WebSocket.OPEN) {
-          ws.send(JSON.stringify({ type: "viewport.update", viewport }));
-        }
-      },
+      sendViewport,
       close: () => {
         closed = true;
         if (reconnectTimer) clearTimeout(reconnectTimer);

@@ -1,6 +1,7 @@
 import type {
   AssetRendition,
   ClientViewportState,
+  ImageCrop,
   ImageRecord,
   ImageRecordMap,
   LinkedDirectorySnapshot,
@@ -19,6 +20,7 @@ import type {
 export type {
   AssetRendition,
   ClientViewportState,
+  ImageCrop,
   ImageRecord,
   ImageRecordMap,
   LinkedDirectorySnapshot,
@@ -37,6 +39,8 @@ declare global {
 }
 
 export interface ProjectSnapshotPayload {
+  roomId: string;
+  readOnlyReason?: string;
   projectId: string;
   projectPath?: string;
   meta: ProjectMeta;

@@ -1,4 +1,7 @@
-import type { ProjectStore } from "./projectStore";
+import { randomUUID } from "node:crypto";
+import { applyPatch, type ScenePatch } from "./scenePatch";
+import { acquireProjectLease } from "./projectLease";
+import { recoverSceneCommit, type ProjectStore } from "./projectStore";
 import {
   kernelError,
   type ClientViewportState,
@@ -14,11 +17,14 @@ type RoomListener = (event: RoomEvent) => void;
 const PERSIST_DEBOUNCE_MS = 500;
 
 export class ProjectRoom {
+  // A project can be closed and reopened (or a copy opened) at the same sequence.
+  public readonly roomId = randomUUID();
   public seq = 0;
   public closed = false;
 
-  private readonly listeners = new Set<RoomListener>();
+  private readonly listeners = new Map<RoomListener, string | undefined>();
   private readonly viewports = new Map<string, ClientViewportState>();
+  private closing: Promise<void> | null = null;
   private sceneDirty = false;
   private metaDirty = false;
   private persistTimer: ReturnType<typeof setTimeout> | null = null;
@@ -28,6 +34,7 @@ export class ProjectRoom {
     public readonly data: LoadedProject,
     private readonly store: ProjectStore,
     private readonly persistDebounceMs = PERSIST_DEBOUNCE_MS,
+    private readonly release?: () => void,
   ) {}
 
   public get projectId(): string {
@@ -38,15 +45,32 @@ export class ProjectRoom {
     return this.data.projectPath;
   }
 
-  public subscribe(listener: RoomListener): () => void {
-    this.listeners.add(listener);
+  private serialize(task: () => Promise<void>) {
+    const work = this.persistChain.then(task);
+    this.persistChain = work.catch(() => {});
+    return work;
+  }
+
+  public assertWritable(): Promise<void> {
+    return this.serialize(async () => {
+      if (this.closed || this.closing) throw kernelError("CONFLICT", "项目正在关闭。");
+      await this.store.assertCurrent(this.data);
+    });
+  }
+
+  public hasOtherViews(clientId: string) {
+    return [...this.listeners.values()].some(id => id && id !== clientId);
+  }
+
+  public subscribe(listener: RoomListener, clientId?: string): () => void {
+    this.listeners.set(listener, clientId);
     return () => {
       this.listeners.delete(listener);
     };
   }
 
   public emit(event: RoomEvent): void {
-    for (const listener of this.listeners) {
+    for (const listener of this.listeners.keys()) {
       try {
         listener(event);
       } catch {
@@ -56,6 +80,7 @@ export class ProjectRoom {
   }
 
   public setClientViewport(clientId: string, viewport: ClientViewportState): void {
+    this.viewports.delete(clientId);
     this.viewports.set(clientId, viewport);
   }
 
@@ -71,54 +96,31 @@ export class ProjectRoom {
     return latest;
   }
 
-  /** Updates scene elements (and optional appState), increments seq, broadcasts, and schedules atomic save. */
-  public updateScene(input: {
-    elements: SceneElement[];
-    appState?: Record<string, unknown>;
-    origin: string;
-  }): number {
-    if (this.closed) {
-      throw kernelError("CONFLICT", "Project room is closed.");
+  public updateScene(patch: ScenePatch, origin: string, baseSeq = this.seq): number {
+    if (this.data.readOnlyReason) throw kernelError("CONFLICT", this.data.readOnlyReason);
+    if (this.closed || this.closing || baseSeq !== this.seq) {
+      throw kernelError("CONFLICT", "画布已更新，请同步最新内容。", { seq: this.seq });
     }
-    this.data.scene.elements = input.elements;
-    if (input.appState) {
-      this.data.scene.appState = {
-        ...this.data.scene.appState,
-        ...input.appState,
-      };
-    }
+    if (!patch.upsert.length && !patch.remove.length && !patch.order && !patch.appState) return this.seq;
+    const scene = this.data.scene;
+    scene.elements = applyPatch(scene.elements, patch);
+    if (patch.appState) scene.appState = { ...scene.appState, ...patch.appState };
     this.seq += 1;
     this.sceneDirty = true;
     this.schedulePersist();
-    this.emit({
-      type: "scene.updated",
-      projectId: this.projectId,
-      seq: this.seq,
-      origin: input.origin,
-      elements: this.data.scene.elements,
-      ...(input.appState ? { appState: this.data.scene.appState } : {}),
-    });
+    this.emit({ type: "scene.updated", projectId: this.projectId, seq: this.seq, origin, patch });
     return this.seq;
   }
 
-  /** Appends new elements atomically (used by Agent deliveries, linked placements, and image generation). */
-  public appendElements(
-    newElements: SceneElement[],
-    origin: string,
-    replaceIds?: Set<string>,
-  ): number {
-    const existing = replaceIds?.size
-      ? this.data.scene.elements.filter((el) => !replaceIds.has(el.id))
-      : this.data.scene.elements;
-    return this.updateScene({
-      elements: [...existing, ...newElements],
-      origin,
-    });
+  public appendElements(upsert: SceneElement[], origin: string, replaceIds?: Set<string>): number {
+    const remove = replaceIds ? [...replaceIds].filter(id => !upsert.some(el => el.id === id)) : [];
+    return this.updateScene({ upsert, remove }, origin);
   }
 
   /** Merges imageRecords immediately into room state, persists project.json, and notifies clients. */
   public async mergeImageRecords(records: ImageRecordMap): Promise<void> {
-    if (this.closed) {
+    if (this.data.readOnlyReason) throw kernelError("CONFLICT", this.data.readOnlyReason);
+    if (this.closed || this.closing) {
       throw kernelError("CONFLICT", "Project room is closed.");
     }
     Object.assign(this.data.imageRecords, records);
@@ -146,7 +148,7 @@ export class ProjectRoom {
       clearTimeout(this.persistTimer);
       this.persistTimer = null;
     }
-    const work = this.persistChain.then(async () => {
+    return this.serialize(async () => {
       const writeScene = this.sceneDirty;
       const writeMeta = this.metaDirty;
       if (!writeScene && !writeMeta) return;
@@ -155,8 +157,7 @@ export class ProjectRoom {
       try {
         if (writeScene) {
           await this.store.saveScene(this.data);
-        }
-        if (writeMeta) {
+        } else if (writeMeta) {
           await this.store.saveMetaAndRecords(this.data);
         }
       } catch (error) {
@@ -165,20 +166,19 @@ export class ProjectRoom {
         throw error;
       }
     });
-    this.persistChain = work.catch(() => {});
-    await work;
   }
 
   public async close(reason: string): Promise<void> {
     if (this.closed) return;
-    try {
-      await this.flush();
-    } finally {
+    if (this.closing) return this.closing;
+    this.closing = this.flush().then(() => {
       this.closed = true;
       this.emit({ type: "room.closed", projectId: this.projectId, reason });
       this.listeners.clear();
       this.viewports.clear();
-    }
+      this.release?.();
+    }).finally(() => { this.closing = null; });
+    return this.closing;
   }
 }
 
@@ -189,7 +189,7 @@ export class RoomHub {
 
   constructor(
     private readonly store: ProjectStore,
-    private readonly options: { persistDebounceMs?: number } = {},
+    private readonly options: { persistDebounceMs?: number; beforeClose?: (room: ProjectRoom) => void } = {},
   ) {}
 
   public get(projectId: string): ProjectRoom | null {
@@ -209,6 +209,7 @@ export class RoomHub {
     const canonical = await this.store.canonicalize(rawProjectPath);
     const existing = this.getByPath(canonical);
     if (existing && !existing.closed) {
+      if (!existing.data.readOnlyReason) await existing.assertWritable();
       return existing;
     }
     const inflight = this.openingByPath.get(canonical);
@@ -216,21 +217,22 @@ export class RoomHub {
       return inflight;
     }
     const promise = (async () => {
-      const loaded = await this.store.readProject(canonical);
-      const existingById = this.roomsById.get(loaded.meta.projectId);
-      if (existingById && !existingById.closed) {
-        this.idByPath.set(canonical, existingById.projectId);
-        return existingById;
+      const release = await acquireProjectLease(canonical);
+      try {
+        await recoverSceneCommit(canonical);
+        const loaded = await this.store.readProject(canonical);
+        if (this.roomsById.has(loaded.meta.projectId)) {
+          throw kernelError("CONFLICT", "同一项目的另一份副本已经打开，请先关闭它。");
+        }
+        const room = new ProjectRoom(loaded, this.store, this.options.persistDebounceMs, release);
+        this.roomsById.set(room.projectId, room);
+        this.idByPath.set(room.projectPath, room.projectId);
+        await this.store.rememberRecent(loaded).catch(() => {});
+        return room;
+      } catch (error) {
+        release();
+        throw error;
       }
-      const room = new ProjectRoom(
-        loaded,
-        this.store,
-        this.options.persistDebounceMs,
-      );
-      this.roomsById.set(room.projectId, room);
-      this.idByPath.set(room.projectPath, room.projectId);
-      await this.store.rememberRecent(loaded).catch(() => {});
-      return room;
     })().finally(() => {
       if (this.openingByPath.get(canonical) === promise) {
         this.openingByPath.delete(canonical);
@@ -251,16 +253,16 @@ export class RoomHub {
   public async close(projectId: string, reason = "closed"): Promise<void> {
     const room = this.roomsById.get(projectId);
     if (!room) return;
-    this.roomsById.delete(projectId);
-    for (const [p, id] of this.idByPath) {
-      if (id === projectId) this.idByPath.delete(p);
-    }
+    this.options.beforeClose?.(room);
     await room.close(reason);
+    if (this.roomsById.get(projectId) !== room) return;
+    this.roomsById.delete(projectId);
+    this.idByPath.delete(room.projectPath);
   }
 
   public async closeAll(reason = "app-closed"): Promise<void> {
     const ids = [...this.roomsById.keys()];
-    await Promise.allSettled(ids.map((id) => this.close(id, reason)));
+    await Promise.all(ids.map((id) => this.close(id, reason)));
   }
 
   /** Lists all open projects plus known recent projects (deduped by canonical path). */
@@ -280,17 +282,9 @@ export class RoomHub {
     for (const entry of recent) {
       const canonical = await this.store.canonicalize(entry.projectPath);
       if (byPath.has(canonical)) continue;
-      if (!(await this.store.isCoreStudioProject(canonical))) continue;
       try {
-        const loaded = await this.store.readProject(canonical);
-        byPath.set(canonical, {
-          projectId: loaded.meta.projectId,
-          name: loaded.meta.name,
-          projectPath: canonical,
-          stableBoardId: loaded.meta.stableBoardId,
-          isOpen: false,
-          updatedAt: loaded.meta.updatedAt,
-        });
+        const summary = await this.store.recentSummary(entry, canonical);
+        if (summary) byPath.set(canonical, summary);
       } catch {
         // Skip unreadable recent projects cleanly.
       }
@@ -316,10 +310,11 @@ export class RoomHub {
     }
 
     const trimmed = selector.trim();
-    const byId = available.find(
+    const byId = available.filter(
       (p) => p.projectId === trimmed || p.stableBoardId === trimmed,
     );
-    if (byId) return byId.projectPath;
+    if (byId.length > 1) throw kernelError("CONFLICT", "发现同一项目的多个副本，请指定绝对路径。");
+    if (byId.length === 1) return byId[0].projectPath;
 
     const byName = available.filter(
       (p) => p.name.toLocaleLowerCase() === trimmed.toLocaleLowerCase(),

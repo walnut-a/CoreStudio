@@ -91,8 +91,51 @@ describe("BinaryImageLoader (Excalidraw file-replacement & binary stream contrac
     expect(replaceFiles).toHaveBeenCalledTimes(2);
     expect(createUrl).toHaveBeenCalledTimes(2);
 
+    zoom = 0.5;
+    await loader.sync();
+    expect(fetchAssetBlob.mock.calls.map(call => call[2])).toEqual(["thumb", "original", "thumb"]);
+    await loader.sync();
+    expect(replaceFiles).toHaveBeenCalledTimes(3);
+
     // Dispose revokes the active ObjectURL cleanly
     loader.dispose();
     expect(revokeUrl).toHaveBeenCalledTimes(1);
+  });
+  it("skips distant images, coalesces overlapping passes and ignores stale fetches after a pan", async () => {
+    vi.spyOn(URL, "createObjectURL").mockImplementation(() => "blob:test");
+    vi.spyOn(URL, "revokeObjectURL").mockImplementation(() => {});
+    const elements = Array.from({ length: 40 }, (_, i) => ({
+      id: String(i), type: "image", fileId: String(i), x: i < 20 ? 0 : 5000, y: 0,
+      width: 200, height: 200,
+    }));
+    const records: ImageRecordMap = Object.fromEntries(elements.map(el => [
+      el.id, { fileId: el.id, width: 1600, height: 1600, assetPath: el.id, mimeType: "image/png", createdAt: "" },
+    ]));
+    let left = 0, running = 0, peak = 0;
+    const applied: string[] = [];
+    const api = {
+      getSceneElements: () => elements,
+      getAppState: () => ({ scrollX: -left, scrollY: 0, zoom: { value: 1 }, width: 1000, height: 720 }),
+      replaceFiles: vi.fn((items: { id: string }[]) => applied.push(...items.map(item => item.id))),
+    } as any;
+    const fetchAssetBlob = vi.fn(async (_p: string, _id: string) => {
+      peak = Math.max(++running, peak);
+      await Promise.resolve();
+      running--;
+      return { blob: new Blob(), mimeType: "image/png", actualRendition: "thumb" };
+    });
+    const loader = new BinaryImageLoader({ fetchAssetBlob } as unknown as KernelHttpClient, "p", () => api, () => records);
+    const first = loader.sync();
+    const same = loader.sync();
+    left = 5000;
+    await Promise.all([first, same, loader.sync()]);
+    expect(peak).toBeLessThanOrEqual(6);
+    expect(applied).toHaveLength(20);
+    expect(api.replaceFiles).toHaveBeenCalledTimes(1);
+    expect(applied.every(id => Number(id) >= 20)).toBe(true);
+    const requested = fetchAssetBlob.mock.calls.map(call => call[1]);
+    expect(new Set(requested).size).toBe(requested.length);
+    expect(requested.length).toBeLessThanOrEqual(26);
+    loader.dispose();
   });
 });

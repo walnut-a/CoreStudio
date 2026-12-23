@@ -1,3 +1,4 @@
+import { cardOf } from "../../kernel/cards";
 import React, { useEffect, useMemo, useState, type ReactNode } from "react";
 import {
   getModelDefinition,
@@ -11,30 +12,25 @@ import {
   revealProjectIcon,
 } from "../ui/CoreStudioIcons";
 import { DesktopButton } from "../ui/DesktopButton";
-import { copy, DESKTOP_LANG_CODE, getOptionalText } from "../ui/copy";
+import { copy, DESKTOP_LANG_CODE } from "../ui/copy";
 import { readImagePalette } from "./imageColors";
+import { AssetThumb } from "./AssetThumb";
+import { generationLineage, referenceIds } from "./generationHistory";
+import "../canvas/SelectionPopover.css";
 import "./ImagePalette.css";
 import "./ImageInspector.css";
 
-export interface InspectorPanelProps {
-  visible: boolean;
+interface ImageInfoProps {
   client: KernelHttpClient;
   projectId: string;
-  element: SceneElement | null;
-  imageRecord: ImageRecord | null;
+  imageRecord: ImageRecord;
   allImageRecords: ImageRecordMap;
-  selectedCount: number;
   projectPath?: string;
   isDesktop: boolean;
-  hideShapeTools?: boolean;
-  shapeSlotRef: (node: HTMLDivElement | null) => void;
   onCopyText: (text: string, label: string) => void;
   onRevealPath?: (fullPath: string) => void;
   onLocateFileId?: (fileId: string) => void;
   onReuseGeneration?: (record: ImageRecord) => void;
-  onSplitOpen: () => void;
-  onQuickLook: () => void;
-  onClose: () => void;
 }
 
 const formatDateTime = (value?: string) => {
@@ -203,6 +199,90 @@ const ImagePaletteSection: React.FC<{
   );
 };
 
+function RecordThumb({ record, client, projectId }: Pick<ImageInfoProps, "client" | "projectId"> & { record: ImageRecord }) {
+  return <AssetThumb client={client} projectId={projectId} fileId={record.fileId}
+    source="canvas" revision={record.contentHash} alt={getRecordPromptSummary(record)} />;
+}
+
+export function ImageInfoCard(props: ImageInfoProps) {
+  const { client, projectId, imageRecord: record, onCopyText, onReuseGeneration, onLocateFileId } = props;
+  const [expanded, setExpanded] = useState(false);
+  const prompt = record.prompt;
+  const [historyFile, setHistoryFile] = useState<string>();
+  const showHistory = historyFile === record.fileId;
+  const refs = referenceIds(record);
+  const lineage = useMemo(() => generationLineage(props.allImageRecords, record), [props.allImageRecords, record]);
+  const count = lineage.ancestors.length + lineage.descendants.length;
+  const [openedFile, setOpenedFile] = useState<string>();
+  const card = React.useRef<HTMLDivElement>(null);
+  React.useLayoutEffect(() => {
+    const scroller = card.current?.closest(".selection-popover");
+    if (scroller) scroller.scrollTop = 0;
+  }, [record.fileId, showHistory]);
+  useEffect(() => setHistoryFile(undefined), [record.fileId]);
+  if (showHistory) return (
+    <div ref={card} className="hud-image-info">
+      <header>
+        <button type="button" onClick={() => setHistoryFile(undefined)}>← 图片信息</button>
+        <strong>生成脉络</strong>
+      </header>
+      <Lineage {...props} {...lineage} />
+    </div>
+  );
+  return (
+    <div ref={card} className="hud-image-info" data-expanded={expanded} key={record.fileId}>
+      <header>
+        <strong>{record.sourceType === "generated" ? copy.inspector.generatedImageTitle : copy.inspector.importedImageTitle}</strong>
+        <button type="button" aria-expanded={expanded} onClick={() => {
+          setOpenedFile(record.fileId);
+          setExpanded(!expanded);
+        }}>
+          {expanded ? "收起信息" : "更多信息"}
+          <svg width="14" height="14" viewBox="0 0 16 16" fill="none" aria-hidden="true">
+            <path d="m4 6 4 4 4-4" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" />
+          </svg>
+        </button>
+      </header>
+      <small>{Math.round(record.width)} × {Math.round(record.height)} · {formatImageFormat(record.mimeType)}</small>
+      <ImagePaletteSection key={record.fileId} client={client} projectId={projectId} fileId={record.fileId}
+        onCopyColor={(hex) => onCopyText(hex, `色号 ${hex}`)} />
+      {prompt?.trim() && (
+        <div className="hud-image-info__prompt">
+          <span><strong>提示词</strong>{expanded ? renderPromptWithClickableRefs(prompt, refs, onLocateFileId) : prompt}</span>
+          <button type="button" title="复制完整提示词" aria-label="复制完整提示词"
+            onClick={() => onCopyText(prompt, "提示词")}>{copyIcon}</button>
+        </div>
+      )}
+      {refs.length > 0 && (
+        <div className="hud-image-info__references">
+          <strong>参考图片</strong>
+          <div>{refs.map((id, index) => {
+            const ref = props.allImageRecords[id];
+            const title = ref ? `图${index + 1} · ${getRecordPromptSummary(ref)}` : `图${index + 1} · 缺少记录`;
+            return <button key={id} type="button" title={title} aria-label={title}
+              disabled={!ref || !onLocateFileId} onClick={() => onLocateFileId?.(id)}>
+              {ref ? <RecordThumb record={ref} client={client} projectId={projectId} /> : `图${index + 1}`}
+            </button>;
+          })}</div>
+        </div>
+      )}
+      {prompt?.trim() && onReuseGeneration && (
+        <DesktopButton type="button" size="small" onClick={() => onReuseGeneration(record)}>
+          {generateImageIcon}<span>{copy.workbench.reuse}</span>
+        </DesktopButton>
+      )}
+      {(count > 0 || record.sourceType === "generated") && (
+        <button type="button" className="hud-image-info__history" onClick={() => setHistoryFile(record.fileId)}>
+          生成脉络 <span>{count ? `${count} 张关联图` : "当前图片"} ›</span>
+        </button>
+      )}
+      <div className="hud-image-info__expand" aria-hidden={!expanded}>
+        <div>{(expanded || openedFile === record.fileId) && <ImageDetails {...props} />}</div>
+      </div>
+    </div>
+  );
+}
+
 const SvgSourceSection: React.FC<{
   client: KernelHttpClient;
   projectId: string;
@@ -253,151 +333,13 @@ const SvgSourceSection: React.FC<{
   );
 };
 
-export const InspectorPanel: React.FC<InspectorPanelProps> = ({
-  visible,
-  client,
-  projectId,
-  element,
-  imageRecord,
-  allImageRecords,
-  selectedCount,
-  projectPath,
-  isDesktop,
-  hideShapeTools = false,
-  shapeSlotRef,
-  onCopyText,
-  onRevealPath,
-  onLocateFileId,
-  onReuseGeneration,
-  onSplitOpen,
-  onQuickLook,
-}) => {
-  const isImage = Boolean(element && element.type === "image" && imageRecord);
-  const isHtml = Boolean(
-    element &&
-      element.type === "embeddable" &&
-      String(element.link ?? "").startsWith("corestudio-presentation://"),
-  );
-  const isMd = Boolean(
-    element &&
-      element.type === "embeddable" &&
-      element.link === "corestudio-note://markdown",
-  );
-  const isSingleMediaCard =
-    selectedCount === 1 && (isImage || isHtml || isMd);
-  const hasSelection = selectedCount > 0;
-
-  // Generation lineage: ancestors (parentFileId / referenceFileIds) & descendants
-  const { ancestors, descendants, orderedRefIds } = useMemo(() => {
-    if (!imageRecord) {
-      return {
-        ancestors: [] as ImageRecord[],
-        descendants: [] as ImageRecord[],
-        orderedRefIds: [] as string[],
-      };
-    }
-    const ordered: string[] = [];
-    const seen = new Set<string>();
-    for (const refId of imageRecord.referenceFileIds ?? []) {
-      if (!seen.has(refId)) {
-        seen.add(refId);
-        ordered.push(refId);
-      }
-    }
-    if (imageRecord.parentFileId && !seen.has(imageRecord.parentFileId)) {
-      seen.add(imageRecord.parentFileId);
-      ordered.push(imageRecord.parentFileId);
-    }
-    const anc: ImageRecord[] = [];
-    for (const id of ordered) {
-      if (id !== imageRecord.fileId && allImageRecords[id]) {
-        anc.push(allImageRecords[id]);
-      }
-    }
-    const desc = Object.values(allImageRecords)
-      .filter(
-        (r) =>
-          r.fileId !== imageRecord.fileId &&
-          (r.parentFileId === imageRecord.fileId ||
-            r.referenceFileIds?.includes(imageRecord.fileId)),
-      )
-      .sort((a, b) => (a.createdAt || "").localeCompare(b.createdAt || ""));
-    return { ancestors: anc, descendants: desc, orderedRefIds: ordered };
-  }, [allImageRecords, imageRecord]);
-
-  if (!visible) return null;
+function ImageDetails({ client, projectId, imageRecord, projectPath,
+  isDesktop, onCopyText, onRevealPath }: ImageInfoProps) {
 
   return (
-    <div className="inspector-sidebar" aria-label={copy.workbench.inspect}>
-      {/* For multi-selection or non-media shapes, render Excalidraw editing controls directly at top */}
-      {!isSingleMediaCard && (
-        <section className="inspector-sidebar__section inspector-sidebar__section--actions">
-          <header className="inspector-sidebar__section-header">
-            <h3>{copy.elementActions.title}</h3>
-          </header>
-          <div className="inspector-sidebar__section-body">
-            <div ref={shapeSlotRef} />
-            {!hasSelection && (
-              <p className="inspector-sidebar__empty">
-                {copy.inspector.selectElementHint}
-              </p>
-            )}
-          </div>
-        </section>
-      )}
-
-      {isSingleMediaCard && isImage && imageRecord && onReuseGeneration && imageRecord.prompt && (
-        <section className="inspector-sidebar__section inspector-sidebar__reuse-section">
-          <DesktopButton
-            type="button"
-            size="small"
-            className="inspector-sidebar__reuse"
-            onClick={() => onReuseGeneration(imageRecord)}
-          >
-            {generateImageIcon}
-            <span>{copy.workbench.reuse}</span>
-          </DesktopButton>
-        </section>
-      )}
-
-      {isImage && imageRecord && (
-        <section className="image-inspector">
-          <div className="image-inspector__scroll">
-            {/* Authentic v1 Dominant Color Palette */}
-            <ImagePaletteSection
-              client={client}
-              projectId={projectId}
-              fileId={imageRecord.fileId}
-              onCopyColor={(hex) => onCopyText(hex, `色号 ${hex}`)}
-            />
-
-            {/* Basic Info Group */}
-            <section
-              className="image-inspector__group"
-              aria-label={
-                imageRecord.sourceType === "generated"
-                  ? copy.inspector.generatedImageTitle
-                  : copy.inspector.importedImageTitle
-              }
-            >
-              <h3 className="image-inspector__group-title">
-                {imageRecord.sourceType === "generated"
-                  ? copy.inspector.generatedImageTitle
-                  : copy.inspector.importedImageTitle}
-              </h3>
-
+    <div className="hud-image-info__details">
+            <section className="image-inspector__group hud-image-info__file">
               <dl className="image-inspector__detail-grid">
-                <div className="image-inspector__detail-item">
-                  <dt>{copy.inspector.size}</dt>
-                  <dd>
-                    {Math.round(imageRecord.width)} ×{" "}
-                    {Math.round(imageRecord.height)}
-                  </dd>
-                </div>
-                <div className="image-inspector__detail-item">
-                  <dt>{copy.inspector.format}</dt>
-                  <dd>{formatImageFormat(imageRecord.mimeType)}</dd>
-                </div>
                 <div className="image-inspector__detail-item">
                   <dt>{copy.inspector.createdAt}</dt>
                   <dd>{formatDateTime(imageRecord.createdAt)}</dd>
@@ -460,46 +402,11 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = ({
             </section>
 
             {/* Generation Info Group */}
-            {(imageRecord.prompt ||
-              imageRecord.model ||
-              imageRecord.sourceType === "generated") && (
+            {(imageRecord.model || imageRecord.seed != null || imageRecord.negativePrompt) && (
               <section
                 className="image-inspector__group image-inspector__generation"
                 aria-label={copy.inspector.generationInfo}
               >
-                <h3 className="image-inspector__group-title">
-                  {copy.inspector.generationInfo}
-                </h3>
-
-                {imageRecord.prompt && (
-                  <section className="image-inspector__prompt-section">
-                    <div className="image-inspector__section-header">
-                      <h4>{copy.inspector.prompt}</h4>
-                      <DesktopButton
-                        type="button"
-                        size="small"
-                        className="image-inspector__copy-button"
-                        aria-label={copy.inspector.copyPrompt}
-                        title={copy.inspector.copyPrompt}
-                        onClick={() =>
-                          onCopyText(imageRecord.prompt!, "提示词")
-                        }
-                      >
-                        {copyIcon}
-                      </DesktopButton>
-                    </div>
-                    <div className="image-inspector__prompt-body">
-                      <p className="image-inspector__prompt-text">
-                        {renderPromptWithClickableRefs(
-                          getOptionalText(imageRecord.prompt),
-                          orderedRefIds,
-                          onLocateFileId,
-                        )}
-                      </p>
-                    </div>
-                  </section>
-                )}
-
                 <dl className="image-inspector__detail-grid image-inspector__metadata">
                   {imageRecord.model && (
                     <div className="image-inspector__detail-item">
@@ -532,17 +439,22 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = ({
               </section>
             )}
 
-            {/* Authentic v1 Vertical Lineage Timeline */}
-            {(ancestors.length > 0 || descendants.length > 0) && (
-              <section
-                className="image-inspector__group image-inspector__chain"
-                aria-label={copy.inspector.chainTitle}
-              >
-                <h3 className="image-inspector__group-title">
-                  {copy.inspector.chainTitle}
-                </h3>
+      {imageRecord.mimeType === "image/svg+xml" && (
+        <SvgSourceSection client={client} projectId={projectId} fileId={imageRecord.fileId}
+          onCopy={(svg) => onCopyText(svg, "SVG 源码")} />
+      )}
+    </div>
+  );
+}
+
+function Lineage({ client, projectId, imageRecord, ancestors, descendants, onLocateFileId, onReuseGeneration }: ImageInfoProps & ReturnType<typeof generationLineage>) {
+  const reuse = (record: ImageRecord) => record.prompt?.trim() && onReuseGeneration && (
+    <button type="button" className="hud-lineage-reuse" onClick={() => onReuseGeneration(record)}>从此版再生成</button>
+  );
+  return (
+              <section className="image-inspector__chain" aria-label="生成脉络">
                 <ol className="image-inspector__chain-list">
-                  {ancestors.map((anc) => (
+                  {ancestors.map(({ record: anc, depth }) => (
                     <li key={anc.fileId} className="image-inspector__chain-item">
                       <span
                         className="image-inspector__chain-marker"
@@ -555,16 +467,16 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = ({
                       >
                         <span className="image-inspector__chain-heading">
                           <span className="image-inspector__chain-label">
-                            参考来源
+                            {depth === 1 ? "参考来源" : `上游 ${depth} 代`}
                           </span>
                           <time className="image-inspector__chain-time">
                             {formatChainDateTime(anc.createdAt)}
                           </time>
                         </span>
-                        <span className="image-inspector__chain-summary">
-                          {getRecordPromptSummary(anc)}
-                        </span>
+                        <RecordThumb record={anc} client={client} projectId={projectId} />
+                        <span className="image-inspector__chain-summary">{getRecordPromptSummary(anc)}</span>
                       </button>
+                      {reuse(anc)}
                     </li>
                   ))}
                   <li className="image-inspector__chain-item image-inspector__chain-item--current">
@@ -581,10 +493,10 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = ({
                           {formatChainDateTime(imageRecord.createdAt)}
                         </time>
                       </span>
-                      <span className="image-inspector__chain-summary">
-                        {getRecordPromptSummary(imageRecord)}
-                      </span>
+                      <RecordThumb record={imageRecord} client={client} projectId={projectId} />
+                      <span className="image-inspector__chain-summary">{getRecordPromptSummary(imageRecord)}</span>
                     </span>
+                    {reuse(imageRecord)}
                   </li>
                 </ol>
 
@@ -594,7 +506,7 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = ({
                       {copy.inspector.descendantImages}
                     </p>
                     <ol className="image-inspector__chain-list image-inspector__chain-list--descendants">
-                      {descendants.map((desc) => (
+                      {descendants.map(({ record: desc, depth }) => (
                         <li
                           key={desc.fileId}
                           className="image-inspector__chain-item"
@@ -610,42 +522,38 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = ({
                           >
                             <span className="image-inspector__chain-heading">
                               <span className="image-inspector__chain-label">
-                                衍生图
+                                {depth === 1 ? "衍生图" : `下游 ${depth} 代`}
                               </span>
                               <time className="image-inspector__chain-time">
                                 {formatChainDateTime(desc.createdAt)}
                               </time>
                             </span>
-                            <span className="image-inspector__chain-summary">
-                              {getRecordPromptSummary(desc)}
-                            </span>
+                            <RecordThumb record={desc} client={client} projectId={projectId} />
+                            <span className="image-inspector__chain-summary">{getRecordPromptSummary(desc)}</span>
                           </button>
+                          {reuse(desc)}
                         </li>
                       ))}
                     </ol>
                   </div>
                 )}
               </section>
-            )}
+  );
+}
 
-            {imageRecord.mimeType === "image/svg+xml" && (
-              <SvgSourceSection
-                client={client}
-                projectId={projectId}
-                fileId={imageRecord.fileId}
-                onCopy={(svg) => onCopyText(svg, "SVG 源码")}
-              />
-            )}
-          </div>
-        </section>
-      )}
-
-      {isHtml && element && (
+export function InspectorPanel({ element, shapeSlotRef }: {
+  element: SceneElement;
+  shapeSlotRef: (node: HTMLDivElement | null) => void;
+}) {
+  const card = cardOf(element);
+  return (
+    <div className="inspector-sidebar" aria-label={copy.workbench.inspect}>
+      {card?.kind === "html" && (
         <section className="image-inspector">
           <div className="image-inspector__scroll">
             <section className="image-inspector__group">
               <h3 className="image-inspector__group-title">
-                {String(element.customData?.presentationName || "HTML 演示")}
+                {card.title}
               </h3>
               <dl className="image-inspector__detail-grid">
                 <div className="image-inspector__detail-item">
@@ -670,12 +578,12 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = ({
         </section>
       )}
 
-      {isSingleMediaCard && isMd && element && (
+      {card?.kind === "markdown" && (
         <section className="image-inspector">
           <div className="image-inspector__scroll">
             <section className="image-inspector__group">
               <h3 className="image-inspector__group-title">
-                {String(element.customData?.title || "Markdown 笔记")}
+                {card.title}
               </h3>
               <dl className="image-inspector__detail-grid">
                 <div className="image-inspector__detail-item">
@@ -692,8 +600,7 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = ({
         </section>
       )}
 
-      {/* Authentic v1 collapsible "元素操作" section (Crop, Roundness, Opacity, Layers, Delete) for single image/HTML/MD cards */}
-      {isSingleMediaCard && !hideShapeTools && (
+      {card && (
         <section className="inspector-sidebar__section inspector-sidebar__section--tools">
           <details className="image-inspector__disclosure inspector-sidebar__tools" open>
             <summary>{copy.elementActions.title}</summary>

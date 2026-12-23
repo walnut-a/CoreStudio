@@ -12,24 +12,24 @@ import type { KernelHttpClient } from "../client/kernelClient";
 import type { ImageRecord, ImageRecordMap } from "../client/types";
 import {
   actualSizeIcon,
-  closeIcon,
   addToCanvasIcon,
+  closeIcon,
   fitImageIcon,
   locateImageIcon,
   quickLookIcon,
   refreshIcon,
-  rightDockIcon,
   zoomInIcon,
   zoomOutIcon,
 } from "../ui/CoreStudioIcons";
 import { copy } from "../ui/copy";
-import { renderSafeMarkdown } from "./markdownRender";
+import { PresentationFrame } from "./PresentationFrame";
+import { MarkdownBody } from "./MarkdownBody";
 import "./FileToolbar.css";
 import "./ImageBrowseView.css";
 
-const LazyInspectorPanel = lazy(async () => {
+const LazyImageInfoCard = lazy(async () => {
   const mod = await import("./InspectorPanel");
-  return { default: mod.InspectorPanel };
+  return { default: mod.ImageInfoCard };
 });
 
 export type PreviewTarget =
@@ -56,6 +56,7 @@ export type PreviewTarget =
       kind: "markdown";
       elementId: string;
       markdown: string;
+      assetRef?: string;
       title: string;
     }
   | {
@@ -106,7 +107,7 @@ function clampDetailTransform(
  * - Cursor-anchored wheel zoom + clamped translate3d pan
  * - True 1:1 pixel ratio calculation & double-click Fit ↔ 1:1
  * - Authentic `.image-browse-detail__pill.file-tools` with `::before` tooltips
- * - Optional in-pane toggleable ImageInspector drawer
+ * - Optional image info card anchored above the toolbar
  */
 export const ImageDetailStage: React.FC<{
   client: KernelHttpClient;
@@ -166,6 +167,30 @@ export const ImageDetailStage: React.FC<{
   useEffect(() => {
     if (toolbarHidden) setPropertiesOpen(false);
   }, [toolbarHidden]);
+  const infoButton = useRef<HTMLButtonElement>(null);
+  const infoPanel = useRef<HTMLElement>(null);
+  useEffect(() => {
+    if (!propertiesOpen) return;
+    const escape = (event: KeyboardEvent) => {
+      if (event.key !== "Escape" || event.isComposing || event.defaultPrevented) return;
+      event.preventDefault();
+      event.stopPropagation();
+      setPropertiesOpen(false);
+      infoButton.current?.focus({ preventScroll: true });
+    };
+    const dismiss = (event: PointerEvent) => {
+      const target = event.target as Element;
+      if (infoPanel.current?.contains(target) || infoButton.current?.contains(target)) return;
+      if (target.closest(".v2-ql-nav, .v2-lightbox-nav")) return;
+      setPropertiesOpen(false);
+    };
+    document.addEventListener("keydown", escape, true);
+    document.addEventListener("pointerdown", dismiss, true);
+    return () => {
+      document.removeEventListener("keydown", escape, true);
+      document.removeEventListener("pointerdown", dismiss, true);
+    };
+  }, [propertiesOpen]);
   const dragRef = useRef<{
     pointerId: number;
     startX: number;
@@ -184,6 +209,7 @@ export const ImageDetailStage: React.FC<{
   // Load thumb immediately (if canvas) + decode full original offscreen → zero flash!
   useEffect(() => {
     let cancelled = false;
+    const controller = new AbortController();
     const urlsToRevoke: string[] = [];
     setThumbUrl(null);
     setFullUrl(null);
@@ -193,15 +219,9 @@ export const ImageDetailStage: React.FC<{
 
     const loadFull = async () => {
       try {
-        let blob: Blob;
-        if (source === "canvas") {
-          const res = await client.fetchAssetBlob(projectId, fileId, "original");
-          blob = res.blob;
-        } else {
-          const res = await fetch(client.linkedFileRawUrl(projectId, fileId));
-          if (!res.ok) return;
-          blob = await res.blob();
-        }
+        const blob = source === "canvas"
+          ? (await client.fetchAssetBlob(projectId, fileId, "original", controller.signal)).blob
+          : await client.fetchLinkedImage(projectId, fileId, false, controller.signal);
         if (cancelled) return;
         const objUrl = URL.createObjectURL(blob);
         urlsToRevoke.push(objUrl);
@@ -224,7 +244,7 @@ export const ImageDetailStage: React.FC<{
 
     if (source === "canvas") {
       void client
-        .fetchAssetBlob(projectId, fileId, "thumb")
+        .fetchAssetBlob(projectId, fileId, "thumb", controller.signal)
         .then(({ blob }) => {
           if (cancelled) return;
           const u = URL.createObjectURL(blob);
@@ -238,6 +258,7 @@ export const ImageDetailStage: React.FC<{
 
     return () => {
       cancelled = true;
+      controller.abort();
       for (const u of urlsToRevoke) URL.revokeObjectURL(u);
     };
   }, [client, fileId, projectId, source]);
@@ -412,10 +433,11 @@ export const ImageDetailStage: React.FC<{
           </div>
 
         </div>
+
         {!toolbarHidden && (
           <div
             className={`image-browse-detail__pill file-tools v2-quicklook__chrome ${
-              controlsIdle ? "is-idle" : ""
+              controlsIdle && !propertiesOpen ? "is-idle" : ""
             }`}
             role="toolbar"
             aria-label={copy.workspace.fileActions}
@@ -503,13 +525,17 @@ export const ImageDetailStage: React.FC<{
                 <button
                   type="button"
                   className="image-browse-detail__pill-btn"
-                  title={copy.browse.properties}
-                  aria-label={copy.browse.properties}
-                  data-label={copy.browse.properties}
+                  ref={infoButton}
+                  title="图片信息"
+                  aria-label="图片信息"
+                  data-label="图片信息"
+                  aria-expanded={propertiesOpen}
                   aria-pressed={propertiesOpen}
                   onClick={() => setPropertiesOpen((v) => !v)}
                 >
-                  {rightDockIcon}
+                  <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" aria-hidden="true">
+                    <circle cx="12" cy="12" r="9"/><path d="M12 11v5m0-9v.2"/>
+                  </svg>
                 </button>
               )}
             </div>
@@ -525,37 +551,20 @@ export const ImageDetailStage: React.FC<{
           </div>
         )}
 
-        {/* Toggleable authentic v1 in-pane properties drawer */}
-        {canInspect && propertiesOpen && imageRecord && allImageRecords && (
-          <aside className="image-browse-detail__properties">
+        {!toolbarHidden && canInspect && propertiesOpen && imageRecord && allImageRecords && (
+          <aside ref={infoPanel} className="selection-popover viewer-image-info" aria-label="图片信息">
             <Suspense fallback={null}>
-              <LazyInspectorPanel
-                visible={true}
+              <LazyImageInfoCard
                 client={client}
                 projectId={projectId}
-                element={{
-                  id: elementId || fileId,
-                  type: "image",
-                  x: 0,
-                  y: 0,
-                  width: imageRecord.width,
-                  height: imageRecord.height,
-                  fileId,
-                }}
                 imageRecord={imageRecord}
                 allImageRecords={allImageRecords}
-                selectedCount={1}
                 projectPath={projectPath}
                 isDesktop={isDesktop}
-                hideShapeTools={true}
-                shapeSlotRef={() => {}}
                 onCopyText={onCopyText ?? (() => {})}
                 onRevealPath={onRevealPath}
                 onLocateFileId={onLocateFileId}
                 onReuseGeneration={onReuseGeneration}
-                onSplitOpen={() => {}}
-                onQuickLook={onQuickLook ?? (() => {})}
-                onClose={() => setPropertiesOpen(false)}
               />
             </Suspense>
           </aside>
@@ -575,6 +584,7 @@ export interface SplitPaneViewerProps {
   projectPath?: string;
   isDesktop?: boolean;
   onClose: () => void;
+  onExitFullscreen?: () => void;
   onQuickLook: (target: PreviewTarget) => void;
   onLocate?: (elementId: string) => void;
   onLocateFileId?: (fileId: string) => void;
@@ -593,6 +603,7 @@ export const SplitPaneViewer: React.FC<SplitPaneViewerProps> = ({
   imageRecords,
   projectPath,
   isDesktop,
+  onExitFullscreen,
   onQuickLook,
   onLocate,
   onLocateFileId,
@@ -601,45 +612,17 @@ export const SplitPaneViewer: React.FC<SplitPaneViewerProps> = ({
   onRevealPath,
   onReuseGeneration,
 }) => {
-  const [markdownHtml, setMarkdownHtml] = useState<string | null>(null);
   const [reloadNonce, setReloadNonce] = useState(0);
-
-  const paneKey = pane.key;
-  const paneSource = pane.source;
-  const paneKind = pane.kind;
-  const paneFileId = "fileId" in pane ? pane.fileId : "";
-  const paneMarkdown =
-    pane.source === "canvas" && pane.kind === "markdown" ? pane.markdown : "";
-
-  useEffect(() => {
-    let cancelled = false;
-    setMarkdownHtml(null);
-    if (paneKind === "markdown" || paneKind === "text") {
-      if (paneSource === "canvas") {
-        setMarkdownHtml(renderSafeMarkdown(paneMarkdown));
-      } else if (paneFileId) {
-        void client
-          .fetchLinkedText(projectId, paneFileId)
-          .then((text) => {
-            if (!cancelled) setMarkdownHtml(renderSafeMarkdown(text));
-          })
-          .catch(() => {});
-      }
-    }
-    return () => {
-      cancelled = true;
-    };
-  }, [client, paneFileId, paneKey, paneKind, paneMarkdown, paneSource, projectId]);
 
   if (pane.kind === "image") {
     return (
       <section className="v2-split-pane" aria-label={pane.title}>
         <ImageDetailStage
-          toolbarHidden={toolbarHidden}
-          onHideToolbar={onHideToolbar}
           client={client}
           projectId={projectId}
           source={pane.source}
+          toolbarHidden={toolbarHidden}
+          onHideToolbar={onHideToolbar}
           fileId={pane.fileId}
           title={pane.title}
           elementId={pane.source === "canvas" ? pane.elementId : undefined}
@@ -661,32 +644,28 @@ export const SplitPaneViewer: React.FC<SplitPaneViewerProps> = ({
     );
   }
 
-  const htmlSrc =
-    pane.kind === "html"
-      ? pane.source === "canvas"
-        ? client.presentationUrl(projectId, pane.assetRef)
-        : client.linkedFileRawUrl(projectId, pane.fileId)
-      : null;
-
   return (
     <section className="v2-split-pane" aria-label={pane.title}>
       <div className="v2-split-pane__body">
-        {pane.kind === "html" && htmlSrc && (
-          <iframe
+        {pane.kind === "html" && (
+          <PresentationFrame
             key={reloadNonce}
+            client={client}
+            projectId={projectId}
             title={pane.title}
-            src={htmlSrc}
-            sandbox="allow-scripts allow-forms allow-popups"
+            asset={pane.source === "canvas" ? pane.assetRef : "linked_" + pane.fileId}
+            onExit={onExitFullscreen}
             className="v2-split-iframe"
           />
         )}
 
         {(pane.kind === "markdown" || pane.kind === "text") && (
-          <article
-            className="v2-markdown-body v2-split-markdown"
-            dangerouslySetInnerHTML={{
-              __html: markdownHtml ?? "<p>读取中…</p>",
-            }}
+          <MarkdownBody
+            className="v2-split-markdown"
+            client={client}
+            projectId={projectId}
+            asset={pane.source === "linked" ? pane.fileId : pane.assetRef}
+            inline={pane.source === "canvas" ? pane.markdown : undefined}
           />
         )}
 
@@ -743,9 +722,9 @@ export const SplitPaneViewer: React.FC<SplitPaneViewerProps> = ({
             <button
               type="button"
               className="image-browse-detail__pill-btn"
-              title="全屏预览"
-              aria-label="全屏预览"
-              data-label="全屏预览"
+              title={onExitFullscreen ? "退出全屏" : "全屏预览"}
+              aria-label={onExitFullscreen ? "退出全屏" : "全屏预览"}
+              data-label={onExitFullscreen ? "退出全屏" : "全屏预览"}
               onClick={() => onQuickLook(pane)}
             >
               {quickLookIcon}

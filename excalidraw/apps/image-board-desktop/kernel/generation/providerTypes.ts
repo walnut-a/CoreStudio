@@ -136,6 +136,7 @@ export interface GenerationReferenceItemPayload {
 }
 
 export interface GenerationReferenceSourcePayload {
+  crop?: import("../types").ImageCrop;
   elementIds?: string[];
   fileIds?: string[];
 }

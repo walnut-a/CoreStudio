@@ -1,4 +1,5 @@
 .image-board-app--desktop-project {
+  height: 100%;
   display: flex;
   flex-direction: column;
   --toolbar-padding: 4px;

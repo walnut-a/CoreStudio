@@ -1,9 +1,7 @@
 import { randomUUID } from "node:crypto";
-import fs from "node:fs/promises";
 import type { AssetPipeline } from "../assetPipeline";
-import { resolveInsideRoot } from "../fsSafe";
 import type { ProjectRoom } from "../roomHub";
-import { kernelError, type SceneElement } from "../types";
+import { kernelError, type ImageCrop, type SceneElement } from "../types";
 import {
   getAspectRatioOptionById,
   getProviderCapabilities,
@@ -34,6 +32,7 @@ export interface StartGenerationInput {
   resolution?: string;
   count?: number;
   referenceFileIds?: string[];
+  referenceCrops?: Record<string, ImageCrop>;
 }
 
 export interface GenerationJob {
@@ -111,8 +110,8 @@ function makeGeneratedImageElement(
 ): SceneElement {
   const maxEdge = 512;
   const scale = Math.min(1, maxEdge / Math.max(rawWidth || 512, rawHeight || 512));
-  const width = Math.max(120, Math.round((rawWidth || 512) * scale));
-  const height = Math.max(120, Math.round((rawHeight || 512) * scale));
+  const width = Math.max(1, Math.round((rawWidth || 512) * scale));
+  const height = Math.max(1, Math.round((rawHeight || 512) * scale));
   return {
     id: randomUUID(),
     type: "image",
@@ -168,8 +167,7 @@ function pickGenerationPlacement(room: ProjectRoom): { x: number; y: number } {
 
 /**
  * Unified Kernel AI Image Generation Engine.
- * Runs completely in pure Node inside CoreStudioKernel so Desktop & Embedded Board
- * share the exact same provider credentials, job queue, cancellation, retry, and canvas backfill.
+ * Runs in the kernel. Only the desktop can start a paid job.
  */
 export class GenerationEngine {
   public readonly settings: ProviderSettingsStore;
@@ -196,6 +194,7 @@ export class GenerationEngine {
   public async startJob(
     room: ProjectRoom,
     input: StartGenerationInput,
+    retry?: { jobId: string; placeholder: SceneElement },
   ): Promise<GenerationJob> {
     if (!PROVIDER_IDS.includes(input.provider)) {
       throw kernelError("BAD_REQUEST", `Unsupported provider: ${input.provider}`);
@@ -204,17 +203,18 @@ export class GenerationEngine {
       throw kernelError("BAD_REQUEST", "Prompt must not be empty.");
     }
 
-    const jobId = randomUUID();
-    const origin = pickGenerationPlacement(room);
+    await room.assertWritable();
+    if (retry && (this.jobsById.get(retry.jobId)?.status !== "error" ||
+        !room.data.scene.elements.includes(retry.placeholder))) {
+      throw kernelError("CONFLICT", "任务占位框已变化，请重新选择。");
+    }
+    const jobId = retry?.jobId ?? randomUUID();
+    const prev = retry?.placeholder;
+    const origin = prev ?? pickGenerationPlacement(room);
     const placeholder = makePlaceholderElement(
-      jobId,
-      origin.x,
-      origin.y,
-      480,
-      480,
-      input.prompt.trim(),
-      "running",
+      jobId, origin.x, origin.y, prev?.width ?? 480, prev?.height ?? 480, input.prompt.trim(), "running",
     );
+    if (prev) placeholder.version = (prev.version ?? 1) + 1;
 
     const now = new Date().toISOString();
     const job: GenerationJob = {
@@ -232,16 +232,29 @@ export class GenerationEngine {
       createdAt: now,
       updatedAt: now,
     };
-    this.jobsById.set(jobId, job);
-
-    // Place live placeholder immediately on canvas
     room.appendElements([placeholder], "generation:start");
+    this.jobsById.set(jobId, job);
     this.emitJob(room, job);
 
     const controller = new AbortController();
     this.controllersById.set(jobId, controller);
-    void this.executeJob(room, job, origin, controller.signal);
+    const unsubscribe = room.subscribe(event => {
+      if (event.type !== "scene.updated" || event.origin === "generation:complete") return;
+      const id = job.placeholderElementId;
+      if (event.patch.remove.includes(id) || event.patch.upsert.some(el => el.id === id && el.isDeleted)) {
+        this.cancelJob(room, jobId);
+      }
+    });
+    void this.executeJob(room, job, controller.signal).finally(unsubscribe);
     return job;
+  }
+
+  public closeRoom(room: ProjectRoom) {
+    for (const job of this.jobsById.values()) {
+      if (job.projectId !== room.projectId) continue;
+      if (job.status === "running") this.cancelJob(room, job.jobId);
+      this.jobsById.delete(job.jobId);
+    }
   }
 
   public cancelJob(room: ProjectRoom, jobId: string): GenerationJob | null {
@@ -252,8 +265,9 @@ export class GenerationEngine {
     if (job.status === "running") {
       job.status = "cancelled";
       job.updatedAt = new Date().toISOString();
-      // Remove placeholder cleanly
-      room.appendElements([], "generation:cancel", new Set([job.placeholderElementId]));
+      if (room.data.scene.elements.some(el => el.id === job.placeholderElementId && !el.isDeleted)) {
+        room.appendElements([], "generation:cancel", new Set([job.placeholderElementId]));
+      }
       this.emitJob(room, job);
     }
     return job;
@@ -264,9 +278,11 @@ export class GenerationEngine {
     if (!prev || prev.projectId !== room.projectId) {
       throw kernelError("NOT_FOUND", `Generation job not found: ${jobId}`);
     }
-    // Remove old failed placeholder before starting fresh retry
-    room.appendElements([], "generation:retry-clear", new Set([prev.placeholderElementId]));
-    return this.startJob(room, prev.input);
+    const placeholder = room.data.scene.elements.find(el => el.id === prev.placeholderElementId && !el.isDeleted);
+    if (prev.status !== "error" || !placeholder) {
+      throw kernelError("CONFLICT", "仅可重试仍在画布上的失败任务。");
+    }
+    return this.startJob(room, prev.input, { jobId, placeholder });
   }
 
   private emitJob(room: ProjectRoom, job: GenerationJob): void {
@@ -279,31 +295,19 @@ export class GenerationEngine {
 
   private async buildPromptReferences(
     room: ProjectRoom,
-    referenceFileIds: string[] | undefined,
+    input: StartGenerationInput,
   ): Promise<GenerationPromptReferencePayload[]> {
-    if (!referenceFileIds?.length) return [];
     const refs: GenerationPromptReferencePayload[] = [];
-    for (const fileId of referenceFileIds) {
-      const rec = room.data.imageRecords[fileId];
-      if (!rec) continue;
-      try {
-        const fullPath = resolveInsideRoot(room.projectPath, rec.assetPath);
-        const bytes = await fs.readFile(fullPath);
-        refs.push({
-          id: `ref-${fileId}`,
-          label: rec.fileName || fileId,
-          enabled: true,
-          elementCount: 1,
-          textCount: 0,
-          image: {
-            mimeType: rec.mimeType || "image/png",
-            dataBase64: bytes.toString("base64"),
-          },
-          source: { fileIds: [fileId] },
-        });
-      } catch {
-        // Skip unreadable reference image cleanly.
+    for (const fileId of input.referenceFileIds ?? []) {
+      const crop = input.referenceCrops?.[fileId];
+      if (!crop && room.data.scene.elements.some(el => !el.isDeleted && el.fileId === fileId && el.crop)) {
+        throw kernelError("BAD_REQUEST", "该图片已有裁剪，请重新选择要引用的裁剪区域。");
       }
+      const image = await this.assets.readReference(room, fileId, crop);
+      refs.push({
+        id: `ref-${fileId}`, label: room.data.imageRecords[fileId].fileName || fileId,
+        enabled: true, elementCount: 1, textCount: 0, image, source: { fileIds: [fileId] },
+      });
     }
     return refs;
   }
@@ -385,14 +389,14 @@ export class GenerationEngine {
   private async executeJob(
     room: ProjectRoom,
     job: GenerationJob,
-    origin: { x: number; y: number },
     signal: AbortSignal,
   ): Promise<void> {
     try {
       const promptReferences = await this.buildPromptReferences(
         room,
-        job.input.referenceFileIds,
+        job.input,
       );
+      if (signal.aborted || room.closed) return;
       const ratioOpt =
         job.input.aspectRatio && job.input.aspectRatio !== "auto"
           ? getAspectRatioOptionById(job.input.aspectRatio)
@@ -430,14 +434,7 @@ export class GenerationEngine {
       const response = await this.runProvider(room, request, signal);
       if (signal.aborted || room.closed) return;
 
-      // Preserve placeholder position if user moved it while generating!
-      const livePlaceholder = room.data.scene.elements.find(
-        (el) => !el.isDeleted && el.id === job.placeholderElementId,
-      );
-      let cursorX = livePlaceholder ? livePlaceholder.x : origin.x;
-      const cursorY = livePlaceholder ? livePlaceholder.y : origin.y;
-
-      const newElements: SceneElement[] = [];
+      if (!response.images.length) throw new Error("服务未返回图片。");
       const newFileIds: string[] = [];
       for (const img of response.images) {
         const buffer = Buffer.from(img.dataBase64, "base64");
@@ -455,24 +452,26 @@ export class GenerationEngine {
               ? { negativePrompt: job.input.negativePrompt }
               : {}),
             ...(job.input.referenceFileIds?.length
-              ? { referenceFileIds: job.input.referenceFileIds }
+              ? { referenceFileIds: job.input.referenceFileIds, referenceCrops: job.input.referenceCrops }
               : {}),
           },
         });
         newFileIds.push(record.fileId);
-        const el = makeGeneratedImageElement(
-          record.fileId,
-          cursorX,
-          cursorY,
-          record.width,
-          record.height,
-        );
-        newElements.push(el);
-        cursorX += el.width + 24;
+        if (signal.aborted || room.closed) return;
       }
 
-      if (signal.aborted || room.closed) return;
-
+      const placeholder = room.data.scene.elements.find(el => !el.isDeleted && el.id === job.placeholderElementId);
+      if (!placeholder) {
+        this.cancelJob(room, job.jobId);
+        return;
+      }
+      let x = placeholder.x;
+      const newElements = newFileIds.map(fileId => {
+        const { width, height } = room.data.imageRecords[fileId];
+        const el = makeGeneratedImageElement(fileId, x, placeholder.y, width, height);
+        x += el.width + 24;
+        return el;
+      });
       room.appendElements(
         newElements,
         "generation:complete",
@@ -504,6 +503,7 @@ export class GenerationEngine {
           job.input.prompt,
           "error",
         );
+        errorRect.version = (livePlaceholder.version ?? 1) + 1;
         room.appendElements(
           [errorRect],
           "generation:error",
@@ -512,7 +512,7 @@ export class GenerationEngine {
       }
       this.emitJob(room, job);
     } finally {
-      this.controllersById.delete(job.jobId);
+      if (this.controllersById.get(job.jobId)?.signal === signal) this.controllersById.delete(job.jobId);
     }
   }
 }

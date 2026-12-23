@@ -1,6 +1,8 @@
 import React, {
   useCallback,
   useEffect,
+  useLayoutEffect,
+  useImperativeHandle,
   useMemo,
   useRef,
   useState,
@@ -8,11 +10,13 @@ import React, {
 } from "react";
 import { createPortal } from "react-dom";
 import { CaptureUpdateAction, Excalidraw } from "@excalidraw/excalidraw";
+import { copyToClipboard, type ClipboardData } from "@excalidraw/excalidraw/clipboard";
+import { dataURLToFile } from "@excalidraw/excalidraw/data/blob";
+import { getNonDeletedElements } from "@excalidraw/element";
 import type { ExcalidrawElement, FileId } from "@excalidraw/element/types";
 import type {
   AppState,
   BinaryFiles,
-  DataURL,
   ExcalidrawImperativeAPI,
   ExcalidrawInitialDataState,
 } from "@excalidraw/excalidraw/types";
@@ -26,7 +30,10 @@ import type {
 } from "../client/types";
 import { CoreStudioHelpHeader } from "../ui/CoreStudioHelp";
 import { copy, DESKTOP_LANG_CODE } from "../ui/copy";
-import { renderSafeMarkdown } from "../workspace/markdownRender";
+import { cardOf, htmlCard, imageCard, noteCard } from "../../kernel/cards";
+import { PresentationFrame } from "../workspace/PresentationFrame";
+import { MarkdownBody } from "../workspace/MarkdownBody";
+import { originalFiles } from "./originalFiles";
 import { BinaryImageLoader } from "./binaryImageLoader";
 import {
   CanvasFileHudOverlay,
@@ -40,9 +47,6 @@ import ProjectImageExportDialog, {
   type SaveExportPayload,
 } from "./ProjectImageExportDialog";
 
-const PRESENTATION_PREFIX = "corestudio-presentation://";
-const NOTE_LINK = "corestudio-note://markdown";
-
 type HtmlViewportMode = "auto" | "desktop" | "slides" | "phone";
 
 const HTML_VIEWPORT_WIDTH: Record<HtmlViewportMode, string> = {
@@ -54,7 +58,9 @@ const HTML_VIEWPORT_WIDTH: Record<HtmlViewportMode, string> = {
 
 const HtmlEmbedCard: React.FC<{
   title: string;
-  src: string;
+  client: KernelHttpClient;
+  projectId: string;
+  asset: string;
   reloadNonce: number;
   interacting: boolean;
   viewportMode: HtmlViewportMode;
@@ -63,7 +69,9 @@ const HtmlEmbedCard: React.FC<{
   onChangeViewport: (mode: HtmlViewportMode) => void;
 }> = ({
   title,
-  src,
+  client,
+  projectId,
+  asset,
   reloadNonce,
   interacting,
   viewportMode,
@@ -111,11 +119,13 @@ const HtmlEmbedCard: React.FC<{
     <div
       className={`v2-html-card__stage v2-html-card__stage--${viewportMode}`}
     >
-      <iframe
+      <PresentationFrame
         key={reloadNonce}
         title={title}
-        src={src}
-        sandbox="allow-scripts allow-forms allow-popups"
+        client={client}
+        projectId={projectId}
+        asset={asset}
+        onExit={interacting ? onExitInteract : undefined}
         className="v2-html-card__frame"
         style={{
           width: HTML_VIEWPORT_WIDTH[viewportMode],
@@ -135,15 +145,11 @@ const MarkdownEmbedCard: React.FC<{
   markdown: string;
   editing: boolean;
   onStartEdit: () => void;
-  onFinishEdit: (nextText: string) => void;
-}> = ({ markdown, editing, onStartEdit, onFinishEdit }) => {
-  const [draft, setDraft] = useState(markdown);
-
-  useEffect(() => {
-    if (!editing) setDraft(markdown);
-  }, [editing, markdown]);
-
-  const html = useMemo(() => renderSafeMarkdown(markdown), [markdown]);
+  onChange: (text: string) => void;
+  onFinishEdit: () => void;
+}> = ({ markdown, editing, onStartEdit, onChange, onFinishEdit }) => {
+  const original = useRef<string | null>(null);
+  if (!editing) original.current = null;
 
   return (
     <div
@@ -156,36 +162,30 @@ const MarkdownEmbedCard: React.FC<{
       {editing ? (
         <textarea
           className="v2-note-card__editor"
-          value={draft}
-          onChange={(e) => setDraft(e.target.value)}
-          onBlur={() => onFinishEdit(draft)}
+          value={markdown}
+          onChange={(e) => {
+            original.current ??= markdown;
+            onChange(e.target.value);
+          }}
+          onBlur={onFinishEdit}
           onKeyDown={(e) => {
             e.stopPropagation();
             if (e.key === "Escape") {
-              setDraft(markdown);
-              onFinishEdit(markdown);
+              if (original.current !== null) onChange(original.current);
+              onFinishEdit();
             }
           }}
           autoFocus
         />
       ) : (
-        <div
-          className="v2-note-card__rendered v2-markdown-body"
-          dangerouslySetInnerHTML={{ __html: html }}
+        <MarkdownBody
+          inline={markdown}
+          className="v2-note-card__rendered"
         />
       )}
     </div>
   );
 };
-
-async function blobToDataUrl(blob: Blob): Promise<DataURL> {
-  return new Promise((resolve, reject) => {
-    const reader = new FileReader();
-    reader.onload = () => resolve(reader.result as DataURL);
-    reader.onerror = () => reject(reader.error ?? new Error("Failed to read blob"));
-    reader.readAsDataURL(blob);
-  });
-}
 
 export interface CanvasAdapterProps {
   client: KernelHttpClient;
@@ -194,6 +194,8 @@ export interface CanvasAdapterProps {
   appRootRef: RefObject<HTMLElement | null>;
   wheelZoomSensitivity?: number;
   remoteSceneVersion: number;
+  readOnly?: boolean;
+  placeLinkedRef: RefObject<((ids: string[]) => void) | null>;
   locateSignal: {
     seq: number;
     elementId?: string;
@@ -208,16 +210,19 @@ export interface CanvasAdapterProps {
   shapeInspectorHost: HTMLDivElement | null;
   onImageRecordAdded?: (record: ImageRecord) => void;
   onCroppingChange?: (cropping: boolean) => void;
-  onToggleComposer: () => void;
-  onInspect: () => void;
+  onToggleComposer?: () => void;
+  imageInfo: React.ReactNode;
+  stylePopover: React.ReactNode;
   onSceneChange: (
     elements: SceneElement[],
     appState?: Record<string, unknown>,
   ) => void;
+  onEditEnd: () => void;
+  onRestoreFailure: () => void;
   onViewportChange: (viewport: ClientViewportState) => void;
   onSelectionChange?: (selectedIds: string[]) => void;
   onQuickLookElements?: (elementIds: string[]) => void;
-  onSplitElements?: (elementIds: string[]) => void;
+  onSplitElements?: (elementIds: string[], below?: boolean) => void;
   onNotice?: (message: string) => void;
 }
 
@@ -231,8 +236,10 @@ export const CanvasAdapter: React.FC<CanvasAdapterProps> = ({
   snapshot,
   theme,
   appRootRef,
-  wheelZoomSensitivity = 1,
+  wheelZoomSensitivity = 0.0065,
   remoteSceneVersion,
+  readOnly,
+  placeLinkedRef,
   locateSignal,
   fitSignal = 0,
   exportSignal = 0,
@@ -243,8 +250,11 @@ export const CanvasAdapter: React.FC<CanvasAdapterProps> = ({
   onImageRecordAdded,
   onCroppingChange,
   onToggleComposer,
-  onInspect,
+  imageInfo,
+  stylePopover,
   onSceneChange,
+  onEditEnd,
+  onRestoreFailure,
   onViewportChange,
   onSelectionChange,
   onQuickLookElements,
@@ -254,9 +264,17 @@ export const CanvasAdapter: React.FC<CanvasAdapterProps> = ({
   const apiRef = useRef<ExcalidrawImperativeAPI | null>(null);
   const loaderRef = useRef<BinaryImageLoader | null>(null);
   const recordsRef = useRef<ImageRecordMap>(snapshot.imageRecords);
-  const applyingRemoteRef = useRef(false);
-  const lastSignatureRef = useRef<string>("");
+  // Excalidraw repairs missing fractional indices on restore. Remember the native
+  // versions so an unrelated edit does not resend every restored element.
+  const restored = useRef(new Map<string, { version: number; nonce: number; original: SceneElement }>());
+  const source = useRef(snapshot.scene.elements);
+  const observed = useRef<{
+    revisions: [string, number, number][];
+    background: string;
+    grid: boolean;
+  } | null>(null);
   const lastSelectionKeyRef = useRef<string>("");
+  const lastViewport = useRef("");
   const lastHudSigRef = useRef<string>("");
 
   const [reloadNonces, setReloadNonces] = useState<Record<string, number>>({});
@@ -312,23 +330,26 @@ export const CanvasAdapter: React.FC<CanvasAdapterProps> = ({
     loaderRef.current?.schedule(30);
   }, [snapshot.imageRecords]);
 
-  useEffect(() => {
-    if (remoteSceneVersion === 0) return;
+  useLayoutEffect(() => {
+    if (!remoteSceneVersion) return;
     const api = apiRef.current;
     if (!api) return;
-    applyingRemoteRef.current = true;
-    try {
-      api.updateScene({
-        elements: snapshot.scene.elements as unknown as ExcalidrawElement[],
-        captureUpdate: CaptureUpdateAction.NEVER,
-      });
-      loaderRef.current?.schedule(20);
-    } finally {
-      setTimeout(() => {
-        applyingRemoteRef.current = false;
-      }, 0);
-    }
-  }, [remoteSceneVersion, snapshot.scene.elements]);
+    // The next onChange establishes the native (normalized) revision, never echo it.
+    observed.current = null;
+    source.current = snapshot.scene.elements;
+    const { viewBackgroundColor, gridModeEnabled } = snapshot.scene.appState;
+    api.updateScene({
+      elements: snapshot.scene.elements.map(el => ({ ...el })) as unknown as ExcalidrawElement[],
+      appState: {
+        viewBackgroundColor: typeof viewBackgroundColor === "string" ? viewBackgroundColor : api.getAppState().viewBackgroundColor,
+        gridModeEnabled: typeof gridModeEnabled === "boolean" ? gridModeEnabled : api.getAppState().gridModeEnabled,
+      },
+      captureUpdate: CaptureUpdateAction.NEVER,
+    });
+    loaderRef.current?.schedule(20);
+    // Local scene edits also update snapshot, but do not belong on this path.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [remoteSceneVersion]);
 
   // Fit-to-content trigger from WorkbenchTopbar menu
   useEffect(() => {
@@ -463,18 +484,15 @@ export const CanvasAdapter: React.FC<CanvasAdapterProps> = ({
       const selectedIds = Object.keys(appState.selectedElementIds || {}).filter(
         (id) => appState.selectedElementIds[id],
       );
-      const nextFileSelected =
-        selectedIds.length > 0 &&
-        selectedIds.every((id) => {
-          const el = sceneEls.find((e) => !e.isDeleted && e.id === id);
-          if (!el) return false;
-          if (el.type === "image" && typeof el.fileId === "string") return true;
-          if (el.type === "embeddable") {
-            const link = String(el.link ?? "");
-            return link.startsWith(PRESENTATION_PREFIX) || link === NOTE_LINK;
-          }
-          return false;
-        });
+      let mediaCount = 0;
+      if (selectedIds.length) {
+        for (const el of sceneEls) {
+          if (el.isDeleted || !appState.selectedElementIds[el.id]) continue;
+          if ((el.type === "image" && el.fileId) || (el.type === "embeddable" && cardOf(el))) mediaCount++;
+          else break;
+        }
+      }
+      const nextFileSelected = mediaCount > 0 && mediaCount === selectedIds.length;
       setFileSelected((prev) =>
         prev === nextFileSelected ? prev : nextFileSelected,
       );
@@ -497,12 +515,15 @@ export const CanvasAdapter: React.FC<CanvasAdapterProps> = ({
         height: Math.round(appState.height || 800),
       };
       const itemsSig = items
-        .map((it) => `${it.id}:${Math.round(it.x)},${Math.round(it.y)},${Math.round(it.width)},${Math.round(it.height)}`)
+        .map((it) => `${it.id}:${it.name}:${it.editable}:${Math.round(it.x)},${Math.round(it.y)},${Math.round(it.width)},${Math.round(it.height)}`)
         .join(";");
       const boundsSig = selectionBounds
         ? `${Math.round(selectionBounds.x)},${Math.round(selectionBounds.y)},${Math.round(selectionBounds.width)},${Math.round(selectionBounds.height)}`
         : "";
-      const hudSig = `${itemsSig}|${boundsSig}|${selKey}|${viewportSnap.scrollX},${viewportSnap.scrollY},${viewportSnap.zoom},${viewportSnap.offsetLeft},${viewportSnap.offsetTop},${viewportSnap.width},${viewportSnap.height}`;
+      const camera = `${selKey}|${viewportSnap.scrollX},${viewportSnap.scrollY},${viewportSnap.zoom},${viewportSnap.width},${viewportSnap.height}`;
+      const hudSig = items.length || selectionBounds
+        ? `${itemsSig}|${boundsSig}|${camera},${viewportSnap.offsetLeft},${viewportSnap.offsetTop}`
+        : "";
       if (hudSig !== lastHudSigRef.current) {
         lastHudSigRef.current = hudSig;
         setHudState({
@@ -513,57 +534,56 @@ export const CanvasAdapter: React.FC<CanvasAdapterProps> = ({
         });
       }
 
-      onViewportChange({
-        scrollX: appState.scrollX,
-        scrollY: appState.scrollY,
-        zoom: nextZoom,
-        width: appState.width || 1280,
-        height: appState.height || 800,
-        selectedElementIds: selectedIds,
-      });
-
-      if (applyingRemoteRef.current) return;
-
-      let versionSum = 0;
-      for (let i = 0; i < elements.length; i += 1) {
-        versionSum += (elements[i].version || 0) + (elements[i].versionNonce || 0);
-      }
-      const sig = `${elements.length}:${versionSum}`;
-      if (sig !== lastSignatureRef.current) {
-        lastSignatureRef.current = sig;
-        onSceneChange(sceneEls, {
-          viewBackgroundColor: appState.viewBackgroundColor,
-          gridModeEnabled: appState.gridModeEnabled,
+      if (lastViewport.current !== camera) {
+        lastViewport.current = camera;
+        onViewportChange({
+          scrollX: appState.scrollX,
+          scrollY: appState.scrollY,
+          zoom: nextZoom,
+          width: appState.width || 1280,
+          height: appState.height || 800,
+          selectedElementIds: selectedIds,
         });
+      }
+
+      const prev = observed.current;
+      const { viewBackgroundColor: background, gridModeEnabled: grid } = appState;
+      if (prev && prev.background === background && prev.grid === grid &&
+          prev.revisions.length === elements.length && elements.every((el, i) => {
+            const last = prev.revisions[i];
+            return last[0] === el.id && last[1] === el.version && last[2] === el.versionNonce;
+          })) return;
+      observed.current = {
+        revisions: elements.map(el => [el.id, el.version, el.versionNonce]),
+        background, grid,
+      };
+      if (!prev) {
+        restored.current.clear();
+        const originals = new Map(source.current.map(el => [el.id, el]));
+        for (const el of elements) {
+          const original = originals.get(el.id);
+          if (!el.isDeleted) originals.delete(el.id);
+          if (original && (original.version !== el.version || original.versionNonce !== el.versionNonce)) {
+            restored.current.set(el.id, { version: el.version, nonce: el.versionNonce, original });
+          }
+        }
+        // A newer or malformed native element can be silently dropped by restore.
+        // Never interpret that as a user deletion on the next edit.
+        if ([...originals.values()].some(el => !el.isDeleted)) onRestoreFailure();
+      } else {
+        const changed = restored.current.size ? sceneEls.map(el => {
+          const native = restored.current.get(el.id);
+          return native && native.version === el.version && native.nonce === el.versionNonce ? native.original : el;
+        }) : sceneEls;
+        onSceneChange(changed, { viewBackgroundColor: background, gridModeEnabled: grid });
         loaderRef.current?.schedule(40);
       }
     },
-    [onSceneChange, onSelectionChange, onViewportChange],
+    [onSceneChange, onSelectionChange, onViewportChange, onRestoreFailure],
   );
 
   const handleScrollChange = useCallback(
-    (scrollX: number, scrollY: number, zoom: { value: number }) => {
-      loaderRef.current?.schedule(60);
-      const api = apiRef.current;
-      if (!api) return;
-      const appState = api.getAppState();
-      setHudState((prev) =>
-        prev.items.length || prev.selectionBounds
-          ? {
-              ...prev,
-              viewport: {
-                scrollX,
-                scrollY,
-                zoom: zoom.value,
-                offsetLeft: appState.offsetLeft || 0,
-                offsetTop: appState.offsetTop || 0,
-                width: appState.width || 1280,
-                height: appState.height || 800,
-              },
-            }
-          : prev,
-      );
-    },
+    () => loaderRef.current?.schedule(45),
     [],
   );
 
@@ -589,30 +609,50 @@ export const CanvasAdapter: React.FC<CanvasAdapterProps> = ({
       elements: readonly ExcalidrawElement[],
       existingFiles: BinaryFiles,
     ): Promise<BinaryFiles> => {
-      const next: BinaryFiles = { ...existingFiles };
-      for (const el of elements) {
-        if (el.isDeleted || el.type !== "image" || !el.fileId) continue;
-        try {
-          const { blob, mimeType } = await client.fetchAssetBlob(
-            snapshot.projectId,
-            el.fileId,
-            "original",
-          );
-          const dataURL = await blobToDataUrl(blob);
-          next[el.fileId as FileId] = {
-            id: el.fileId as FileId,
-            mimeType: mimeType as BinaryFiles[string]["mimeType"],
-            dataURL,
-            created: Date.now(),
-          };
-        } catch {
-          // Keep existing loaded rendition if original unavailable
-        }
-      }
-      return next;
+      return originalFiles(client, snapshot.projectId, elements, existingFiles, recordsRef.current);
     },
     [client, snapshot.projectId],
   );
+
+  // The clipboard can outlive the source tab and its short-lived object URLs.
+  const copyElements = useCallback(async (elements: readonly ExcalidrawElement[], files: BinaryFiles) => {
+    if (!elements.some((el) => el.type === "image" && el.fileId)) return true;
+    await copyToClipboard(getNonDeletedElements(elements), await prepareImageExportFiles(elements, files));
+    return false;
+  }, [prepareImageExportFiles]);
+
+  const pasteElements = useCallback(async (data: ClipboardData) => {
+    if (!data.elements) return true;
+    const imported = new Map<FileId, FileId>();
+    try {
+      for (const el of data.elements) {
+        if (el.type === "embeddable") {
+          const card = cardOf(el);
+          if (card?.assetRef && !apiRef.current?.getSceneElementsIncludingDeleted().some((item) => item.link === el.link)) {
+            throw new Error("此卡片引用了其他项目的文件，请拖入源文件。");
+          }
+        }
+        if (el.type !== "image" || !el.fileId || imported.has(el.fileId) || recordsRef.current[el.fileId]) continue;
+        const url = data.files?.[el.fileId]?.dataURL;
+        if (!url?.startsWith("data:image/")) throw new Error("剪贴板缺少图片原件，请重新复制。");
+        const blob = dataURLToFile(url);
+        const record = await client.uploadImageBlob(snapshot.projectId, blob);
+        if (!loaderRef.current) return false;
+        imported.set(el.fileId, record.fileId as FileId);
+        onImageRecordAdded?.(record);
+      }
+      data.elements = data.elements.map((el) =>
+        el.type === "image" && el.fileId && imported.has(el.fileId)
+          ? { ...el, fileId: imported.get(el.fileId)! } : el,
+      );
+      // Load using the destination project's normal rendition pipeline.
+      data.files = undefined;
+      return true;
+    } catch (error) {
+      onNotice?.(error instanceof Error ? error.message : String(error));
+      return false;
+    }
+  }, [client, onImageRecordAdded, onNotice, snapshot.projectId]);
 
   const saveProjectImageExport = useCallback(
     async ({ format, name, bytes }: SaveExportPayload) => {
@@ -648,7 +688,7 @@ export const CanvasAdapter: React.FC<CanvasAdapterProps> = ({
 
   const updateMarkdownElement = useCallback((elementId: string, nextText: string) => {
     const api = apiRef.current;
-    if (!api) return;
+    if (!api || readOnly) return;
     const all = api.getSceneElementsIncludingDeleted();
     const updated = all.map((el) =>
       el.id === elementId
@@ -663,8 +703,13 @@ export const CanvasAdapter: React.FC<CanvasAdapterProps> = ({
     );
     api.updateScene({
       elements: updated,
-      captureUpdate: CaptureUpdateAction.IMMEDIATELY,
+      captureUpdate: CaptureUpdateAction.EVENTUALLY,
     });
+  }, [readOnly]);
+
+  const finishMarkdown = useCallback(() => {
+    apiRef.current?.updateScene({ captureUpdate: CaptureUpdateAction.IMMEDIATELY });
+    setEditingMarkdownId(null);
   }, []);
 
   // Exit HTML interactive mode on Escape or when selection leaves the active card
@@ -689,125 +734,76 @@ export const CanvasAdapter: React.FC<CanvasAdapterProps> = ({
     }
   }, [hudState.selectedIds, interactingHtmlId]);
 
-  // Support dropping local .html / .htm / .md / .markdown files from Finder directly onto the canvas
-  const handleCanvasDropCapture = useCallback(
-    async (e: React.DragEvent<HTMLDivElement>) => {
-      const files = Array.from(e.dataTransfer?.files ?? []);
-      const docFiles = files.filter((f) => /\.(html?|md|markdown)$/i.test(f.name));
-      if (!docFiles.length) return;
-      e.preventDefault();
-      e.stopPropagation();
-      const api = apiRef.current;
-      if (!api) return;
-      const appState = api.getAppState();
-      const zoom = appState.zoom?.value || 1;
-      const baseX =
-        (e.clientX - (appState.offsetLeft || 0)) / zoom - (appState.scrollX || 0);
-      const baseY =
-        (e.clientY - (appState.offsetTop || 0)) / zoom - (appState.scrollY || 0);
-
-      const created: SceneElement[] = [];
-      let offset = 0;
-      for (const file of docFiles) {
-        try {
-          const text = await file.text();
-          const now = Date.now();
-          const id = `drop-${now.toString(36)}-${Math.random().toString(36).slice(2, 8)}`;
-          if (/\.html?$/i.test(file.name)) {
-            const uploaded = await client.uploadHtmlPresentation(
-              snapshot.projectId,
-              text,
-              file.name,
-            );
-            created.push({
-              id,
-              type: "embeddable",
-              x: Math.round(baseX - 480 + offset),
-              y: Math.round(baseY - 300 + offset),
-              width: 960,
-              height: 600,
-              angle: 0,
-              strokeColor: "transparent",
-              backgroundColor: "transparent",
-              fillStyle: "solid",
-              strokeWidth: 1,
-              strokeStyle: "solid",
-              roughness: 0,
-              opacity: 100,
-              groupIds: [],
-              frameId: null,
-              roundness: null,
-              seed: Math.floor(Math.random() * 2_000_000_000),
-              version: 1,
-              versionNonce: Math.floor(Math.random() * 2_000_000_000),
-              isDeleted: false,
-              boundElements: null,
-              updated: now,
-              link: `${PRESENTATION_PREFIX}${encodeURIComponent(uploaded.assetRef)}`,
-              locked: false,
-              customData: {
-                presentationName: uploaded.name,
-                size: uploaded.size,
-              },
-            });
-            onNotice?.(`已导入 HTML 演示：${uploaded.name}`);
-          } else {
-            created.push({
-              id,
-              type: "embeddable",
-              x: Math.round(baseX - 240 + offset),
-              y: Math.round(baseY - 180 + offset),
-              width: 480,
-              height: 360,
-              angle: 0,
-              strokeColor: "transparent",
-              backgroundColor: "transparent",
-              fillStyle: "solid",
-              strokeWidth: 1,
-              strokeStyle: "solid",
-              roughness: 0,
-              opacity: 100,
-              groupIds: [],
-              frameId: null,
-              roundness: null,
-              seed: Math.floor(Math.random() * 2_000_000_000),
-              version: 1,
-              versionNonce: Math.floor(Math.random() * 2_000_000_000),
-              isDeleted: false,
-              boundElements: null,
-              updated: now,
-              link: NOTE_LINK,
-              locked: false,
-              customData: {
-                title: file.name.replace(/\.(md|markdown)$/i, ""),
-                markdown: text,
-              },
-            });
-            onNotice?.(`已导入 Markdown 笔记：${file.name}`);
-          }
-          offset += 36;
-        } catch (err) {
-          onNotice?.(err instanceof Error ? err.message : String(err));
+  const placeFiles = useCallback(async (
+    files: (string | File)[],
+    point?: { x: number; y: number },
+  ) => {
+    const api = apiRef.current;
+    if (!api || readOnly) return;
+    const created: SceneElement[] = [];
+    const placed = new Set(api.getSceneElements().map((el) => el.customData?.linkedFileId));
+    for (const file of files) {
+      if (!loaderRef.current) return;
+      try {
+        if (typeof file === "string") {
+          if (placed.has(file)) continue;
+          const { element, record } = await client.prepareLinkedFile(snapshot.projectId, file);
+          placed.add(file);
+          if (record) onImageRecordAdded?.(record);
+          created.push(element);
+        } else if (/\.html?$/i.test(file.name)) {
+          created.push(htmlCard(await client.uploadHtmlPresentation(snapshot.projectId, await file.text(), file.name)));
+        } else if (/\.(md|markdown|txt)$/i.test(file.name)) {
+          created.push(noteCard(await file.text(), file.name));
+        } else if (file.type.startsWith("image/")) {
+          const record = await client.uploadImageBlob(snapshot.projectId, file, file.name);
+          onImageRecordAdded?.(record);
+          created.push(imageCard(record));
         }
+      } catch (err) {
+        onNotice?.(err instanceof Error ? err.message : String(err));
       }
+    }
+    if (!loaderRef.current) return;
+    if (!created.length) {
+      if (files.every((id) => typeof id === "string" && placed.has(id))) onNotice?.("所选文件已在画布上");
+      return;
+    }
+    const state = api.getAppState();
+    let x = Math.round((point?.x ?? (state.width / 2 / state.zoom.value - state.scrollX)) - created[0].width / 2);
+    const y = Math.round((point?.y ?? (state.height / 2 / state.zoom.value - state.scrollY)) - created[0].height / 2);
+    if (!point) {
+      for (const el of api.getSceneElements()) x = Math.max(x, el.x + el.width + 32);
+    }
+    for (const el of created) {
+      el.x = x;
+      el.y = y;
+      x += el.width + 32;
+    }
+    const added = created as unknown as ExcalidrawElement[];
+    api.updateScene({
+      elements: [...api.getSceneElementsIncludingDeleted(), ...added],
+      appState: { selectedElementIds: Object.fromEntries(added.map((c) => [c.id, true])) },
+      captureUpdate: CaptureUpdateAction.IMMEDIATELY,
+    });
+    if (!point) api.setViewport({ target: added, fit: "scale-down", animation: { duration: 180 } });
+  }, [client, onImageRecordAdded, onNotice, readOnly, snapshot.projectId]);
 
-      if (created.length > 0) {
-        const existing = api.getSceneElementsIncludingDeleted();
-        const nextElements = [
-          ...existing,
-          ...(created as unknown as ExcalidrawElement[]),
-        ];
-        api.updateScene({
-          elements: nextElements,
-          appState: {
-            selectedElementIds: Object.fromEntries(created.map((c) => [c.id, true])),
-          },
-          captureUpdate: CaptureUpdateAction.IMMEDIATELY,
-        });
-      }
-    },
-    [client, onNotice, snapshot.projectId],
-  );
+  useImperativeHandle(placeLinkedRef, () => (ids) => void placeFiles(ids), [placeFiles]);
+
+  const handleCanvasDropCapture = (e: React.DragEvent<HTMLDivElement>) => {
+    const linked = e.dataTransfer.getData("application/x-corestudio-linked-file");
+    const files = Array.from(e.dataTransfer.files);
+    if (!linked && !files.some((f) => /\.(html?|md|markdown|txt)$/i.test(f.name))) return;
+    e.preventDefault();
+    e.stopPropagation();
+    const state = apiRef.current?.getAppState();
+    if (!state) return;
+    void placeFiles(linked ? linked.split(",") : files, {
+      x: (e.clientX - state.offsetLeft) / state.zoom.value - state.scrollX,
+      y: (e.clientY - state.offsetTop) / state.zoom.value - state.scrollY,
+    });
+  };
 
   const renderEmbeddable = useCallback(
     (element: {
@@ -815,19 +811,15 @@ export const CanvasAdapter: React.FC<CanvasAdapterProps> = ({
       link?: string | null;
       customData?: Record<string, unknown>;
     }) => {
-      const link = element.link ?? "";
-      if (link.startsWith(PRESENTATION_PREFIX)) {
-        const assetRef = decodeURIComponent(
-          link.slice(PRESENTATION_PREFIX.length),
-        );
-        const title =
-          typeof element.customData?.presentationName === "string"
-            ? element.customData.presentationName
-            : assetRef;
+      const card = cardOf(element);
+      if (card?.kind === "html") {
+        const { title, assetRef } = card;
         return (
           <HtmlEmbedCard
             title={title}
-            src={client.presentationUrl(snapshot.projectId, assetRef)}
+            client={client}
+            projectId={snapshot.projectId}
+            asset={assetRef}
             reloadNonce={reloadNonces[element.id] ?? 0}
             interacting={interactingHtmlId === element.id}
             viewportMode={htmlViewports[element.id] ?? "auto"}
@@ -841,20 +833,27 @@ export const CanvasAdapter: React.FC<CanvasAdapterProps> = ({
           />
         );
       }
-      if (link === NOTE_LINK) {
-        const md =
-          typeof element.customData?.markdown === "string"
-            ? element.customData.markdown
-            : "";
+      if (card?.kind === "markdown") {
+        if (card.assetRef || card.attachment) {
+          return (
+            <div className="v2-note-card">
+              <MarkdownBody
+                className="v2-note-card__rendered"
+                client={client}
+                projectId={snapshot.projectId}
+                asset={card.assetRef}
+                inline={card.markdown}
+              />
+            </div>
+          );
+        }
         return (
           <MarkdownEmbedCard
-            markdown={md}
+            markdown={card.markdown ?? ""}
             editing={editingMarkdownId === element.id}
-            onStartEdit={() => setEditingMarkdownId(element.id)}
-            onFinishEdit={(next) => {
-              updateMarkdownElement(element.id, next);
-              setEditingMarkdownId((cur) => (cur === element.id ? null : cur));
-            }}
+            onStartEdit={() => { if (!readOnly) setEditingMarkdownId(element.id); }}
+            onChange={(text) => updateMarkdownElement(element.id, text)}
+            onFinishEdit={finishMarkdown}
           />
         );
       }
@@ -863,11 +862,13 @@ export const CanvasAdapter: React.FC<CanvasAdapterProps> = ({
     [
       client,
       editingMarkdownId,
+      readOnly,
       htmlViewports,
       interactingHtmlId,
       reloadNonces,
       snapshot.projectId,
       updateMarkdownElement,
+      finishMarkdown,
     ],
   );
 
@@ -900,7 +901,7 @@ export const CanvasAdapter: React.FC<CanvasAdapterProps> = ({
   // Authentic v1 rule: let Excalidraw's FULL native left editing/property panel render
   // whenever drawing tools or non-media shapes are active OR during image cropping!
   // Only hijack renderSelectedShapeActions when a media file (image/HTML/MD) is selected
-  // (where `.canvas-inspector` hosts `fullSelectedShapeActions` inside collapsible "元素操作").
+  // Media elements expose the native actions in the selection toolbar's style popover.
   const useNativeShapeActions =
     (!fileSelected && !composerOpen) || isImageCropping;
 
@@ -915,6 +916,7 @@ export const CanvasAdapter: React.FC<CanvasAdapterProps> = ({
         loadScene: false,
         saveToActiveFile: false,
         export: false as const,
+        saveAsImage: false,
       },
     }),
     [],
@@ -923,29 +925,40 @@ export const CanvasAdapter: React.FC<CanvasAdapterProps> = ({
   return (
     <div
       className="v2-canvas-host"
-      onDropCapture={(e) => void handleCanvasDropCapture(e)}
+      onDragOverCapture={(e) => {
+        if (e.dataTransfer.types.includes("application/x-corestudio-linked-file")) {
+          e.preventDefault();
+          e.dataTransfer.dropEffect = "copy";
+        }
+      }}
+      onDropCapture={handleCanvasDropCapture}
     >
       <Excalidraw
         key={snapshot.projectId}
         name={snapshot.meta.name}
+        viewModeEnabled={readOnly || undefined}
         theme={theme}
         wheelZoomSensitivity={wheelZoomSensitivity}
         initialData={initialData}
+        initialState={initialData.elements?.length ? {
+          viewport: { target: initialData.elements, fit: "scale-down" },
+        } : undefined}
         onExcalidrawAPI={(api) => {
           apiRef.current = api;
           loaderRef.current?.schedule(10);
         }}
         onChange={handleChange}
+        onPointerUp={() => setTimeout(onEditEnd, 0)}
         onScrollChange={handleScrollChange}
+        onCopy={copyElements}
+        onPaste={pasteElements}
         onCopyAsPng={prepareImageExportFiles}
         generateIdForFile={handleGenerateIdForFile}
         renderEmbeddable={renderEmbeddable}
         renderSelectedShapeActions={
           useNativeShapeActions ? undefined : renderSelectedShapeActions
         }
-        validateEmbeddable={(url) =>
-          url.startsWith(PRESENTATION_PREFIX) || url === NOTE_LINK
-        }
+        validateEmbeddable={(link) => !!cardOf({ link })}
         UIOptions={uiOptions}
         langCode="zh-CN"
         autoFocus
@@ -981,17 +994,18 @@ export const CanvasAdapter: React.FC<CanvasAdapterProps> = ({
         editingMarkdownId={editingMarkdownId}
         interactingHtmlId={interactingHtmlId}
         onQuickLook={(ids) => onQuickLookElements?.(ids)}
-        onOpenAlongside={(ids) => onSplitElements?.(ids)}
+        onOpenAlongside={(ids, below) => onSplitElements?.(ids, below)}
         onReloadHtml={(id) =>
           setReloadNonces((prev) => ({ ...prev, [id]: (prev[id] ?? 0) + 1 }))
         }
         onToggleInteractHtml={(id) =>
           setInteractingHtmlId((cur) => (cur === id ? null : id))
         }
-        onToggleEditMarkdown={(id) =>
-          setEditingMarkdownId((cur) => (cur === id ? null : id))
+        onToggleEditMarkdown={readOnly ? undefined : (id) =>
+          editingMarkdownId === id ? finishMarkdown() : setEditingMarkdownId(id)
         }
-        onInspect={onInspect}
+        imageInfo={imageInfo}
+        stylePopover={stylePopover}
       />
     </div>
   );

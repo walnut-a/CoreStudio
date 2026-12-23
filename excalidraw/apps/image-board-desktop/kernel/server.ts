@@ -1,4 +1,4 @@
-import { createHash, randomBytes, randomUUID, timingSafeEqual } from "node:crypto";
+import { createHash, createHmac, randomBytes, randomUUID, timingSafeEqual } from "node:crypto";
 import fsSync from "node:fs";
 import fs from "node:fs/promises";
 import http, { type IncomingMessage, type ServerResponse } from "node:http";
@@ -9,12 +9,18 @@ import { WebSocketServer, type WebSocket } from "ws";
 import {
   MAX_HTML_BYTES,
   MAX_IMAGE_BYTES,
+  MAX_MARKDOWN_BYTES,
+  openRegularFileNoFollow,
+  readHandleBounded,
   resolveInsideRoot,
   writeJsonAtomic,
 } from "./fsSafe";
+import { cardOf } from "./cards";
 import type { StartGenerationInput } from "./generation/engine";
 import { PROVIDER_IDS } from "./generation/providerCatalog";
 import type { CustomProviderModel, ProviderId } from "./generation/providerTypes";
+import type { ProjectRoom } from "./roomHub";
+import { type ScenePatch, validElements } from "./scenePatch";
 import type { CoreStudioKernel } from "./kernel";
 import { createCoreStudioMcpServer } from "./mcp/server";
 import {
@@ -23,7 +29,6 @@ import {
   type ClientViewportState,
   type KernelError,
   type RoomEvent,
-  type SceneElement,
 } from "./types";
 
 const MAX_JSON_BODY_BYTES = 16 * 1024 * 1024;
@@ -126,13 +131,34 @@ async function readBodyBuffer(req: IncomingMessage, maxBytes: number): Promise<B
   return chunks.length === 1 ? chunks[0] : Buffer.concat(chunks, total);
 }
 
-async function readJsonBody<T = Record<string, unknown>>(req: IncomingMessage): Promise<T> {
-  const buf = await readBodyBuffer(req, MAX_JSON_BODY_BYTES);
+async function readJsonBody<T = Record<string, unknown>>(req: IncomingMessage, limit = MAX_JSON_BODY_BYTES): Promise<T> {
+  const buf = await readBodyBuffer(req, limit);
   if (buf.length === 0) return {} as T;
   try {
     return JSON.parse(buf.toString("utf8")) as T;
   } catch {
     throw kernelError("BAD_REQUEST", "Invalid JSON body.");
+  }
+}
+
+// Sandboxed frames cannot bubble key events to their host. Append the exit
+// gesture to the preview stream only, leaving the original HTML untouched.
+async function serveHtml(res: ServerResponse, handle: fs.FileHandle, preview: boolean) {
+  res.writeHead(200, {
+    "Content-Type": "text/html; charset=utf-8",
+    "Content-Security-Policy": "sandbox allow-scripts allow-forms allow-popups",
+    "Referrer-Policy": "no-referrer",
+    "X-Content-Type-Options": "nosniff",
+    "Cache-Control": "no-store",
+  });
+  try {
+    await pipeline(handle.createReadStream(), res, { end: false });
+    res.end(preview ? `<script>window.addEventListener("keydown", e => {
+      if (e.isTrusted && !e.isComposing && !e.defaultPrevented && e.key === "Escape")
+        parent.postMessage("corestudio:exit-presentation-fullscreen", "*")
+    })</script>` : "");
+  } finally {
+    await handle.close().catch(() => {});
   }
 }
 
@@ -144,13 +170,23 @@ export async function startKernelServer(
   const boardTokenSalt = randomBytes(16).toString("hex");
   const getBoardToken = (projectId: string) =>
     createHash("sha256")
-      .update(`${boardTokenSalt}\0${projectId}`)
+      .update(`${boardTokenSalt}\0${projectId}\0${kernel.rooms.get(projectId)?.roomId}`)
       .digest("hex");
 
   let boundPort = options.port ?? 0;
   const getBaseUrl = () => `http://127.0.0.1:${boundPort}`;
   const getBoardUrl = (projectId: string) =>
     `${getBaseUrl()}/board/${encodeURIComponent(projectId)}?token=${getBoardToken(projectId)}`;
+
+  function snapshot(room: ProjectRoom, desktop: boolean) {
+    const { imageRecords: _, layout, intake, agentAccess, ...meta } = room.data.meta;
+    return {
+      projectId: room.projectId, roomId: room.roomId, ...(desktop ? { projectPath: room.projectPath } : {}),
+      readOnlyReason: room.data.readOnlyReason,
+      meta, scene: room.data.scene, imageRecords: room.data.imageRecords, seq: room.seq,
+      boardUrl: getBoardUrl(room.projectId),
+    };
+  }
 
   // Active Streamable HTTP MCP sessions (LRU bounded)
   const mcpSessions = new Map<
@@ -301,10 +337,9 @@ export async function startKernelServer(
           return;
         }
 
-        // ── Generation Provider Configuration (Desktop + scoped Embedded) ──
+        // Provider configuration belongs to the desktop.
         if (method === "GET" && pathname === "/api/generation/providers") {
-          const scopedProjectId = url.searchParams.get("projectId") ?? undefined;
-          authorize(req, url, scopedProjectId);
+          authorize(req, url);
           const snapshot = await kernel.generation.settings.getPublicSnapshot();
           sendJson(res, 200, { ok: true, data: snapshot });
           return;
@@ -440,15 +475,7 @@ export async function startKernelServer(
           const room = await kernel.rooms.open(body.projectPath);
           sendJson(res, 200, {
             ok: true,
-            data: {
-              projectId: room.projectId,
-              projectPath: room.projectPath,
-              meta: room.data.meta,
-              scene: room.data.scene,
-              imageRecords: room.data.imageRecords,
-              seq: room.seq,
-              boardUrl: getBoardUrl(room.projectId),
-            },
+            data: snapshot(room, true),
           });
           return;
         }
@@ -462,15 +489,7 @@ export async function startKernelServer(
           const room = await kernel.rooms.createAndOpen(body.projectPath, body.name);
           sendJson(res, 200, {
             ok: true,
-            data: {
-              projectId: room.projectId,
-              projectPath: room.projectPath,
-              meta: room.data.meta,
-              scene: room.data.scene,
-              imageRecords: room.data.imageRecords,
-              seq: room.seq,
-              boardUrl: getBoardUrl(room.projectId),
-            },
+            data: snapshot(room, true),
           });
           return;
         }
@@ -480,7 +499,15 @@ export async function startKernelServer(
         if (projectMatch) {
           const projectId = decodeURIComponent(projectMatch[1]);
           const sub = projectMatch[2] ?? "";
-          const { isDesktop } = authorize(req, url, projectId);
+          // Never place the desktop or board token inside untrusted HTML.
+          const canPreview = method === "GET" && /^\/(presentations\/[^/]+|linked\/[^/]+\/raw)$/.test(sub);
+          const ticket = canPreview ? createHmac("sha256", getBoardToken(projectId)).update(pathname).digest("hex") : "";
+          const preview = canPreview && safeTokenEqual(url.searchParams.get("view") ?? "", ticket);
+          const { isDesktop } = preview ? { isDesktop: false } : authorize(req, url, projectId);
+          if (canPreview && !preview && url.searchParams.has("frame")) {
+            sendJson(res, 200, { ok: true, data: { url: `${getBaseUrl()}${pathname}?view=${ticket}` } });
+            return;
+          }
           const room = kernel.rooms.get(projectId);
           if (!room || room.closed) {
             throw kernelError("NOT_FOUND", `Project room is not open: ${projectId}`);
@@ -488,41 +515,38 @@ export async function startKernelServer(
 
           if (method === "POST" && sub === "/close") {
             if (!isDesktop) throw kernelError("FORBIDDEN", "Only Desktop host may close rooms.");
-            await kernel.rooms.close(projectId, "closed");
-            sendJson(res, 200, { ok: true, data: { closed: true } });
+            const clientId = url.searchParams.get("clientId");
+            const keep = clientId && (url.searchParams.get("roomId") !== room.roomId || room.hasOtherViews(clientId) ||
+              kernel.generation.listJobs(projectId).some(job => job.status === "running"));
+            if (!keep) await kernel.rooms.close(projectId, "closed");
+            sendJson(res, 200, { ok: true, data: { closed: !keep } });
             return;
           }
 
           if (method === "GET" && sub === "/snapshot") {
             sendJson(res, 200, {
               ok: true,
-              data: {
-                projectId: room.projectId,
-                ...(isDesktop ? { projectPath: room.projectPath } : {}),
-                meta: room.data.meta,
-                scene: room.data.scene,
-                imageRecords: room.data.imageRecords,
-                seq: room.seq,
-                boardUrl: getBoardUrl(room.projectId),
-              },
+              data: snapshot(room, isDesktop),
             });
             return;
           }
 
           if (method === "PUT" && sub === "/scene") {
-            const body = await readJsonBody<{
-              elements?: SceneElement[];
-              appState?: Record<string, unknown>;
-              origin?: string;
-            }>(req);
-            if (!Array.isArray(body.elements)) {
-              throw kernelError("BAD_REQUEST", "elements array is required.");
+            const body = await readJsonBody<ScenePatch & { roomId: string; baseSeq: number; origin?: string }>(
+              req, 2 * MAX_JSON_BODY_BYTES,
+            );
+            if (!Number.isSafeInteger(body?.baseSeq) || !validElements(body.upsert) ||
+                !Array.isArray(body.remove) || body.remove.some(id => typeof id !== "string") ||
+                (body.order !== undefined && !Array.isArray(body.order)) ||
+                (body.appState !== undefined && (!body.appState || typeof body.appState !== "object" || Array.isArray(body.appState)))) {
+              throw kernelError("BAD_REQUEST", "需要画布版本和有效的元素变更。");
             }
-            const seq = room.updateScene({
-              elements: body.elements,
-              appState: body.appState,
-              origin: body.origin ?? (isDesktop ? "desktop" : "embedded"),
-            });
+            if (body.roomId !== room.roomId) throw kernelError("CONFLICT", "项目已重新打开，旧窗口无法继续保存。");
+            const { upsert, remove, order, appState, baseSeq, origin } = body;
+            await room.assertWritable();
+            const seq = room.updateScene({ upsert, remove, order, appState },
+              origin ?? (isDesktop ? "desktop" : "embedded"), baseSeq);
+            await room.flush();
             sendJson(res, 200, { ok: true, data: { seq } });
             return;
           }
@@ -613,6 +637,26 @@ export async function startKernelServer(
             return;
           }
 
+          const documentMatch = sub.match(/^\/documents\/([^/]+)$/);
+          if (method === "GET" && documentMatch) {
+            const ref = decodeURIComponent(documentMatch[1]);
+            const referenced = ref.startsWith("files/") && room.data.scene.elements.some(
+              (el) => !el.isDeleted && el.type === "embeddable" && cardOf(el)?.assetRef === ref,
+            );
+            if (!referenced) throw kernelError("NOT_FOUND", "Document not found.");
+            const file = resolveInsideRoot(room.projectPath, path.join(room.data.meta.assetsDir, ref));
+            if (await fs.realpath(file) !== file) throw kernelError("FORBIDDEN", "Invalid document path.");
+            const { handle } = await openRegularFileNoFollow(file);
+            try {
+              const text = await readHandleBounded(handle, MAX_MARKDOWN_BYTES, "Document");
+              res.writeHead(200, { "Content-Type": "text/plain; charset=utf-8", "Cache-Control": "no-store" });
+              res.end(text);
+            } finally {
+              await handle.close();
+            }
+            return;
+          }
+
           // HTML Presentation Upload (`POST /api/projects/:id/presentations/upload`)
           if (method === "POST" && sub === "/presentations/upload") {
             const buffer = await readBodyBuffer(req, MAX_HTML_BYTES);
@@ -633,20 +677,8 @@ export async function startKernelServer(
           const presMatch = sub.match(/^\/presentations\/(.+)$/);
           if (method === "GET" && presMatch) {
             const assetRef = decodeURIComponent(presMatch[1]);
-            const { handle, size } = await kernel.assets.openPresentationHtml(room, assetRef);
-            res.writeHead(200, {
-              "Content-Type": "text/html; charset=utf-8",
-              "Content-Length": size,
-              // Strict sandbox without allow-same-origin prevents untrusted HTML from accessing the Kernel/Board origin.
-              "Content-Security-Policy": "sandbox allow-scripts allow-forms allow-popups",
-              "X-Content-Type-Options": "nosniff",
-              "Cache-Control": "no-store",
-            });
-            try {
-              await pipeline(handle.createReadStream(), res).catch(() => {});
-            } finally {
-              await handle.close().catch(() => {});
-            }
+            const { handle } = await kernel.assets.openPresentationHtml(room, assetRef);
+            await serveHtml(res, handle, preview);
             return;
           }
 
@@ -665,6 +697,7 @@ export async function startKernelServer(
             }
             const body = await readJsonBody<{ dirPath?: string }>(req);
             if (!body.dirPath) throw kernelError("BAD_REQUEST", "dirPath is required.");
+            await room.assertWritable();
             const linked = await kernel.linkedDirs.linkDirectory(room.projectPath, body.dirPath);
             room.emit({ type: "linked.updated", projectId });
             sendJson(res, 200, { ok: true, data: linked });
@@ -677,16 +710,19 @@ export async function startKernelServer(
               throw kernelError("FORBIDDEN", "Unlinking folders requires Desktop host token.");
             }
             const rootId = decodeURIComponent(unlinkMatch[1]);
+            await room.assertWritable();
             const removed = await kernel.linkedDirs.unlinkDirectory(room.projectPath, rootId);
             if (removed) room.emit({ type: "linked.updated", projectId });
             sendJson(res, 200, { ok: true, data: { removed } });
             return;
           }
 
-          const placeMatch = sub.match(/^\/linked\/([^/]+)\/place$/);
+          const placeMatch = sub.match(/^\/linked\/([^/]+)\/(place|prepare)$/);
           if (method === "POST" && placeMatch) {
             const fileId = decodeURIComponent(placeMatch[1]);
-            const placed = await kernel.delivery.placeLinkedFileOnCanvas(room, fileId);
+            const placed = placeMatch[2] === "prepare"
+              ? await kernel.delivery.prepareLinkedFile(room, fileId)
+              : await kernel.delivery.placeLinkedFileOnCanvas(room, fileId);
             sendJson(res, 200, { ok: true, data: placed });
             return;
           }
@@ -699,26 +735,29 @@ export async function startKernelServer(
               room.projectPath,
               fileId,
             );
-            const stat = await fs.stat(fullPath).catch(() => null);
-            if (!stat || !stat.isFile()) {
-              throw kernelError("NOT_FOUND", `Linked file missing on disk: ${entry.name}`);
+            const image = entry.kind === "image" && url.searchParams.get("r") === "thumb"
+              ? await kernel.assets.resolveLinkedThumbnail(room, fullPath, entry.mimeType)
+              : null;
+            const { handle, stat } = await openRegularFileNoFollow(image?.filePath ?? fullPath);
+            if (entry.kind === "html") {
+              await serveHtml(res, handle, preview);
+              return;
             }
             const headers: Record<string, string | number> = {
-              "Content-Type": entry.mimeType || "application/octet-stream",
-              "Content-Length": stat.size,
+              "Content-Type": image?.mimeType || entry.mimeType || "application/octet-stream",
+              ...(image ? { "X-CoreStudio-Rendition": image.actualRendition } : {}),
+              "Content-Length": Number(stat.size),
               "X-Content-Type-Options": "nosniff",
-              "Cache-Control": "private, max-age=60",
+              "Cache-Control": "private, no-cache",
             };
-            if (entry.kind === "html") {
-              headers["Content-Security-Policy"] =
-                "sandbox allow-scripts allow-forms allow-popups";
-            }
             res.writeHead(200, headers);
-            await pipeline(fsSync.createReadStream(fullPath), res).catch(() => {});
+            await pipeline(handle.createReadStream(), res).catch(() => {});
             return;
           }
 
-          // Built-in AI Image Generation jobs (shared across Desktop & Embedded Board!)
+          if (!isDesktop && sub.startsWith("/generation/")) {
+            throw kernelError("FORBIDDEN", "请在桌面端管理生成任务。");
+          }
           if (method === "GET" && sub === "/generation/jobs") {
             sendJson(res, 200, {
               ok: true,
@@ -755,8 +794,14 @@ export async function startKernelServer(
 
         // ── Embedded Board Static SPA Serving (`/board/:projectId` & assets) ─
         if (options.webDistDir && method === "GET") {
-          const isBoardRoute = pathname.startsWith("/board/");
-          const relFile = isBoardRoute ? "index.html" : pathname.replace(/^\/+/, "");
+          if (/^\/board\/[^/]+\/?$/.test(pathname)) {
+            // The same Vite build also runs under file:// in Electron.
+            const html = await fs.readFile(path.join(options.webDistDir, "index.html"), "utf8");
+            res.writeHead(200, { "Content-Type": STATIC_MIME[".html"], "Cache-Control": "no-store" });
+            res.end(html.replace("<head>", '<head><base href="/">'));
+            return;
+          }
+          const relFile = pathname.replace(/^\/+/, "");
           if (relFile) {
             const full = resolveInsideRoot(options.webDistDir, relFile);
             const stat = await fs.stat(full).catch(() => null);
@@ -804,7 +849,7 @@ export async function startKernelServer(
         socket.destroy();
         return;
       }
-      authorize(req, url, projectId);
+      const { isDesktop } = authorize(req, url, projectId);
       const room = kernel.rooms.get(projectId);
       if (!room || room.closed) {
         socket.write("HTTP/1.1 404 Not Found\r\n\r\n");
@@ -814,10 +859,14 @@ export async function startKernelServer(
       const clientId = url.searchParams.get("clientId") || randomUUID();
       wss.handleUpgrade(req, socket, head, (ws) => {
         const unsub = room.subscribe((event: RoomEvent) => {
+          if (!isDesktop && event.type === "generation.updated") return;
+          if (!isDesktop && event.type === "delivery.notice") event = { ...event, linkedDirectory: undefined };
           if (ws.readyState === 1) {
             ws.send(JSON.stringify(event));
           }
-        });
+        }, clientId);
+        ws.send(JSON.stringify({ type: "room.ready", projectId, roomId: room.roomId, seq: room.seq,
+          assetCount: Object.keys(room.data.imageRecords).length }));
         wsSubscriptions.set(ws, () => {
           unsub();
           room.removeClientViewport(clientId);

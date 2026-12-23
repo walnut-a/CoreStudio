@@ -2,7 +2,9 @@ import path from "node:path";
 import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import type { CallToolResult } from "@modelcontextprotocol/sdk/types.js";
 import { z } from "zod";
+import type { DeliveryHistory } from "../deliveryEngine";
 import type { CoreStudioKernel } from "../kernel";
+import { kernelError } from "../types";
 import type { ProjectRoom } from "../roomHub";
 import { resolveInsideRoot } from "../fsSafe";
 
@@ -68,24 +70,19 @@ export function createCoreStudioMcpServer(
   });
 
   // Per-MCP-session bound project (remembered after `bind_project` / `board_claim`).
-  let boundProjectId: string | null = null;
-
+  let bound: ProjectRoom | null = null;
+  const deliveries: DeliveryHistory = new Map();
+  const diagrams = new Set<string>();
   const resolveBoundRoom = async (explicitProject?: string): Promise<ProjectRoom> => {
-    if (explicitProject?.trim()) {
-      const p = await kernel.rooms.resolveProjectPath(explicitProject);
-      const room = await kernel.rooms.open(p);
-      boundProjectId = room.projectId;
-      return room;
+    if (!explicitProject?.trim() && bound) {
+      if (bound.closed || kernel.rooms.get(bound.projectId) !== bound) {
+        throw kernelError("CONFLICT", "绑定的项目已关闭，请用 bind_project 重新指定项目。");
+      }
+      return bound;
     }
-    if (boundProjectId) {
-      const existing = kernel.rooms.get(boundProjectId);
-      if (existing && !existing.closed) return existing;
-      boundProjectId = null;
-    }
-    const p = await kernel.rooms.resolveProjectPath(undefined);
-    const room = await kernel.rooms.open(p);
-    boundProjectId = room.projectId;
-    return room;
+    const projectPath = await kernel.rooms.resolveProjectPath(explicitProject);
+    bound = await kernel.rooms.open(projectPath);
+    return bound;
   };
 
   const buildWorkspacePayload = async (room: ProjectRoom) => {
@@ -213,7 +210,7 @@ export function createCoreStudioMcpServer(
     async () => {
       try {
         const projects = await kernel.rooms.listAvailableProjects();
-        return okResult({ projects, boundProjectId });
+        return okResult({ projects, boundProjectId: bound?.projectId ?? null });
       } catch (error) {
         return errResult(error);
       }
@@ -320,9 +317,18 @@ export function createCoreStudioMcpServer(
             reason: "Visual preview renderer is attached only in Desktop host mode.",
           });
         }
+        const selected = new Set(room.getPrimaryViewport()?.selectedElementIds ?? []);
+        const elements = room.data.scene.elements.filter((el) => !el.isDeleted && (
+          diagramId
+            ? (el.customData?.corestudio as { diagramId?: string })?.diagramId === diagramId
+            : selected.has(el.id) || selected.has(String(el.containerId)) || selected.has(el.frameId ?? "")
+        ));
+        if (!elements.length) {
+          return okResult({ available: false, projectId: room.projectId, reason: "请选择元素或指定已有的 diagramId。" });
+        }
         const rendered = await kernel.renderPreviewPng({
           projectId: room.projectId,
-          diagramId,
+          elements,
           maxDimension: Math.min(2048, Math.max(128, maxDimension ?? 1280)),
         });
         if (!rendered) {
@@ -408,7 +414,7 @@ export function createCoreStudioMcpServer(
                     .catch(() => {});
                 }
               : undefined,
-        });
+        }, deliveries);
         return okResult(result as unknown as Record<string, unknown>);
       } catch (error) {
         return errResult(error);
@@ -435,7 +441,12 @@ export function createCoreStudioMcpServer(
     async (input) => {
       try {
         const room = await resolveBoundRoom(input.project);
-        return okResult(await kernel.delivery.writeDiagram(room, input));
+        if (input.replace && !diagrams.has(`${room.roomId}:${input.diagramId}`)) {
+          throw kernelError("CONFLICT", "只能替换当前会话在本项目创建的图表。");
+        }
+        const result = await kernel.delivery.writeDiagram(room, input);
+        diagrams.add(`${room.roomId}:${result.diagramId}`);
+        return okResult(result);
       } catch (error) {
         return errResult(error);
       }

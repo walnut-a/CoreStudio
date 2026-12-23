@@ -1,4 +1,11 @@
-import { contextBridge, ipcRenderer } from "electron";
+import { contextBridge, ipcRenderer, webUtils } from "electron";
+
+import type { DiagramSource, PreviewRequest, SceneElement } from "../kernel/types";
+
+export type RenderRequest =
+  | { type: "diagram"; source: DiagramSource }
+  | { type: "preview"; source: PreviewRequest };
+export type RenderResult = SceneElement[] | Uint8Array;
 
 export interface DesktopHostBootstrap {
   kernelBaseUrl: string;
@@ -12,6 +19,7 @@ export interface DesktopHostBootstrap {
 
 export interface CoreStudioNativeHost {
   getBootstrap: () => Promise<DesktopHostBootstrap>;
+  getPathForFile: (file: File) => string;
   pickDirectory: (title?: string) => Promise<string | null>;
   pickFiles: (options?: {
     title?: string;
@@ -27,11 +35,14 @@ export interface CoreStudioNativeHost {
   openExternal: (url: string) => Promise<void>;
   copyText: (text: string) => Promise<void>;
   newWindow: () => Promise<void>;
+  finishClose: (saved: boolean) => void;
+  onRender: (render: (request: RenderRequest) => Promise<RenderResult>) => void;
   onMenuAction: (listener: (action: string) => void) => () => void;
 }
 
 const nativeHost: CoreStudioNativeHost = {
   getBootstrap: () => ipcRenderer.invoke("corestudio:get-bootstrap"),
+  getPathForFile: (file) => webUtils.getPathForFile(file),
   pickDirectory: (title) => ipcRenderer.invoke("corestudio:pick-directory", title),
   pickFiles: (options) => ipcRenderer.invoke("corestudio:pick-files", options),
   saveFile: (options) => ipcRenderer.invoke("corestudio:save-file", options),
@@ -40,6 +51,19 @@ const nativeHost: CoreStudioNativeHost = {
   openExternal: (url) => ipcRenderer.invoke("corestudio:open-external", url),
   copyText: (text) => ipcRenderer.invoke("corestudio:copy-text", text),
   newWindow: () => ipcRenderer.invoke("corestudio:new-window"),
+  finishClose: (saved) => ipcRenderer.send("corestudio:finish-close", saved),
+  onRender: (render) => {
+    ipcRenderer.on("corestudio:render", async (event, request: RenderRequest) => {
+      const [port] = event.ports;
+      try {
+        port.postMessage({ result: await render(request) });
+      } catch (error) {
+        port.postMessage({ error: String(error) });
+      } finally {
+        port.close();
+      }
+    });
+  },
   onMenuAction: (listener) => {
     const handler = (_event: unknown, action: string) => listener(action);
     ipcRenderer.on("corestudio:menu-action", handler);

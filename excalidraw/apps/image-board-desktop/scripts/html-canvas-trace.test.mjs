@@ -1,4 +1,6 @@
-const { test } = process.env.VITEST ? await import("vitest") : await import("node:test");
+const { test } = process.env.VITEST
+  ? await import("vitest")
+  : process.getBuiltinModule("node:test");
 import assert from "node:assert/strict";
 import { summarizeTrace } from "./html-canvas-trace.mjs";
 

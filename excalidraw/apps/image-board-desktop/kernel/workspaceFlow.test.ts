@@ -7,6 +7,9 @@ import { cardOf, noteCard } from "./cards";
 import { resolveBundleResource } from "./documentBundle";
 import type { Workspace } from "./workspace";
 
+// Load the Node-only binding at runtime, including in Vitest's jsdom suite.
+const { DatabaseSync } = process.getBuiltinModule("node:sqlite");
+
 const png = Buffer.from(
   "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==",
   "base64",
@@ -165,8 +168,7 @@ it("finishes an interrupted move after target persistence without duplicating it
   await a.flush();
   const source = path.join(ws.root, "boards", a.boardId, "scene.excalidraw.json");
   const original = await fs.readFile(source);
-  const close = await import("node:sqlite");
-  const db = new close.DatabaseSync(path.join(ws.root, "catalog.sqlite"));
+  const db = new DatabaseSync(path.join(ws.root, "catalog.sqlite"));
   const tables = db.prepare("SELECT name FROM sqlite_master WHERE type='table'").all();
   expect(tables).toContainEqual(expect.objectContaining({ name: "pending_moves" }));
   db.exec("CREATE TRIGGER interrupt BEFORE DELETE ON pending_moves BEGIN SELECT RAISE(ABORT,'interrupt'); END");
@@ -228,7 +230,6 @@ it("reopens only published boards after an interrupted import and allows retry",
   const a = await kernel.rooms.createAndOpen(dir, "复原");
   await kernel.rooms.close(a.projectId);
   const plan = await kernel.migration.preview(ws, [dir]);
-  const { DatabaseSync } = await import("node:sqlite");
   const db = new DatabaseSync(path.join(ws.root, "catalog.sqlite"));
   db.exec("CREATE TRIGGER stop BEFORE INSERT ON imports BEGIN SELECT RAISE(ABORT,'interrupt'); END");
   try {

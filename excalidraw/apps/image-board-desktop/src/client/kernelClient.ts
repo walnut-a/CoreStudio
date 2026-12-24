@@ -1,3 +1,4 @@
+import { DOCUMENT_PATCH, encodeDocumentPatch } from "../../sceneDocuments";
 import type {
   GenerationJob,
   StartGenerationInput,
@@ -38,14 +39,14 @@ export class KernelHttpClient {
     path: string,
     body?: unknown,
   ): Promise<T> {
-    const payload = body === undefined ? undefined : JSON.stringify(body);
+    const payload = body instanceof ArrayBuffer ? body : body === undefined ? undefined : JSON.stringify(body);
     const res = await fetch(`${this.baseUrl}${path}`, {
       method,
       headers: this.authHeaders(
-        body !== undefined ? { "Content-Type": "application/json" } : {},
+        body !== undefined ? { "Content-Type": body instanceof ArrayBuffer ? DOCUMENT_PATCH : "application/json" } : {},
       ),
       body: payload,
-      keepalive: path.endsWith("/scene") && !!payload && payload.length <= 20000,
+      keepalive: path.endsWith("/scene") && typeof payload === "string" && payload.length <= 20000,
     });
     const json = (await res.json()) as {
       ok: boolean;
@@ -68,21 +69,21 @@ export class KernelHttpClient {
     return this.requestJson("POST", "/api/projects/forget", { projectPath });
   }
 
-  public openProject(projectPath: string): Promise<ProjectSnapshotPayload> {
-    return this.requestJson("POST", "/api/projects/open", { projectPath });
+  public openProject(projectPath: string, attempt?: string): Promise<ProjectSnapshotPayload> {
+    return this.requestJson("POST", "/api/projects/open", { projectPath, attempt });
   }
 
   public createProject(
     projectPath: string,
-    name?: string,
+    name?: string, attempt?: string,
   ): Promise<ProjectSnapshotPayload> {
-    return this.requestJson("POST", "/api/projects/create", { projectPath, name });
+    return this.requestJson("POST", "/api/projects/create", { projectPath, name, attempt });
   }
 
-  public closeProject(projectId: string, clientId: string, roomId: string): Promise<{ closed: boolean }> {
+  public closeProject(projectId: string, clientId: string, roomId: string, attempt?: string): Promise<{ closed: boolean }> {
     return this.requestJson(
       "POST",
-      `/api/projects/${encodeURIComponent(projectId)}/close?clientId=${encodeURIComponent(clientId)}&roomId=${encodeURIComponent(roomId)}`,
+      `/api/projects/${encodeURIComponent(projectId)}/close?clientId=${encodeURIComponent(clientId)}&roomId=${encodeURIComponent(roomId)}${attempt ? `&attempt=${encodeURIComponent(attempt)}` : ""}`,
     );
   }
 
@@ -97,10 +98,12 @@ export class KernelHttpClient {
     projectId: string,
     input: ScenePatch & { roomId: string; baseSeq: number; origin: string },
   ): Promise<{ seq: number }> {
+    const chars = input.upsert.reduce((sum, el) => sum +
+      (typeof el.customData?.markdown === "string" ? el.customData.markdown.length : 0), 0);
     return this.requestJson(
       "PUT",
       `/api/projects/${encodeURIComponent(projectId)}/scene`,
-      input,
+      chars > 1024 * 1024 ? encodeDocumentPatch(input).buffer : input,
     );
   }
 
@@ -377,6 +380,10 @@ export class KernelHttpClient {
     };
   }
 
+  public setAgentAccess(projectId: string, roomId: string, enabled: boolean) {
+    return this.requestJson("POST", `/api/projects/${encodeURIComponent(projectId)}/agent-access`, { enabled, roomId });
+  }
+
   public async presentationUrl(projectId: string, ref: string): Promise<string> {
     const path = ref.startsWith("linked_")
       ? `linked/${encodeURIComponent(ref.slice(7))}/raw`
@@ -393,6 +400,14 @@ export class KernelHttpClient {
     });
     if (!res.ok) throw new Error(`Failed to read image (${res.status})`);
     return res.blob();
+  }
+
+  public copyBundle(projectId: string, roomId: string, bundle: string) {
+    return this.requestJson<string>("POST", `/api/projects/${encodeURIComponent(projectId)}/bundles/copy`, { roomId, bundle });
+  }
+
+  public pasteBundle(projectId: string, roomId: string, bundle: string, token: string) {
+    return this.requestJson<void>("POST", `/api/projects/${encodeURIComponent(projectId)}/bundles/paste`, { roomId, bundle, token });
   }
 
   public async fetchDocumentImage(projectId: string, ref: string, src: string, signal: AbortSignal, bundled = false) {

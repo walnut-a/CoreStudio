@@ -30,7 +30,7 @@ function Lab() {
       <GenerationComposer key={scenario} open isDesktop onClose={noop} draft={draft} client={fixture} projectId="lab" imageRecords={images}
         selectedImages={new Map(scenario === "待确认" || scenario === "上限" ? [["img4", undefined]] : [])}
         providerConfig={{ defaultProvider: "gemini", providers: [{ provider: "gemini", label: "Gemini", hasApiKey: true, apiKeyPreview: "", customModels: [], model: "lab",
-          models: [{ id: "lab", label: "Studio Image Model", supportsReferenceImages: true, maxReferenceImageCount: 3, aspectRatios: ["auto", "1:1", "16:9"], resolutions: ["1K", "2K"] }] }] }}
+          models: [{ id: "lab", label: "Studio Image Model", supportsReferenceImages: true, maxReferenceImageCount: 3, maxImageCount: 1, aspectRatios: ["auto", "1:1", "16:9"], resolutions: ["1K", "2K"] }] }] }}
         reuseDraft={{ seq: 1, prompt: scenario === "长文" ? "柔和的自然光，磨砂铝合金外壳。".repeat(45) : count ? "保留轮廓，探索不同材质。" : "", referenceFileIds: Object.keys(images).slice(0, count) }}
         jobs={[]} onStartGeneration={async () => { throw new Error("Lab 不会发送生成请求"); }} onCancelJob={async () => {}} onRetryJob={async () => {}} onLocateElement={noop} onOpenSettings={noop} />
     </div>

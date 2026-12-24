@@ -1,0 +1,180 @@
+<style>
+  * {
+    box-sizing: border-box;
+  }
+  body {
+    margin: 0;
+    background: #142424;
+    color: #f1f8f0;
+    font-family: Arial, sans-serif;
+    font-variant-numeric: tabular-nums;
+  }
+  header,
+  section,
+  nav,
+  footer,
+  form {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+  }
+  header {
+    height: 8vw;
+    border-bottom: 1px solid #ffffff30;
+  }
+  main {
+    margin: 0 5vw;
+  }
+  b {
+    font-size: 2.15vw;
+    letter-spacing: -0.08vw;
+  }
+  b i {
+    color: #bbf88a;
+  }
+  small,
+  label,
+  footer {
+    font: 1.14vw monospace;
+    color: #a9bdbb;
+  }
+  input,
+  button {
+    font: inherit;
+    color: inherit;
+    border: none;
+    background: none;
+  }
+  input {
+    width: 12vw;
+    border-bottom: 1px solid #ffffff45;
+    font: 1.3vw Arial;
+    text-align: right;
+    padding: 0.5vw;
+  }
+  section {
+    margin: 4vw 0 1vw;
+  }
+  h1 {
+    margin: 0.6vw 0;
+    font-size: 5vw;
+    font-weight: 500;
+    letter-spacing: -0.25vw;
+  }
+  h1 span {
+    margin-left: 1.5vw;
+    font: 1.75vw Arial;
+    color: #b9f483;
+    letter-spacing: 0;
+  }
+  button {
+    cursor: pointer;
+    padding: 0.85vw 1.4vw;
+    font: 1.3vw Arial;
+    border-radius: 1vw;
+  }
+  nav {
+    background: #ffffff0d;
+    padding: 0.3vw;
+    border-radius: 1.2vw;
+  }
+  .active {
+    background: #d1ff9d;
+    color: #1e382c;
+  }
+  svg {
+    width: 100%;
+    height: 26vw;
+    overflow: visible;
+  }
+  footer {
+    border-top: 1px solid #ffffff32;
+    margin-top: 3vw;
+    padding-top: 2.4vw;
+  }
+  footer strong {
+    color: #f8fff8;
+    font: 1.75vw Arial;
+    display: block;
+    margin-top: 0.55vw;
+  }
+</style>
+<main>
+  <header>
+    <b><i>∿</i> &nbsp; Pulse</b>
+    <form onsubmit="event.preventDefault()">
+      <label
+        >WORKSPACE　<input aria-label="工作区名称" value="Studio 01"
+      /></label>
+    </form>
+  </header>
+  <section>
+    <div>
+      <small>UNIQUE VISITORS</small>
+      <h1 id="value"></h1>
+    </div>
+    <nav><button>7 天</button><button>30 天</button><button>90 天</button></nav>
+  </section>
+  <svg viewBox="0 0 1080 312">
+    <defs>
+      <linearGradient id="g" x2="0" y2="1">
+        <stop stop-color="#affd79" stop-opacity=".4" />
+        <stop offset="1" stop-color="#affd79" stop-opacity="0" />
+      </linearGradient>
+    </defs>
+    <path
+      d="M0 12H1080M0 84H1080M0 156H1080M0 228H1080M0 300H1080"
+      stroke="#ffffff29"
+      stroke-dasharray="5 6"
+    />
+    <path id="fill" fill="url(#g)" />
+    <path id="line" stroke="#bafe8a" stroke-width="4" fill="none" />
+    <circle
+      id="dot"
+      cx="1080"
+      r="8"
+      fill="#bafe8a"
+      stroke="#bbf77633"
+      stroke-width="15"
+    />
+  </svg>
+  <footer>
+    <div>AVG. TIME<strong id="time"></strong></div>
+    <div>CONVERSION<strong id="rate"></strong></div>
+    <div>PAGE VIEWS<strong id="views"></strong></div>
+    <div>RETENTION<strong id="returning"></strong></div>
+  </footer>
+</main>
+<script>
+  function chart(i) {
+    const data = [
+      ["8,362", "8.3", "04m 18s", "7.2%", "32,867", "42%"],
+      ["38,491", "21.6", "05m 06s", "9.8%", "136,824", "54%"],
+      ["121,085", "32.1", "06m 12s", "11.3%", "454,281", "61%"],
+    ][i];
+    value.innerHTML = data[0] + "<span>↗ " + data[1] + "%</span>";
+    [time, rate, views, returning].forEach(
+      (c, j) => (c.textContent = data[j + 2]),
+    );
+    document.querySelectorAll("button").forEach((b, j) => {
+      b.classList.toggle("active", i === j);
+      b.onclick = () => chart(j);
+    });
+    let path = "",
+      y;
+    for (let x = 0; x <= 1080; x += 4) {
+      y =
+        245 -
+        x * 0.167 +
+        Math.sin(x * 0.014 + i * 5) * 36 +
+        Math.sin(x * 0.042 + i) * 18 +
+        Math.sin(x * 0.095) * 8 +
+        Math.sin(x * 0.72) * 3;
+      path += (x ? "L" : "M") + x + " " + y;
+    }
+    line.setAttribute("d", path);
+    fill.setAttribute("d", path + "V312H0Z");
+    dot.setAttribute("cy", y);
+  }
+  chart(1);
+</script>

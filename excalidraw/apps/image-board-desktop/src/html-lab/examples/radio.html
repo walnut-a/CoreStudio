@@ -1,0 +1,260 @@
+<style>
+  * {
+    box-sizing: border-box;
+  }
+  body {
+    margin: 0;
+    background: #f5f3ed;
+    color: #24221e;
+    font: 20px Arial, sans-serif;
+  }
+  header,
+  nav,
+  footer,
+  section,
+  .colors {
+    display: flex;
+    align-items: center;
+  }
+  header,
+  footer {
+    justify-content: space-between;
+    margin: 0 5vw;
+  }
+  header {
+    height: 8vw;
+    border-bottom: 1px solid #24221e42;
+  }
+  nav {
+    gap: 3vw;
+    font-size: 1.35vw;
+  }
+  b {
+    font-size: 2.1vw;
+    letter-spacing: -0.09vw;
+  }
+  .logo {
+    display: inline-block;
+    vertical-align: middle;
+    height: 1.75vw;
+    width: 2vw;
+    transform: skew(-20deg);
+    background: repeating-linear-gradient(
+      90deg,
+      #1b1b17 0 20%,
+      transparent 20% 38%
+    );
+    margin-right: 0.6vw;
+  }
+  button {
+    font: inherit;
+    cursor: pointer;
+    border: 0;
+    color: inherit;
+    background: transparent;
+    padding: 0;
+  }
+  nav button {
+    border: 1px solid #aba9a2;
+    border-radius: 3vw;
+    padding: 0.75vw 1.45vw;
+  }
+  section {
+    margin: 0 5vw;
+    height: 46vw;
+    justify-content: space-between;
+  }
+  small,
+  footer {
+    font: 1.08vw monospace;
+    letter-spacing: 0.1em;
+    text-transform: uppercase;
+  }
+  small:before {
+    content: "";
+    display: inline-block;
+    background: #fc5c27;
+    height: 0.75vw;
+    width: 0.75vw;
+    margin-right: 0.7vw;
+    border-radius: 100%;
+  }
+  h1 {
+    font-size: 8.6vw;
+    font-weight: 500;
+    letter-spacing: -0.65vw;
+    line-height: 0.98;
+    margin: 2vw 0;
+  }
+  p {
+    width: 31vw;
+    font-size: 1.65vw;
+    line-height: 1.48;
+    color: #615f58;
+    margin: 0;
+  }
+  .colors {
+    gap: 1.2vw;
+    margin: 3vw 0;
+    font-size: 1.3vw;
+  }
+  .colors button {
+    height: 2.05vw;
+    width: 2.05vw;
+    border-radius: 50%;
+    border: 1px solid #1112;
+  }
+  .colors button[aria-pressed="true"] {
+    outline: 0.13vw solid;
+    outline-offset: 0.24vw;
+  }
+  #finish {
+    margin-left: 0.6vw;
+  }
+  #power {
+    background: #262522;
+    color: white;
+    font-size: 1.35vw;
+    padding: 1.15vw 1.7vw;
+    border-radius: 5vw;
+    min-width: 13vw;
+  }
+  .radio {
+    --shell: #d6d2c4;
+    position: relative;
+    background: linear-gradient(135deg, #fff5, #3331), var(--shell);
+    width: 48vw;
+    height: 29vw;
+    border-radius: 2.5vw;
+    box-shadow: inset 0.3vw 0.4vw 0.5vw #fffe,
+      inset -0.3vw -0.4vw 0.6vw #17100559, 0 0.55vw 0 #8e8774,
+      0 1vw 1vw #2a1e1040, 1vw 3vw 3vw -1vw #29180057;
+    margin-right: 1vw;
+    transform: rotate(-8deg);
+    transition: background-color 0.4s;
+  }
+  .grill {
+    position: absolute;
+    inset: 2.7vw auto auto 2.8vw;
+    width: 24vw;
+    height: 24vw;
+    border-radius: 50%;
+    background: radial-gradient(
+        circle,
+        #1e1e1b 0 28%,
+        #696254 34%,
+        #fff8 42%,
+        transparent 52%
+      )
+      0 0/0.88vw 0.88vw;
+  }
+  .dial {
+    position: absolute;
+    right: 3.5vw;
+    bottom: 3.8vw;
+    width: 11vw;
+    height: 11vw;
+    border-radius: 50%;
+    background: conic-gradient(
+      #dad6cc,
+      #f8f8f5,
+      #b6b1a4,
+      #fafafa,
+      #c2bfb8,
+      #dad6cc
+    );
+    box-shadow: 0 0 0 0.19vw #35342d, inset 0.2vw 0.25vw 0.25vw white,
+      inset -0.2vw -0.25vw 0.25vw #332c215c, 0.4vw 0.8vw 0.6vw #34291770;
+    transition: transform 0.3s;
+  }
+  .dial:before {
+    content: "";
+    position: absolute;
+    top: 0.6vw;
+    width: 0.35vw;
+    height: 2vw;
+    background: #202020;
+    left: 5.3vw;
+  }
+  .radio.on .dial {
+    transform: rotate(70deg);
+  }
+  .radio.on em {
+    box-shadow: 0 0 1.3vw #ff4800;
+    background: #ff4c0d;
+  }
+  em {
+    position: absolute;
+    right: 4vw;
+    top: 4vw;
+    width: 1vw;
+    height: 1vw;
+    background: #8d3923;
+    border-radius: 50%;
+  }
+  .radio b {
+    position: absolute;
+    top: 3.6vw;
+    left: 33.3vw;
+    font-size: 1.55vw;
+  }
+  footer {
+    border-top: 1px solid #24221e42;
+    height: 6.5vw;
+    color: #63625d;
+  }
+</style>
+<header>
+  <b><i class="logo"></i>Forma</b>
+  <nav>Sound &amp; Objects<button id="save">收藏 ＋</button></nav>
+</header>
+<section>
+  <div>
+    <small>Portable radio &nbsp; / &nbsp; 01</small>
+    <h1>Mono One</h1>
+    <p>
+      A small radio for slower days.<br />Precision sound, in a single dial.
+    </p>
+    <div class="colors">
+      <button
+        aria-label="砂岩色"
+        style="background: #d6d2c4"
+        aria-pressed="true"
+      ></button
+      ><button aria-label="橙红色" style="background: #ff6235"></button
+      ><button aria-label="雾蓝色" style="background: #92adbf"></button
+      ><span id="finish">Sand</span>
+    </div>
+    <button id="power">开机　 ↗</button>
+  </div>
+  <div class="radio">
+    <div class="grill"></div>
+    <b>Forma</b><em></em><button aria-label="调节旋钮" class="dial"></button>
+  </div>
+</section>
+<footer>
+  <span>F–01 &nbsp; / &nbsp; Sound series</span
+  ><span id="station">Standby &nbsp; • &nbsp; FM / AM</span>
+</footer>
+<script>
+  const radio = document.querySelector(".radio");
+  document.querySelectorAll(".colors button").forEach(
+    (b, i) =>
+      (b.onclick = () => {
+        radio.style.setProperty("--shell", b.style.backgroundColor);
+        document
+          .querySelectorAll(".colors button")
+          .forEach((x) => x.setAttribute("aria-pressed", x === b));
+        finish.textContent = ["Sand", "Tangerine", "Mist"][i];
+      }),
+  );
+  save.onclick = () =>
+    (save.textContent = save.textContent.includes("已")
+      ? "收藏 ＋"
+      : "已收藏 ✓");
+  power.onclick = document.querySelector(".dial").onclick = () => {
+    const active = radio.classList.toggle("on");
+    power.textContent = active ? "关机　 ×" : "开机　 ↗";
+    station.textContent = active ? "On air • FM 93.6 MHz" : "Standby • FM / AM";
+  };
+</script>

@@ -1053,7 +1053,7 @@ export const enCopy: DesktopCopy = {
       emptyCanvasFiltered: "No matching canvas materials",
       emptyLinked: "No linked folders yet",
       emptyLinkedHint:
-        "Source folders link automatically when an Agent delivers local files, or you can link folders in the desktop app.",
+        "Add folders in the desktop app. Drag files onto the canvas to copy them into the project.",
       emptyLinkedFiles: "No placeable files in this folder",
       placeAction: "Place on canvas",
       placing: "Placing…",

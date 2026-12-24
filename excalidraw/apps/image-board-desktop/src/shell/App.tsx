@@ -277,6 +277,48 @@ export const App: React.FC = () => {
   return <ProjectShell key={key} {...{ ws, tab, covers, navCollapsed, setNavCollapsed, tabOrder, setTabOrder }} />;
 };
 
+function SaveActions({ ws }: { ws: ReturnType<typeof useKernelWorkspace> }) {
+  const [confirm, setConfirm] = useState<"reload" | "close" | null>(null);
+  const [busy, setBusy] = useState(false);
+  const [result, setResult] = useState("");
+  const [fallback, setFallback] = useState(false);
+  const native = ws.host?.native;
+  const saveCopy = async (sceneOnly = false) => {
+    const scene = ws.getLocalScene();
+    if (!native || !ws.snapshot || !scene) return;
+    setBusy(true);
+    try {
+      const file = sceneOnly
+        ? await native.saveFile({ defaultName: "画布恢复.excalidraw", data: new TextEncoder().encode(JSON.stringify(scene)) })
+        : await native.saveRecoveryCopy(ws.snapshot.projectId, ws.snapshot.roomId, scene);
+      if (file) setResult(`已另存到 ${file}`);
+    } catch (error) {
+      setResult(error instanceof Error ? error.message : "另存失败");
+      setFallback(true);
+    } finally {
+      setBusy(false);
+    }
+  };
+  if (confirm) return <>
+    <span>放弃未保存的修改？此操作无法撤销。</span>
+    <button className="project-status-toast__action" onClick={() => {
+      void ws.discardAndLeave(confirm === "reload");
+      setConfirm(null);
+    }}>确认放弃并{confirm === "reload" ? "重载" : "关闭"}</button>
+    <button className="project-status-toast__action" onClick={() => setConfirm(null)}>取消</button>
+  </>;
+  return <>
+    {result && <span>{result}</span>}
+    <button className="project-status-toast__action" disabled={busy} onClick={() => void ws.flushPendingSave()}>重试</button>
+    {native && <>
+      <button className="project-status-toast__action" disabled={busy} onClick={() => void saveCopy()}>另存项目副本</button>
+      {fallback && <button className="project-status-toast__action" disabled={busy} onClick={() => void saveCopy(true)}>仅存画布（不含外部素材）</button>}
+      <button className="project-status-toast__action" disabled={busy} onClick={() => setConfirm("reload")}>放弃并重载</button>
+      <button className="project-status-toast__action" disabled={busy} onClick={() => setConfirm("close")}>放弃并关闭</button>
+    </>}
+  </>;
+}
+
 const ProjectShell: React.FC<{
   ws: ReturnType<typeof useKernelWorkspace>;
   tab: TabState;
@@ -837,6 +879,15 @@ const ProjectShell: React.FC<{
                   : undefined
               }
               onShowHelp={() => setHelpSignal((s) => s + 1)}
+              receiving={ws.snapshot.meta.agentAccess?.enabled !== false}
+              onToggleReceiving={isDesktop && !ws.snapshot.readOnlyReason ? () => {
+                const { projectId, roomId, meta } = ws.snapshot!;
+                const enabled = meta.agentAccess?.enabled === false;
+                void ws.client!.setAgentAccess(projectId, roomId, enabled).then(
+                  () => ws.showNotice(enabled ? "已恢复接收，请 Agent 重新确认项目" : "此项目已停止接收 Agent 投递"),
+                  err => ws.showNotice(err instanceof Error ? err.message : String(err)),
+                );
+              } : undefined}
               onCopyForAgent={() =>
                 void copyTextWithNotice(ws.snapshot!.boardUrl, "内嵌画布链接")
               }
@@ -1063,6 +1114,7 @@ const ProjectShell: React.FC<{
                   onSelectionChange={setSelectedIds}
                   onQuickLookElements={openQuickLookForElements}
                   onSplitElements={openSplitElements}
+                  onCopyReference={text => void copyTextWithNotice(text, "选区引用")}
                   onNotice={ws.showNotice}
                 />
               </Suspense>
@@ -1201,12 +1253,12 @@ const ProjectShell: React.FC<{
               <button className="project-status-toast__action" onClick={() => ws.resolveConflict(false)}>采用对方</button>
             </>
           ) : ws.saveError ? (
-            <button className="project-status-toast__action" onClick={() => void ws.flushPendingSave()}>重试</button>
+            <SaveActions ws={ws} />
           ) : (
             <button className="project-status-toast__action" onClick={ws.clearError}>关闭</button>
           )}
         </div>
-      ) : !ws.loadingProject && ws.deliveryNotice && (
+      ) : !ws.loadingProject && !ws.notice && ws.deliveryNotice && (
         <div className="project-status-toast project-status-toast--success" role="status" aria-live="polite">
           <span className="project-status-toast__dot project-status-toast__dot--success" aria-hidden="true" />
           <span>
@@ -1235,7 +1287,7 @@ const ProjectShell: React.FC<{
           </button>
         </div>
       )}
-      {ws.notice && !ws.deliveryNotice && !ws.error && !ws.saveError && !ws.loadingProject && (
+      {ws.notice && !ws.error && !ws.saveError && !ws.loadingProject && (
         <div className="project-status-toast" role="status" aria-live="polite">
           <span className="project-status-toast__dot" aria-hidden="true" />
           <span>{ws.notice}</span>

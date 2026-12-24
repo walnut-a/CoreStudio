@@ -212,6 +212,9 @@ export const GenerationComposer: React.FC<GenerationComposerProps> = ({
     const ratios = activeModelMeta?.aspectRatios;
     if (ratios?.length && !ratios.includes(aspectRatio)) setAspectRatio(ratios[0]!);
   }, [activeModelMeta, aspectRatio]);
+  const maxCount = activeModelMeta?.maxImageCount ?? 1;
+  const resolutions = activeModelMeta?.resolutions ?? [];
+  const selectedResolution = resolutions.includes(resolution) ? resolution : resolutions[0];
   const maxRefs = activeModelMeta?.supportsReferenceImages
     ? activeModelMeta.maxReferenceImageCount || 4
     : 0;
@@ -372,8 +375,8 @@ export const GenerationComposer: React.FC<GenerationComposerProps> = ({
         prompt: trimmed,
         negativePrompt: negativePrompt.trim() || undefined,
         aspectRatio,
-        resolution,
-        count,
+        resolution: selectedResolution,
+        count: Math.min(count, maxCount),
         ...(fileIds.length ? { referenceFileIds: fileIds } : {}),
         ...(Object.keys(referenceCrops).length ? { referenceCrops } : {}),
       });
@@ -615,8 +618,8 @@ export const GenerationComposer: React.FC<GenerationComposerProps> = ({
                     {(activeModelMeta?.aspectRatios ?? ["auto"]).map(r => <option key={r} value={r}>{r === "auto" ? "自动" : r}</option>)}
                   </select>
                   <select className="composer-option" title={copy.generateDialog.imageCount} aria-label={copy.generateDialog.imageCount}
-                    value={count} onChange={e => setCount(Number(e.target.value))}>
-                    {[1, 2, 3, 4].map(n => <option key={n} value={n}>{n} 张</option>)}
+                    disabled={maxCount === 1} value={Math.min(count, maxCount)} onChange={e => setCount(Number(e.target.value))}>
+                    {Array.from({ length: maxCount }, (_, i) => i + 1).map(n => <option key={n} value={n}>{n} 张</option>)}
                   </select>
                   <DesktopButton
                     type="submit"
@@ -700,16 +703,12 @@ export const GenerationComposer: React.FC<GenerationComposerProps> = ({
                 </select>
               </label>
 
-              <label>
+              {selectedResolution && <label>
                 分辨率档位
-                <select
-                  value={resolution}
-                  onChange={(e) => setResolution(e.target.value)}
-                >
-                  <option value="1K">1K</option>
-                  <option value="2K">2K</option>
+                <select value={selectedResolution} onChange={(e) => setResolution(e.target.value)}>
+                  {resolutions.map(size => <option key={size} value={size}>{size}</option>)}
                 </select>
-              </label>
+              </label>}
 
               <label>
                 {copy.generateDialog.negativePrompt}

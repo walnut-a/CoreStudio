@@ -2,7 +2,7 @@ import { randomUUID } from "node:crypto";
 import fs from "node:fs/promises";
 import path from "node:path";
 import { validElements } from "./scenePatch";
-import { resolveInsideRoot, writeBufferAtomic, writeJsonAtomic } from "./fsSafe";
+import { copyFileVerifiedNoFollow, MAX_IMAGE_BYTES, resolveInsideRoot, writeBufferAtomic, writeJsonAtomic } from "./fsSafe";
 import {
   kernelError,
   type ImageRecordMap,
@@ -328,6 +328,60 @@ export class ProjectStore {
     if (entries.some(file => [DEFAULT_SCENE_FILE, "scene.excalidraw", "image-records.json"].includes(file))) {
       throw kernelError("CONFLICT", "目录中已有画布或素材记录，请先恢复项目清单。");
     }
+    await this.writeNewProject(projectPath, name, createEmptyScene(), {});
+    const loaded = await this.readProject(projectPath);
+    await this.rememberRecent(loaded);
+    return loaded;
+  }
+
+  public async saveRecoveryCopy(project: LoadedProject, scene: SceneDocument, parent: string) {
+    const root = project.projectPath;
+    const stat = await fs.lstat(root);
+    if (!stat.isDirectory() || this.revisions.get(project)?.dir !== `${stat.dev}:${stat.ino}` ||
+        !validElements(scene.elements)) throw divergence();
+    const dir = await fs.realpath(parent);
+    if (dir === root || dir.startsWith(root + path.sep)) {
+      throw kernelError("BAD_REQUEST", "请选择原项目以外的文件夹。");
+    }
+    const target = await fs.mkdtemp(path.join(dir, "CoreStudio-Recovery-"));
+    try {
+      const records: ImageRecordMap = Object.create(null);
+      for (const [id, record] of Object.entries(project.imageRecords)) {
+        const source = resolveInsideRoot(root, record.assetPath);
+        if (await fs.realpath(source) !== source) throw divergence();
+        const assetPath = "assets/" + randomUUID() + path.extname(source);
+        await copyFileVerifiedNoFollow(source, path.join(target, assetPath), {
+          maxBytes: MAX_IMAGE_BYTES, expectedSha256: record.contentHash,
+        });
+        records[id] = { ...record, assetPath };
+      }
+      // Preserve relative document links without carrying over grants, caches or locks.
+      const assets = resolveInsideRoot(root, project.meta.assetsDir);
+      for (const folder of ["document-images", "presentations", "files"]) {
+        const source = path.join(assets, folder);
+        if (!await fs.lstat(source).catch(err => {
+          if (err.code !== "ENOENT") throw err;
+          return null;
+        })) continue;
+        await fs.cp(source, path.join(target, "assets", folder), {
+          recursive: true, force: false, errorOnExist: true,
+          filter: async file => {
+            const entry = await fs.lstat(file);
+            if (!(entry.isDirectory() || entry.isFile()) || await fs.realpath(file) !== file) throw divergence();
+            return true;
+          },
+        });
+      }
+      await this.writeNewProject(target, project.meta.name + " 恢复副本", scene, records);
+      return target;
+    } catch (error) {
+      await fs.rm(target, { recursive: true, force: true });
+      throw error;
+    }
+  }
+
+  private async writeNewProject(projectPath: string, name: string | undefined,
+    scene: SceneDocument, imageRecords: ImageRecordMap) {
     const now = new Date().toISOString();
     const meta: ProjectMeta = {
       formatVersion: 2,
@@ -343,16 +397,14 @@ export class ProjectStore {
       exportsDir: "exports",
       agentAccess: { enabled: true },
     };
-    const scene = createEmptyScene();
+    const serialized = JSON.stringify(scene);
+    if (scene.elements.length) meta.layout = captureLayout(scene, undefined, serialized);
     await fs.mkdir(path.join(projectPath, meta.assetsDir), { recursive: true });
     await fs.mkdir(path.join(projectPath, meta.exportsDir), { recursive: true });
-    await fs.writeFile(path.join(projectPath, meta.sceneFile), JSON.stringify(scene), { flag: "wx" });
+    await fs.writeFile(path.join(projectPath, meta.sceneFile), serialized, { flag: "wx" });
     await fs.writeFile(path.join(projectPath, "project.json"), JSON.stringify({
-      ...meta, imageRecords: {},
+      ...meta, imageRecords,
     }, null, 2), { flag: "wx" });
-    const loaded = await this.readProject(projectPath);
-    await this.rememberRecent(loaded);
-    return loaded;
   }
 
   public async assertCurrent(project: LoadedProject) {

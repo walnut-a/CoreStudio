@@ -61,6 +61,44 @@ async function fixture(name: string) {
   return { kernel, sessionFilePath, projectPath, projectId: meta.projectId, connect };
 }
 
+it("checks a delivered batch in a fresh MCP process after the source has gone", async () => {
+  const { kernel, connect, projectId } = await fixture("receipt");
+  const file = path.join(root, "entry.html");
+  await fs.writeFile(file, "<h1>Review</h1>");
+  const args = { file, deliveryId: "review-once", task: "评审" };
+  try {
+    const first = await connect();
+    let elementId: string;
+    try {
+      const placed = await first.call("deliver", args);
+      elementId = placed.elementIds[0];
+    } finally {
+      await first.client.close();
+    }
+    await fs.unlink(file);
+    const next = await connect();
+    try {
+      const receipt = await next.call("read_workspace", { deliveryId: args.deliveryId });
+      expect(receipt.project.projectId).toBe(projectId);
+      expect(receipt.delivery).toMatchObject({
+        found: true, elementIds: [elementId], positions: [{ id: elementId, x: expect.any(Number), y: expect.any(Number) }],
+      });
+      expect(receipt).not.toHaveProperty("selection");
+      expect(receipt).not.toHaveProperty("linkedDirectories");
+      expect((await next.call("read_workspace", { deliveryId: "new" })).delivery.found).toBe(false);
+      const retry = await next.client.callTool({ name: "deliver", arguments: args });
+      expect(retry.structuredContent).toMatchObject({ ok: false, error: { details: {
+        code: "DELIVERY_ALREADY_PLACED", elementIds: [elementId],
+      } } });
+      expect((await next.call("read_workspace")).scene.elementCount).toBe(2);
+    } finally {
+      await next.client.close();
+    }
+  } finally {
+    await kernel.close("test-end");
+  }
+}, 15000);
+
 it("runs offline, excludes a second writer and releases the durable project on exit", async () => {
   const { kernel, projectPath, connect } = await fixture("offline");
   try {

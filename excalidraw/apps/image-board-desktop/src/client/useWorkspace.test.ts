@@ -28,6 +28,7 @@ async function workspace() {
   vi.spyOn(api, "listGenerationJobs").mockResolvedValue({ jobs: [] });
   vi.spyOn(api, "getLinkedDirectories").mockResolvedValue({ roots: [], files: [] });
   vi.spyOn(api, "connectRoomWs").mockImplementation(() => ({ close: vi.fn(), sendViewport: vi.fn() }));
+  vi.spyOn(api, "closeProject").mockResolvedValue({ closed: true });
   const open = vi.spyOn(api, "openProject").mockImplementation(async id => snapshot(id));
   const save = vi.spyOn(api, "updateScene").mockImplementation(async (_, change) => ({ seq: change.baseSeq + 1 }));
   const { result, unmount } = renderHook(useWorkspace);
@@ -38,9 +39,46 @@ async function workspace() {
   open.mockReturnValueOnce(delayed);
   let switching!: Promise<void>;
   await act(async () => { switching = result.current.openProjectPath("B"); });
-  expect(open).toHaveBeenLastCalledWith("B");
+  expect(open).toHaveBeenLastCalledWith("B", expect.any(String));
   return { result, save, unmount, finish: async () => { finish(); await switching; } };
 }
+
+it("releases a superseded open without closing the active project", async () => {
+  const { result, finish, unmount } = await workspace();
+  await act(async () => { await result.current.selectTab("A"); await finish(); });
+  expect(result.current.client?.closeProject).toHaveBeenCalledWith("B", expect.any(String), "room-B", expect.any(String));
+  expect(result.current.tabs.map(tab => tab.projectId)).toEqual(["A"]);
+  unmount();
+});
+
+it("reloads only after the original room closes and keeps edits if shared", async () => {
+  const { result, save, finish, unmount } = await workspace();
+  save.mockRejectedValue(Object.assign(new Error("changed"), { status: 409 }));
+  act(() => result.current.scheduleSceneSave([box]));
+  await act(finish);
+  vi.mocked(result.current.client!.closeProject).mockResolvedValueOnce({ closed: false });
+  await act(async () => { await result.current.discardAndLeave(true); });
+  expect(result.current.getLocalScene()?.elements).toEqual([box]);
+  expect(result.current.hasPendingSave()).toBe(true);
+  await act(async () => { await result.current.discardAndLeave(true); });
+  expect(result.current.activeProjectId).toBe("A");
+  expect(result.current.getLocalScene()?.elements).toEqual([]);
+  expect(result.current.hasPendingSave()).toBe(false);
+  unmount();
+});
+
+it("keeps failed edits until explicit discard, then allows leaving the project", async () => {
+  const { result, save, finish, unmount } = await workspace();
+  save.mockRejectedValue(Object.assign(new Error("moved"), { status: 409 }));
+  act(() => result.current.scheduleSceneSave([box]));
+  await act(finish);
+  expect(result.current.hasPendingSave()).toBe(true);
+  await act(async () => { await result.current.discardAndLeave(false); });
+  expect(result.current.hasPendingSave()).toBe(false);
+  expect(result.current.activeProjectId).toBeNull();
+  expect(result.current.tabs).toHaveLength(0);
+  unmount();
+});
 
 it("saves edits made while opening B to A and rejects late canvas callbacks from A", async () => {
   const { result, save, finish, unmount } = await workspace();

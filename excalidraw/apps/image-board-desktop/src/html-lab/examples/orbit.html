@@ -1,0 +1,143 @@
+<style>
+  * {
+    box-sizing: border-box;
+  }
+  body {
+    background: #bdb6fb;
+    color: #271561;
+    margin: 0;
+    height: 100vh;
+    overflow: hidden;
+    font-family: Arial, sans-serif;
+  }
+  canvas {
+    width: 100vw;
+    position: absolute;
+    top: 0;
+    left: 0;
+    z-index: -1;
+  }
+  header,
+  footer {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    position: absolute;
+    left: 5vw;
+    right: 5vw;
+  }
+  header {
+    top: 3.5vw;
+    font-weight: 700;
+    font-size: 1.65vw;
+  }
+  span {
+    font: 1.2vw monospace;
+    letter-spacing: 0.06vw;
+  }
+  main {
+    position: absolute;
+    top: 18vw;
+    left: 5vw;
+  }
+  h1 {
+    font-size: 8.7vw;
+    letter-spacing: -0.68vw;
+    font-weight: 500;
+    margin: 0;
+    line-height: 0.88;
+  }
+  footer {
+    bottom: 3.7vw;
+  }
+  button {
+    border: none;
+    cursor: pointer;
+    background: #2a1965;
+    color: #f2eeff;
+    border-radius: 5vw;
+    font: 1.4vw Arial;
+    padding: 1.15vw 2.2vw;
+  }
+  #swatch {
+    background: none;
+    padding: 0;
+    border-radius: 50%;
+    color: #26145f;
+    font-size: 2.3vw;
+    margin-right: 1vw;
+  }
+  label {
+    display: flex;
+    align-items: center;
+    gap: 1.2vw;
+    font-size: 1.35vw;
+  }
+  input {
+    width: 16vw;
+    accent-color: #271561;
+  }
+</style>
+<canvas width="1200" height="740"></canvas>
+<header>
+  <div>✳ &nbsp; MOTION STUDIO</div>
+  <span>EXP. 03 &nbsp; / &nbsp; PARAMETRIC</span>
+</header>
+<main>
+  <h1>Orbital<br />Forms</h1>
+</main>
+<footer>
+  <button id="toggle">暂停动画　Ⅱ</button
+  ><label
+    >曲率<input type="range" id="bend" value="52" min="10" max="94" /></label
+  ><button id="swatch" aria-label="切换颜色">◐</button>
+</footer>
+<script>
+  const ctx = document.querySelector("canvas").getContext("2d");
+  let t = 0,
+    playing = true,
+    ink = "#352197",
+    last = 0;
+  function draw() {
+    ctx.clearRect(0, 0, 1200, 740);
+    ctx.lineWidth = 2.15;
+    ctx.strokeStyle = ink;
+    for (let j = 0; j < 90; j++) {
+      const a = (j / 90) * Math.PI * 2;
+      const r = 140 + Math.cos(a * 3 + t) * 38;
+      ctx.beginPath();
+      ctx.ellipse(
+        820 + Math.cos(a) * r,
+        364 + Math.sin(a) * r * 0.87,
+        165,
+        30 + Number(bend.value) * 0.74,
+        a + Math.sin(a * 3 + t) * 1.26 + t * 0.2,
+        0,
+        Math.PI * 2,
+      );
+      ctx.stroke();
+    }
+  }
+  function tick(now) {
+    if (!playing) return;
+    if (now - last > 32) {
+      t += 0.014;
+      draw();
+      last = now;
+    }
+    requestAnimationFrame(tick);
+  }
+  toggle.onclick = () => {
+    playing = !playing;
+    toggle.textContent = playing ? "暂停动画　Ⅱ" : "播放动画　▷";
+    if (playing) requestAnimationFrame(tick);
+  };
+  bend.oninput = draw;
+  swatch.onclick = () => {
+    ink = ink === "#352197" ? "#f4491e" : "#352197";
+    document.body.style.background = ink === "#352197" ? "#bdb6fb" : "#ffeac9";
+    draw();
+  };
+  draw();
+  requestAnimationFrame(tick);
+</script>

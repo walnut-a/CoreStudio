@@ -23,6 +23,7 @@ import {
   writeDesktopStartupIdentity,
   type DesktopStartupIdentity,
 } from "./desktopStartupIdentity";
+import { decodeExternalImage } from "./externalImageDecoder";
 import { createElectronRenditionGenerator } from "./intakeDecoder";
 
 const bundledAppName = app.getName();
@@ -216,6 +217,18 @@ function registerNativeIpc() {
     };
   });
 
+  ipcMain.handle("corestudio:save-recovery", async (event, id: string, roomId: string, scene) => {
+    const win = BrowserWindow.fromWebContents(event.sender);
+    if (!win || !kernel) throw new Error("项目窗口已关闭。");
+    const result = await dialog.showOpenDialog(win, {
+      title: "选择恢复副本的存放位置", properties: ["openDirectory", "createDirectory"],
+    });
+    if (result.canceled || !result.filePaths[0]) return null;
+    const room = kernel.rooms.get(id);
+    if (!room || room.roomId !== roomId) throw new Error("项目已关闭或重新打开。");
+    return kernel.store.saveRecoveryCopy(room.data, scene, result.filePaths[0]);
+  });
+
   ipcMain.handle("corestudio:pick-directory", async (event, title?: string) => {
     const win = BrowserWindow.fromWebContents(event.sender);
     const opts = {
@@ -331,6 +344,7 @@ async function boot() {
   kernel = new CoreStudioKernel({
     settingsDir: runtimeConfig.settingsDirectory,
     renditionGenerator: createElectronRenditionGenerator(),
+    decodeExternalImage,
     convertDiagram: async (source) => {
       const result = await requestRender({ type: "diagram", source });
       if (!Array.isArray(result)) throw new Error("图形转换失败。");

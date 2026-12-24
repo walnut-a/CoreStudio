@@ -3,6 +3,7 @@ import path from "node:path";
 import { writeBufferAtomic } from "../fsSafe";
 import {
   getAspectRatioOptions,
+  generationControls,
   getDefaultModel,
   getProviderDefinition,
   getProviderModels,
@@ -45,6 +46,7 @@ export interface PublicProviderView {
     maxReferenceImageCount: number;
     aspectRatios: string[];
     resolutions: string[];
+    maxImageCount: number;
   }>;
 }
 
@@ -120,7 +122,7 @@ export class ProviderSettingsStore {
           model: m.id,
           customModels,
         }).map((opt) => opt.id),
-        resolutions: ["1K", "2K"],
+        ...generationControls({ provider, model: m.id, customModels }),
       }));
       const selectedModel =
         stored.defaultModel ||

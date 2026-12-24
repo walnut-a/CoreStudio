@@ -51,6 +51,9 @@
 }
 
 .project-status-toast--failed {
+  flex-wrap: wrap;
+  overflow-wrap: anywhere;
+  padding-block: 6px;
   color: var(--color-danger-color);
   box-shadow: 0 0 0 1px
     color-mix(in srgb, var(--color-danger-color) 28%, transparent);

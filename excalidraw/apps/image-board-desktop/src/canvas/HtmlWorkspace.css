@@ -1,0 +1,106 @@
+.v2-canvas-host {
+  position: relative;
+}
+
+.v2-canvas-host .excalidraw__embeddable-container:has(.v2-html-card) .excalidraw__embeddable-hint {
+  display: none;
+}
+
+.v2-canvas-host[data-html-live="true"] .excalidraw__embeddable-container:has(.v2-html-card) {
+  z-index: 3;
+}
+.v2-canvas-host[data-html-live="true"] .v2-html-card__frame,
+.v2-canvas-host[data-html-live="true"] .canvas-file-hud__label[data-kind="html"] {
+  pointer-events: auto;
+}
+.v2-canvas-host[data-html-live="false"] .excalidraw__embeddable-container:has(.v2-html-card) * {
+  pointer-events: none !important;
+}
+.canvas-file-hud__label[data-kind="html"] {
+  cursor: grab;
+  touch-action: none;
+  user-select: none;
+}
+.canvas-file-hud__label[data-kind="html"]:active { cursor: grabbing; }
+.v2-canvas-host .v2-html-card__stage {
+  overflow: hidden;
+}
+.v2-canvas-host .v2-html-card__frame {
+  flex: none;
+  height: 100%;
+}
+.v2-canvas-host .v2-html-card__stage--slides .v2-html-card__frame {
+  height: auto;
+}
+
+.html-width, .html-compare-bar button {
+  height: 30px;
+  padding: 0 8px;
+  border: 0;
+  border-radius: 6px;
+  background: var(--island-bg-color);
+  color: var(--text-primary-color);
+  font: 500 12px var(--ui-font);
+  cursor: pointer;
+}
+.html-width:hover, .html-compare-bar button:hover { background: var(--toolbar-hover); }
+.html-pan, .html-compare-bar {
+  position: absolute;
+  inset: 0;
+  z-index: 20;
+  cursor: grab;
+  touch-action: none;
+}
+.html-pan:active { cursor: grabbing; }
+
+/* Only change how the two existing browsing contexts are laid out.
+   Neither Excalidraw's scene nor the camera is edited for comparison. */
+.v2-canvas-host[data-compare="true"] {
+  background: var(--bg-app);
+  isolation: isolate;
+}
+.v2-canvas-host[data-compare="true"] .desktop-canvas-toolbar {
+  display: none;
+}
+.v2-canvas-host[data-compare="true"] :is(.canvas-file-hud-layer, .excalidraw__canvas, .excalidraw__embeddable-container:not(:has(.v2-html-card[data-slot])), .layer-ui__wrapper) {
+  visibility: hidden;
+}
+.v2-canvas-host[data-compare="true"] .excalidraw__embeddable-container:has(.v2-html-card[data-slot]) {
+  display: block !important;
+  inset: 50px auto 10px 10px;
+  width: calc(50% - 15px);
+  transform: none !important;
+  opacity: 1 !important;
+  background: var(--island-bg-color);
+  border-radius: 8px;
+  overflow: hidden;
+  box-shadow: 0 0 0 1px var(--corestudio-chrome-border);
+}
+.v2-canvas-host[data-compare="true"] .excalidraw__embeddable-container:has(.v2-html-card[data-slot="1"]) {
+  left: calc(50% + 5px);
+}
+.v2-canvas-host[data-compare="true"] .excalidraw__embeddable-container__inner {
+  transform: none !important;
+  width: 100% !important;
+  height: 100% !important;
+}
+.html-compare-bar span {
+  flex: 1;
+  min-width: 0;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  font: 500 13px var(--ui-font);
+  color: var(--text-primary-color);
+}
+.html-compare-bar span:last-child { text-align: right; }
+.html-compare-bar {
+  padding: 0 16px;
+  bottom: auto;
+  height: 50px;
+  cursor: default;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+}

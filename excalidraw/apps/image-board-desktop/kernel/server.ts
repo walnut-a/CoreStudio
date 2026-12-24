@@ -16,13 +16,16 @@ import {
   writeJsonAtomic,
 } from "./fsSafe";
 import { cardOf } from "./cards";
+import { canvasGestures } from "./canvasGestures";
 import type { StartGenerationInput } from "./generation/engine";
 import { PROVIDER_IDS } from "./generation/providerCatalog";
 import type { CustomProviderModel, ProviderId } from "./generation/providerTypes";
 import type { ProjectRoom } from "./roomHub";
+import { DOCUMENT_PATCH, MAX_PATCH_JSON_BYTES, MAX_PATCH_TEXT_BYTES } from "../sceneDocuments";
+import { decodeDocumentPatch } from "./sceneDocuments";
 import { sendThumbnails } from "./thumbnailBatch";
 import { localResourcePath, mapHtmlResources, mapStyleUrls, MAX_DOCUMENT_REWRITE, MAX_STYLE_BYTES, MAX_FONT_BYTES, STYLE_MIME_BY_EXT } from "./documentResources";
-import { resolveBundleResource } from "./documentBundle";
+import { BundleClipboard, resolveBundleResource } from "./documentBundle";
 import { type ScenePatch, validElements } from "./scenePatch";
 import type { CoreStudioKernel } from "./kernel";
 import { createCoreStudioMcpServer } from "./mcp/server";
@@ -148,7 +151,7 @@ async function readJsonBody<T = Record<string, unknown>>(req: IncomingMessage, l
 
 // Sandboxed frames cannot bubble key events to their host. Append the exit
 // gesture to the preview stream only, leaving the original HTML untouched.
-async function serveHtml(res: ServerResponse, handle: fs.FileHandle, preview: boolean, resourceUrl?: (src: string) => string) {
+async function serveHtml(res: ServerResponse, handle: fs.FileHandle, preview: boolean, resourceUrl?: (src: string) => string, canvas = false) {
   res.writeHead(200, {
     "Content-Type": "text/html; charset=utf-8",
     "Content-Security-Policy": "sandbox allow-scripts allow-forms allow-popups",
@@ -168,7 +171,7 @@ async function serveHtml(res: ServerResponse, handle: fs.FileHandle, preview: bo
     } else {
       await pipeline(handle.createReadStream(), res, { end: false });
     }
-    res.end(preview ? `<script>window.addEventListener("keydown", e => {
+    res.end(preview && canvas ? canvasGestures : preview ? `<script>window.addEventListener("keydown", e => {
       if (e.isTrusted && !e.isComposing && !e.defaultPrevented && e.key === "Escape")
         parent.postMessage("corestudio:exit-presentation-fullscreen", "*")
     })</script>` : "");
@@ -181,6 +184,7 @@ export async function startKernelServer(
   options: KernelServerOptions,
 ): Promise<RunningKernelServer> {
   const { kernel } = options;
+  const clipboard = new BundleClipboard();
   const kernelToken = options.kernelToken ?? randomBytes(32).toString("hex");
   const boardTokenSalt = randomBytes(16).toString("hex");
   const getBoardToken = (projectId: string) =>
@@ -205,7 +209,7 @@ export async function startKernelServer(
     return {
       projectId: room.projectId, roomId: room.roomId, ...(desktop ? { projectPath: room.projectPath } : {}),
       readOnlyReason: room.data.readOnlyReason,
-      meta, scene: room.data.scene, imageRecords: room.data.imageRecords, seq: room.seq,
+      meta: { ...meta, agentAccess: { enabled: agentAccess?.enabled !== false } }, scene: room.data.scene, imageRecords: room.data.imageRecords, seq: room.seq,
       boardUrl: getBoardUrl(room.projectId),
     };
   }
@@ -500,11 +504,11 @@ export async function startKernelServer(
 
         if (method === "POST" && pathname === "/api/projects/open") {
           authorize(req, url);
-          const body = await readJsonBody<{ projectPath?: string }>(req);
+          const body = await readJsonBody<{ projectPath?: string; attempt?: string }>(req);
           if (!body.projectPath) {
             throw kernelError("BAD_REQUEST", "projectPath is required.");
           }
-          const room = await kernel.rooms.open(body.projectPath, true);
+          const room = await kernel.rooms.open(body.projectPath, true, body.attempt);
           sendJson(res, 200, {
             ok: true,
             data: snapshot(room, true),
@@ -514,11 +518,11 @@ export async function startKernelServer(
 
         if (method === "POST" && pathname === "/api/projects/create") {
           authorize(req, url);
-          const body = await readJsonBody<{ projectPath?: string; name?: string }>(req);
+          const body = await readJsonBody<{ projectPath?: string; name?: string; attempt?: string }>(req);
           if (!body.projectPath) {
             throw kernelError("BAD_REQUEST", "projectPath is required.");
           }
-          const room = await kernel.rooms.createAndOpen(body.projectPath, body.name);
+          const room = await kernel.rooms.createAndOpen(body.projectPath, body.name, body.attempt);
           sendJson(res, 200, {
             ok: true,
             data: snapshot(room, true),
@@ -546,10 +550,21 @@ export async function startKernelServer(
             throw kernelError("NOT_FOUND", `Project room is not open: ${projectId}`);
           }
 
+          if (method === "POST" && sub === "/agent-access") {
+            if (!isDesktop) throw kernelError("FORBIDDEN", "只能在桌面端设置 Agent 接收权限。");
+            const { enabled, roomId } = await readJsonBody(req);
+            if (typeof enabled !== "boolean" || roomId !== room.roomId) throw kernelError("CONFLICT", "请确认当前项目。");
+            await room.setAgentAccess(enabled);
+            sendJson(res, 200, { ok: true, data: { enabled } });
+            return;
+          }
+
           if (method === "POST" && sub === "/close") {
             if (!isDesktop) throw kernelError("FORBIDDEN", "Only Desktop host may close rooms.");
             const clientId = url.searchParams.get("clientId");
-            const keep = clientId && (url.searchParams.get("roomId") !== room.roomId || room.hasOtherViews(clientId) ||
+            const attempt = url.searchParams.get("attempt");
+            const keep = clientId && (url.searchParams.get("roomId") !== room.roomId ||
+              (attempt && !room.abandon(attempt)) || room.hasOtherViews(clientId) ||
               kernel.generation.listJobs(projectId).some(job => job.status === "running"));
             if (!keep) await kernel.rooms.close(projectId, "closed");
             sendJson(res, 200, { ok: true, data: { closed: !keep } });
@@ -565,9 +580,10 @@ export async function startKernelServer(
           }
 
           if (method === "PUT" && sub === "/scene") {
-            const body = await readJsonBody<ScenePatch & { roomId: string; baseSeq: number; origin?: string }>(
-              req, 2 * MAX_JSON_BODY_BYTES,
-            );
+            const body: ScenePatch & { roomId: string; baseSeq: number; origin?: string } =
+              req.headers["content-type"] === DOCUMENT_PATCH
+                ? decodeDocumentPatch(await readBodyBuffer(req, 4 + MAX_PATCH_JSON_BYTES + MAX_PATCH_TEXT_BYTES))
+                : await readJsonBody(req, MAX_PATCH_JSON_BYTES);
             if (!Number.isSafeInteger(body?.baseSeq) || !validElements(body.upsert) ||
                 !Array.isArray(body.remove) || body.remove.some(id => typeof id !== "string") ||
                 (body.order !== undefined && !Array.isArray(body.order)) ||
@@ -675,6 +691,22 @@ export async function startKernelServer(
             return;
           }
 
+          if (method === "POST" && (sub === "/bundles/copy" || sub === "/bundles/paste")) {
+            if (!isDesktop) throw kernelError("FORBIDDEN", "跨项目复制仅限桌面端。");
+            const {roomId, bundle, token} = await readJsonBody<{roomId: string;bundle: string;token: string}>(req);
+            if (roomId !== room.roomId) throw kernelError("CONFLICT", "项目已重新打开。");
+            if (sub === "/bundles/copy") {
+              if (!room.data.scene.elements.some(el => !el.isDeleted && cardOf(el)?.documentBundle === bundle)) {
+                throw kernelError("NOT_FOUND", "请等待文档保存后再复制。");
+              }
+              sendJson(res, 200, { ok: true, data: await clipboard.copy(room, bundle) });
+            } else {
+              await clipboard.paste(room, bundle, token);
+              sendJson(res, 200, { ok: true, data: {} });
+            }
+            return;
+          }
+
           const documentMatch = sub.match(/^\/documents\/([^/]+)$/);
           if (method === "GET" && documentMatch) {
             const ref = decodeURIComponent(documentMatch[1]);
@@ -719,7 +751,7 @@ export async function startKernelServer(
             const bundle = /^bundle-([a-f0-9]{64})-[a-f0-9]{8}\.html$/.exec(assetRef)?.[1];
             const resourceUrl = preview && bundle && size <= MAX_DOCUMENT_REWRITE
               ? documentResourceUrl(projectId, `/api/projects/${encodeURIComponent(projectId)}/bundles/${bundle}`) : undefined;
-            await serveHtml(res, handle, preview, resourceUrl);
+            await serveHtml(res, handle, preview, resourceUrl, url.searchParams.get("canvas") === "1");
             return;
           }
 
@@ -858,7 +890,7 @@ export async function startKernelServer(
             if (entry.kind === "html") {
               const resourceUrl = preview && stat.size <= MAX_DOCUMENT_REWRITE
                 ? documentResourceUrl(projectId, pathname.slice(0, -"/raw".length)) : undefined;
-              await serveHtml(res, handle, preview, resourceUrl);
+              await serveHtml(res, handle, preview, resourceUrl, url.searchParams.get("canvas") === "1");
               return;
             }
             const headers: Record<string, string | number> = {
@@ -985,7 +1017,7 @@ export async function startKernelServer(
           }
         }, clientId);
         ws.send(JSON.stringify({ type: "room.ready", projectId, roomId: room.roomId, seq: room.seq,
-          assetCount: Object.keys(room.data.imageRecords).length }));
+          agentEnabled: room.data.meta.agentAccess?.enabled !== false, assetCount: Object.keys(room.data.imageRecords).length }));
         wsSubscriptions.set(ws, () => {
           unsub();
           room.removeClientViewport(clientId);

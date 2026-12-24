@@ -320,7 +320,7 @@ export const generateOpenRouterImages = async ({
         (image): image is NonNullable<typeof image> => Boolean(image),
       );
   const aspectRatio = toOpenRouterAspectRatio(request, customModels);
-  const imageSize = aspectRatio ? toOpenRouterImageSize(request) : null;
+  const imageSize = request.resolution ?? (aspectRatio ? toOpenRouterImageSize(request) : null);
   const requestBody = {
     model: request.model,
     messages: [
@@ -334,10 +334,10 @@ export const generateOpenRouterImages = async ({
     ],
     modalities: isImageOnlyModel(request.model) ? ["image"] : ["image", "text"],
     stream: false,
-    ...(aspectRatio
+    ...(aspectRatio || imageSize
       ? {
           image_config: {
-            aspect_ratio: aspectRatio,
+            ...(aspectRatio ? { aspect_ratio: aspectRatio } : {}),
             image_size: imageSize,
           },
         }

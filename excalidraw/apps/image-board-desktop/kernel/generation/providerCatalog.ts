@@ -766,6 +766,27 @@ export const getSupportedGenerationQualities = (args: {
     : STANDARD_GENERATION_QUALITIES;
 };
 
+// Only expose settings that the selected adapter can actually transmit.
+export function generationControls(args: {
+  provider: ProviderId;
+  model: string;
+  customModels?: readonly CustomProviderModel[];
+}) {
+  const capabilities = getProviderCapabilities(args);
+  const adapter = getProviderRequestAdapter(args);
+  const sized = (args.provider === "gemini" && args.model !== "gemini-2.5-flash-image" &&
+    args.model !== "imagen-4.0-fast-generate-001") ||
+    adapter === "openrouter-chat-image" ||
+    (adapter === "fal-image" && ["fal-ai/nano-banana-2", "google/nano-banana-2.1"].includes(args.model));
+  const single = adapter === "openrouter-chat-image" || adapter === "jimeng-image" ||
+    adapter === "zenmux-vertex-generate-content" ||
+    (adapter === "gemini-generate-content" && !args.model.startsWith("imagen-"));
+  return {
+    maxImageCount: single || !capabilities.supportsImageCount ? 1 : Math.min(4, capabilities.maxImageCount),
+    resolutions: sized ? ["1K", "2K"] : [],
+  };
+}
+
 export const getAspectRatioOptions = (args: {
   provider: ProviderId;
   model?: string;

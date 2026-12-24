@@ -72,6 +72,7 @@ export function useWorkspace() {
   const syncRef = useRef<SceneSync | null>(null);
   const current = useRef<string | null>(null);
   const navigation = useRef(0);
+  const discarding = useRef(false);
   const [saveError, setSaveError] = useState<string | null>(null);
   const [session, setSession] = useState(0);
   const [roomClosed, setRoomClosed] = useState(false);
@@ -170,6 +171,7 @@ export function useWorkspace() {
     if (saveTimerRef.current) clearTimeout(saveTimerRef.current);
     saveTimerRef.current = null;
     const sync = syncRef.current;
+    if (discarding.current) return false;
     if (!sync?.dirty) return true;
     try {
       await sync.flush();
@@ -232,14 +234,18 @@ export function useWorkspace() {
     [client, refreshGenerationJobs, refreshLinked, refreshProviders],
   );
 
-  const navigate = useCallback(async (target: ProjectLoad, load: () => Promise<ProjectSnapshotPayload | null>) => {
+  const navigate = useCallback(async (target: ProjectLoad, load: (attempt: string) => Promise<ProjectSnapshotPayload | null>) => {
     const ticket = ++navigation.current;
     setPending(target);
     try {
       if (!(await flushPendingSave()) || ticket !== navigation.current) return false;
-      const snap = await load();
+      const attempt = `${clientIdRef.current}:${ticket}`;
+      const snap = await load(attempt);
       // Edits can arrive while the next project is loading.
-      if (ticket !== navigation.current || !(await flushPendingSave()) || ticket !== navigation.current) return false;
+      if (ticket !== navigation.current || !(await flushPendingSave()) || ticket !== navigation.current) {
+        if (snap) await client?.closeProject(snap.projectId, clientIdRef.current, snap.roomId, attempt);
+        return false;
+      }
       activateProjectSnapshot(snap);
       void refreshProjects();
       return true;
@@ -249,14 +255,14 @@ export function useWorkspace() {
     } finally {
       if (ticket === navigation.current) setPending(null);
     }
-  }, [activateProjectSnapshot, flushPendingSave, refreshProjects, setPending]);
+  }, [activateProjectSnapshot, client, flushPendingSave, refreshProjects, setPending]);
 
   const openProjectPath = useCallback(async (projectPath: string, source: "open" | "recent" | "sidebar" = "open") => {
-    if (client) await navigate(source === "open" ? { source } : { source, path: projectPath }, () => client.openProject(projectPath));
+    if (client) await navigate(source === "open" ? { source } : { source, path: projectPath }, attempt => client.openProject(projectPath, attempt));
   }, [client, navigate]);
 
   const createProjectAtPath = useCallback(async (projectPath: string, name?: string) => {
-    if (client) await navigate({ source: "create" }, () => client.createProject(projectPath, name));
+    if (client) await navigate({ source: "create" }, attempt => client.createProject(projectPath, name, attempt));
   }, [client, navigate]);
 
   const selectTab = async (projectId: string | null) => {
@@ -269,7 +275,38 @@ export function useWorkspace() {
     if (!projectId) return navigate({ source: "home" }, async () => null);
     const path = tabs.find(t => t.projectId === projectId)?.projectPath;
     return navigate(path ? { source: "sidebar", path } : { source: "open" },
-      () => path ? client.openProject(path) : client.getSnapshot(projectId));
+      attempt => path ? client.openProject(path, attempt) : client.getSnapshot(projectId));
+  };
+
+  const discardAndLeave = async (reload: boolean) => {
+    const sync = syncRef.current;
+    if (!client || !snapshot || !sync?.dirty || discarding.current || host?.mode !== "desktop") return;
+    const { projectId, roomId, projectPath } = snapshot;
+    discarding.current = true;
+    ++navigation.current;
+    setPending(null);
+    setRoomClosed(true);
+    if (saveTimerRef.current) clearTimeout(saveTimerRef.current);
+    try {
+      const result = await client.closeProject(projectId, clientIdRef.current, roomId).catch(err => {
+        if (err.status !== 404) throw err;
+        return { closed: true };
+      });
+      if (syncRef.current !== sync) return;
+      if (!result.closed && reload) throw new Error("请先关闭其他窗口或等待生成完成，再重载项目。");
+      activateProjectSnapshot(null);
+      setTabs(prev => prev.filter(t => t.roomId !== roomId));
+    } catch (err) {
+      if (syncRef.current === sync) {
+        setRoomClosed(roomClosed);
+        setSaveError(message(err));
+      }
+      return;
+    } finally {
+      discarding.current = false;
+    }
+    if (reload && projectPath) await openProjectPath(projectPath);
+    else void refreshProjects();
   };
 
   const closeTab = async (projectId: string) => {
@@ -321,6 +358,11 @@ export function useWorkspace() {
       clientIdRef.current,
       (event: RoomEvent) => {
         if (event.projectId !== activeProjectId || syncRef.current !== sync) return;
+        const enabled = event.type === "agent.access" ? event.enabled : event.type === "room.ready" ? event.agentEnabled : undefined;
+        if (enabled !== undefined) {
+          setSnapshot(prev => prev?.projectId === event.projectId && prev.meta.agentAccess?.enabled !== enabled
+            ? { ...prev, meta: { ...prev.meta, agentAccess: { enabled } } } : prev);
+        }
         if (event.type === "room.ready") {
           if (event.roomId !== snapshot?.roomId) {
             setRoomClosed(true);
@@ -355,7 +397,6 @@ export function useWorkspace() {
             elementIds: event.elementIds,
             linkedDirectory: event.linkedDirectory,
           });
-          void refreshLinked(activeProjectId);
         } else if (event.type === "viewport.locate") {
           setLocateSignal({
             seq: Date.now(),
@@ -392,7 +433,7 @@ export function useWorkspace() {
 
   const scheduleSceneSave = useCallback(
     (elements: SceneElement[], appState?: Record<string, unknown>) => {
-      if (!activeProjectId || current.current !== activeProjectId || roomClosed) return;
+      if (!activeProjectId || current.current !== activeProjectId || roomClosed || discarding.current) return;
       syncRef.current?.edit(elements, appState);
       if (saveTimerRef.current) clearTimeout(saveTimerRef.current);
       saveTimerRef.current = setTimeout(() => void flushPendingSave(), 300);
@@ -531,6 +572,8 @@ export function useWorkspace() {
       setRoomClosed(true);
       setError("只读 · 部分画布元素无法完整载入，已暂停编辑并保留原件。");
     }, []),
+    discardAndLeave,
+    getLocalScene: () => syncRef.current?.scene,
     hasPendingSave: useCallback(() => !!syncRef.current?.dirty, []),
     flushPendingSave,
     conflicted: !!syncRef.current?.conflicted,

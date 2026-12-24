@@ -22,6 +22,13 @@ function editor() {
 }
 
 describe("canvas document editing", () => {
+  it("keeps the previous value when a paste exceeds the UTF-8 byte limit", () => {
+    const { input, onChange } = editor();
+    fireEvent.change(input, { target: { value: "汉".repeat(6 * 1024 * 1024) } });
+    expect(onChange.mock.calls.length).toBe(0);
+    expect((input as HTMLTextAreaElement).value.length).toBe(2);
+  });
+
   it("leaves Escape to the IME, then cancels the session on a separate Escape", () => {
     const { input, type, onChange, finish, canvasKey } = editor();
     type("原文修改");

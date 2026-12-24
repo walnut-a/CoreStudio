@@ -1017,7 +1017,7 @@ const zhCnCopy = {
       emptyCanvas: "画布上暂无素材",
       emptyCanvasFiltered: "没有匹配的画布素材",
       emptyLinked: "暂无关联目录",
-      emptyLinkedHint: "Agent 投递本地文件时会自动关联来源目录，也可在桌面端添加。",
+      emptyLinkedHint: "可在桌面端添加素材目录，拖入画布时会复制所选文件。",
       emptyLinkedFiles: "该目录下暂无可放置的文件",
       placeAction: "放上画布",
       placing: "放置中…",

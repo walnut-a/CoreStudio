@@ -21,6 +21,19 @@ export class ProjectRoom {
   public readonly roomId = randomUUID();
   public seq = 0;
   public closed = false;
+  // Only navigation requests that created a new room may abandon it. Any
+  // normal open (including MCP) or attached view permanently adopts the room.
+  private pendingOpens?: Set<string>;
+
+  reserve(attempt?: string, created = false) {
+    if (!attempt) this.pendingOpens = undefined;
+    else if (created) this.pendingOpens = new Set([attempt]);
+    else this.pendingOpens?.add(attempt);
+  }
+
+  abandon(attempt: string) {
+    return this.pendingOpens?.delete(attempt) && !this.pendingOpens.size;
+  }
 
   private readonly listeners = new Map<RoomListener, string | undefined>();
   private readonly viewports = new Map<string, ClientViewportState>();
@@ -58,11 +71,35 @@ export class ProjectRoom {
     });
   }
 
+  public agentEpoch = 0;
+
+  public agentWriter(beforeAppend?: () => void, images?: ImageRecordMap) {
+    const epoch = this.agentEpoch;
+    return (elements: SceneElement[], origin: string, replaceIds?: Set<string>) => {
+      beforeAppend?.();
+      if (epoch !== this.agentEpoch || this.data.meta.agentAccess?.enabled === false) {
+        throw kernelError("FORBIDDEN", "项目已停止接收 Agent 投递。");
+      }
+      return this.appendElements(elements, origin, replaceIds, images);
+    };
+  }
+
+  public async setAgentAccess(enabled: boolean) {
+    await this.assertWritable();
+    if (this.closed || this.closing || this.data.readOnlyReason) throw kernelError("CONFLICT", "项目不可写。");
+    this.data.meta.agentAccess = { ...this.data.meta.agentAccess, enabled };
+    if (!enabled) this.agentEpoch++;
+    this.metaDirty = true;
+    this.emit({ type: "agent.access", projectId: this.projectId, enabled });
+    await this.flush();
+  }
+
   public hasOtherViews(clientId: string) {
     return [...this.listeners.values()].some(id => id && id !== clientId);
   }
 
   public subscribe(listener: RoomListener, clientId?: string): () => void {
+    if (clientId) this.reserve();
     this.listeners.set(listener, clientId);
     return () => {
       this.listeners.delete(listener);
@@ -96,7 +133,7 @@ export class ProjectRoom {
     return latest;
   }
 
-  public updateScene(patch: ScenePatch, origin: string, baseSeq = this.seq): number {
+  public updateScene(patch: ScenePatch, origin: string, baseSeq = this.seq, images?: ImageRecordMap): number {
     if (this.data.readOnlyReason) throw kernelError("CONFLICT", this.data.readOnlyReason);
     if (this.closed || this.closing || baseSeq !== this.seq) {
       throw kernelError("CONFLICT", "画布已更新，请同步最新内容。", { seq: this.seq });
@@ -108,13 +145,19 @@ export class ProjectRoom {
     this.seq += 1;
     this.sceneDirty = true;
     this.schedulePersist();
+    // An Agent batch publishes its media and cards in the same scene revision.
+    // saveScene persists the records and layout together.
+    if (images && Object.keys(images).length) {
+      Object.assign(this.data.imageRecords, images);
+      this.emit({ type: "assets.updated", projectId: this.projectId, imageRecords: { ...images } });
+    }
     this.emit({ type: "scene.updated", projectId: this.projectId, seq: this.seq, origin, patch });
     return this.seq;
   }
 
-  public appendElements(upsert: SceneElement[], origin: string, replaceIds?: Set<string>): number {
+  public appendElements(upsert: SceneElement[], origin: string, replaceIds?: Set<string>, images?: ImageRecordMap): number {
     const remove = replaceIds ? [...replaceIds].filter(id => !upsert.some(el => el.id === id)) : [];
-    return this.updateScene({ upsert, remove }, origin);
+    return this.updateScene({ upsert, remove }, origin, this.seq, images);
   }
 
   /** Merges imageRecords immediately into room state, persists project.json, and notifies clients. */
@@ -189,7 +232,7 @@ export class RoomHub {
 
   constructor(
     private readonly store: ProjectStore,
-    private readonly options: { persistDebounceMs?: number; beforeClose?: (room: ProjectRoom) => void } = {},
+    private readonly options: { persistDebounceMs?: number; afterOpen?: (room: ProjectRoom) => void; beforeClose?: (room: ProjectRoom) => void } = {},
   ) {}
 
   public get(projectId: string): ProjectRoom | null {
@@ -205,17 +248,20 @@ export class RoomHub {
     return [...this.roomsById.values()];
   }
 
-  public async open(rawProjectPath: string, markVisited = false): Promise<ProjectRoom> {
+  public async open(rawProjectPath: string, markVisited = false, attempt?: string): Promise<ProjectRoom> {
     const canonical = await this.store.canonicalize(rawProjectPath);
     const existing = this.getByPath(canonical);
     if (existing && !existing.closed) {
+      existing.reserve(attempt);
       if (!existing.data.readOnlyReason) await existing.assertWritable();
       if (markVisited) await this.store.rememberRecent(existing.data);
       return existing;
     }
     const inflight = this.openingByPath.get(canonical);
     if (inflight) {
-      return inflight;
+      const room = await inflight;
+      room.reserve(attempt);
+      return room;
     }
     const promise = (async () => {
       const release = await acquireProjectLease(canonical);
@@ -226,8 +272,10 @@ export class RoomHub {
           throw kernelError("CONFLICT", "同一项目的另一份副本已经打开，请先关闭它。");
         }
         const room = new ProjectRoom(loaded, this.store, this.options.persistDebounceMs, release);
+        room.reserve(attempt, true);
         this.roomsById.set(room.projectId, room);
         this.idByPath.set(room.projectPath, room.projectId);
+        this.options.afterOpen?.(room);
         await this.store.rememberRecent(loaded).catch(() => {});
         return room;
       } catch (error) {
@@ -245,10 +293,10 @@ export class RoomHub {
 
   public async createAndOpen(
     rawProjectPath: string,
-    name?: string,
+    name?: string, attempt?: string,
   ): Promise<ProjectRoom> {
     const created = await this.store.createProject(rawProjectPath, name);
-    return this.open(created.projectPath);
+    return this.open(created.projectPath, false, attempt);
   }
 
   public async close(projectId: string, reason = "closed"): Promise<void> {

@@ -62,7 +62,7 @@ export function getSelectionOverlayBounds(
   elements: readonly SceneElement[],
   selectedIds: readonly string[],
 ): { x: number; y: number; width: number; height: number } | null {
-  if (!selectedIds.length || selectedIds.length > 2) return null;
+  if (!selectedIds.length) return null;
   const picked = elements.filter(
     (el) => !el.isDeleted && selectedIds.includes(el.id),
   );
@@ -70,7 +70,7 @@ export function getSelectionOverlayBounds(
   const isMedia = (el: SceneElement) =>
     (el.type === "image" && typeof el.fileId === "string") ||
     (el.type === "embeddable" && !!cardOf(el));
-  if (!picked.every(isMedia)) return null;
+  if (!picked.some(el => cardOf(el)?.kind === "html") && (picked.length > 2 || !picked.every(isMedia))) return null;
   let minX = Infinity;
   let minY = Infinity;
   let maxX = -Infinity;
@@ -90,11 +90,14 @@ export interface CanvasFileHudOverlayProps {
   selectedIds: readonly string[];
   selectionBounds: { x: number; y: number; width: number; height: number } | null;
   editingMarkdownId: string | null;
-  interactingHtmlId: string | null;
+  onTitleDown: (e: React.PointerEvent<HTMLDivElement>, id: string) => void;
+  onFocusHtml: (id: string) => void;
+  onCopySelection: () => void;
+  onCompare: (ids: string[]) => void;
+  viewportControl?: ReactNode;
   onQuickLook: (ids: string[]) => void;
   onOpenAlongside: (ids: string[], below: boolean) => void;
   onReloadHtml: (elementId: string) => void;
-  onToggleInteractHtml: (elementId: string) => void;
   onToggleEditMarkdown?: (elementId: string) => void;
   referenceHandle?: ReactNode;
   imageInfo: ReactNode;
@@ -107,11 +110,10 @@ export function CanvasFileHudOverlay({
   selectedIds,
   selectionBounds,
   editingMarkdownId,
-  interactingHtmlId,
+  onTitleDown, onFocusHtml, onCopySelection, onCompare, viewportControl,
   onQuickLook,
   onOpenAlongside,
   onReloadHtml,
-  onToggleInteractHtml,
   onToggleEditMarkdown,
   referenceHandle,
   imageInfo,
@@ -182,6 +184,10 @@ export function CanvasFileHudOverlay({
       ? visibleEntries.find(({ item }) => item.id === selectedIds[0])
       : undefined;
 
+  const html = items.filter(item => item.kind === "html" && selectedIds.includes(item.id))
+    .sort((a, b) => a.x - b.x || a.y - b.y);
+  const mixed = html.length > 0 && (selectedIds.length > 2 ||
+    items.filter(item => selectedIds.includes(item.id)).length !== selectedIds.length);
   const barTarget = selectedCard ?? (selectionBounds ? project(selectionBounds) : null);
 
   const toolbarHeight = 40;
@@ -229,31 +235,9 @@ export function CanvasFileHudOverlay({
         } as CSSProperties
       }
     >
-      {/* Constant 2px screen-pixel interactive focus ring around active HTML card */}
-      {interactingHtmlId &&
-        (() => {
-          const active = visibleEntries.find(
-            ({ item }) => item.id === interactingHtmlId,
-          );
-          if (!active) return null;
-          return (
-            <div
-              className="canvas-file-hud__focus-ring"
-              style={{
-                transform: `translate3d(${Math.round(active.left)}px, ${Math.round(
-                  active.top,
-                )}px, 0)`,
-                width: `${Math.round(active.w)}px`,
-                height: `${Math.round(active.h)}px`,
-              }}
-            />
-          );
-        })()}
-
       {/* Figma-frame-style external constant-screen-size labels above HTML/Markdown cards */}
       {visibleEntries.map(({ item, left, top, w }) => {
         const isSelected = selectedIds.includes(item.id);
-        const isInteracting = interactingHtmlId === item.id;
         const labelTop = Math.max(viewTop + 6, top - 24);
         const labelLeft = Math.max(
           viewLeft + 8,
@@ -261,7 +245,7 @@ export function CanvasFileHudOverlay({
         );
         const maxLabelWidth = Math.max(110, Math.min(280, w + 80));
         const hideLabelForBar =
-          selectedCard?.item.id === item.id && top - viewTop < 72 && !isInteracting;
+          selectedCard?.item.id === item.id && top - viewTop < 72 && item.kind !== "html";
         if (hideLabelForBar) return null;
         return (
           <div
@@ -269,7 +253,9 @@ export function CanvasFileHudOverlay({
             className="canvas-file-hud__label"
             data-kind={item.kind === "html" ? "html" : "document"}
             data-selected={isSelected}
-            data-interacting={isInteracting}
+            title={item.kind === "html" ? "拖动移动，Shift 多选，双击聚焦或返回" : undefined}
+            onPointerDown={item.kind === "html" ? e => onTitleDown(e, item.id) : undefined}
+            onDoubleClick={item.kind === "html" ? () => onFocusHtml(item.id) : undefined}
             style={{
               transform: `translate3d(${Math.round(labelLeft)}px, ${Math.round(
                 labelTop,
@@ -283,11 +269,6 @@ export function CanvasFileHudOverlay({
             <span className="canvas-file-hud__name" title={item.name}>
               {item.name}
             </span>
-            {isInteracting && (
-              <span className="canvas-file-hud__state-chip">
-                {copy.htmlPresentation.interactingBadge}
-              </span>
-            )}
           </div>
         );
       })}
@@ -311,8 +292,16 @@ export function CanvasFileHudOverlay({
             aria-label={selectedCard?.item.name ?? copy.workspace.fileActions}
             onPointerDown={(e) => e.stopPropagation()}
           >
+            {html.length === 2 && selectedIds.length === 2 && (
+              <button className="canvas-file-hud__text-btn" type="button"
+                onClick={() => onCompare(html.map(item => item.id))}>并排看</button>
+            )}
+            {html.length > 0 && (
+              <button className="canvas-file-hud__text-btn" type="button"
+                onClick={onCopySelection}>复制引用给 Agent</button>
+            )}
             {referenceHandle}
-            <OpenAlongside
+            {!mixed && <><OpenAlongside
               pair={selectedIds.length === 2}
               onOpen={(below) => onOpenAlongside([...selectedIds], below)}
             />
@@ -323,27 +312,10 @@ export function CanvasFileHudOverlay({
               onClick={() => onQuickLook([...selectedIds])}
             >
               {quickLookIcon}
-            </button>
+            </button></>}
             {selectedCard?.item.kind === "html" && (
               <>
-                <button
-                  type="button"
-                  title={
-                    interactingHtmlId === selectedCard.item.id
-                      ? copy.htmlPresentation.doneInteracting
-                      : copy.htmlPresentation.enterInteract
-                  }
-                  aria-label={
-                    interactingHtmlId === selectedCard.item.id
-                      ? copy.htmlPresentation.doneInteracting
-                      : copy.htmlPresentation.enterInteract
-                  }
-                  data-active={interactingHtmlId === selectedCard.item.id}
-                  className="canvas-file-hud__text-btn"
-                  onClick={() => onToggleInteractHtml(selectedCard.item.id)}
-                >
-                  {interactingHtmlId === selectedCard.item.id ? "退出交互" : "交互"}
-                </button>
+                {viewportControl}
                 <button
                   type="button"
                   title={copy.htmlPresentation.restart}

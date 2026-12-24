@@ -10,7 +10,7 @@ import { KernelHttpClient } from "../src/client/kernelClient";
 import { SceneSync } from "../src/client/sceneSync";
 import { runIntegrationSetup } from "./mcp/setupAgent";
 import { CoreStudioKernel } from "./kernel";
-import { cardOf } from "./cards";
+import { cardOf, noteCard } from "./cards";
 import { mapHtmlResources, mapStyleUrls } from "./documentResources";
 import { startKernelServer, type RunningKernelServer } from "./server";
 import type { RoomEvent, SceneElement } from "./types";
@@ -84,6 +84,101 @@ describe("CoreStudio v2 Kernel (M1)", () => {
   const rect: SceneElement = {
     id: "box", type: "rectangle", x: 7, y: 4, width: 10, height: 15, angle: 0, version: 1,
   };
+
+  it("accepts stable external images, ignores managed folders and never revives deletions", async () => {
+    const { kernel, projectsDir } = await setupEnv();
+    const dir = path.join(projectsDir, "intake");
+    const room = await kernel.rooms.createAndOpen(dir);
+    const other = Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=", "base64");
+    for (const folder of ["inbox", "child", "cache"]) await fs.mkdir(path.join(dir, folder), { recursive: true });
+    await fs.writeFile(path.join(dir, "child/project.json"), "{}");
+    for (const name of ["child/skip.png", "cache/skip.png", "assets/skip.png", "exports/skip.png", ".hidden.png"]) {
+      await fs.writeFile(path.join(dir, name), other);
+    }
+    await fs.writeFile(path.join(dir, "a.png"), TINY_PNG);
+    await fs.writeFile(path.join(dir, "b.png"), TINY_PNG);
+    await fs.writeFile(path.join(dir, "inbox/new.png"), other);
+    await fs.writeFile(path.join(dir, "bad.png"), "broken");
+    await fs.writeFile(path.join(dir, "bad.svg"), '<svg onload="alert(1)"></svg>');
+    await kernel.intake.scan(room, 100);
+    expect(room.seq).toBe(0);
+    await kernel.intake.scan(room, 3000);
+    const records = Object.values(room.data.imageRecords);
+    expect(records).toHaveLength(2);
+    expect(records.some(r => r.assetPath.startsWith("assets/") && r.fileName === "new.png")).toBe(true);
+    expect(records.some(r => r.assetPath === "a.png" || r.assetPath === "b.png")).toBe(true);
+    expect(room.data.scene.elements).toHaveLength(2);
+    expect(room.seq).toBe(1);
+    room.appendElements(room.data.scene.elements.map(e => ({ ...e, isDeleted: true })), "test");
+    await kernel.rooms.close(room.projectId);
+    const reopened = await kernel.rooms.open(dir);
+    await kernel.intake.scan(reopened, 5000);
+    await kernel.intake.scan(reopened, 9000);
+    expect(reopened.data.scene.elements.filter(el => !el.isDeleted)).toHaveLength(0);
+    expect(Object.keys(reopened.data.imageRecords)).toHaveLength(2);
+  });
+
+  it("saves three large editable documents atomically and accepts their deletion", async () => {
+    const { server, kernel, projectsDir } = await setupEnv();
+    const client = new KernelHttpClient(server.baseUrl, server.kernelToken);
+    const snap = await client.createProject(path.join(projectsDir, "long-text"));
+    const text = "中文".repeat(1024 * 1024 * 2);
+    const elements = [1, 2, 3].map(i => noteCard(text + i, i + ".txt", "text"));
+    const send = (baseSeq: number, upsert: SceneElement[]) => client.updateScene(snap.projectId,
+      { roomId: snap.roomId, upsert, remove: [], origin: "ui", baseSeq });
+    expect((await send(0, elements)).seq).toBe(1);
+    const saved = await kernel.store.readProject(snap.projectPath!);
+    expect(saved.scene.elements.map((e, i) => e.customData?.markdown === text + (i + 1))).toEqual([true, true, true]);
+    expect((await send(1, elements.map(e => ({ ...e, isDeleted: true })))).seq).toBe(2);
+  }, 15000);
+
+  it("copies only the specified Markdown bundle between projects, including after source close", async () => {
+    const { kernel, projectsDir, server, deliverablesDir } = await setupEnv();
+    const client = new KernelHttpClient(server.baseUrl, server.kernelToken);
+    const a = await kernel.rooms.createAndOpen(path.join(projectsDir, "a"));
+    const b = await kernel.rooms.createAndOpen(path.join(projectsDir, "b"));
+    await fs.writeFile(path.join(deliverablesDir, "index.md"), "![test](a.png)");
+    await fs.writeFile(path.join(deliverablesDir, "a.png"), TINY_PNG);
+    const el = await kernel.delivery.prepareDocumentFolder(a, deliverablesDir);
+    a.appendElements([el], "test");
+    const bundle = cardOf(el)!.documentBundle!;
+    const token = await client.copyBundle(a.projectId, a.roomId, bundle);
+    await kernel.rooms.close(a.projectId);
+    await expect(client.pasteBundle(b.projectId, b.roomId, bundle, "bad")).rejects.toThrow();
+    await client.pasteBundle(b.projectId, b.roomId, bundle, token);
+    expect((await client.fetchDocumentImage(b.projectId, bundle, "a.png", new AbortController().signal, true)).size).toBe(TINY_PNG.length);
+  });
+
+  it("abandons only the final unadopted request and releases its writer lease", async () => {
+    const { server, kernel, projectsDir } = await setupEnv();
+    const c = new KernelHttpClient(server.baseUrl, server.kernelToken);
+    const dir = path.join(projectsDir, "canceled");
+    const a = await c.createProject(dir, "canceled", "open-a");
+    await c.openProject(dir, "open-b");
+    expect(await c.closeProject(a.projectId, "ui", a.roomId, "open-a")).toEqual({ closed: false });
+    expect(await c.closeProject(a.projectId, "ui", a.roomId, "open-b")).toEqual({ closed: true });
+    const other = new CoreStudioKernel({ settingsDir: projectsDir });
+    try { await other.rooms.open(dir); } finally { await other.close(); }
+    const adopted = await c.openProject(dir, "open-c");
+    await kernel.rooms.open(dir);
+    expect(await c.closeProject(a.projectId, "ui", adopted.roomId, "open-c")).toEqual({ closed: false });
+  });
+
+  it("saves a separate recovery project without overwriting divergent scene files", async () => {
+    const { kernel, projectsDir } = await setupEnv();
+    const original = await kernel.rooms.createAndOpen(path.join(projectsDir, "external"));
+    const record = await kernel.assets.ingestImageFromBuffer(original, { buffer: TINY_PNG, mimeType: "image/png" });
+    const disk = path.join(original.projectPath, original.data.meta.sceneFile);
+    const local = { ...original.data.scene, elements: [rect] };
+    await fs.writeFile(disk, "external");
+    await expect(original.assertWritable()).rejects.toMatchObject({ code: "CONFLICT" });
+    const target = await kernel.store.saveRecoveryCopy(original.data, local, projectsDir);
+    const copy = await kernel.store.readProject(target);
+    expect(copy.meta.projectId).not.toBe(original.projectId);
+    expect(copy.scene.elements).toEqual([rect]);
+    expect(await fs.readFile(path.join(target, copy.imageRecords[record.fileId].assetPath))).toEqual(TINY_PNG);
+    expect(await fs.readFile(disk, "utf8")).toBe("external");
+  });
 
   it("keeps desktop recents independent of active rooms and never deletes the project", async () => {
     const { kernel, server, projectsDir } = await setupEnv();
@@ -400,6 +495,7 @@ describe("CoreStudio v2 Kernel (M1)", () => {
     const place = (name: string) => kernel.delivery.placeLinkedFileOnCanvas(room, files.find(f => f.name === name)!.id);
     await place("copy.md");
     await place("copy.html");
+    expect(room.data.scene.elements.every(el => !el.customData?.linkedFileId)).toBe(true);
     await expect(place("missing.md")).rejects.toThrow("absent.png");
     expect(room.data.scene.elements).toHaveLength(2);
     expect(Object.keys(room.data.imageRecords)).toHaveLength(0);
@@ -532,6 +628,233 @@ describe("CoreStudio v2 Kernel (M1)", () => {
     await fs.writeFile(cli, "hand edit");
     expect((await setup()).ok).toBe(false);
     expect(await fs.readFile(cli, "utf8")).toBe("hand edit");
+  });
+
+  async function agentSession(server: RunningKernelServer) {
+    const client = new Client({ name: "reviewer", version: "2" });
+    await client.connect(new StreamableHTTPClientTransport(new URL(server.mcpUrl), {
+      requestInit: { headers: { Authorization: `Bearer ${server.kernelToken}` } },
+    }));
+    cleanups.push(() => client.close());
+    return async (name: string, args: Record<string, unknown> = {}) => {
+      const res = await client.callTool({ name, arguments: args });
+      return JSON.parse((res.content as { text: string }[])[0].text);
+    };
+  }
+
+  it("drops the previous target when a project switch is rejected or fails", async () => {
+    const { projectsDir, kernel, server } = await setupEnv();
+    const first = await kernel.rooms.createAndOpen(path.join(projectsDir, "first"));
+    const second = await kernel.rooms.createAndOpen(path.join(projectsDir, "second"));
+    await second.setAgentAccess(false);
+    const call = await agentSession(server);
+    for (const project of [second.projectId, "missing"]) {
+      expect((await call("bind_project", { project: first.projectId })).ok).toBe(true);
+      expect((await call("bind_project", { project })).ok).toBe(false);
+      expect((await call("list_projects")).data.boundProjectId).toBeNull();
+      expect((await call("write_markdown", { source: "迟到" })).ok).toBe(false);
+      expect((await call("write_markdown", { project: first.projectId, source: "迟到" })).ok).toBe(false);
+    }
+    expect(first.seq).toBe(0);
+    expect(second.seq).toBe(0);
+    await second.setAgentAccess(true);
+    expect((await call("board_claim", { stableBoardId: second.data.meta.stableBoardId })).ok).toBe(true);
+    expect((await call("write_markdown", { source: "新目标" })).ok).toBe(true);
+    expect(second.seq).toBe(1);
+  });
+
+  it("requires a confirmed target for a batch ID and resolves racing retries across connections", async () => {
+    const { projectsDir, deliverablesDir, kernel, server } = await setupEnv();
+    const room = await kernel.rooms.createAndOpen(path.join(projectsDir, "race"));
+    const file = path.join(deliverablesDir, "A.html");
+    await fs.writeFile(file, "<h1>First</h1>");
+    const a = await agentSession(server);
+    const b = await agentSession(server);
+    const args = { file, task: "竞态", deliveryId: randomUUID() };
+    expect((await a("deliver", args)).error?.code).toBe("CONFLICT");
+    await a("read_workspace", {});
+    expect((await a("read_workspace", { deliveryId: args.deliveryId })).error?.code).toBe("CONFLICT");
+    expect((await a("deliver", args)).error?.code).toBe("CONFLICT");
+    expect(room.seq).toBe(0);
+    await a("bind_project", { project: room.projectId });
+    await b("bind_project", { project: room.projectId });
+    const original = kernel.assets.ingestHtmlFromFile.bind(kernel.assets);
+    vi.spyOn(kernel.assets, "ingestHtmlFromFile").mockImplementationOnce(async (...input) => {
+      const page = await original(...input);
+      await b("deliver", args);
+      return page;
+    });
+    expect((await a("deliver", args)).error?.details.code).toBe("DELIVERY_ALREADY_PLACED");
+    expect(room.seq).toBe(1);
+    expect(await fs.readdir(path.join(room.projectPath, "assets/presentations"))).toHaveLength(1);
+    expect((await a("read_workspace", { deliveryId: args.deliveryId })).data.delivery.positions).toHaveLength(1);
+  });
+
+  it("rejects an entire prepared batch if receiving was stopped and resumed before commit", async () => {
+    const { projectsDir, deliverablesDir, kernel, server } = await setupEnv();
+    const room = await kernel.rooms.createAndOpen(path.join(projectsDir, "stop"));
+    const file = path.join(deliverablesDir, "A.png");
+    await fs.writeFile(file, TINY_PNG);
+    const call = await agentSession(server);
+    await call("bind_project", { project: room.projectId });
+    const original = kernel.assets.prepareImageFromFile.bind(kernel.assets);
+    vi.spyOn(kernel.assets, "prepareImageFromFile").mockImplementationOnce(async (...input) => {
+      const image = await original(...input);
+      await room.setAgentAccess(false);
+      await room.setAgentAccess(true);
+      return image;
+    });
+    expect((await call("deliver", { file, task: "停止前发出" })).ok).toBe(false);
+    expect(room.seq).toBe(0);
+    expect(room.data.imageRecords).toEqual({});
+    expect((await fs.readdir(path.join(room.projectPath, "assets"))).filter(f => f.endsWith(".png"))).toEqual([]);
+  });
+
+  it("cancels an unfinished HTML import when the agent switches boards", async () => {
+    const { projectsDir, kernel, server } = await setupEnv();
+    const first = await kernel.rooms.createAndOpen(path.join(projectsDir, "first"));
+    const second = await kernel.rooms.createAndOpen(path.join(projectsDir, "second"));
+    const call = await agentSession(server);
+    await call("bind_project", { project: first.projectId });
+    const original = kernel.assets.ingestHtmlFromString.bind(kernel.assets);
+    const ingest = vi.spyOn(kernel.assets, "ingestHtmlFromString").mockImplementationOnce(async (...args) => {
+      const entry = await original(...args);
+      await call("bind_project", { project: second.projectId });
+      return entry;
+    });
+    const result = await call("write_html", { source: "<h1>Late</h1>" });
+    expect(ingest).toHaveBeenCalledOnce();
+    expect(result.error?.code).toBe("CONFLICT");
+    expect(first.seq).toBe(0);
+    expect(second.seq).toBe(0);
+    expect(await fs.readdir(path.join(first.projectPath, "assets/presentations"))).toEqual([]);
+  });
+
+  it("does not publish or retain partial image and HTML imports on a failed batch", async () => {
+    const { projectsDir, deliverablesDir, kernel, server } = await setupEnv();
+    const room = await kernel.rooms.createAndOpen(path.join(projectsDir, "batch"));
+    const call = await agentSession(server);
+    await call("bind_project", { project: room.projectId });
+    const image = path.join(deliverablesDir, "ref.png");
+    const html = path.join(deliverablesDir, "home.html");
+    await fs.writeFile(image, TINY_PNG);
+    await fs.writeFile(html, "<h1>home</h1>");
+    const events: RoomEvent[] = [];
+    room.subscribe(event => events.push(event));
+    const missing = path.join(deliverablesDir, "missing.md");
+    const args = { task: "首页", files: [image, html, missing], deliveryId: "retry-batch" };
+    expect((await call("deliver", args)).ok).toBe(false);
+    expect((await call("write_image", { files: [image, "missing.png"] })).ok).toBe(false);
+    expect(room.data.imageRecords).toEqual({});
+    expect(events).toEqual([]);
+    const assets = path.join(room.projectPath, "assets");
+    expect((await fs.readdir(assets)).filter(f => f.endsWith(".png"))).toEqual([]);
+    expect(await fs.readdir(path.join(assets, "presentations"))).toEqual([]);
+    await fs.writeFile(missing, "可交付");
+    expect((await call("deliver", args)).data.delivered).toBe(3);
+    expect(Object.keys(room.data.imageRecords)).toHaveLength(1);
+    expect(events.map(e => e.type)).toEqual(["assets.updated", "scene.updated", "delivery.notice"]);
+    await kernel.rooms.close(room.projectId);
+    const reopened = await kernel.rooms.open(room.projectPath);
+    expect(Object.keys(reopened.data.imageRecords)).toHaveLength(1);
+    expect(reopened.data.scene.elements).toHaveLength(4);
+  });
+
+  it("reports an existing delivery after reconnect and reopen without replaying or reading its source", async () => {
+    const { projectsDir, deliverablesDir, kernel, server } = await setupEnv();
+    const room = await kernel.rooms.createAndOpen(path.join(projectsDir, "reopen"));
+    const file = path.join(deliverablesDir, "independent.html");
+    await fs.writeFile(file, "<h1>one</h1>");
+    const agent = await agentSession(server);
+    await agent("bind_project", { project: room.projectId });
+    const args = { file, task: "首页", deliveryId: "retry-" + randomUUID() };
+    const first = await agent("deliver", args);
+    expect(first.ok).toBe(true);
+    await fs.unlink(file);
+    await kernel.rooms.close(room.projectId);
+    const reopened = await kernel.rooms.open(room.projectPath);
+    const next = await agentSession(server);
+    await next("bind_project", { project: room.projectId });
+    const replay = await next("deliver", args);
+    expect(replay.error?.details).toMatchObject({ code: "DELIVERY_ALREADY_PLACED", elementIds: first.data.elementIds });
+    expect(reopened.seq).toBe(0);
+    const card = reopened.data.scene.elements.find(el => el.id === first.data.elementIds[0])!;
+    reopened.appendElements([{ ...card, x: 300, y: 101, version: 2 }], "user");
+    const current = await next("read_workspace", { deliveryId: args.deliveryId });
+    expect(current.data.delivery.positions).toEqual([{ id: card.id, x: 300, y: 101 }]);
+    reopened.appendElements([{ ...card, isDeleted: true }], "user");
+    expect((await next("read_workspace", { deliveryId: args.deliveryId })).data.delivery)
+      .toMatchObject({ found: true, elementIds: [], positions: [] });
+    expect((await next("deliver", args)).error?.details.code).toBe("DELIVERY_ALREADY_PLACED");
+    expect(JSON.stringify(reopened.data.scene)).not.toContain(deliverablesDir);
+    expect(JSON.stringify(reopened.data.scene)).not.toContain(args.deliveryId);
+  });
+
+  it("keeps agent copies independent, resolves a fixed selection and delivers one row below it once", async () => {
+    const { projectsDir, deliverablesDir: dir, kernel, server } = await setupEnv();
+    const room = await kernel.rooms.createAndOpen(path.join(projectsDir, "review"));
+    const call = await agentSession(server);
+    const file = path.join(dir, "home.html");
+    await fs.writeFile(file, "<button>Original</button>");
+    const enroll = vi.spyOn(kernel.linkedDirs, "linkDirectory");
+    await call("bind_project", { project: room.projectId });
+    const first = await call("deliver", { files: [file, file], task: "首页" });
+    expect(first.ok).toBe(true);
+    expect(enroll).not.toHaveBeenCalled();
+    await fs.writeFile(file, "<button>Changed</button>");
+    const [a, b] = first.data.elementIds.map((id: string) => room.data.scene.elements.find(el => el.id === id)!);
+    const note = noteCard("保留左侧布局");
+    const obstacle = { ...noteCard("不移动"), x: a.x, y: a.y + a.height + 180 };
+    room.appendElements([{ ...note, x: b.x, y: b.y }, obstacle], "user");
+    const ref = { projectId: room.projectId, items: [b, a, note].map(({ id, version, versionNonce }) => ({ id, version, versionNonce })) };
+    const read = await call("read_workspace", { reference: ref });
+    expect(read.data.project).not.toHaveProperty("boardUrl");
+    expect(read.data.project).not.toHaveProperty("projectPath");
+    const items = read.data.selection.items;
+    expect(items.map((item: SceneElement) => item.id)).toEqual([a.id, b.id, note.id]);
+    expect(items[2].text).toBe("保留左侧布局");
+    expect(items[0].path).not.toBe(items[1].path);
+    expect(await fs.readFile(items[0].path, "utf8")).toContain("Original");
+    expect(JSON.stringify(read)).not.toContain(dir);
+    const args = { files: [file, file, file], below: ref, task: "下一轮", deliveryId: "group-1" };
+    const place = () => call("deliver", args);
+    const [placed, concurrent] = await Promise.all([place(), place()]);
+    expect(concurrent.data.elementIds).toEqual(placed.data.elementIds);
+    expect(placed.ok).toBe(true);
+    const row = room.data.scene.elements.filter(el => placed.data.elementIds.includes(el.id));
+    expect(row).toHaveLength(3);
+    expect(row[0].y).toBeGreaterThan(obstacle.y + obstacle.height);
+    expect(row[2].y).toBe(row[0].y);
+    expect(row[2].x).toBeGreaterThan(row[1].x + row[1].width);
+    const seq = room.seq;
+    expect((await place()).data.elementIds).toEqual(placed.data.elementIds);
+    expect(room.seq).toBe(seq);
+    expect((await call("deliver", { ...args, below: { ...ref, projectId: "other" } })).ok).toBe(false);
+    room.appendElements([{ ...a, version: a.version + 1 }], "user");
+    expect((await call("read_workspace", { reference: ref })).ok).toBe(false);
+    expect((await call("deliver", { ...args, deliveryId: "group-2" })).ok).toBe(false);
+    expect(room.seq).toBe(seq + 1);
+    const blocked = await fetch(`${server.baseUrl}/api/projects/${room.projectId}/agent-access`, {
+      method: "POST", headers: { Authorization: `Bearer ${server.getBoardToken(room.projectId)}`, "Content-Type": "application/json" },
+      body: JSON.stringify({ enabled: false, roomId: room.roomId }),
+    });
+    expect(blocked.status).toBe(403);
+    const pendingAppend = room.agentWriter();
+    const stop = await fetch(`${server.baseUrl}/api/projects/${room.projectId}/agent-access`, {
+      method: "POST", headers: { Authorization: `Bearer ${server.kernelToken}`, "Content-Type": "application/json" },
+      body: JSON.stringify({ enabled: false, roomId: room.roomId }),
+    });
+    expect(stop.ok).toBe(true);
+    expect((await call("deliver", { file, task: "迟到" })).ok).toBe(false);
+    expect((await call("bind_project", { project: room.projectId })).ok).toBe(false);
+    await room.setAgentAccess(true);
+    expect(() => pendingAppend([note], "agent:deliver")).toThrow("停止接收");
+    expect((await call("deliver", { file, task: "旧绑定" })).ok).toBe(false);
+    expect((await call("bind_project", { project: room.projectId })).ok).toBe(true);
+    const other = await kernel.rooms.createAndOpen(path.join(projectsDir, "other"));
+    expect((await call("deliver", { ...args, project: other.projectId })).ok).toBe(false);
+    expect(other.data.scene.elements).toHaveLength(0);
+    expect(room.seq).toBe(seq + 1);
   });
 
   it("delivers only explicitly listed document dependencies through MCP, with offline copies and safe replacement", async () => {
@@ -1088,8 +1411,6 @@ describe("CoreStudio v2 Kernel (M1)", () => {
 
   it("serves all 11 MCP tools, 2 Resources, sandboxed HTML streaming, WebSocket broadcasts, and security guards", async () => {
     const { root, projectsDir, kernel, server } = await setupEnv({ withPreview: true });
-    // Put deliverables OUTSIDE os.tmpdir()? Wait: in tests temp root is inside os.tmpdir(),
-    // so auto-link skips temp dirs — create a non-temp check separately and verify delivery + WS here.
     const projectPath = path.join(projectsDir, "coffee-maker");
     const created = await kernel.store.createProject(projectPath, "咖啡机概念设计");
 

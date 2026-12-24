@@ -22,6 +22,8 @@ interface WorkbenchTopbarProps {
   onToggleGrid?: () => void;
   onRevealProject?: () => void;
   onShowHelp?: () => void;
+  receiving?: boolean;
+  onToggleReceiving?: () => void;
   onCopyForAgent?: () => void;
   onSettings: () => void;
   children?: ReactNode;
@@ -36,6 +38,8 @@ export function WorkbenchTopbar({
   onToggleGrid,
   onRevealProject,
   onShowHelp,
+  receiving,
+  onToggleReceiving,
   onCopyForAgent,
   onSettings,
   children,
@@ -134,6 +138,7 @@ export function WorkbenchTopbar({
                 copy.applicationSettings.agentPage.copyToAgent,
                 onCopyForAgent,
               )}
+              {item(agentBridgeIcon, receiving ? "停止接收 Agent 投递" : "恢复接收 Agent 投递", onToggleReceiving)}
               <hr />
               {item(settingsGearIcon, "快捷键与帮助 (?)", onShowHelp)}
               {item(

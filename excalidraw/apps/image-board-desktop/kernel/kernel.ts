@@ -1,3 +1,4 @@
+import { ExternalImageIntake, type DecodeImage } from "./externalImageIntake";
 import { AssetPipeline, type RenditionGenerator } from "./assetPipeline";
 import { DeliveryEngine } from "./deliveryEngine";
 import { GenerationEngine, type GenerationRunner } from "./generation/engine";
@@ -10,6 +11,7 @@ export interface CoreStudioKernelOptions {
   settingsDir: string;
   persistDebounceMs?: number;
   renditionGenerator?: RenditionGenerator;
+  decodeExternalImage?: DecodeImage;
   generationRunner?: GenerationRunner;
   convertDiagram?: (source: DiagramSource) => Promise<SceneElement[]>;
   renderPreviewPng?: (input: PreviewRequest) => Promise<{ png: Buffer; width: number; height: number } | null>;
@@ -23,6 +25,7 @@ export class CoreStudioKernel {
   public readonly settingsDir: string;
   public readonly store: ProjectStore;
   public readonly rooms: RoomHub;
+  public readonly intake: ExternalImageIntake;
   public readonly assets: AssetPipeline;
   public readonly linkedDirs: LinkedDirectoryEngine;
   public readonly delivery: DeliveryEngine;
@@ -32,8 +35,10 @@ export class CoreStudioKernel {
   constructor(options: CoreStudioKernelOptions) {
     this.settingsDir = options.settingsDir;
     this.store = new ProjectStore(options.settingsDir);
+    this.intake = new ExternalImageIntake(options.decodeExternalImage);
     this.rooms = new RoomHub(this.store, {
       persistDebounceMs: options.persistDebounceMs,
+      afterOpen: room => this.intake.attach(room),
       beforeClose: (room) => {
         this.generation.closeRoom(room);
         this.linkedDirs.forget(room.projectPath);

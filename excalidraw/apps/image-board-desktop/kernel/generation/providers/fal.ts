@@ -120,10 +120,10 @@ export const generateFalImages = async ({
     ? {
         prompt,
         num_images: clampImageCount(request, 4),
-        ...(falAspectRatio
+        ...(falAspectRatio || request.resolution
           ? {
-              aspect_ratio: falAspectRatio,
-              resolution: toFalResolution(
+              ...(falAspectRatio ? { aspect_ratio: falAspectRatio } : {}),
+              resolution: request.resolution ?? toFalResolution(
                 request.width,
                 request.height,
                 request.model,

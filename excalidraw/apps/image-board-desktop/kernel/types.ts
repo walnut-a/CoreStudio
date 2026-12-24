@@ -158,7 +158,8 @@ export interface ClientViewportState {
 }
 
 export type RoomEvent =
-  | { type: "room.ready"; projectId: string; roomId: string; seq: number; assetCount: number }
+  | { type: "agent.access"; projectId: string; enabled: boolean }
+  | { type: "room.ready"; projectId: string; roomId: string; seq: number; assetCount: number; agentEnabled?: boolean }
   | {
       type: "scene.updated";
       projectId: string;

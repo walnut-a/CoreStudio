@@ -85,7 +85,7 @@ export const generateGeminiImages = async ({
     request.model !== "gemini-2.5-flash-image"
       ? {
           imageSize:
-            Math.max(request.width, request.height) > 1024 ? "2K" : "1K",
+            request.resolution ?? (Math.max(request.width, request.height) > 1024 ? "2K" : "1K"),
         }
       : {}),
   };
@@ -147,9 +147,7 @@ export const generateGeminiImages = async ({
               ...(request.model !== "imagen-4.0-fast-generate-001"
                 ? {
                     imageSize:
-                      Math.max(request.width, request.height) > 1024
-                        ? "2K"
-                        : "1K",
+                      request.resolution ?? (Math.max(request.width, request.height) > 1024 ? "2K" : "1K"),
                   }
                 : {}),
             },

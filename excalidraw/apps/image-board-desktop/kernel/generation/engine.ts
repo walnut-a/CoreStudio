@@ -3,6 +3,8 @@ import type { AssetPipeline } from "../assetPipeline";
 import type { ProjectRoom } from "../roomHub";
 import { kernelError, type ImageCrop, type SceneElement } from "../types";
 import {
+  generationControls,
+  getAspectRatioOptions,
   getAspectRatioOptionById,
   getProviderCapabilities,
   PROVIDER_IDS,
@@ -203,6 +205,15 @@ export class GenerationEngine {
       throw kernelError("BAD_REQUEST", "Prompt must not be empty.");
     }
 
+    const { customModels } = await this.settings.getRuntimeCredentials(input.provider);
+    const controls = generationControls({ ...input, customModels });
+    const count = input.count ?? 1;
+    if (!Number.isInteger(count) || count < 1 || count > controls.maxImageCount) {
+      throw kernelError("BAD_REQUEST", `当前模型最多支持 ${controls.maxImageCount} 张图片。`);
+    }
+    if (input.resolution && !controls.resolutions.includes(input.resolution)) {
+      throw kernelError("BAD_REQUEST", "当前模型不支持此分辨率档位。");
+    }
     await room.assertWritable();
     if (retry && (this.jobsById.get(retry.jobId)?.status !== "error" ||
         !room.data.scene.elements.includes(retry.placeholder))) {
@@ -224,7 +235,7 @@ export class GenerationEngine {
       input: {
         ...input,
         prompt: input.prompt.trim(),
-        count: Math.max(1, Math.min(4, input.count ?? 1)),
+        count,
       },
       placeholderElementId: placeholder.id,
       resultElementIds: [],
@@ -399,13 +410,14 @@ export class GenerationEngine {
       if (signal.aborted || room.closed) return;
       const ratioOpt =
         job.input.aspectRatio && job.input.aspectRatio !== "auto"
-          ? getAspectRatioOptionById(job.input.aspectRatio)
+          ? getAspectRatioOptionById(job.input.aspectRatio, getAspectRatioOptions(job.input))
           : null;
       const scale = job.input.resolution === "4K" ? 2 : job.input.resolution === "2K" ? 1.5 : 1;
       const width = Math.round((ratioOpt?.width ?? 1024) * scale);
       const height = Math.round((ratioOpt?.height ?? 1024) * scale);
       const request: GenerationRequest = {
         generationSource: "builtin",
+        resolution: job.input.resolution,
         provider: job.input.provider,
         model: job.input.model,
         prompt: job.input.prompt,

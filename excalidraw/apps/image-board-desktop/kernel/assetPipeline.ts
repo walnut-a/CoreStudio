@@ -302,8 +302,18 @@ export class AssetPipeline {
     throw kernelError("NOT_FOUND", `Presentation asset not found: ${assetRef}`);
   }
 
-  /** Zero-copy local image ingest (no Base64 JSON) with O_NOFOLLOW, realpath sensitive check, and header dimensions. */
   public async ingestImageFromFile(
+    room: ProjectRoom,
+    sourcePath: string,
+    metadata: Partial<ImageRecord> = {},
+  ): Promise<ImageRecord> {
+    const record = await this.prepareImageFromFile(room, sourcePath, metadata);
+    await room.mergeImageRecords({ [record.fileId]: record });
+    return record;
+  }
+
+  /** Copy and validate a local image. The caller publishes the record on commit. */
+  public async prepareImageFromFile(
     room: ProjectRoom,
     sourcePath: string,
     metadata: Partial<ImageRecord> = {},
@@ -372,7 +382,6 @@ export class AssetPipeline {
       contentHash: sha256,
       createdAt: new Date().toISOString(),
     };
-    await room.mergeImageRecords({ [fileId]: record });
     return record;
   }
 

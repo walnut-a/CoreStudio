@@ -1505,3 +1505,10 @@ sha256: c9f4565fee75fb87de2c5672ff6efb7c5fa22585b4ffaf59ac2f145f3e4fc673
 - 左侧导航显示后台任务进度和新的 Agent 投递。Agent 可以按授权将成品投到指定画布。使用 Agent 的用户请在设置中将集成更新至 3.5.0 并重新连接 MCP。
 
 适用于 Apple Silicon Mac，macOS 13 或更高版本。升级前建议备份重要项目。
+
+### 1.1.79 发布验收
+
+- 发布标签 [v1.1.79](https://github.com/walnut-a/CoreStudio/releases/tag/v1.1.79) 指向主线 `27a14c4d`（#222）。[桌面检查](https://github.com/walnut-a/CoreStudio/actions/runs/51613211774)通过。重新部署官网后，17 个接入文件与 GitHub 主线一致，中英文官网内容核对通过。
+- Apple 公证 `6b8632ba-5a41-4921-a1ee-79dfb25bfc23` 已批准。App 和 DMG 通过签名、票据及 Gatekeeper 校验。磁盘映像、构建路径、密钥扫描和包体积检查通过。
+- 从 DMG 复制出的应用通过正式和 QA 模式隔离启动、Skill 迁移、CLI 和 stdio MCP 握手测试。临时 HOME 中从 1.1.78 的集成 3.4.0 升至 3.5.0，Skill 与用户指南均与随包内容一致。
+- [公开 DMG](https://github.com/walnut-a/CoreStudio/releases/download/v1.1.79/CoreStudio-1.1.79-arm64.dmg) 已重新下载并与本地公证包逐字节比对，共 137235353 字节，SHA-256 为 `47499c8faa0b7a8f627ca9f97b922fd43ac2d9bbba60ffca91d9f55510118085`。

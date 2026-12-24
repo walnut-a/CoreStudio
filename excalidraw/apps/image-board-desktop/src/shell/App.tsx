@@ -34,7 +34,6 @@ import {
   ProjectNavigation,
   type DesktopProjectTabItem,
 } from "../ui/ProjectNavigation";
-import { WorkspaceManager } from "../workspace/WorkspaceManager";
 import { WelcomePane } from "../ui/WelcomePane";
 import { WorkbenchTopbar } from "../ui/WorkbenchTopbar";
 import { WorkspacePanel, WorkspaceProvider, WorkspaceRail, WorkspaceTools } from "../ui/Workspace";
@@ -59,6 +58,11 @@ import "../ui/ProjectStatusToast.css";
 import "../ui/ProjectLoading.css";
 import "../ui/RuntimeIdentityBadge.css";
 import "./App.css";
+
+const LazyWorkspaceManager = lazy(async () => {
+  const mod = await import("../workspace/WorkspaceManager");
+  return { default: mod.WorkspaceManager };
+});
 
 const LazyMaterialsBrowser = lazy(async () => {
   const mod = await import("../workspace/MaterialsBrowser");
@@ -807,8 +811,17 @@ const ProjectShell: React.FC<{
         } as React.CSSProperties
       }
     >
-      {isDesktop && managing && <WorkspaceManager anchor={managing} ws={ws}
-        selectedIds={selectedIds} onPickProject={pickProject} onClose={() => setManaging(null)} />}
+      {isDesktop && managing && (
+        <Suspense fallback={null}>
+          <LazyWorkspaceManager
+            anchor={managing}
+            ws={ws}
+            selectedIds={selectedIds}
+            onPickProject={pickProject}
+            onClose={() => setManaging(null)}
+          />
+        </Suspense>
+      )}
       {isDesktop && (
         <ProjectNavigation
           collapsed={navCollapsed}

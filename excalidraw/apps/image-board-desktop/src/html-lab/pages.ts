@@ -12,7 +12,7 @@ export const examples: Page[] = [
   { name: "Pulse · 数据看板", source: pulse },
 ];
 
-// Keep the production sandbox. Only forward navigation gestures, never keys,
+// Both modes forward navigation gestures only, never keys,
 // field values or page content. The page owns ordinary clicks and text input.
 const bridge = `<meta charset="utf-8">
 <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline' blob:; style-src 'unsafe-inline'; img-src data: blob:; media-src data: blob:; font-src data: blob:; base-uri 'none'; form-action 'none'">
@@ -43,18 +43,38 @@ const bridge = `<meta charset="utf-8">
 
 export class LabClient extends KernelHttpClient {
   private readonly urls = new Map<string, string>();
-  constructor(pages: Page[]) {
+  private readonly html: string[] = [];
+  readonly origins: string[];
+  constructor(pages: Page[], count: number, port?: number) {
     super("", "");
+    this.origins = port
+      ? Array.from(
+          { length: count },
+          () => `http://${crypto.randomUUID()}.localhost:${port}`,
+        )
+      : [];
     for (const [index, page] of pages.entries()) {
       const html =
         "<!doctype html>" +
         bridge +
         page.source.replace(/^\s*<!doctype html>/i, "");
+      if (port) {
+        this.html.push(html);
+        continue;
+      }
       this.urls.set(
         String(index),
         URL.createObjectURL(new Blob([html], { type: "text/html" })),
       );
     }
+  }
+  send(frame: HTMLIFrameElement, index: number) {
+    const origin = this.origins[index];
+    if (origin)
+      frame.contentWindow?.postMessage(
+        { labHtml: this.html[index % this.html.length] },
+        origin,
+      );
   }
   async presentationUrl(_project: string, ref: string) {
     return this.urls.get(ref) ?? "";

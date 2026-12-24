@@ -11,7 +11,8 @@
 .canvas-file-hud-layer {
   position: fixed;
   inset: 0;
-  z-index: 12;
+  /* Above embedded content in DOM order, below Excalidraw's tool panels. */
+  z-index: var(--zIndex-canvasButtons, 3);
   clip-path: inset(
     0 var(--workbench-right-inset, 0px) 0 var(--workbench-left-inset, 0px)
   );

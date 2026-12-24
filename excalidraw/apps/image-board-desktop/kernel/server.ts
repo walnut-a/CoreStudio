@@ -18,7 +18,9 @@ import {
 import { workspaceRequest } from "./workspaceRoutes";
 import { BoardRoom } from "./workspace";
 import { cardOf } from "./cards";
+import { presentationOrigin, previewOrigin, presentationHeaders } from "./presentationOrigin";
 import { canvasGestures } from "./canvasGestures";
+import { PREVIEW_PREFIX_BYTES, withPreviewStorage } from "./previewStorage";
 import type { StartGenerationInput } from "./generation/engine";
 import { PROVIDER_IDS } from "./generation/providerCatalog";
 import type { CustomProviderModel, ProviderId } from "./generation/providerTypes";
@@ -153,10 +155,11 @@ async function readJsonBody<T = Record<string, unknown>>(req: IncomingMessage, l
 
 // Sandboxed frames cannot bubble key events to their host. Append the exit
 // gesture to the preview stream only, leaving the original HTML untouched.
-async function serveHtml(res: ServerResponse, handle: fs.FileHandle, preview: boolean, resourceUrl?: (src: string) => string, canvas = false) {
+async function serveHtml(res: ServerResponse, handle: fs.FileHandle, preview: boolean, resourceUrl?: (src: string) => string, canvas = false, isolated = false) {
+  const useStorageShim = preview && !isolated;
   res.writeHead(200, {
     "Content-Type": "text/html; charset=utf-8",
-    "Content-Security-Policy": "sandbox allow-scripts allow-forms allow-popups",
+    ...(isolated ? presentationHeaders : { "Content-Security-Policy": "sandbox allow-scripts allow-forms allow-popups" }),
     "Referrer-Policy": "no-referrer",
     "X-Content-Type-Options": "nosniff",
     "Cache-Control": "no-store",
@@ -165,12 +168,19 @@ async function serveHtml(res: ServerResponse, handle: fs.FileHandle, preview: bo
     if (resourceUrl) {
       // Only small illustrated previews need HTML parsing. Keep large presentations streaming.
       const bytes = await readHandleBounded(handle, MAX_DOCUMENT_REWRITE, "HTML preview");
-      let output: string | Buffer = bytes;
+      let output = bytes;
       try {
-        output = mapHtmlResources(new TextDecoder("utf-8", { fatal: true }).decode(bytes), resourceUrl);
+        output = Buffer.from(mapHtmlResources(new TextDecoder("utf-8", { fatal: true }).decode(bytes), resourceUrl));
       } catch { /* Preserve the original bytes on unsupported input. */ }
-      res.write(output);
+      res.write(useStorageShim ? withPreviewStorage(output) : output);
     } else {
+      if (useStorageShim) {
+        // Reading without an explicit position advances the same open file
+        // descriptor. Stream the remainder from there, even for large demos.
+        const first = Buffer.allocUnsafe(PREVIEW_PREFIX_BYTES);
+        const { bytesRead } = await handle.read(first, 0, first.length, null);
+        res.write(withPreviewStorage(first.subarray(0, bytesRead)));
+      }
       await pipeline(handle.createReadStream(), res, { end: false });
     }
     res.end(preview && canvas ? canvasGestures : preview ? `<script>window.addEventListener("keydown", e => {
@@ -197,13 +207,15 @@ export async function startKernelServer(
   let boundPort = options.port ?? 0;
   const getBaseUrl = () => `http://127.0.0.1:${boundPort}`;
   const uploads = new WeakMap<ProjectRoom, Set<string>>();
-  const previewTicket = (projectId: string, pathname: string, shared = false) =>
-    createHmac("sha256", shared ? kernelToken : getBoardToken(projectId))
+  const previewTicket = (projectId: string, pathname: string, shared = false, origin = "") =>
+    origin ? createHmac("sha256", boardTokenSalt)
+      .update(JSON.stringify(["view", getBoardToken(projectId), pathname, shared, origin])).digest("hex")
+    : createHmac("sha256", shared ? kernelToken : getBoardToken(projectId))
       .update(shared ? getBoardToken(projectId) + "/" + pathname : pathname).digest("hex");
-  const documentResourceUrl = (projectId: string, base: string, shared = false) => (relative: string) => {
+  const documentResourceUrl = (projectId: string, base: string, shared = false, origin = "") => (relative: string) => {
     const route = STYLE_MIME_BY_EXT[path.extname(relative).toLowerCase()] ? "resources" : "images";
     const resourcePath = `${base}/${route}/${encodeURIComponent(relative)}`;
-    return `${getBaseUrl()}${resourcePath}?view=${previewTicket(projectId, resourcePath, shared)}`;
+    return `${origin || getBaseUrl()}${resourcePath}?view=${previewTicket(projectId, resourcePath, shared, origin)}`;
   };
   const getBoardUrl = (projectId: string) =>
     `${getBaseUrl()}/board/${encodeURIComponent(projectId)}?token=${getBoardToken(projectId)}`;
@@ -348,12 +360,23 @@ export async function startKernelServer(
   const server = http.createServer((req, res) => {
     void (async () => {
       try {
-        if (!isValidLoopbackHost(req)) {
+        const origin = previewOrigin(req.headers.host, boundPort);
+        if (!origin && !isValidLoopbackHost(req)) {
           throw kernelError("FORBIDDEN", "Invalid Host header.");
         }
         const url = new URL(req.url ?? "/", getBaseUrl());
         const pathname = url.pathname;
         const method = req.method ?? "GET";
+
+        const projectMatch = pathname.match(/^\/api\/projects\/([^/]+)(\/.*)?$/);
+        const sub = projectMatch?.[2] ?? "";
+        const canPreview = method === "GET" && /^\/(presentations\/[^/]+|linked\/[^/]+\/raw)$/.test(sub);
+        const resource = method === "GET" && sub.match(/^\/(linked|bundles)\/([^/]+)\/(images|resources)\/([^/]+)$/);
+        // Dedicated HTML hosts never inherit API, SPA, CORS or MCP access.
+        // The scoped handler below additionally requires a matching signed view.
+        if (origin && !canPreview && !resource) {
+          throw kernelError("FORBIDDEN", "Invalid HTML preview route.");
+        }
 
         // ── MCP Endpoint ────────────────────────────────────────────────────
         if (pathname === "/mcp") {
@@ -362,7 +385,7 @@ export async function startKernelServer(
         }
 
         // Loopback/file:// CORS for /api/* (Desktop SPA & Vite dev server); /mcp remains strictly Origin-free.
-        if (pathname.startsWith("/api/")) {
+        if (!origin && pathname.startsWith("/api/")) {
           applyApiCors(req, res, pathname);
           if (method === "OPTIONS") {
             res.writeHead(204);
@@ -572,17 +595,14 @@ export async function startKernelServer(
         }
 
         // ── Scoped Project Routes (`/api/projects/:projectId/...`) ──────────
-        const projectMatch = pathname.match(/^\/api\/projects\/([^/]+)(\/.*)?$/);
         if (projectMatch) {
           const projectId = decodeURIComponent(projectMatch[1]);
-          const sub = projectMatch[2] ?? "";
           // Never place the desktop or board token inside untrusted HTML.
-          const canPreview = method === "GET" && /^\/(presentations\/[^/]+|linked\/[^/]+\/raw)$/.test(sub);
-          const resource = method === "GET" && sub.match(/^\/(linked|bundles)\/([^/]+)\/(images|resources)\/([^/]+)$/);
-          const ticket = canPreview || resource ? previewTicket(projectId, pathname) : "";
+          const ticket = canPreview || resource ? previewTicket(projectId, pathname, false, origin) : "";
           const view = url.searchParams.get("view") ?? "";
-          const sharedPreview = !!ticket && safeTokenEqual(view, previewTicket(projectId, pathname, true));
+          const sharedPreview = !!ticket && safeTokenEqual(view, previewTicket(projectId, pathname, true, origin));
           const preview = sharedPreview || (!!ticket && safeTokenEqual(view, ticket));
+          if (origin && !preview) throw kernelError("FORBIDDEN", "Invalid HTML preview ticket.");
           const { isDesktop } = preview ? { isDesktop: false } : authorize(req, url, projectId);
           const room = kernel.room(projectId);
           if (!room || room.closed) {
@@ -614,8 +634,12 @@ export async function startKernelServer(
               throw kernelError("FORBIDDEN", "文档不属于当前画布。");
           }
           if (canPreview && !preview && url.searchParams.has("frame")) {
-            const signed = room.library && isDesktop ? previewTicket(projectId, pathname, true) : ticket;
-            sendJson(res, 200, { ok: true, data: { url: `${getBaseUrl()}${pathname}?view=${signed}` } });
+            const shared = !!room.library && isDesktop;
+            const target = url.searchParams.get("frame") === "isolated"
+              ? presentationOrigin(boardTokenSalt, getBoardToken(projectId), pathname, url.searchParams.get("instance") ?? "", shared, boundPort)
+              : "";
+            const signed = previewTicket(projectId, pathname, shared, target);
+            sendJson(res, 200, { ok: true, data: { url: `${target || getBaseUrl()}${pathname}?view=${signed}` } });
             return;
           }
           if (method === "POST" && sub === "/agent-access") {
@@ -842,8 +866,8 @@ export async function startKernelServer(
             const { handle, size } = await kernel.assets.openPresentationHtml(room, assetRef);
             const bundle = /^bundle-([a-f0-9]{64})-(?:[a-f0-9]{8}|[a-f0-9]{64})\.html$/.exec(assetRef)?.[1];
             const resourceUrl = preview && bundle && size <= MAX_DOCUMENT_REWRITE
-              ? documentResourceUrl(projectId, `/api/projects/${encodeURIComponent(projectId)}/bundles/${bundle}`, sharedPreview) : undefined;
-            await serveHtml(res, handle, preview, resourceUrl, url.searchParams.get("canvas") === "1");
+              ? documentResourceUrl(projectId, `/api/projects/${encodeURIComponent(projectId)}/bundles/${bundle}`, sharedPreview, origin) : undefined;
+            await serveHtml(res, handle, preview, resourceUrl, url.searchParams.get("canvas") === "1", !!origin);
             return;
           }
 
@@ -951,7 +975,7 @@ export async function startKernelServer(
                 const raw = await readHandleBounded(handle, MAX_STYLE_BYTES, "CSS");
                 const base = pathname.slice(0, pathname.lastIndexOf("/resources/"));
                 css = Buffer.from(mapStyleUrls(new TextDecoder("utf-8", { fatal: true }).decode(raw),
-                  relative, documentResourceUrl(projectId, base, sharedPreview)));
+                  relative, documentResourceUrl(projectId, base, sharedPreview, origin)));
               } finally { await handle.close(); }
             }
             res.writeHead(200, {
@@ -981,8 +1005,8 @@ export async function startKernelServer(
             const { handle, stat } = await openRegularFileNoFollow(image?.filePath ?? fullPath);
             if (entry.kind === "html") {
               const resourceUrl = preview && stat.size <= MAX_DOCUMENT_REWRITE
-                ? documentResourceUrl(projectId, pathname.slice(0, -"/raw".length)) : undefined;
-              await serveHtml(res, handle, preview, resourceUrl, url.searchParams.get("canvas") === "1");
+                ? documentResourceUrl(projectId, pathname.slice(0, -"/raw".length), sharedPreview, origin) : undefined;
+              await serveHtml(res, handle, preview, resourceUrl, url.searchParams.get("canvas") === "1", !!origin);
               return;
             }
             const headers: Record<string, string | number> = {

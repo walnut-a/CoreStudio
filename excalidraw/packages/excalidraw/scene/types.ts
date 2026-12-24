@@ -20,6 +20,7 @@ import type {
   StaticCanvasAppState,
   SocketId,
   PendingExcalidrawElements,
+  UIOptions,
 } from "../types";
 import type { RoughCanvas } from "roughjs/bin/canvas";
 import type { Drawable } from "roughjs/bin/core";
@@ -51,6 +52,7 @@ export type StaticCanvasRenderConfig = {
   /** whether to render link icons on elements with links (never rendered
    when exporting). @default true */
   renderLinks?: boolean;
+  isElementLinkEnabled?: UIOptions["isElementLinkEnabled"];
   /** when exporting the behavior is slightly different (e.g. we can't use
    CSS filters), and we disable render optimizations for best output */
   isExporting: boolean;

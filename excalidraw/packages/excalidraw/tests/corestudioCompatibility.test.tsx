@@ -27,6 +27,24 @@ import {
 const { h } = window;
 
 describe("CoreStudio Excalidraw compatibility", () => {
+  it("respects the host's per-element link policy during hit testing", async () => {
+    await render(
+      <Excalidraw
+        viewModeEnabled
+        UIOptions={{ isElementLinkEnabled: (el) => el.link !== "https://internal.test/" }}
+      />,
+    );
+    const rect = API.createElement({
+      type: "rectangle", x: 20, y: 20, width: 120, height: 90,
+    });
+    API.setElements([rect]);
+    const hit = () => h.app.getElementLinkAtPosition({ x: 80, y: 65 }, null);
+    API.updateElement(rect, { link: "https://internal.test/" });
+    expect(hit()).toBeUndefined();
+    API.updateElement(rect, { link: "https://example.com/" });
+    expect(hit()?.id).toBe(rect.id);
+  });
+
   it("keeps the host layout seams and top-level controls stable", async () => {
     const { container } = await render(
       <Excalidraw UIOptions={{ defaultSidebar: false }} />,

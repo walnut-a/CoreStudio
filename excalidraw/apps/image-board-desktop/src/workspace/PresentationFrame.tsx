@@ -5,6 +5,7 @@ interface Props {
   client: KernelHttpClient;
   projectId: string;
   asset: string;
+  placement?: string;
   title: string;
   className: string;
   style?: React.CSSProperties;
@@ -12,31 +13,49 @@ interface Props {
   canvas?: { compare: boolean; onHand: () => void };
 }
 
-export function PresentationFrame({ client, projectId, asset, onExit, canvas, ...props }: Props) {
+// Legacy kernels and the Lab can still return loopback or blob URLs. Never
+// give those frames the same origin as the application.
+function isolatedOrigin(src: string | undefined, base: string) {
+  if (!src || !base) return null;
+  try {
+    const url = new URL(src);
+    const kernel = new URL(base);
+    return url.protocol === "http:" && url.port && url.port === kernel.port &&
+      !url.username && !url.password && url.origin !== kernel.origin &&
+      /^cs-[0-9a-f]{32}\.localhost$/.test(url.hostname) ? url.origin : null;
+  } catch {
+    return null;
+  }
+}
+
+export function PresentationFrame({ client, projectId, asset, placement, onExit, canvas, ...props }: Props) {
+  const viewId = React.useId();
+  const instance = placement ? "canvas:" + placement : "preview:" + viewId;
   const ref = useRef<HTMLIFrameElement>(null);
   const [url, setUrl] = useState<string>();
   useEffect(() => {
     let active = true;
-    void client.presentationUrl(projectId, asset).then(
+    void client.presentationUrl(projectId, asset, instance).then(
       (src) => { if (active) setUrl(src); },
       () => { if (active) setUrl(""); },
     );
     return () => { active = false; };
-  }, [client, projectId, asset]);
+  }, [client, projectId, asset, instance]);
+  const origin = isolatedOrigin(url, client.baseUrl);
   const compare = canvas?.compare;
   const onHand = canvas?.onHand;
   const mode = React.useCallback(() => {
     if (compare !== undefined) ref.current?.contentWindow?.postMessage({
       channel: "corestudio:compare", enabled: compare,
-    }, "*");
-  }, [compare]);
+    }, origin ?? "*");
+  }, [compare, origin]);
   useEffect(mode, [mode, url]);
   useEffect(() => {
     const frame = ref.current;
     const view = frame?.ownerDocument.defaultView;
     if (!view || !frame || (!onHand && !onExit)) return;
     const receive = (e: MessageEvent) => {
-      if (!frame.contentWindow || e.source !== frame.contentWindow) return;
+      if (!frame.contentWindow || e.source !== frame.contentWindow || e.origin !== (origin ?? "null")) return;
       const data = e.data;
       if (!onHand) {
         if (data === "corestudio:exit-presentation-fullscreen") onExit?.();
@@ -65,7 +84,18 @@ export function PresentationFrame({ client, projectId, asset, onExit, canvas, ..
     };
     view.addEventListener("message", receive);
     return () => view.removeEventListener("message", receive);
-  }, [onExit, compare, onHand, url]);
+  }, [onExit, compare, onHand, url, origin]);
   if (!url) return url === "" ? <span>无法加载演示</span> : null;
-  return <iframe {...props} ref={ref} onLoad={canvas ? mode : undefined} src={canvas ? url + "&canvas=1" : url} referrerPolicy="no-referrer" sandbox="allow-scripts allow-forms allow-popups" />;
+  return (
+    <iframe
+      {...props}
+      key={url}
+      ref={ref}
+      onLoad={canvas ? mode : undefined}
+      referrerPolicy="no-referrer"
+      sandbox={origin ? "allow-scripts allow-same-origin" : "allow-scripts allow-forms allow-popups"}
+      {...(origin ? { credentialless: "" } : {})}
+      src={canvas ? url + "&canvas=1" : url}
+    />
+  );
 }

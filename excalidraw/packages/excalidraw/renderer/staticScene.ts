@@ -234,11 +234,15 @@ const renderLinkIcon = (
   appState: StaticCanvasAppState,
   elementsMap: ElementsMap,
   renderState: ElementRenderState,
-  /** backing-store scale, see StaticCanvasRenderConfig["scale"] */
-  scale: number,
-  renderEnvironment: RenderEnvironment,
+  config: StaticCanvasRenderConfig,
 ) => {
-  if (element.link && !appState.selectedElementIds[element.id]) {
+  if (
+    element.link &&
+    !appState.selectedElementIds[element.id] &&
+    config.isElementLinkEnabled?.(element) !== false
+  ) {
+    const { scale } = config;
+    const renderEnvironment = getRenderEnvironment(config.renderEnvironment);
     const [x1, y1, x2, y2] = getElementAbsoluteCoords(element, elementsMap);
     const [x, y, width, height] = getLinkHandleFromCoords(
       [
@@ -515,8 +519,7 @@ const _renderStaticScene = ({
             appState,
             elementsMap,
             renderState,
-            scale,
-            getRenderEnvironment(renderConfig.renderEnvironment),
+            renderConfig,
           );
         }
       } catch (error: any) {
@@ -579,8 +582,7 @@ const _renderStaticScene = ({
               appState,
               elementsMap,
               renderState,
-              scale,
-              getRenderEnvironment(renderConfig.renderEnvironment),
+              renderConfig,
             );
           }
         });

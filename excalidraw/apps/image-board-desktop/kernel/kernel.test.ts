@@ -1,6 +1,7 @@
 import { createHash, randomUUID } from "node:crypto";
 import fs from "node:fs/promises";
 import os from "node:os";
+import http from "node:http";
 import path from "node:path";
 import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { StreamableHTTPClientTransport } from "@modelcontextprotocol/sdk/client/streamableHttp.js";
@@ -84,6 +85,68 @@ describe("CoreStudio v2 Kernel (M1)", () => {
   const rect: SceneElement = {
     id: "box", type: "rectangle", x: 7, y: 4, width: 10, height: 15, angle: 0, version: 1,
   };
+
+  it("binds isolated HTML and its document resources to one frame and live room", async () => {
+    const { kernel, server, projectsDir, deliverablesDir } = await setupEnv();
+    const room = await kernel.rooms.createAndOpen(path.join(projectsDir, "preview"));
+    const original = '<!doctype html><link rel="stylesheet" href="page.css"><script>localStorage.getItem("theme")</script>';
+    await fs.writeFile(path.join(deliverablesDir, "page.html"), original);
+    await fs.writeFile(path.join(deliverablesDir, "page.css"), 'body{background:url(image.png)}');
+    await fs.writeFile(path.join(deliverablesDir, "image.png"), TINY_PNG);
+    await kernel.linkedDirs.linkDirectory(room.projectPath, deliverablesDir);
+    const { files } = await kernel.linkedDirs.getSnapshot(room.projectPath, { includeHostPaths: false });
+    const ref = "linked_" + files.find(f => f.kind === "html")!.id;
+    const client = new KernelHttpClient(server.baseUrl, server.kernelToken);
+    const frame = async (id: string) => new URL(await client.presentationUrl(room.projectId, ref, id));
+    const a = await frame("a"), b = await frame("b");
+    expect(a.hostname).toMatch(/^cs-[0-9a-f]{32}\.localhost$/);
+    expect(a.port).toBe(String(server.port));
+    expect(a.origin).not.toBe(b.origin);
+    expect((await frame("a")).origin).toBe(a.origin);
+    expect(a.href).not.toContain(server.kernelToken);
+    expect(a.href).not.toContain(server.getBoardToken(room.projectId));
+    // Node does not resolve *.localhost on every platform.
+    const get = (url: URL, host = url.host, token = "") => new Promise<{ status: number; body: string; headers: http.IncomingHttpHeaders }>((resolve, reject) => {
+      http.get(server.baseUrl + url.pathname + url.search, {
+        headers: { host, ...(token ? { Authorization: "Bearer " + token } : {}) },
+      }, res => {
+        let body = "";
+        res.setEncoding("utf8").on("data", chunk => body += chunk);
+        res.on("end", () => resolve({ status: res.statusCode!, body, headers: res.headers }));
+      }).on("error", reject);
+    });
+    const response = await get(a);
+    expect(response.status).toBe(200);
+    expect(response.headers["content-security-policy"]).toContain("sandbox allow-scripts allow-same-origin");
+    expect(response.headers["content-security-policy"]).toContain("connect-src 'none'");
+    expect(response.body).not.toContain("Object.defineProperty(window");
+    expect(response.body).toContain('localStorage.getItem("theme")');
+    const css = new URL(response.body.match(/href="([^"]+)"/)![1]);
+    expect(css.origin).toBe(a.origin);
+    const image = new URL((await get(css)).body.match(/url\("([^"]+)"\)/)![1]);
+    expect(image.origin).toBe(a.origin);
+    expect((await get(image)).headers["content-type"]).toBe("image/png");
+    for (const url of [a, css, image]) {
+      expect((await get(url, b.host, server.kernelToken)).status).toBe(403);
+      expect((await get(url, new URL(server.baseUrl).host)).status).not.toBe(200);
+    }
+    for (const route of ["/api/health", "/mcp", "/board/preview", "/api/projects", a.pathname + "?frame=1"]) {
+      expect((await get(new URL(route, a), a.host, server.kernelToken)).status).toBe(403);
+    }
+    const legacy = new URL(await client.presentationUrl(room.projectId, ref));
+    expect((await get(legacy)).headers["content-security-policy"]).not.toContain("allow-same-origin");
+    const raw = new URL(a.pathname, server.baseUrl);
+    const rawResult = await get(raw, raw.host, server.kernelToken);
+    expect(rawResult.body).toBe(original);
+    expect(rawResult.headers["content-security-policy"]).not.toContain("allow-same-origin");
+    expect((await get(legacy, a.host)).status).toBe(403);
+    await kernel.rooms.close(room.projectId, "closed");
+    expect((await get(a)).status).not.toBe(200);
+    expect((await get(css)).status).not.toBe(200);
+    await kernel.rooms.open(room.projectPath);
+    expect((await frame("a")).origin).not.toBe(a.origin);
+    expect((await get(a)).status).toBe(403);
+  });
 
   it("accepts stable external images, ignores managed folders and never revives deletions", async () => {
     const { kernel, projectsDir } = await setupEnv();
@@ -732,9 +795,9 @@ describe("CoreStudio v2 Kernel (M1)", () => {
     const client = new KernelHttpClient(server.baseUrl, server.kernelToken);
     const response = await fetch(await client.presentationUrl(reopened.projectId, asset!));
     expect(response.headers.get("content-security-policy")).toContain("sandbox");
-    // Streaming adds an Escape bridge; it must not be persisted in the project file.
+    // Remove only the preview bootstrap when comparing the streamed document.
     const preview = await response.text();
-    expect(preview.startsWith(html)).toBe(true);
+    expect(preview.replace(/<script>[\s\S]*?<\/script>/, "").startsWith(html)).toBe(true);
     expect(preview).toContain("corestudio:exit-presentation-fullscreen");
   });
 
@@ -943,6 +1006,8 @@ describe("CoreStudio v2 Kernel (M1)", () => {
     const url = server.baseUrl + "/api/projects/" + a.boardId + "/presentations/" + item.id + "?frame=1";
     const get = (key: string) => fetch(url, { headers: { Authorization: "Bearer " + key } });
     expect((await get(token)).status).toBe(403);
+    const restricted = new KernelHttpClient(server.baseUrl, token);
+    await expect(restricted.presentationUrl(a.boardId, item.id, "test")).rejects.toThrow("此网页不在当前画布");
     const signed = (await (await get(server.kernelToken)).json()) as any;
     expect(await (await fetch(signed.data.url)).text()).toContain("private");
     await b.setAgentAccess(false);
@@ -1827,7 +1892,11 @@ describe("CoreStudio v2 Kernel (M1)", () => {
     const htmlFile = path.join(root, "showcase.html");
     const mdFile = path.join(root, "spec.md");
     await fs.writeFile(imgFile, TINY_PNG);
-    await fs.writeFile(htmlFile, "<!doctype html><h1>Coffee Showcase</h1>");
+    const prologue = '<!doctype html><!-- 示例 --><html lang="zh"><head>';
+    const page = '<script>localStorage.getItem("theme")</script></head><body>' +
+      "咖啡".repeat(5000) + "<h1>Coffee Showcase</h1></body></html>";
+    const original = prologue + page;
+    await fs.writeFile(htmlFile, original);
     await fs.writeFile(mdFile, "# Spec\n- Dual boiler");
 
     const delivered = await callJson("deliver", {
@@ -1858,7 +1927,7 @@ describe("CoreStudio v2 Kernel (M1)", () => {
     const csp = htmlResp.headers.get("content-security-policy") ?? "";
     expect(csp).toContain("sandbox allow-scripts");
     expect(csp).not.toContain("allow-same-origin");
-    expect(await htmlResp.text()).toContain("Coffee Showcase");
+    expect(await htmlResp.text()).toBe(original);
     const ticket = await fetch(htmlResp.url + "?frame=1", {
       headers: { Authorization: `Bearer ${server.kernelToken}` },
     });
@@ -1867,6 +1936,31 @@ describe("CoreStudio v2 Kernel (M1)", () => {
     const served = await (await fetch(frame)).text();
     expect(served).toContain("Coffee Showcase");
     expect(served).toContain("corestudio:exit-presentation-fullscreen");
+    for (const html of [served, await (await fetch(frame + "&canvas=1")).text()]) {
+      expect(html.startsWith(prologue)).toBe(true);
+      expect(html).toContain(page);
+      const bootstrap = html.slice(prologue.length, html.indexOf(page));
+      expect(bootstrap).toMatch(/^<script>[\s\S]+<\/script>$/);
+      // Only evaluate the injected bootstrap from this test fixture.
+      const run = () => {
+        const denied = () => { throw Object.assign(new Error(), { name: "SecurityError" }); };
+        const window = Object.defineProperties({}, {
+          localStorage: { configurable: true, get: denied },
+          sessionStorage: { configurable: true, get: denied },
+        });
+        process.getBuiltinModule("node:vm").runInNewContext(
+          bootstrap.slice("<script>".length, -"</script>".length), { window },
+        );
+        return window as Pick<Window, "localStorage" | "sessionStorage">;
+      };
+      const first = run();
+      first.localStorage.setItem("theme", "dark");
+      expect(first.localStorage.getItem("theme")).toBe("dark");
+      expect(first.sessionStorage.getItem("theme")).toBeNull();
+      expect(run().localStorage.getItem("theme")).toBeNull();
+      first.localStorage.removeItem("theme");
+      expect(first.localStorage.length).toBe(0);
+    }
     const denied = await fetch(frame.replace(/\/presentations\/[^?]+/, "/snapshot"));
     expect(denied.status).toBe(401);
 

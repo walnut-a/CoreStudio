@@ -2677,6 +2677,8 @@ class App extends React.Component<AppProps, AppState> {
                               renderEnvironment: this.renderEnvironment,
                               renderGrid: isGridModeEnabled(this),
                               renderLinks: this.isLinksEnabled(),
+                              isElementLinkEnabled:
+                                this.props.UIOptions.isElementLinkEnabled,
                               canvasBackgroundColor:
                                 this.state.viewBackgroundColor,
                               embedsValidationStatus:
@@ -6573,6 +6575,7 @@ class App extends React.Component<AppProps, AppState> {
       if (
         element.link &&
         index >= hitElementIndex &&
+        this.props.UIOptions.isElementLinkEnabled?.(element) !== false &&
         isPointHittingLink(
           element,
           this.scene.getNonDeletedElementsMap(),

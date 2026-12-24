@@ -393,12 +393,13 @@ export class KernelHttpClient {
     return this.requestJson("POST", `/api/projects/${encodeURIComponent(projectId)}/agent-access`, { enabled, roomId });
   }
 
-  public async presentationUrl(projectId: string, ref: string): Promise<string> {
+  public async presentationUrl(projectId: string, ref: string, instance?: string): Promise<string> {
     const path = ref.startsWith("linked_")
       ? `linked/${encodeURIComponent(ref.slice(7))}/raw`
       : `presentations/${encodeURIComponent(ref)}`;
+    const query = instance ? "frame=isolated&instance=" + encodeURIComponent(instance) : "frame=1";
     const result = await this.requestJson<{ url: string }>("GET",
-      `/api/projects/${encodeURIComponent(projectId)}/${path}?frame=1`);
+      `/api/projects/${encodeURIComponent(projectId)}/${path}?${query}`);
     return result.url;
   }
 

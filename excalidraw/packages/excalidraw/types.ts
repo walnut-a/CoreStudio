@@ -1224,6 +1224,8 @@ export type CanvasActions = Partial<{
 }>;
 
 export type UIOptions = Partial<{
+  /** Hosts may use links as internal identifiers without a clickable link icon. */
+  isElementLinkEnabled: (element: NonDeletedExcalidrawElement) => boolean;
   /** Replaces the upstream resource links above the native shortcut list. */
   helpDialogHeader: React.ReactNode;
   dockedSidebarBreakpoint: number;

@@ -3,7 +3,12 @@ import type { DatabaseSync } from "node:sqlite";
 import fs from "node:fs/promises";
 import path from "node:path";
 import { cardOf, htmlCard, imageCard, noteCard } from "./cards";
-import { copyFileVerifiedNoFollow, EXT_BY_IMAGE_MIME, openRegularFileNoFollow, readHandleBounded } from "./fsSafe";
+import {
+  copyFileVerifiedNoFollow,
+  EXT_BY_IMAGE_MIME,
+  openRegularFileNoFollow,
+  readHandleBounded,
+} from "./fsSafe";
 import { kernelError, type ImageRecord, type ImageRecordMap, type SceneElement } from "./types";
 
 export type LibraryAsset = {
@@ -88,7 +93,13 @@ export function instance(asset: LibraryAsset) {
 }
 
 export class WorkspaceLibrary {
-  constructor(readonly root: string, private db: DatabaseSync, private notify?: () => void) {
+  constructor(
+    readonly root: string,
+    private db: DatabaseSync,
+    private notify?: () => void,
+    readOnly = false,
+  ) {
+    if (readOnly) return;
     db.exec(`CREATE TABLE IF NOT EXISTS assets (id TEXT PRIMARY KEY, data TEXT NOT NULL, trashed INTEGER DEFAULT 0, favorite INTEGER DEFAULT 0);
       CREATE TABLE IF NOT EXISTS imports (source TEXT PRIMARY KEY, board TEXT NOT NULL);
       CREATE TABLE IF NOT EXISTS access (board TEXT PRIMARY KEY, enabled INTEGER NOT NULL);`);
@@ -96,20 +107,27 @@ export class WorkspaceLibrary {
 
   enabled(board: string) {
     return (
-      (this.db.prepare("SELECT enabled FROM access WHERE board=?").get(board) as { enabled: number } | undefined)
-        ?.enabled !== 0
+      (
+        this.db.prepare("SELECT enabled FROM access WHERE board=?").get(board) as
+          | { enabled: number }
+          | undefined
+      )?.enabled !== 0
     );
   }
   allow(board: string, enabled: boolean) {
     this.db.prepare("INSERT OR REPLACE INTO access VALUES (?,?)").run(board, +enabled);
   }
 
-  get(id: string) {
+  find(id: string): LibraryAsset | undefined {
     const row = this.db.prepare("SELECT data FROM assets WHERE id=? AND trashed=0").get(id) as
       | { data: string }
       | undefined;
-    if (!row) throw kernelError("NOT_FOUND", "素材不存在或已移入回收站。");
-    return JSON.parse(row.data) as LibraryAsset;
+    return row ? (JSON.parse(row.data) as LibraryAsset) : undefined;
+  }
+  get(id: string) {
+    const asset = this.find(id);
+    if (!asset) throw kernelError("NOT_FOUND", "素材不存在或已移入回收站。");
+    return asset;
   }
   page(page: number, trash: boolean, favorite: boolean, query: string) {
     const rows = this.db

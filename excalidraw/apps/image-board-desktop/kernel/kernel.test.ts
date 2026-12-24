@@ -204,6 +204,69 @@ describe("CoreStudio v2 Kernel (M1)", () => {
     expect((await client.openProject(root)).meta.workspaceId).toBe(project.id);
   });
 
+  it("最后一张画布关闭后释放项目，其他窗口和活跃会话仍然受保护", async () => {
+    const { kernel, server, projectsDir } = await setupEnv();
+    const other = await setupEnv();
+    const client = new KernelHttpClient(server.baseUrl, server.kernelToken);
+    const ws = await kernel.workspaces.create(path.join(projectsDir, "工作台"));
+    const a = await ws.openBoard(ws.defaultBoardId);
+    const b = await ws.createBoard("二");
+    const detach = a.subscribe(() => {}, "other");
+    const close = (room: typeof a) => client.closeProject(room.boardId, "ui", room.roomId);
+    expect((await close(a)).closed).toBe(false);
+    detach();
+    expect((await close(a)).closed).toBe(true);
+    expect(kernel.workspaces.listOpen()).toHaveLength(1);
+    const session = kernel.sessions.create(b, true);
+    expect((await close(b)).closed).toBe(false);
+    expect(session.live).toBe(true);
+    session.end();
+    await vi.waitFor(() => expect(kernel.workspaces.listOpen()).toHaveLength(0));
+    expect((await other.kernel.workspaces.open(ws.root)).id).toBe(ws.id);
+  });
+
+  it("关闭唯一画布或放弃导航都释放占用，不误关已接管的项目", async () => {
+    const { kernel, server, projectsDir } = await setupEnv();
+    const c = new KernelHttpClient(server.baseUrl, server.kernelToken);
+    const root = path.join(projectsDir, "桌面");
+    const a = await c.workspace<{ projectId: string; roomId: string }>({
+      action: "create",
+      path: root,
+      attempt: "one",
+    });
+    expect(await c.closeProject(a.projectId, "ui", a.roomId, "one")).toEqual({ closed: true });
+    expect(kernel.workspaces.listOpen()).toHaveLength(0);
+    const b = await c.openProject(root, "two");
+    await c.openProject(root);
+    expect(await c.closeProject(b.projectId, "ui", b.roomId, "two")).toEqual({ closed: false });
+    expect(await c.closeProject(b.projectId, "ui", b.roomId)).toEqual({ closed: true });
+    expect(kernel.workspaces.listOpen()).toHaveLength(0);
+  });
+
+  it("两个画布并发关联不丢记录，暂停与解除也通知同项目其他画布", async () => {
+    const { kernel, server, projectsDir, deliverablesDir } = await setupEnv();
+    const c = new KernelHttpClient(server.baseUrl, server.kernelToken);
+    const ws = await kernel.workspaces.create(path.join(projectsDir, "设计"));
+    const a = await ws.openBoard(ws.defaultBoardId);
+    const b = await ws.createBoard("B");
+    const events: string[] = [];
+    b.subscribe((e) => {
+      if (e.type === "linked.updated") events.push(e.projectId);
+    });
+    const dirs = ["甲", "乙", "丙", "丁"].map((n) => path.join(deliverablesDir, n));
+    for (const d of dirs) await fs.mkdir(d);
+    const results = await Promise.all(dirs.map((d, i) => c.linkDirectory(i % 2 ? a.boardId : b.boardId, d)));
+    expect((await c.getLinkedDirectories(a.boardId)).roots).toHaveLength(4);
+    await Promise.all([
+      c.pauseDirectory(a.boardId, results[0].root.id, true),
+      c.unlinkDirectory(b.boardId, results[1].root.id),
+    ]);
+    const { roots } = await c.getLinkedDirectories(b.boardId);
+    expect(roots).toHaveLength(3);
+    expect(roots.find((r) => r.id === results[0].root.id)?.paused).toBe(true);
+    expect(events).toEqual(Array(6).fill(b.boardId));
+  });
+
   it("关联目录扫描 dist 和 build，保留其他目录排除规则和四层深度限制", async () => {
     const { kernel, projectsDir, deliverablesDir } = await setupEnv();
     const room = await kernel.rooms.createAndOpen(path.join(projectsDir, "产物"));

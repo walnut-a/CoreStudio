@@ -3,11 +3,11 @@ import { AssetPipeline, type RenditionGenerator } from "./assetPipeline";
 import { DeliveryEngine } from "./deliveryEngine";
 import { GenerationEngine, type GenerationRunner } from "./generation/engine";
 import { LinkedDirectoryEngine } from "./linkedDirectoryEngine";
-import type { DiagramSource, PreviewRequest, SceneElement } from "./types";
+import { kernelError, type DiagramSource, type PreviewRequest, type SceneDocument, type SceneElement } from "./types";
 import { ProjectStore } from "./projectStore";
 import { BoardSessions } from "./boardSessions";
 import { WorkspaceMigration } from "./workspaceMigration";
-import { WorkspaceManager } from "./workspace";
+import { BoardRoom, WorkspaceManager } from "./workspace";
 import { RoomHub } from "./roomHub";
 
 export interface CoreStudioKernelOptions {
@@ -28,8 +28,10 @@ export class CoreStudioKernel {
   public readonly settingsDir: string;
   public readonly store: ProjectStore;
   public readonly rooms: RoomHub;
-  public readonly sessions=new BoardSessions();
-  public room(id:string){return this.rooms.get(id)??this.workspaces.room(id);}
+  public readonly sessions = new BoardSessions();
+  public room(id: string) {
+    return this.rooms.get(id) ?? this.workspaces.room(id);
+  }
   public readonly migration: WorkspaceMigration;
   public readonly workspaces: WorkspaceManager;
   public readonly intake: ExternalImageIntake;
@@ -43,11 +45,11 @@ export class CoreStudioKernel {
     this.settingsDir = options.settingsDir;
     this.workspaces = new WorkspaceManager(options.persistDebounceMs, options.settingsDir);
     this.store = new ProjectStore(options.settingsDir);
-    this.migration=new WorkspaceMigration(this.store);
+    this.migration = new WorkspaceMigration(this.store, this.workspaces);
     this.intake = new ExternalImageIntake(options.decodeExternalImage);
     this.rooms = new RoomHub(this.store, {
       persistDebounceMs: options.persistDebounceMs,
-      afterOpen: room => this.intake.attach(room),
+      afterOpen: (room) => this.intake.attach(room),
       beforeClose: (room) => {
         this.generation.closeRoom(room);
         this.linkedDirs.forget(room.projectPath);
@@ -60,6 +62,38 @@ export class CoreStudioKernel {
       runner: options.generationRunner,
     });
     this.renderPreviewPng = options.renderPreviewPng;
+  }
+
+  public async closeTab(room: BoardRoom, clientId: string, defer = true) {
+    const closed = await this.workspaces.closeTab(room, (candidate) => {
+      const busy =
+        this.sessions.has(candidate) ||
+        this.generation.listJobs(candidate.projectId).some((job) => job.status === "running");
+      if (busy && defer && !candidate.retryClose) {
+        candidate.retryClose = () => {
+          if (candidate.closed || !candidate.retryClose) return;
+          void this.closeTab(candidate, clientId).catch((error) =>
+            console.warn("项目仍有未保存的修改", error),
+          );
+        };
+      }
+      return busy || candidate.hasOtherViews(clientId);
+    });
+    if (closed) {
+      this.generation.closeRoom(room);
+      if (!this.workspaces.listOpen().some((ws) => ws.root === room.projectPath))
+        this.linkedDirs.forget(room.projectPath);
+    }
+    return closed;
+  }
+
+  public saveRecoveryCopy(id: string, roomId: string, scene: SceneDocument, parent: string) {
+    const room = this.room(id);
+    if (!room || room.closed || room.roomId !== roomId)
+      return Promise.reject(kernelError("CONFLICT", "项目已关闭或重新打开。"));
+    if (room instanceof BoardRoom)
+      return this.migration.recover(this.workspaces.get(room.workspaceId), room, scene, parent);
+    return this.store.saveRecoveryCopy(room.data, scene, parent);
   }
 
   public async close(reason = "kernel-closed"): Promise<void> {

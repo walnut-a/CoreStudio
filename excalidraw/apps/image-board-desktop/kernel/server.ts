@@ -208,12 +208,18 @@ export async function startKernelServer(
   const getBoardUrl = (projectId: string) =>
     `${getBaseUrl()}/board/${encodeURIComponent(projectId)}?token=${getBoardToken(projectId)}`;
 
+  function notifyLinked(room: ProjectRoom) {
+    if (room instanceof BoardRoom) kernel.workspaces.get(room.workspaceId).notifyLinked();
+    else room.emit({ type: "linked.updated", projectId: room.projectId });
+  }
+
   function snapshot(room: ProjectRoom, desktop: boolean) {
     const { imageRecords: _, layout, intake, agentAccess, ...meta } = room.data.meta;
     return {
       projectId: room.projectId, roomId: room.roomId,
       ...(desktop && (room.library
-        ? { projectPath: path.join(room.projectPath, "boards", room.projectId), workspacePath: room.projectPath }
+        ? { projectPath: path.join(room.projectPath, "boards", room.projectId), workspacePath: room.projectPath,
+            workspaceName: kernel.workspaces.get(String(meta.workspaceId)).name }
         : { projectPath: room.projectPath })),
       readOnlyReason: room.data.readOnlyReason,
       meta: { ...meta, agentAccess: { enabled: agentAccess?.enabled !== false } }, scene: room.data.scene, imageRecords: room.data.imageRecords, seq: room.seq,
@@ -530,7 +536,7 @@ export async function startKernelServer(
           }
           const root = body.projectPath;
           if (await fs.lstat(path.join(root, "workspace.json")).catch(() => false)) {
-            const board = await kernel.workspaces.openLastBoard(root);
+            const board = await kernel.workspaces.openLastBoard(root, body.attempt);
             sendJson(res, 200, { ok: true, data: snapshot(board, true) });
             return;
           }
@@ -538,8 +544,8 @@ export async function startKernelServer(
             path.basename(path.dirname(root)) === "boards" &&
             (await fs.lstat(path.join(root, "board.json")).catch(() => false))
           ) {
-            const ws = await kernel.workspaces.open(path.dirname(path.dirname(root)));
-            sendJson(res, 200, { ok: true, data: snapshot(await ws.openBoard(path.basename(root)), true) });
+            const board = await kernel.workspaces.openLastBoard(path.dirname(path.dirname(root)), body.attempt, path.basename(root));
+            sendJson(res, 200, { ok: true, data: snapshot(board, true) });
             return;
           }
           const room = await kernel.rooms.open(body.projectPath, true, body.attempt);
@@ -624,11 +630,17 @@ export async function startKernelServer(
             if (!isDesktop) throw kernelError("FORBIDDEN", "Only Desktop host may close rooms.");
             const clientId = url.searchParams.get("clientId");
             const attempt = url.searchParams.get("attempt");
-            const keep = clientId && (url.searchParams.get("roomId") !== room.roomId ||
-              (attempt && !room.abandon(attempt)) || room.hasOtherViews(clientId) ||
-              kernel.generation.listJobs(projectId).some(job => job.status === "running"));
-            if (!keep) { if(room.library)await kernel.workspaces.get(String(room.data.meta.workspaceId)).closeBoard(projectId);else await kernel.rooms.close(projectId, "closed");}
-            sendJson(res, 200, { ok: true, data: { closed: !keep } });
+            let closed = false;
+            if (!clientId || (url.searchParams.get("roomId") === room.roomId && (!attempt || room.abandon(attempt)))) {
+              if (room instanceof BoardRoom) {
+                closed = await kernel.closeTab(room, clientId ?? "", !url.searchParams.has("reload"));
+              } else if (!clientId || (!room.hasOtherViews(clientId) &&
+                !kernel.generation.listJobs(projectId).some(job => job.status === "running"))) {
+                await kernel.rooms.close(projectId, "closed");
+                closed = true;
+              }
+            }
+            sendJson(res, 200, { ok: true, data: { closed } });
             return;
           }
 
@@ -851,7 +863,7 @@ export async function startKernelServer(
             if (!body.dirPath) throw kernelError("BAD_REQUEST", "dirPath is required.");
             await room.assertWritable();
             const linked = await kernel.linkedDirs.linkDirectory(room.projectPath, body.dirPath);
-            room.emit({ type: "linked.updated", projectId });
+            notifyLinked(room);
             sendJson(res, 200, { ok: true, data: linked });
             return;
           }
@@ -873,7 +885,7 @@ export async function startKernelServer(
             if (typeof paused !== "boolean") throw kernelError("BAD_REQUEST", "paused is required");
             await room.assertWritable();
             await kernel.linkedDirs.pauseDirectory(room.projectPath, decodeURIComponent(unlinkMatch[1]), paused);
-            room.emit({ type: "linked.updated", projectId });
+            notifyLinked(room);
             sendJson(res, 200, { ok: true, data: { paused } });
             return;
           }
@@ -884,7 +896,7 @@ export async function startKernelServer(
             const rootId = decodeURIComponent(unlinkMatch[1]);
             await room.assertWritable();
             const removed = await kernel.linkedDirs.unlinkDirectory(room.projectPath, rootId);
-            if (removed) room.emit({ type: "linked.updated", projectId });
+            if (removed) notifyLinked(room);
             sendJson(res, 200, { ok: true, data: { removed } });
             return;
           }
@@ -1089,6 +1101,8 @@ export async function startKernelServer(
       const clientId = session?.clientId || url.searchParams.get("clientId") || randomUUID();
       wss.handleUpgrade(req, socket, head, (ws) => {
         if (isDesktop && room instanceof BoardRoom) {
+          room.retryClose = undefined;
+          room.background = false;
           void kernel.workspaces.remember(room).catch(() => {
             console.warn("[workspace] 无法更新最近使用记录。");
           });
@@ -1109,6 +1123,7 @@ export async function startKernelServer(
           detached?.();
           unsub();
           room.removeClientViewport(clientId);
+          if (room instanceof BoardRoom) room.retryClose?.();
         });
         ws.on("message", (raw) => {
           try {

@@ -10,7 +10,7 @@ import React, {
   useState,
 } from "react";
 import type { ImageCrop, ImageRecord, LinkedFileEntry } from "../client/types";
-import { useWorkspace as useKernelWorkspace } from "../client/useWorkspace";
+import { tabLabel, useWorkspace as useKernelWorkspace } from "../client/useWorkspace";
 import type { ComposerDraft, GenerationReuseDraft } from "../generation/GenerationComposer";
 import type { BrowseMemory, CanvasMaterialItem } from "../workspace/MaterialsBrowser";
 import { Comparison } from "../workspace/comparison";
@@ -688,7 +688,7 @@ const ProjectShell: React.FC<{
   const orderedNavTabs = useMemo<DesktopProjectTabItem[]>(() => {
     const raw = ws.tabs
       .filter((t): t is typeof t & { projectPath: string } => Boolean(t.projectPath))
-      .map((t) => ({ projectId: t.projectId, projectPath: t.projectPath, name: t.name }));
+      .map((t) => ({ projectId: t.projectId, projectPath: t.projectPath, name: tabLabel(t, ws.tabs) }));
     if (tabOrder.length === 0) return raw;
     const map = new Map(raw.map((t) => [t.projectPath, t]));
     const ordered: DesktopProjectTabItem[] = [];
@@ -861,7 +861,7 @@ const ProjectShell: React.FC<{
             <WorkbenchTopbar
               workspaceLabel={ws.snapshot.meta.workspaceId ? "切换画布" : "切换项目"}
               onWorkspace={isDesktop ? setManaging : undefined}
-              projectName={ws.snapshot.meta.name}
+              projectName={orderedNavTabs.find(t => t.projectPath === activeProjectPath)?.name ?? ws.snapshot.meta.name}
               navigationToggle={navToggle}
               onFit={() => setFitSignal((s) => s + 1)}
               onToggleGrid={() => setGridToggleSignal((s) => s + 1)}

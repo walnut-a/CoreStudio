@@ -37,7 +37,13 @@ it("stores image bytes once, copies instances and protects shared objects throug
   await expect(ws.trash(asset.id)).rejects.toMatchObject({ code: "CONFLICT" });
   const el = b.data.scene.elements[0];
   b.appendElements(
-    [{ ...el, crop: { x: 1, y: 0, width: 1, height: 1, naturalWidth: 2, naturalHeight: 1 }, isDeleted: true }],
+    [
+      {
+        ...el,
+        crop: { x: 1, y: 0, width: 1, height: 1, naturalWidth: 2, naturalHeight: 1 },
+        isDeleted: true,
+      },
+    ],
     "user",
   );
   for (const item of a.data.scene.elements.filter((e) => e.fileId)) {
@@ -236,4 +242,120 @@ it("reopens only published boards after an interrupted import and allows retry",
   expect(ws.list()).toHaveLength(1);
   await kernel.migration.commit(ws, [dir], plan.token);
   expect(ws.list()).toHaveLength(2);
+});
+
+it("恢复副本保留未保存的修改、其他画布和共享素材，不覆盖冲突原件", async () => {
+  const a = await ws.openBoard(ws.defaultBoardId);
+  const folder = await ws.createFolder("分组");
+  const b = await ws.createBoard("乙", folder.id);
+  const file = path.join(root, "sample.png");
+  await fs.writeFile(file, png);
+  await kernel.delivery.deliverFiles(a, { files: [file], task: "图片" });
+  const [asset] = ws.library.list();
+  await ws.place(b.boardId, asset.id);
+  const scene = { ...a.data.scene, elements: [...a.data.scene.elements, noteCard("只在内存中")] };
+  const original = path.join(ws.root, "boards", a.boardId, a.data.meta.sceneFile);
+  await fs.writeFile(original, "外部修改");
+  await expect(kernel.saveRecoveryCopy(a.boardId, "stale", scene, root)).rejects.toThrow("关闭");
+  await expect(kernel.saveRecoveryCopy(a.boardId, a.roomId, scene, ws.root)).rejects.toThrow("以外");
+  const dir = await kernel.saveRecoveryCopy(a.boardId, a.roomId, scene, root);
+  expect(await fs.readFile(original, "utf8")).toBe("外部修改");
+  const copy = await kernel.workspaces.open(dir);
+  expect(copy.id).not.toBe(ws.id);
+  expect((await copy.openBoard(copy.defaultBoardId)).data.scene.elements).toEqual(scene.elements);
+  const second = copy.list().find((i) => i.name === "乙")!;
+  expect(copy.list().find((i) => i.id === second.parentId)?.name).toBe("分组");
+  expect((await copy.openBoard(second.id)).data.imageRecords[asset.id]).toBeDefined();
+  expect(await fs.readdir(path.join(dir, "assets", "objects"))).toHaveLength(1);
+});
+
+it("项目根目录和最近记录均能从缺失的上次画布回到默认画布，失败释放锁", async () => {
+  const b = await ws.createBoard("最近");
+  await kernel.workspaces.remember(b);
+  await ws.close();
+  const folder = path.join(ws.root, "boards", b.boardId);
+  await fs.rename(folder, path.join(root, "移走"));
+  expect((await kernel.workspaces.openLastBoard(ws.root)).boardId).toBe(ws.defaultBoardId);
+  await kernel.workspaces.close(ws.id);
+  expect((await kernel.workspaces.resume(ws.id)).boardId).toBe(ws.defaultBoardId);
+  await kernel.workspaces.close(ws.id);
+  await fs.rename(path.join(root, "移走"), folder);
+  const file = path.join(folder, b.data.meta.sceneFile);
+  await fs.writeFile(file, "坏数据");
+  await expect(kernel.workspaces.openLastBoard(ws.root)).rejects.toThrow();
+  expect(kernel.workspaces.listOpen()).toHaveLength(0);
+  expect(await fs.readFile(file, "utf8")).toBe("坏数据");
+});
+
+it("导入多画布项目和从画布新建项目保留 HTML 配套资源、分组和共享文件，确认时重新校验", async () => {
+  const src = await kernel.workspaces.create(path.join(root, "来源"));
+  const a = await src.openBoard(src.defaultBoardId);
+  const b = await src.createBoard("评审", (await src.createFolder("分组")).id);
+  const page = path.join(root, "index.html"),
+    css = path.join(root, "a.css");
+  await fs.writeFile(page, '<link rel="stylesheet" href="a.css"><p>demo</p>');
+  await fs.writeFile(css, "p{color:red}");
+  await kernel.delivery.deliverFiles(a, { files: [page], resourceFiles: [css], task: "网页" });
+  const [asset] = src.library.list();
+  await src.place(b.boardId, asset.id);
+  await src.close();
+  const dirs = [src.root];
+  const preview = await kernel.migration.preview(ws, dirs);
+  expect(preview.boards).toHaveLength(2);
+  const ids = await kernel.migration.commit(ws, dirs, preview.token);
+  expect(ids).toHaveLength(2);
+  expect(ws.list().find((i) => i.name === "评审")?.parentId).toBeTruthy();
+  expect(ws.library.list()).toHaveLength(1);
+  expect(await fs.readdir(path.join(ws.root, "assets", "objects"))).toHaveLength(3);
+  await expect(kernel.migration.preview(ws, dirs)).rejects.toThrow("已经导入");
+  const dest = path.join(root, "新项目");
+  const before = await kernel.migration.previewNew(dest, dirs);
+  const changed = await kernel.workspaces.open(src.root);
+  await changed.rename(b.boardId, "修改后");
+  await changed.close();
+  await expect(kernel.migration.create(kernel.workspaces, dest, dirs, before.token)).rejects.toThrow(
+    "来源已变化",
+  );
+  const copy = await kernel.migration.create(
+    kernel.workspaces,
+    dest,
+    dirs,
+    (
+      await kernel.migration.previewNew(dest, dirs)
+    ).token,
+  );
+  await fs.rename(src.root, path.join(root, "已移走"));
+  for (const room of [await ws.openBoard(ids[1]), await copy.openBoard(copy.defaultBoardId)]) {
+    expect((await resolveBundleResource(room, asset.bundle!, "a.css")).entry.mimeType).toBe("text/css");
+  }
+});
+
+it("恢复副本保留未上画布的收藏和回收站内容，拒绝缺失的网页依赖", async () => {
+  const room = await ws.openBoard(ws.defaultBoardId);
+  const a = await ws.library.html(Buffer.from("first"), "收藏", 1024);
+  const b = await ws.library.html(Buffer.from("second"), "回收", 1024);
+  for (const item of [a, b])
+    ws.library.register({ kind: "html", id: item.assetRef, name: item.name, size: item.size });
+  ws.library.flag(a.assetRef, "favorite", true);
+  await ws.trash(b.assetRef);
+  const save = () => kernel.saveRecoveryCopy(room.boardId, room.roomId, room.data.scene, root);
+  const copy = await kernel.workspaces.open(await save());
+  expect(copy.library.list()).toMatchObject([{ id: a.assetRef, favorite: true }]);
+  expect(copy.library.list(true)).toMatchObject([{ id: b.assetRef }]);
+  await fs.unlink(path.join(ws.root, "assets", "objects", a.assetRef));
+  await expect(save()).rejects.toThrow("缺失");
+  expect((await fs.readdir(root)).filter((n) => n.startsWith("CoreStudio-Recovery-"))).toHaveLength(1);
+});
+
+it("通过复制操作临时打开的目标画布不会阻止最后一个标签释放项目", async () => {
+  const a = await ws.openBoard(ws.defaultBoardId);
+  const b = await ws.createBoard("目标");
+  await ws.closeBoard(b.boardId);
+  const note = noteCard("测试");
+  a.appendElements([note], "local");
+  await ws.transfer(a.boardId, b.boardId, [note.id], false);
+  expect(await kernel.closeTab(a, "desktop")).toBe(true);
+  expect(kernel.workspaces.listOpen()).toHaveLength(0);
+  const reopened = await kernel.workspaces.open(ws.root);
+  expect((await reopened.openBoard(b.boardId)).data.scene.elements).toHaveLength(1);
 });

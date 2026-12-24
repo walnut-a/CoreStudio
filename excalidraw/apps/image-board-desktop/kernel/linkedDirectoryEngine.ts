@@ -190,6 +190,20 @@ export class LinkedDirectoryEngine {
     }
   }
 
+  // Every board in a project shares one manifest and one local grant index.
+  private readonly writes = new Map<string, Promise<void>>();
+
+  private async mutate<T>(project: string, update: () => Promise<T>) {
+    const operation = (this.writes.get(project) ?? Promise.resolve()).then(update);
+    const tail = operation.then(() => {}, () => {});
+    this.writes.set(project, tail);
+    try {
+      return await operation;
+    } finally {
+      if (this.writes.get(project) === tail) this.writes.delete(project);
+    }
+  }
+
   public async linkDirectory(
     projectPath: string,
     rawDirPath: string,
@@ -231,73 +245,79 @@ export class LinkedDirectoryEngine {
       throw kernelError("BAD_REQUEST", stat ? "请选择文件夹，不能关联单个文件。" : "找不到文件夹，请检查路径和访问权限。");
     }
 
-    const { manifest, grants } = await this.loadState(realProject);
-    // Deduplicate by canonical path
-    for (const existing of manifest.roots) {
-      const grant = grants.get(existing.id);
-      if (!grant?.path || grant.singleFile) continue;
-      const granted = grant.path;
-      const realGranted = await fs.realpath(granted).catch(() => path.resolve(granted));
-      if (realGranted === realDir) {
-        if (!existing.linked) {
-          existing.linked = true;
-          grant.linked = true;
-          await this.saveState(realProject, manifest, grants);
+    return this.mutate(realProject, async () => {
+      const { manifest, grants } = await this.loadState(realProject);
+      // Deduplicate by canonical path
+      for (const existing of manifest.roots) {
+        const grant = grants.get(existing.id);
+        if (!grant?.path || grant.singleFile) continue;
+        const granted = grant.path;
+        const realGranted = await fs.realpath(granted).catch(() => path.resolve(granted));
+        if (realGranted === realDir) {
+          if (!existing.linked) {
+            existing.linked = true;
+            grant.linked = true;
+            await this.saveState(realProject, manifest, grants);
+          }
+          return {
+            root: {
+              id: existing.id,
+              name: existing.name,
+              path: realDir,
+              status: "ready",
+              linked: true,
+              fileCount: 0,
+            },
+            added: false,
+          };
         }
-        return {
-          root: {
-            id: existing.id,
-            name: existing.name,
-            path: realDir,
-            status: "ready",
-            linked: true,
-            fileCount: 0,
-          },
-          added: false,
-        };
       }
-    }
 
-    const id = randomUUID();
-    const name = path.basename(realDir) || realDir;
-    const root = { id, name, linked: true, paused: false, rules: defaults };
-    manifest.roots.push(root);
-    grants.set(id, { ...root, path: realDir, files: [], folders: [], status: "ready" });
-    await this.saveState(realProject, manifest, grants);
-    return {
-      root: { id, name, path: realDir, status: "ready", linked: true, fileCount: 0 },
-      added: true,
-    };
+      const id = randomUUID();
+      const name = path.basename(realDir) || realDir;
+      const root = { id, name, linked: true, paused: false, rules: defaults };
+      manifest.roots.push(root);
+      grants.set(id, { ...root, path: realDir, files: [], folders: [], status: "ready" });
+      await this.saveState(realProject, manifest, grants);
+      return {
+        root: { id, name, path: realDir, status: "ready", linked: true, fileCount: 0 },
+        added: true,
+      };
+    });
   }
 
   public async pauseDirectory(projectPath: string, rootId: string, paused: boolean) {
     const project = await fs.realpath(projectPath);
-    const { manifest, grants } = await this.loadState(project);
-    const grant = grants.get(rootId);
-    if (!grant?.linked || grant.singleFile || !manifest.roots.some(root => root.linked && root.id === rootId)) {
-      throw kernelError("NOT_FOUND", "该目录未在本机关联");
-    }
-    // Scanning is a local preference, never propagate it to other devices.
-    grant.paused = paused;
-    await writeJsonAtomic(this.grantIndexPath(project), [...grants.values()]);
-    this.forget(project);
+    return this.mutate(project, async () => {
+      const { manifest, grants } = await this.loadState(project);
+      const grant = grants.get(rootId);
+      if (!grant?.linked || grant.singleFile || !manifest.roots.some(root => root.linked && root.id === rootId)) {
+        throw kernelError("NOT_FOUND", "该目录未在本机关联");
+      }
+      // Scanning is a local preference, never propagate it to other devices.
+      grant.paused = paused;
+      await writeJsonAtomic(this.grantIndexPath(project), [...grants.values()]);
+      this.forget(project);
+    });
   }
 
   public async unlinkDirectory(projectPath: string, rootId: string): Promise<boolean> {
     const realProject = await fs.realpath(projectPath).catch(() => path.resolve(projectPath));
-    const { manifest, grants } = await this.loadState(realProject);
-    const root = manifest.roots.find(r => r.id === rootId);
-    if (!root) return false;
-    const grant = grants.get(rootId);
-    if (root.references?.length) {
-      root.linked = false;
-      if (grant) grant.linked = false;
-    } else {
-      manifest.roots = manifest.roots.filter(r => r.id !== rootId);
-      grants.delete(rootId);
-    }
-    await this.saveState(realProject, manifest, grants);
-    return true;
+    return this.mutate(realProject, async () => {
+      const { manifest, grants } = await this.loadState(realProject);
+      const root = manifest.roots.find(r => r.id === rootId);
+      if (!root) return false;
+      const grant = grants.get(rootId);
+      if (root.references?.length) {
+        root.linked = false;
+        if (grant) grant.linked = false;
+      } else {
+        manifest.roots = manifest.roots.filter(r => r.id !== rootId);
+        grants.delete(rootId);
+      }
+      await this.saveState(realProject, manifest, grants);
+      return true;
+    });
   }
 
   public async getSnapshot(

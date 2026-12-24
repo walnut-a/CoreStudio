@@ -9,6 +9,7 @@ const args = z.object({
   page: z.number().int().min(0).max(1000000).optional(),
   favorite: z.boolean().optional(),
   action: z.string(),
+  attempt: z.string().optional(),
   path: z.string().min(1).optional(),
   workspaceId: id.optional(),
   boardId: id.optional(),
@@ -40,22 +41,22 @@ export async function workspaceRequest(
   const p = parsed.data;
   const manager = kernel.workspaces;
   if (p.action === "spaces") return manager.desktopList();
-  if (p.action === "resume") return snapshot(await manager.resume(required(p.workspaceId)), true);
+  if (p.action === "resume") return snapshot(await manager.resume(required(p.workspaceId), p.attempt), true);
   if (p.action === "forget") {
     await manager.forget(required(p.workspaceId));
     return { ok: true };
   }
   if (p.action === "previewNew") return kernel.migration.previewNew(required(p.path), required(p.paths));
-  if (p.action === "importNew") {
-    const ws = await kernel.migration.create(manager, required(p.path), required(p.paths), required(p.token));
-    return snapshot(await ws.openBoard(ws.defaultBoardId), true);
-  }
-  if (p.action === "create" || p.action === "open") {
+  if (p.action === "open")
+    return snapshot(await manager.openLastBoard(required(p.path), p.attempt, p.boardId), true);
+  if (p.action === "create" || p.action === "importNew") {
     const ws =
       p.action === "create"
         ? await manager.create(required(p.path), p.name)
-        : await manager.open(required(p.path));
-    return snapshot(await ws.openBoard(p.boardId ?? ws.defaultBoardId), true);
+        : await kernel.migration.create(manager, required(p.path), required(p.paths), required(p.token));
+    const room = await ws.openBoard(ws.defaultBoardId);
+    room.reserve(p.attempt, true);
+    return snapshot(room, true);
   }
   const ws = manager.get(required(p.workspaceId));
   await ws.assertCurrent();
@@ -63,9 +64,12 @@ export async function workspaceRequest(
     case "list":
       return { items: ws.list(), name: ws.name, path: ws.root };
     case "board":
-      return snapshot(await ws.openBoard(required(p.boardId)), true);
-    case "new":
-      return snapshot(await ws.createBoard(required(p.name), p.parentId), true);
+      return snapshot(await ws.openBoard(required(p.boardId), p.attempt), true);
+    case "new": {
+      const room = await ws.createBoard(required(p.name), p.parentId);
+      room.reserve(p.attempt, true);
+      return snapshot(room, true);
+    }
     case "folder":
       return ws.createFolder(required(p.name), p.parentId);
     case "rename":

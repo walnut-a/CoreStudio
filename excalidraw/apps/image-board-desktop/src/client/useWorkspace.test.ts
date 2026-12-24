@@ -3,7 +3,7 @@ import { afterEach, expect, it, vi } from "vitest";
 import { createEmptyScene } from "../../kernel/projectStore";
 import { KernelHttpClient } from "./kernelClient";
 import * as types from "./types";
-import { useWorkspace } from "./useWorkspace";
+import { useWorkspace, tabLabel } from "./useWorkspace";
 
 function snapshot(id: string): types.ProjectSnapshotPayload {
   return {
@@ -191,6 +191,9 @@ it("重复打开占用项目会重新计时，其他冲突仍保留错误", asyn
     await act(retry);
     act(() => { vi.advanceTimersByTime(4000); });
     expect(result.current.error).toBe("项目文件已被替换");
+    await act(retry);
+    expect(result.current.error).toBeNull();
+    expect(result.current.notice).toBe(message);
   } finally {
     unmount();
     vi.useRealTimers();
@@ -214,6 +217,35 @@ it("新建项目直接创建多画布项目，最近列表按项目根目录恢�
   expect(result.current.projects[0]?.selectionAvailability).toBe("available");
   expect(result.current.tabs.at(-1)?.workspacePath).toBe("/设计");
   await act(async () => { await result.current.openProjectPath("/设计", "recent"); });
-  expect(request).toHaveBeenLastCalledWith({ action: "resume", workspaceId: "new-id" });
+  expect(request).toHaveBeenLastCalledWith({ action: "resume", workspaceId: "new-id", attempt: expect.any(String) });
+  unmount();
+});
+
+it("仅在跨项目重名时补充项目名称", () => {
+  const a = { projectId: "1", roomId: "1", name: "画布 1", workspacePath: "/甲", workspaceName: "甲项目" };
+  const b = { ...a, projectId: "2", workspacePath: "/乙", workspaceName: "乙项目" };
+  expect(tabLabel(a, [a])).toBe("画布 1");
+  expect(tabLabel(a, [a, b])).toBe("甲项目 · 画布 1");
+  expect(tabLabel(b, [a, b])).toBe("乙项目 · 画布 1");
+});
+
+it("并发关联期间的其他窗口通知不能让最后一次刷新停在旧清单", async () => {
+  const { result, finish, unmount } = await workspace();
+  await act(finish);
+  const client = result.current.client!;
+  const listener = vi.mocked(client.connectRoomWs).mock.calls.at(-1)![2];
+  const root = { id: "a", name: "甲", status: "ready" as const, linked: true, fileCount: 0 };
+  vi.spyOn(client, "linkDirectory").mockResolvedValue({ root, added: true });
+  const refresh = vi.mocked(client.getLinkedDirectories);
+  refresh
+    .mockImplementationOnce(async () => {
+      listener({ type: "linked.updated", projectId: "B" });
+      return { roots: [root], files: [] };
+    })
+    .mockResolvedValue({ roots: [root, { ...root, id: "b", name: "乙" }], files: [] });
+  await act(async () => {
+    await result.current.linkDirectories(["/a"]);
+  });
+  expect(result.current.linked.roots.map((r) => r.id)).toEqual(["a", "b"]);
   unmount();
 });

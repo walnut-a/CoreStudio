@@ -224,9 +224,7 @@ function registerNativeIpc() {
       title: "选择恢复副本的存放位置", properties: ["openDirectory", "createDirectory"],
     });
     if (result.canceled || !result.filePaths[0]) return null;
-    const room = kernel.rooms.get(id);
-    if (!room || room.roomId !== roomId) throw new Error("项目已关闭或重新打开。");
-    return kernel.store.saveRecoveryCopy(room.data, scene, result.filePaths[0]);
+    return kernel.saveRecoveryCopy(id, roomId, scene, result.filePaths[0]);
   });
 
   ipcMain.handle("corestudio:pick-directory", async (event, title?: string) => {

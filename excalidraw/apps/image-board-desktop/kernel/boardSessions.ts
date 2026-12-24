@@ -12,6 +12,9 @@ export class BoardSessions {
     this.active.set(token, session);
     return session;
   }
+  has(room: BoardRoom) {
+    return [...this.active.values()].some(session => session.room === room && session.live);
+  }
   find(token: string, id: string) {
     const session = this.active.get(token);
     if (session?.room.boardId === id && session.live) return session;
@@ -56,5 +59,6 @@ export class BoardSession {
     this.room.removeClientViewport(this.clientId);
     for (const close of this.sockets) close();
     this.sockets.clear();
+    this.room.retryClose?.();
   }
 }

@@ -88,10 +88,10 @@ export class KernelHttpClient {
     return this.requestJson("POST", "/api/projects/create", { projectPath, name, attempt });
   }
 
-  public closeProject(projectId: string, clientId: string, roomId: string, attempt?: string): Promise<{ closed: boolean }> {
+  public closeProject(projectId: string, clientId: string, roomId: string, attempt?: string, reload = false): Promise<{ closed: boolean }> {
     return this.requestJson(
       "POST",
-      `/api/projects/${encodeURIComponent(projectId)}/close?clientId=${encodeURIComponent(clientId)}&roomId=${encodeURIComponent(roomId)}${attempt ? `&attempt=${encodeURIComponent(attempt)}` : ""}`,
+      `/api/projects/${encodeURIComponent(projectId)}/close?clientId=${encodeURIComponent(clientId)}&roomId=${encodeURIComponent(roomId)}${reload ? "&reload=1" : ""}${attempt ? `&attempt=${encodeURIComponent(attempt)}` : ""}`,
     );
   }
 

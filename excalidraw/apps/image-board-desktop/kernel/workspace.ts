@@ -7,11 +7,17 @@ import { acquireProjectLease } from "./projectLease";
 import { createEmptyScene, DEFAULT_SCENE_FILE, readStable, verifyRevision } from "./projectStore";
 import { ProjectRoom } from "./roomHub";
 import { validElements, type ScenePatch } from "./scenePatch";
-import { WorkspaceLibrary, describeAsset, instance } from "./workspaceLibrary";
+import { WorkspaceLibrary, describeAsset, instance, type LibraryAsset } from "./workspaceLibrary";
 import { kernelError, type SceneDocument, type SceneElement, type ImageRecordMap } from "./types";
-import { isId, itemName, WorkspaceCatalog } from "./workspaceCatalog";
+import { isId, itemName, WorkspaceCatalog, type WorkspaceItem } from "./workspaceCatalog";
 
-type Seed = { boards: ImportedBoard[]; objects: Map<string, ObjectFile>; checks: (() => Promise<unknown>)[] };
+type Seed = {
+  trash: LibraryAsset[];
+  items: WorkspaceItem[];
+  boards: ImportedBoard[];
+  objects: Map<string, ObjectFile>;
+  checks: (() => Promise<unknown>)[];
+};
 
 interface Manifest {
   formatVersion: 1;
@@ -57,10 +63,16 @@ async function writeNewBoard(root: string, workspaceId: string, boardId: string)
     await fs.rmdir(dir).catch(() => {});
   };
   try {
-    await fs.writeFile(path.join(dir, "board.json"), JSON.stringify({ formatVersion: 1, workspaceId, boardId }), {
+    await fs.writeFile(
+      path.join(dir, "board.json"),
+      JSON.stringify({ formatVersion: 1, workspaceId, boardId }),
+      {
+        flag: "wx",
+      },
+    );
+    await fs.writeFile(path.join(dir, DEFAULT_SCENE_FILE), JSON.stringify(createEmptyScene()), {
       flag: "wx",
     });
-    await fs.writeFile(path.join(dir, DEFAULT_SCENE_FILE), JSON.stringify(createEmptyScene()), { flag: "wx" });
     return cleanup;
   } catch (error) {
     await cleanup();
@@ -106,7 +118,15 @@ export class BoardRoom extends ProjectRoom {
       null,
       debounceMs,
     );
+    this.subscribe((event) => {
+      if (event.type === "generation.updated") this.retryClose?.();
+    });
   }
+
+  // Desktop tabs stay open across viewport disconnects. Background-only rooms
+  // (transfer, recovery or MCP) can be released with the last tab.
+  background = false;
+  retryClose?: () => void;
 
   get projectId() {
     return this.boardId;
@@ -202,7 +222,12 @@ export class BoardRoom extends ProjectRoom {
     await this.assertCurrent();
     this.library.allow(this.boardId, this.data.meta.agentAccess?.enabled !== false);
     for (const record of this.prepared.values()) {
-      this.library.register({ id: record.fileId, name: record.fileName || record.fileId, kind: "image", record });
+      this.library.register({
+        id: record.fileId,
+        name: record.fileName || record.fileId,
+        kind: "image",
+        record,
+      });
     }
     this.prepared.clear();
     if (!writeScene) return;
@@ -248,13 +273,32 @@ export class Workspace {
     private readonly checkRoot: () => Promise<void>,
     private readonly release: () => void,
     private readonly debounceMs?: number,
+    readOnly = false,
   ) {
-    this.library = new WorkspaceLibrary(root, catalog.db, () => {
-      for (const room of this.rooms.values()) room.emit({ type: "library.updated", projectId: room.projectId });
-    });
+    this.library = new WorkspaceLibrary(
+      root,
+      catalog.db,
+      () => {
+        for (const room of this.rooms.values())
+          room.emit({ type: "library.updated", projectId: room.projectId });
+      },
+      readOnly,
+    );
+    if (readOnly) {
+      if (
+        catalog.db.prepare("SELECT 1 FROM pending_moves LIMIT 1").get() ||
+        catalog.db.prepare("SELECT 1 FROM pending_imports LIMIT 1").get()
+      )
+        throw kernelError("CONFLICT", "请先打开原项目完成恢复。");
+      return;
+    }
     catalog.db
       .exec(`CREATE TABLE IF NOT EXISTS pending_moves(id TEXT PRIMARY KEY,source TEXT,target TEXT,beforeHash TEXT,afterHash TEXT,ids TEXT);
       CREATE TABLE IF NOT EXISTS pending_imports(id TEXT PRIMARY KEY);`);
+  }
+
+  notifyLinked() {
+    for (const room of this.rooms.values()) room.emit({ type: "linked.updated", projectId: room.projectId });
   }
 
   async recover() {
@@ -278,8 +322,8 @@ export class Workspace {
     }
     const moves = db.prepare("SELECT * FROM pending_moves").all() as Record<string, string>[];
     for (const row of moves) {
-      const source = await this.openBoard(row.source),
-        target = await this.openBoard(row.target);
+      const source = await this.openBoard(row.source, undefined, true),
+        target = await this.openBoard(row.target, undefined, true);
       // Complete only an exact, unchanged pair. An edit after the crash wins.
       if (
         row.source !== row.target &&
@@ -366,12 +410,17 @@ export class Workspace {
     });
   }
 
-  openBoard(id: string) {
+  openBoard(id: string, attempt?: string, background = false) {
     return this.run(async () => {
       if (this.catalog.get(id).kind !== "board") throw kernelError("BAD_REQUEST", "分组不能作为画布打开。");
       const current = this.rooms.get(id);
       if (current && !current.closed) {
         await current.assertWritable();
+        if (!background) {
+          current.background = false;
+          current.retryClose = undefined;
+          current.reserve(attempt);
+        }
         return current;
       }
       const room = await BoardRoom.load(
@@ -382,15 +431,32 @@ export class Workspace {
         this.checkRoot,
         this.debounceMs,
       );
+      room.background = background;
+      room.reserve(attempt, true);
       this.rooms.set(id, room);
       return room;
+    });
+  }
+
+  // Read inactive boards without publishing rooms, changing history or flushing an edit.
+  readBoards() {
+    return this.run(async () => {
+      const boards = new Map<string, BoardRoom>();
+      for (const item of this.list()) {
+        if (item.kind !== "board") continue;
+        const room =
+          this.rooms.get(item.id) ??
+          (await BoardRoom.load(this.library, item.name, this.id, item.id, this.checkRoot));
+        boards.set(item.id, room);
+      }
+      return boards;
     });
   }
 
   imported(key: string) {
     return !!this.catalog.db.prepare("SELECT board FROM imports WHERE source=?").get(key);
   }
-  publishImport(boards: import("./workspaceMigration").ImportedBoard[]) {
+  publishImport(boards: ImportedBoard[], items: WorkspaceItem[]) {
     return this.run(async () => {
       const cleanups: (() => Promise<void>)[] = [];
       try {
@@ -403,16 +469,16 @@ export class Workspace {
           if ((await readStable(file)).text !== data) throw changed();
         }
         await this.checkRoot();
-        return this.catalog.transaction(() =>
-          boards.map((board) => {
+        return this.catalog.transaction(() => {
+          for (const item of items) this.catalog.add(item.kind, item.name, item.parentId, item.id);
+          return boards.map((board) => {
             this.catalog.db.prepare("DELETE FROM pending_imports WHERE id=?").run(board.id);
-            this.catalog.add("board", board.name, null, board.id);
             this.catalog.db.prepare("INSERT INTO imports VALUES(?,?)").run(board.source, board.id);
             for (const asset of board.assets) this.library.register(asset);
             this.library.allow(board.id, board.enabled);
             return board.id;
-          }),
-        );
+          });
+        });
       } catch (error) {
         for (const cleanup of cleanups) await cleanup();
         throw error;
@@ -457,8 +523,8 @@ export class Workspace {
   }
   async transfer(from: string, to: string, ids: string[], move = false) {
     if (from === to || !ids.length) throw kernelError("BAD_REQUEST", "请选择对象和另一张画布。");
-    const a = await this.openBoard(from),
-      b = await this.openBoard(to);
+    const a = await this.openBoard(from, undefined, true),
+      b = await this.openBoard(to, undefined, true);
     await a.flush();
     await b.flush();
     const selection = new Set(ids);
@@ -556,6 +622,28 @@ export class Workspace {
     return this.run(() => this.library.flag(id, "trashed", false));
   }
 
+  closeTab(room: BoardRoom, busy: (room: BoardRoom) => boolean) {
+    return this.queue.run(async () => {
+      if (this.rooms.get(room.boardId) !== room || busy(room)) return false;
+      await room.close("board-closed");
+      this.rooms.delete(room.boardId);
+      if ([...this.rooms.values()].some((other) => !other.background)) return true;
+      for (const other of this.rooms.values()) {
+        if (busy(other)) continue;
+        await other.close("board-closed");
+        this.rooms.delete(other.boardId);
+      }
+      if (!this.rooms.size) this.finishClose();
+      return true;
+    });
+  }
+
+  private finishClose() {
+    this.catalog.close();
+    this.closed = true;
+    this.release();
+  }
+
   closeBoard(id: string) {
     return this.queue.run(async () => {
       await this.rooms.get(id)?.close("board-closed");
@@ -570,9 +658,7 @@ export class Workspace {
       const results = await Promise.allSettled([...this.rooms.values()].map((room) => room.close(reason)));
       for (const result of results) if (result.status === "rejected") throw result.reason;
       this.rooms.clear();
-      this.catalog.close();
-      this.closed = true;
-      this.release();
+      this.finishClose();
     });
   }
 }
@@ -593,18 +679,27 @@ async function initialize(root: string, name: string, seed?: Seed) {
       else {
         const library = new WorkspaceLibrary(staging, catalog.db);
         for (const o of seed.objects.values()) await library.put(o.file, o.ext, o.limit, o.digest);
+        // Replace the placeholder with the original hierarchy in parent-first order.
+        catalog.db.prepare("DELETE FROM items WHERE id=?").run(meta.defaultBoardId);
+        for (const item of seed.items) catalog.add(item.kind, item.name, item.parentId, item.id);
         for (const board of seed.boards) {
           await writeNewBoard(staging, meta.workspaceId, board.id);
           const file = path.join(staging, "boards", board.id, DEFAULT_SCENE_FILE);
           const data = JSON.stringify(board.scene);
           await writeBufferAtomic(file, data);
           if ((await readStable(file)).text !== data) throw changed();
-          if (board.id === meta.defaultBoardId) catalog.rename(board.id, board.name);
-          else catalog.add("board", board.name, null, board.id);
           catalog.db.prepare("INSERT INTO imports VALUES(?,?)").run(board.source, board.id);
-          for (const asset of board.assets) library.register(asset);
+          for (const asset of board.assets) {
+            library.register(asset);
+            if (asset.favorite) library.flag(asset.id, "favorite", true);
+          }
           library.allow(board.id, board.enabled);
           library.images(board.scene.elements);
+        }
+        for (const asset of seed.trash) {
+          library.register(asset);
+          library.flag(asset.id, "trashed", true);
+          if (asset.favorite) library.flag(asset.id, "favorite", true);
         }
         for (const check of seed.checks) await check();
       }
@@ -709,32 +804,51 @@ export class WorkspaceManager {
     });
   }
 
-  async openLastBoard(folder: string) {
-    const ws = await this.open(folder);
-    const previous = await this.queue.run(async () =>
-      (await this.recent()).find((item) => item.id === ws.id && item.path === ws.root),
-    );
-    return this.lastBoard(ws, previous?.boardId);
+  openLastBoard(folder: string, attempt?: string, explicitBoard?: string) {
+    return this.queue.run(async () => {
+      const root = await fs.realpath(folder);
+      const existing = this.listOpen().find((ws) => ws.root === root);
+      const previous = (await this.recent()).find((item) => item.path === root);
+      const ws = existing ?? (await this.load(root));
+      const last = previous?.id === ws.id ? previous.boardId : undefined;
+      return this.enter(ws, !existing, last, attempt, explicitBoard);
+    });
   }
 
-  private lastBoard(ws: Workspace, boardId?: string) {
-    const found = boardId && ws.list().some((item) => item.kind === "board" && item.id === boardId);
-    return ws.openBoard(found ? boardId : ws.defaultBoardId);
+  private async enter(
+    ws: Workspace,
+    acquired: boolean,
+    last?: string,
+    attempt?: string,
+    explicitBoard?: string,
+  ) {
+    try {
+      if (explicitBoard) return await ws.openBoard(explicitBoard, attempt);
+      if (last && last !== ws.defaultBoardId && ws.list().some((i) => i.kind === "board" && i.id === last)) {
+        try {
+          return await ws.openBoard(last, attempt);
+        } catch (error) {
+          // Never hide corruption, permission failures, or changes to a live room.
+          if ((error as NodeJS.ErrnoException).code !== "ENOENT" || ws.room(last)) throw error;
+        }
+      }
+      return await ws.openBoard(ws.defaultBoardId, attempt);
+    } catch (error) {
+      if (acquired) await ws.close();
+      throw error;
+    }
   }
 
-  resume(id: string) {
+  resume(id: string, attempt?: string) {
     return this.queue.run(async () => {
       const entry = (await this.recent()).find((item) => item.id === id);
       if (!entry || (await fs.realpath(entry.path).catch(() => null)) !== entry.path)
         throw kernelError("NOT_FOUND", "项目已移动或暂时无法访问，请重新选择文件夹。");
       const existing = this.opened.get(id);
+      if (existing && existing.root !== entry.path)
+        throw kernelError("CONFLICT", "此项目的另一份副本已打开。");
       const ws = existing ?? (await this.load(entry.path, undefined, undefined, id));
-      try {
-        return await this.lastBoard(ws, entry.boardId);
-      } catch (error) {
-        if (!existing) await ws.close();
-        throw error;
-      }
+      return this.enter(ws, !existing, entry.boardId, attempt);
     });
   }
 
@@ -775,7 +889,12 @@ export class WorkspaceManager {
     });
   }
 
-  private async load(root: string, name?: string, seed?: Seed, expectedId?: string) {
+  // Take the normal project lease, but never run migrations or recovery on an import source.
+  openSource(root: string) {
+    return this.load(root, undefined, undefined, undefined, true);
+  }
+
+  private async load(root: string, name?: string, seed?: Seed, expectedId?: string, readOnly = false) {
     if (await isSensitivePath(root)) throw kernelError("FORBIDDEN", "不能在此目录打开项目。");
     const release = await acquireProjectLease(root);
     let catalog: WorkspaceCatalog | undefined;
@@ -815,18 +934,20 @@ export class WorkspaceManager {
           throw changed();
         await verifyRevision(manifest, revision);
       };
-      catalog = new WorkspaceCatalog(file, meta.workspaceId, meta.defaultBoardId);
+      catalog = new WorkspaceCatalog(file, meta.workspaceId, meta.defaultBoardId, false, readOnly);
       const ws = new Workspace(
         root,
         meta,
         catalog,
         checkRoot,
         () => {
-          this.opened.delete(meta.workspaceId);
+          if (!readOnly) this.opened.delete(meta.workspaceId);
           release();
         },
         this.debounceMs,
+        readOnly,
       );
+      if (readOnly) return ws;
       await ws.recover();
       if (name) await ws.openBoard(ws.defaultBoardId);
       this.opened.set(ws.id, ws);
@@ -836,6 +957,10 @@ export class WorkspaceManager {
       release();
       throw error;
     }
+  }
+
+  closeTab(room: BoardRoom, busy: (room: BoardRoom) => boolean) {
+    return this.queue.run(async () => this.opened.get(room.workspaceId)?.closeTab(room, busy) ?? false);
   }
 
   close(id: string, reason = "workspace-closed") {

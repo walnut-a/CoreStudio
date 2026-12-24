@@ -316,6 +316,7 @@ export function createCoreStudioMcpServer(
     async ({ workspaceId, name, parentId }) => {
       try {
         const room = await kernel.workspaces.get(workspaceId).createBoard(name, parentId);
+        room.background = true;
         return okResult({ boardId: room.boardId, workspaceId });
       } catch (e) {
         return errResult(e);
@@ -335,7 +336,7 @@ export function createCoreStudioMcpServer(
       endPage();
       bound = null;
       try {
-        const room = await kernel.workspaces.get(workspaceId).openBoard(boardId);
+        const room = await kernel.workspaces.get(workspaceId).openBoard(boardId, undefined, true);
         if (attempt !== bindingAttempt) throw kernelError("CONFLICT", "目标已变更。");
         page = kernel.sessions.create(room, continuous === true);
         bound = { projectId: room.projectId, roomId: room.roomId, agentEpoch: room.agentEpoch };

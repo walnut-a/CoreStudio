@@ -28,6 +28,17 @@ export interface OpenTab {
   name: string;
   projectPath?: string;
   workspacePath?: string;
+  workspaceName?: string;
+}
+
+export function tabLabel(tab: OpenTab, tabs: OpenTab[]) {
+  const root = (t: OpenTab) => t.workspacePath ?? t.projectPath;
+  const project = (t: OpenTab) => t.workspaceName || root(t)?.split(/[\\/]/).pop();
+  const matches = tabs.filter(t => t.name === tab.name && root(t) !== root(tab));
+  if (!matches.length) return tab.name;
+  const name = project(tab);
+  const prefix = matches.some(t => project(t) === name) ? root(tab) : name;
+  return prefix ? prefix + " · " + tab.name : tab.name;
 }
 
 export interface DeliveryNotice {
@@ -55,6 +66,7 @@ export function useWorkspace() {
     useState<ProviderConfigSnapshot | null>(null);
   const [generationJobs, setGenerationJobs] = useState<GenerationJob[]>([]);
   const { loadingProject, projectFeedback, setPending } = useProjectLoading();
+  const [navigationError, setNavigationError] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [notice, setNotice] = useState<{ text: string } | null>(null);
   const [deliveryNotice, setDeliveryNotice] = useState<DeliveryNotice | null>(null);
@@ -70,6 +82,8 @@ export function useWorkspace() {
   );
   const views = useRef(new Map<string, ClientViewportState>());
   const linking = useRef<string | null>(null);
+  const linkedRequest = useRef(0);
+  const linkedRevision = useRef(0);
   const boardKey = useRef<string | null>(null);
   const viewportRef = useRef<ClientViewportState | null>(null);
   const wsRef = useRef<ReturnType<KernelHttpClient["connectRoomWs"]> | null>(null);
@@ -162,9 +176,13 @@ export function useWorkspace() {
   const refreshLinked = useCallback(
     async (projectId: string) => {
       if (!client) return;
+      const request = ++linkedRequest.current;
       try {
         const snap = await client.getLinkedDirectories(projectId);
-        if (current.current === projectId) { setLinked(snap); setLinkedReady(true); }
+        if (request === linkedRequest.current && current.current === projectId) {
+          setLinked(snap);
+          setLinkedReady(true);
+        }
       } catch {
         // Ignore linked fetch errors during transitions.
       }
@@ -211,6 +229,7 @@ export function useWorkspace() {
         } } });
       } else setSnapshot(snap);
       setActiveProjectId(current.current);
+      setNavigationError(null);
       setNotice(null);
       setError(snap?.readOnlyReason ? `只读 · ${snap.readOnlyReason}` : null);
       setSaveError(null);
@@ -241,7 +260,7 @@ export function useWorkspace() {
           if (remote) setRemoteSceneVersion(v => v + 1);
         });
       syncRef.current = sync;
-      const tab = { projectId, roomId: snap.roomId, name: snap.meta.name, projectPath: snap.projectPath, workspacePath: snap.workspacePath };
+      const tab = { projectId, roomId: snap.roomId, name: snap.meta.name, projectPath: snap.projectPath, workspacePath: snap.workspacePath, workspaceName: snap.workspaceName };
       setTabs(prev => prev.some(t => t.projectId === projectId)
         ? prev.map(t => t.projectId === projectId ? tab : t) : [...prev, tab]);
       void refreshLinked(projectId);
@@ -256,6 +275,8 @@ export function useWorkspace() {
     load: (attempt: string) => Promise<ProjectSnapshotPayload | null>,
   ) => {
     const ticket = ++navigation.current;
+    setNavigationError(null);
+    setNotice(null);
     setPending(target);
     try {
       if (!(await flushPendingSave()) || ticket !== navigation.current) return false;
@@ -272,7 +293,7 @@ export function useWorkspace() {
     } catch (err) {
       if (ticket === navigation.current) {
         if (isProjectInUse(err)) showNotice(err.message);
-        else setError(message(err));
+        else setNavigationError(message(err));
       }
       return false;
     } finally {
@@ -285,12 +306,12 @@ export function useWorkspace() {
     const workspaceId = source === "recent" ? projects.find(p => p.projectPath === projectPath)?.workspaceId : undefined;
     await navigate(source === "open" ? { source } : { source, path: projectPath },
       attempt => workspaceId
-        ? client.workspace<ProjectSnapshotPayload>({ action: "resume", workspaceId })
+        ? client.workspace<ProjectSnapshotPayload>({ action: "resume", workspaceId, attempt })
         : client.openProject(projectPath, attempt));
   }, [client, navigate, projects]);
 
   const createProjectAtPath = useCallback(async (projectPath: string, name?: string) => {
-    if (client) return navigate({ source: "create" }, () => client.workspace<ProjectSnapshotPayload>({ action: "create", path: projectPath, name }));
+    if (client) return navigate({ source: "create" }, attempt => client.workspace<ProjectSnapshotPayload>({ action: "create", attempt, path: projectPath, name }));
   }, [client, navigate]);
 
   const selectTab = async (projectId: string | null) => {
@@ -316,7 +337,7 @@ export function useWorkspace() {
     setRoomClosed(true);
     if (saveTimerRef.current) clearTimeout(saveTimerRef.current);
     try {
-      const result = await client.closeProject(projectId, clientIdRef.current, roomId).catch(err => {
+      const result = await client.closeProject(projectId, clientIdRef.current, roomId, undefined, reload).catch(err => {
         if (err.status !== 404) throw err;
         return { closed: true };
       });
@@ -419,7 +440,8 @@ export function useWorkspace() {
         } else if (event.type === "library.updated") {
           setLibraryVersion(version => version + 1);
         } else if (event.type === "linked.updated") {
-          if (linking.current !== activeProjectId) void refreshLinked(activeProjectId);
+          if (linking.current === activeProjectId) linkedRevision.current++;
+          else void refreshLinked(activeProjectId);
         } else if (event.type === "delivery.notice") {
           setDeliveryNotice({
             id: Date.now(),
@@ -484,6 +506,7 @@ export function useWorkspace() {
     if (!client || !activeProjectId || current.current !== activeProjectId) return [];
     if (linking.current) throw new Error("正在关联文件夹，请稍后再试。");
     linking.current = activeProjectId;
+    const initialRevision = linkedRevision.current;
     const ids = new Set<string>();
     let added = 0;
     const failed: string[] = [];
@@ -500,9 +523,16 @@ export function useWorkspace() {
         }
       }
       if (current.current !== activeProjectId) return [];
+      // Coalesce our own batch, but replay notifications arriving during the final scan.
+      if (ids.size || initialRevision !== linkedRevision.current) {
+        let revision: number;
+        do {
+          revision = linkedRevision.current;
+          await refreshLinked(activeProjectId);
+          if (current.current !== activeProjectId) return [];
+        } while (revision !== linkedRevision.current);
+      }
       if (!ids.size) throw new Error(failed[0] ?? "请拖入文件夹。");
-      await refreshLinked(activeProjectId);
-      if (current.current !== activeProjectId) return [];
       const summary = added ? (added === 1 ? "已关联文件夹" : `已关联 ${added} 个文件夹`) : "文件夹已关联";
       showNotice(failed.length ? `${summary}，${failed.length} 个未能关联` : summary);
       return [...ids];
@@ -615,7 +645,7 @@ export function useWorkspace() {
     generationJobs,
     loadingProject,
     projectFeedback,
-    error,
+    error: error ?? navigationError,
     saveError,
     roomClosed,
     session,
@@ -638,7 +668,7 @@ export function useWorkspace() {
     locateSignal,
     remoteSceneVersion,
     dismissDeliveryNotice: () => setDeliveryNotice(null),
-    clearError: () => setError(null),
+    clearError: () => { setError(null); setNavigationError(null); },
     showNotice,
     upsertImageRecord,
     refreshProjects,
@@ -649,7 +679,7 @@ export function useWorkspace() {
       setSnapshot(prev => prev?.projectId === id ? { ...prev, meta: { ...prev.meta, name } } : prev);
     },
     openWorkspace: (body: Record<string, unknown>) => client
-      ? navigate({ source: "open" }, () => client.workspace<ProjectSnapshotPayload>(body))
+      ? navigate({ source: "open" }, attempt => client.workspace<ProjectSnapshotPayload>({ ...body, attempt }))
       : Promise.resolve(false),
     openProjectPath,
     createProjectAtPath,

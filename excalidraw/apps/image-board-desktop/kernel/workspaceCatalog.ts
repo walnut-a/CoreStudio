@@ -24,11 +24,11 @@ export function itemName(value: string) {
 export class WorkspaceCatalog {
   readonly db: DatabaseSync;
 
-  constructor(file: string, workspaceId: string, defaultBoardId: string, create = false) {
+  constructor(file: string, workspaceId: string, defaultBoardId: string, create = false, readOnly = false) {
     // V2/CLI hosts without node:sqlite can continue to open legacy projects.
     const sqlite = process.getBuiltinModule("node:sqlite");
     if (!sqlite) throw kernelError("INTERNAL_ERROR", "此运行环境缺少 node:sqlite，无法打开项目。");
-    this.db = new sqlite.DatabaseSync(file);
+    this.db = new sqlite.DatabaseSync(file, { readOnly });
     try {
       this.db.exec("PRAGMA trusted_schema=OFF; PRAGMA foreign_keys=ON;");
       if (create) {

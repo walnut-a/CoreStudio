@@ -1,3 +1,4 @@
+import { RoomActivity } from "./roomActivity";
 import { randomUUID } from "node:crypto";
 import { applyPatch, type ScenePatch } from "./scenePatch";
 import { acquireProjectLease } from "./projectLease";
@@ -10,40 +11,51 @@ import {
   type ProjectSummary,
   type RoomEvent,
   type SceneElement,
+  type SceneDocument,
 } from "./types";
 
 type RoomListener = (event: RoomEvent) => void;
 
 const PERSIST_DEBOUNCE_MS = 500;
 
-export class ProjectRoom {
+/** Shared lifecycle for V2 projects and workspace boards. No directory intake or Agent access here. */
+export abstract class SceneRoom<T extends { scene: SceneDocument; readOnlyReason?: string }, Media = never> {
   // A project can be closed and reopened (or a copy opened) at the same sequence.
   public readonly roomId = randomUUID();
   public seq = 0;
   public closed = false;
+  // Only navigation requests that created a new room may abandon it. Any
+  // normal open (including MCP) or attached view permanently adopts the room.
+  private pendingOpens?: Set<string>;
+
+  reserve(attempt?: string, created = false) {
+    if (!attempt) this.pendingOpens = undefined;
+    else if (created) this.pendingOpens = new Set([attempt]);
+    else this.pendingOpens?.add(attempt);
+  }
+
+  abandon(attempt: string) {
+    return this.pendingOpens?.delete(attempt) && !this.pendingOpens.size;
+  }
 
   private readonly listeners = new Map<RoomListener, string | undefined>();
   private readonly viewports = new Map<string, ClientViewportState>();
-  private closing: Promise<void> | null = null;
+  protected closing: Promise<void> | null = null;
   private sceneDirty = false;
-  private metaDirty = false;
+  protected metaDirty = false;
   private persistTimer: ReturnType<typeof setTimeout> | null = null;
   private persistChain: Promise<void> = Promise.resolve();
 
   constructor(
-    public readonly data: LoadedProject,
-    private readonly store: ProjectStore,
+    public readonly data: T,
     private readonly persistDebounceMs = PERSIST_DEBOUNCE_MS,
     private readonly release?: () => void,
   ) {}
 
-  public get projectId(): string {
-    return this.data.meta.projectId;
-  }
-
-  public get projectPath(): string {
-    return this.data.projectPath;
-  }
+  // RoomEvent retains the legacy field name. A board supplies its own stable ID.
+  public abstract get projectId(): string;
+  protected abstract assertCurrent(): Promise<unknown>;
+  protected abstract persist(writeScene: boolean): Promise<void>;
 
   private serialize(task: () => Promise<void>) {
     const work = this.persistChain.then(task);
@@ -54,7 +66,7 @@ export class ProjectRoom {
   public assertWritable(): Promise<void> {
     return this.serialize(async () => {
       if (this.closed || this.closing) throw kernelError("CONFLICT", "项目正在关闭。");
-      await this.store.assertCurrent(this.data);
+      await this.assertCurrent();
     });
   }
 
@@ -63,6 +75,7 @@ export class ProjectRoom {
   }
 
   public subscribe(listener: RoomListener, clientId?: string): () => void {
+    if (clientId) this.reserve();
     this.listeners.set(listener, clientId);
     return () => {
       this.listeners.delete(listener);
@@ -88,6 +101,7 @@ export class ProjectRoom {
     this.viewports.delete(clientId);
   }
 
+  public viewportFor(clientId:string) {return this.viewports.get(clientId);}
   public getPrimaryViewport(): ClientViewportState | null {
     let latest: ClientViewportState | null = null;
     for (const vp of this.viewports.values()) {
@@ -96,7 +110,9 @@ export class ProjectRoom {
     return latest;
   }
 
-  public updateScene(patch: ScenePatch, origin: string, baseSeq = this.seq): number {
+  protected publishMedia?(media: Media): void;
+
+  public updateScene(patch: ScenePatch, origin: string, baseSeq = this.seq, media?: Media): number {
     if (this.data.readOnlyReason) throw kernelError("CONFLICT", this.data.readOnlyReason);
     if (this.closed || this.closing || baseSeq !== this.seq) {
       throw kernelError("CONFLICT", "画布已更新，请同步最新内容。", { seq: this.seq });
@@ -108,29 +124,14 @@ export class ProjectRoom {
     this.seq += 1;
     this.sceneDirty = true;
     this.schedulePersist();
+    if (media) this.publishMedia?.(media);
     this.emit({ type: "scene.updated", projectId: this.projectId, seq: this.seq, origin, patch });
     return this.seq;
   }
 
-  public appendElements(upsert: SceneElement[], origin: string, replaceIds?: Set<string>): number {
+  public appendElements(upsert: SceneElement[], origin: string, replaceIds?: Set<string>, media?: Media): number {
     const remove = replaceIds ? [...replaceIds].filter(id => !upsert.some(el => el.id === id)) : [];
-    return this.updateScene({ upsert, remove }, origin);
-  }
-
-  /** Merges imageRecords immediately into room state, persists project.json, and notifies clients. */
-  public async mergeImageRecords(records: ImageRecordMap): Promise<void> {
-    if (this.data.readOnlyReason) throw kernelError("CONFLICT", this.data.readOnlyReason);
-    if (this.closed || this.closing) {
-      throw kernelError("CONFLICT", "Project room is closed.");
-    }
-    Object.assign(this.data.imageRecords, records);
-    this.metaDirty = true;
-    await this.flush();
-    this.emit({
-      type: "assets.updated",
-      projectId: this.projectId,
-      imageRecords: { ...records },
-    });
+    return this.updateScene({ upsert, remove }, origin, this.seq, media);
   }
 
   private schedulePersist(): void {
@@ -155,11 +156,7 @@ export class ProjectRoom {
       this.sceneDirty = false;
       this.metaDirty = false;
       try {
-        if (writeScene) {
-          await this.store.saveScene(this.data);
-        } else if (writeMeta) {
-          await this.store.saveMetaAndRecords(this.data);
-        }
+        await this.persist(writeScene);
       } catch (error) {
         this.sceneDirty = this.sceneDirty || writeScene;
         this.metaDirty = this.metaDirty || writeMeta;
@@ -182,6 +179,77 @@ export class ProjectRoom {
   }
 }
 
+export class ProjectRoom extends SceneRoom<LoadedProject, ImageRecordMap> {
+  readonly activity = new RoomActivity();
+  readonly library?: import("./workspaceLibrary").WorkspaceLibrary;
+  constructor(data: LoadedProject, private readonly store: ProjectStore | null, debounceMs?: number, release?: () => void) {
+    super(data, debounceMs, release);
+    this.subscribe(event => { if (event.type === "room.closed") this.activity.close(); });
+  }
+
+  public get projectId(): string {
+    return this.data.meta.projectId;
+  }
+
+  public get projectPath(): string {
+    return this.data.projectPath;
+  }
+
+  protected assertCurrent():Promise<unknown> {
+    return this.store!.assertCurrent(this.data);
+  }
+
+  protected persist(writeScene: boolean) {
+    return writeScene ? this.store!.saveScene(this.data) : this.store!.saveMetaAndRecords(this.data);
+  }
+
+  public agentEpoch = 0;
+
+  public agentWriter(beforeAppend?: () => void, images?: ImageRecordMap) {
+    const epoch = this.agentEpoch;
+    return (elements: SceneElement[], origin: string, replaceIds?: Set<string>) => {
+      beforeAppend?.();
+      if (epoch !== this.agentEpoch || this.data.meta.agentAccess?.enabled === false) {
+        throw kernelError("FORBIDDEN", "项目已停止接收 Agent 投递。");
+      }
+      return this.appendElements(elements, origin, replaceIds, images);
+    };
+  }
+
+  public async setAgentAccess(enabled: boolean) {
+    await this.assertWritable();
+    if (this.closed || this.closing || this.data.readOnlyReason) throw kernelError("CONFLICT", "项目不可写。");
+    this.data.meta.agentAccess = { ...this.data.meta.agentAccess, enabled };
+    if (!enabled) this.agentEpoch++;
+    this.metaDirty = true;
+    this.emit({ type: "agent.access", projectId: this.projectId, enabled });
+    await this.flush();
+  }
+
+  // Publish prepared media with the same scene revision.
+  protected publishMedia(images: ImageRecordMap) {
+    if (!Object.keys(images).length) return;
+    Object.assign(this.data.imageRecords, images);
+    this.emit({ type: "assets.updated", projectId: this.projectId, imageRecords: { ...images } });
+  }
+
+  /** Merges imageRecords immediately into room state, persists project.json, and notifies clients. */
+  public async mergeImageRecords(records: ImageRecordMap): Promise<void> {
+    if (this.data.readOnlyReason) throw kernelError("CONFLICT", this.data.readOnlyReason);
+    if (this.closed || this.closing) {
+      throw kernelError("CONFLICT", "Project room is closed.");
+    }
+    Object.assign(this.data.imageRecords, records);
+    this.metaDirty = true;
+    await this.flush();
+    this.emit({
+      type: "assets.updated",
+      projectId: this.projectId,
+      imageRecords: { ...records },
+    });
+  }
+}
+
 export class RoomHub {
   private readonly roomsById = new Map<string, ProjectRoom>();
   private readonly idByPath = new Map<string, string>();
@@ -189,7 +257,7 @@ export class RoomHub {
 
   constructor(
     private readonly store: ProjectStore,
-    private readonly options: { persistDebounceMs?: number; beforeClose?: (room: ProjectRoom) => void } = {},
+    private readonly options: { persistDebounceMs?: number; afterOpen?: (room: ProjectRoom) => void; beforeClose?: (room: ProjectRoom) => void } = {},
   ) {}
 
   public get(projectId: string): ProjectRoom | null {
@@ -205,17 +273,20 @@ export class RoomHub {
     return [...this.roomsById.values()];
   }
 
-  public async open(rawProjectPath: string, markVisited = false): Promise<ProjectRoom> {
+  public async open(rawProjectPath: string, markVisited = false, attempt?: string): Promise<ProjectRoom> {
     const canonical = await this.store.canonicalize(rawProjectPath);
     const existing = this.getByPath(canonical);
     if (existing && !existing.closed) {
+      existing.reserve(attempt);
       if (!existing.data.readOnlyReason) await existing.assertWritable();
       if (markVisited) await this.store.rememberRecent(existing.data);
       return existing;
     }
     const inflight = this.openingByPath.get(canonical);
     if (inflight) {
-      return inflight;
+      const room = await inflight;
+      room.reserve(attempt);
+      return room;
     }
     const promise = (async () => {
       const release = await acquireProjectLease(canonical);
@@ -226,8 +297,10 @@ export class RoomHub {
           throw kernelError("CONFLICT", "同一项目的另一份副本已经打开，请先关闭它。");
         }
         const room = new ProjectRoom(loaded, this.store, this.options.persistDebounceMs, release);
+        room.reserve(attempt, true);
         this.roomsById.set(room.projectId, room);
         this.idByPath.set(room.projectPath, room.projectId);
+        this.options.afterOpen?.(room);
         await this.store.rememberRecent(loaded).catch(() => {});
         return room;
       } catch (error) {
@@ -245,10 +318,10 @@ export class RoomHub {
 
   public async createAndOpen(
     rawProjectPath: string,
-    name?: string,
+    name?: string, attempt?: string,
   ): Promise<ProjectRoom> {
     const created = await this.store.createProject(rawProjectPath, name);
-    return this.open(created.projectPath);
+    return this.open(created.projectPath, false, attempt);
   }
 
   public async close(projectId: string, reason = "closed"): Promise<void> {

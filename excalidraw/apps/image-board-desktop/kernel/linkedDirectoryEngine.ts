@@ -1,6 +1,8 @@
 import { createHash, randomUUID } from "node:crypto";
 import fs from "node:fs/promises";
 import path from "node:path";
+import { homedir } from "node:os";
+import { fileURLToPath } from "node:url";
 import { STYLE_MIME_BY_EXT } from "./documentResources";
 import {
   ALLOWED_HTML_EXTS,
@@ -79,9 +81,7 @@ const IGNORED_NAMES = new Set([
   ".DS_Store",
   "node_modules",
   ".Trash",
-  "dist",
   "dist-electron",
-  "build",
 ]);
 
 function classifyFile(fileName: string): { kind: LinkedFileKind; mimeType: string } | null {
@@ -190,20 +190,44 @@ export class LinkedDirectoryEngine {
     }
   }
 
+  // Every board in a project shares one manifest and one local grant index.
+  private readonly writes = new Map<string, Promise<void>>();
+
+  private async mutate<T>(project: string, update: () => Promise<T>) {
+    const operation = (this.writes.get(project) ?? Promise.resolve()).then(update);
+    const tail = operation.then(() => {}, () => {});
+    this.writes.set(project, tail);
+    try {
+      return await operation;
+    } finally {
+      if (this.writes.get(project) === tail) this.writes.delete(project);
+    }
+  }
+
   public async linkDirectory(
     projectPath: string,
     rawDirPath: string,
     options: { skipIfTempOrProject?: boolean } = {},
   ): Promise<{ root: LinkedRoot; added: boolean } | null> {
+    if (/^file:\/\//i.test(rawDirPath)) {
+      try {
+        const url = new URL(rawDirPath);
+        if (url.hostname || url.search || url.hash) throw new Error();
+        rawDirPath = fileURLToPath(url);
+      } catch {
+        throw kernelError("BAD_REQUEST", "请输入本地文件夹的完整路径。");
+      }
+    }
+    if (rawDirPath.startsWith("~/")) rawDirPath = path.join(homedir(), rawDirPath.slice(2));
     if (!path.isAbsolute(rawDirPath)) {
-      throw kernelError("BAD_REQUEST", `Linked directory must be an absolute path: ${rawDirPath}`);
+      throw kernelError("BAD_REQUEST", "请输入文件夹的绝对路径。");
     }
     const realDir = await fs.realpath(rawDirPath).catch(() => path.resolve(rawDirPath));
     const realProject = await fs.realpath(projectPath).catch(() => path.resolve(projectPath));
 
     if (await isSensitivePath(realDir)) {
       if (options.skipIfTempOrProject) return null;
-      throw kernelError("FORBIDDEN", "Cannot link sensitive system or credential directories.");
+      throw kernelError("FORBIDDEN", "此目录包含系统或凭据数据，无法关联。");
     }
     if (options.skipIfTempOrProject) {
       if (
@@ -218,76 +242,82 @@ export class LinkedDirectoryEngine {
     const stat = await fs.stat(realDir).catch(() => null);
     if (!stat || !stat.isDirectory()) {
       if (options.skipIfTempOrProject) return null;
-      throw kernelError("BAD_REQUEST", `Path is not a readable directory: ${realDir}`);
+      throw kernelError("BAD_REQUEST", stat ? "请选择文件夹，不能关联单个文件。" : "找不到文件夹，请检查路径和访问权限。");
     }
 
-    const { manifest, grants } = await this.loadState(realProject);
-    // Deduplicate by canonical path
-    for (const existing of manifest.roots) {
-      const grant = grants.get(existing.id);
-      if (!grant?.path || grant.singleFile) continue;
-      const granted = grant.path;
-      const realGranted = await fs.realpath(granted).catch(() => path.resolve(granted));
-      if (realGranted === realDir) {
-        if (!existing.linked) {
-          existing.linked = true;
-          grant.linked = true;
-          await this.saveState(realProject, manifest, grants);
+    return this.mutate(realProject, async () => {
+      const { manifest, grants } = await this.loadState(realProject);
+      // Deduplicate by canonical path
+      for (const existing of manifest.roots) {
+        const grant = grants.get(existing.id);
+        if (!grant?.path || grant.singleFile) continue;
+        const granted = grant.path;
+        const realGranted = await fs.realpath(granted).catch(() => path.resolve(granted));
+        if (realGranted === realDir) {
+          if (!existing.linked) {
+            existing.linked = true;
+            grant.linked = true;
+            await this.saveState(realProject, manifest, grants);
+          }
+          return {
+            root: {
+              id: existing.id,
+              name: existing.name,
+              path: realDir,
+              status: "ready",
+              linked: true,
+              fileCount: 0,
+            },
+            added: false,
+          };
         }
-        return {
-          root: {
-            id: existing.id,
-            name: existing.name,
-            path: realDir,
-            status: "ready",
-            linked: true,
-            fileCount: 0,
-          },
-          added: false,
-        };
       }
-    }
 
-    const id = randomUUID();
-    const name = path.basename(realDir) || realDir;
-    const root = { id, name, linked: true, paused: false, rules: defaults };
-    manifest.roots.push(root);
-    grants.set(id, { ...root, path: realDir, files: [], folders: [], status: "ready" });
-    await this.saveState(realProject, manifest, grants);
-    return {
-      root: { id, name, path: realDir, status: "ready", linked: true, fileCount: 0 },
-      added: true,
-    };
+      const id = randomUUID();
+      const name = path.basename(realDir) || realDir;
+      const root = { id, name, linked: true, paused: false, rules: defaults };
+      manifest.roots.push(root);
+      grants.set(id, { ...root, path: realDir, files: [], folders: [], status: "ready" });
+      await this.saveState(realProject, manifest, grants);
+      return {
+        root: { id, name, path: realDir, status: "ready", linked: true, fileCount: 0 },
+        added: true,
+      };
+    });
   }
 
   public async pauseDirectory(projectPath: string, rootId: string, paused: boolean) {
     const project = await fs.realpath(projectPath);
-    const { manifest, grants } = await this.loadState(project);
-    const grant = grants.get(rootId);
-    if (!grant?.linked || grant.singleFile || !manifest.roots.some(root => root.linked && root.id === rootId)) {
-      throw kernelError("NOT_FOUND", "该目录未在本机关联");
-    }
-    // Scanning is a local preference, never propagate it to other devices.
-    grant.paused = paused;
-    await writeJsonAtomic(this.grantIndexPath(project), [...grants.values()]);
-    this.forget(project);
+    return this.mutate(project, async () => {
+      const { manifest, grants } = await this.loadState(project);
+      const grant = grants.get(rootId);
+      if (!grant?.linked || grant.singleFile || !manifest.roots.some(root => root.linked && root.id === rootId)) {
+        throw kernelError("NOT_FOUND", "该目录未在本机关联");
+      }
+      // Scanning is a local preference, never propagate it to other devices.
+      grant.paused = paused;
+      await writeJsonAtomic(this.grantIndexPath(project), [...grants.values()]);
+      this.forget(project);
+    });
   }
 
   public async unlinkDirectory(projectPath: string, rootId: string): Promise<boolean> {
     const realProject = await fs.realpath(projectPath).catch(() => path.resolve(projectPath));
-    const { manifest, grants } = await this.loadState(realProject);
-    const root = manifest.roots.find(r => r.id === rootId);
-    if (!root) return false;
-    const grant = grants.get(rootId);
-    if (root.references?.length) {
-      root.linked = false;
-      if (grant) grant.linked = false;
-    } else {
-      manifest.roots = manifest.roots.filter(r => r.id !== rootId);
-      grants.delete(rootId);
-    }
-    await this.saveState(realProject, manifest, grants);
-    return true;
+    return this.mutate(realProject, async () => {
+      const { manifest, grants } = await this.loadState(realProject);
+      const root = manifest.roots.find(r => r.id === rootId);
+      if (!root) return false;
+      const grant = grants.get(rootId);
+      if (root.references?.length) {
+        root.linked = false;
+        if (grant) grant.linked = false;
+      } else {
+        manifest.roots = manifest.roots.filter(r => r.id !== rootId);
+        grants.delete(rootId);
+      }
+      await this.saveState(realProject, manifest, grants);
+      return true;
+    });
   }
 
   public async getSnapshot(

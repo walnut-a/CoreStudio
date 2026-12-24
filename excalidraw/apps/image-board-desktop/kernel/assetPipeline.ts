@@ -15,6 +15,7 @@ import {
   resolveInsideRoot,
   writeBufferAtomic,
 } from "./fsSafe";
+import {pagePattern} from "./workspaceLibrary";
 import type { ProjectRoom } from "./roomHub";
 import {
   kernelError,
@@ -87,8 +88,9 @@ export class AssetPipeline {
     room: ProjectRoom,
     fileId: string,
     requested: AssetRendition,
+    shared?:ImageRecord,
   ): Promise<ResolvedAssetStream> {
-    const record = room.data.imageRecords[fileId];
+    const record = shared??room.data.imageRecords[fileId];
     if (!record) {
       throw kernelError("NOT_FOUND", `Image asset not found: ${fileId}`);
     }
@@ -283,6 +285,13 @@ export class AssetPipeline {
     if (!ALLOWED_HTML_EXTS.has(ext)) {
       throw kernelError("BAD_REQUEST", `Unsupported presentation extension: ${ext}`);
     }
+    if (room.library) {
+      const match = pagePattern.exec(assetRef);
+      if (!match) throw kernelError("NOT_FOUND", "网页不存在。");
+      const filePath = path.join(await room.library.directory(), match[2] + ".html");
+      const { handle, stat } = await openRegularFileNoFollow(filePath);
+      return { handle, size: Number(stat.size), filePath };
+    }
     const candidates = cleaned.includes("/")
       ? [cleaned]
       : [
@@ -302,8 +311,18 @@ export class AssetPipeline {
     throw kernelError("NOT_FOUND", `Presentation asset not found: ${assetRef}`);
   }
 
-  /** Zero-copy local image ingest (no Base64 JSON) with O_NOFOLLOW, realpath sensitive check, and header dimensions. */
   public async ingestImageFromFile(
+    room: ProjectRoom,
+    sourcePath: string,
+    metadata: Partial<ImageRecord> = {},
+  ): Promise<ImageRecord> {
+    const record = await this.prepareImageFromFile(room, sourcePath, metadata);
+    await room.mergeImageRecords({ [record.fileId]: record });
+    return record;
+  }
+
+  /** Copy and validate a local image. The caller publishes the record on commit. */
+  public async prepareImageFromFile(
     room: ProjectRoom,
     sourcePath: string,
     metadata: Partial<ImageRecord> = {},
@@ -355,6 +374,7 @@ export class AssetPipeline {
       `${timestamp}_${fileId}${ext}`,
     );
     await room.assertWritable();
+    if(room.library) return room.library.image(resolved,{...metadata,fileId,fileName:path.basename(resolved),assetPath:"",mimeType,width:dims?.width??1024,height:dims?.height??1024,createdAt:new Date().toISOString()},MAX_IMAGE_BYTES);
     const destPath = resolveInsideRoot(room.projectPath, assetRelPath);
     const { sha256 } = await copyFileVerifiedNoFollow(resolved, destPath, {
       maxBytes: MAX_IMAGE_BYTES,
@@ -372,7 +392,6 @@ export class AssetPipeline {
       contentHash: sha256,
       createdAt: new Date().toISOString(),
     };
-    await room.mergeImageRecords({ [fileId]: record });
     return record;
   }
 
@@ -402,6 +421,10 @@ export class AssetPipeline {
       `${timestamp}_${fileId}${ext}`,
     );
     await room.assertWritable();
+    if(room.library) {
+      const record=await room.library.image(input.buffer,{...input.metadata,fileId,fileName:input.fileName||sha256+ext,assetPath:"",mimeType:input.mimeType,width:dims?.width??1024,height:dims?.height??1024,createdAt:new Date().toISOString()},MAX_IMAGE_BYTES);
+      await room.mergeImageRecords({[record.fileId]:record});return record;
+    }
     const destPath = resolveInsideRoot(room.projectPath, assetRelPath);
     await writeBufferAtomic(destPath, input.buffer);
 
@@ -446,6 +469,7 @@ export class AssetPipeline {
       assetName,
     );
     await room.assertWritable();
+    if(room.library)return room.library.html(resolved,displayName,MAX_HTML_BYTES);
     const destPath = resolveInsideRoot(room.projectPath, relPath);
     const { sha256, byteLength } = await copyFileVerifiedNoFollow(resolved, destPath, {
       maxBytes: MAX_HTML_BYTES,
@@ -481,6 +505,7 @@ export class AssetPipeline {
       assetName,
     );
     await room.assertWritable();
+    if(room.library)return room.library.html(buf,preferredName,MAX_HTML_BYTES,documentBundle);
     const destPath = resolveInsideRoot(room.projectPath, relPath);
     await writeBufferAtomic(destPath, buf);
     const sha256 = createHash("sha256").update(buf).digest("hex");

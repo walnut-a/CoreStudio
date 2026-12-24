@@ -92,12 +92,14 @@
       "purpose": "Replace existing image files atomically off-screen and invalidate image caches without duplicating records.",
       "disposition": "keep-core-patch",
       "corePaths": [
+        "packages/element/src/renderElement.ts",
         "packages/excalidraw/components/App.fileReplacement.ts",
         "packages/excalidraw/components/App.tsx",
         "packages/excalidraw/types.ts"
       ],
       "contractTests": [
         "packages/excalidraw/tests/corestudioCompatibility.test.tsx",
+        "apps/image-board-desktop/src/canvas/imageCrop.test.ts",
         "apps/image-board-desktop/src/canvas/binaryImageLoader.test.ts"
       ]
     },

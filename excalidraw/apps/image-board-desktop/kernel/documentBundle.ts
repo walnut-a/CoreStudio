@@ -17,6 +17,7 @@ const MAX_MANIFEST_BYTES = 2 * 1024 * 1024;
 
 // Immutable objects shared by copied documents, not separate canvas images.
 async function bundleDir(room: ProjectRoom, create: boolean) {
+  if(room.library) return room.library.directory();
   const assets = resolveInsideRoot(room.projectPath, room.data.meta.assetsDir);
   const dir = path.join(assets, "document-images");
   if (await fs.realpath(assets) !== assets) throw kernelError("FORBIDDEN", "Invalid assets directory.");
@@ -108,6 +109,59 @@ export async function copyDocumentResources(
     return bundle;
   } finally {
     await fs.rm(staging, { recursive: true, force: true });
+  }
+}
+
+// Transfer just the immutable dependencies named by one verified manifest.
+// The clipboard carries an opaque handle, never a source path or a board token.
+export class BundleClipboard {
+  private readonly copies = new Map<string, { dir: string; bundle: string }>();
+
+  async copy(room: ProjectRoom, bundle: string) {
+    if (!/^[a-f0-9]{64}$/.test(bundle)) throw kernelError("BAD_REQUEST", "无效的文档索引。");
+    const dir = await bundleDir(room, false);
+    const token = crypto.randomUUID();
+    this.copies.set(token, { dir, bundle });
+    if (this.copies.size > 256) this.copies.delete(this.copies.keys().next().value!);
+    return token;
+  }
+
+  async paste(room: ProjectRoom, bundle: string, token: string) {
+    const source = this.copies.get(token);
+    if (!source || source.bundle !== bundle || await fs.realpath(source.dir).catch(() => null) !== source.dir) {
+      throw kernelError("BAD_REQUEST", "文档配图已不可用，请从来源项目重新复制。");
+    }
+    await room.assertWritable();
+    const destination = await bundleDir(room, true);
+    const index = bundle + ".json";
+    const { handle } = await openRegularFileNoFollow(path.join(source.dir, index));
+    let bytes: Buffer;
+    try { bytes = await readHandleBounded(handle, MAX_MANIFEST_BYTES); }
+    finally { await handle.close(); }
+    if (digest(bytes) !== bundle) throw kernelError("CONFLICT", "文档图片索引已被修改。");
+    const files = new Set(Object.values<string>(JSON.parse(bytes.toString("utf8"))));
+    if (files.size > 256) throw kernelError("BAD_REQUEST", "文档配图过多。");
+    const staging = await fs.mkdtemp(path.join(destination, ".paste-"));
+    try {
+      let remaining = MAX_BUNDLE_BYTES;
+      for (const key of files) {
+        if (typeof key !== "string" || !/^[a-f0-9]{64}\.[a-z0-9]+$/.test(key) || !IMAGE_MIME_BY_EXT[path.extname(key)]) {
+          throw kernelError("BAD_REQUEST", "无效的文档配图。");
+        }
+        const temp = path.join(staging, key);
+        const {byteLength} = await copyFileVerifiedNoFollow(path.join(source.dir, key), temp, {
+          expectedSha256: key.slice(0, 64), maxBytes: Math.min(remaining, MAX_IMAGE_BYTES),
+        });
+        remaining -= byteLength;
+        await publish(destination, key, temp);
+      }
+      await room.assertWritable();
+      const temp = path.join(staging, index);
+      await fs.writeFile(temp, bytes, { flag: "wx" });
+      await publish(destination, index, temp);
+    } finally {
+      await fs.rm(staging, { recursive: true, force: true });
+    }
   }
 }
 

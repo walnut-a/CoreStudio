@@ -1,0 +1,239 @@
+<style>
+  * {
+    box-sizing: border-box;
+  }
+  body {
+    margin: 0;
+    background: #142729;
+    color: #142729;
+    font-family: Arial, sans-serif;
+  }
+  canvas {
+    width: 100vw;
+    height: 100%;
+    position: absolute;
+    inset: 0;
+    z-index: -1;
+  }
+  main {
+    height: 61.667vw;
+    position: relative;
+  }
+  header,
+  footer,
+  section {
+    position: absolute;
+    left: 5vw;
+    right: 5vw;
+  }
+  header,
+  footer,
+  nav {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+  }
+  header {
+    top: 3vw;
+  }
+  b {
+    letter-spacing: -0.06vw;
+    font-size: 1.95vw;
+  }
+  svg {
+    width: 2.6vw;
+    vertical-align: middle;
+    margin-right: 0.7vw;
+  }
+  nav {
+    gap: 2.4vw;
+  }
+  button {
+    cursor: pointer;
+    background: none;
+    font: inherit;
+    border: none;
+    color: inherit;
+  }
+  nav button {
+    font-size: 1.33vw;
+    padding: 0.45vw 0;
+    border-bottom: 0.15vw solid transparent;
+  }
+  nav button.active {
+    border-color: currentColor;
+  }
+  section {
+    top: 12.4vw;
+  }
+  small,
+  footer {
+    font: 1.15vw monospace;
+    letter-spacing: 0.14em;
+    text-transform: uppercase;
+  }
+  h1 {
+    font: normal 9vw/0.96 Georgia, serif;
+    letter-spacing: -0.65vw;
+    margin: 1vw 0 1.4vw;
+  }
+  footer {
+    bottom: 4vw;
+    color: #fff8e9;
+  }
+  footer button {
+    margin-left: 0.75vw;
+    color: white;
+    border: 1px solid #fff8;
+    border-radius: 50%;
+    width: 4vw;
+    height: 4vw;
+    font: 2vw Arial;
+  }
+  footer button:hover {
+    color: #142729;
+    background: #fff8e9;
+  }
+  #caption {
+    display: flex;
+    gap: 3vw;
+    align-items: center;
+  }
+</style>
+<main>
+  <canvas width="1440" height="888"></canvas>
+  <header>
+    <b
+      ><svg viewBox="0 0 48 32">
+        <path
+          d="M0 32L19 0L38 32H29L19 14L9 32ZM40 32L26 8L31 0L49 32Z"
+          fill="currentColor"
+        /></svg
+      >RIDGELINE</b
+    >
+    <nav><button>晨雾</button><button>日落</button><button>暮色</button></nav>
+  </header>
+  <section>
+    <small id="time"></small>
+    <h1 id="title"></h1>
+    <small>46°32′ N &nbsp; 12°08′ E</small>
+  </section>
+  <footer>
+    <div id="caption">
+      <span id="index"></span><span>Dolomites &nbsp; / &nbsp; Italy</span>
+    </div>
+    <div>
+      <button id="prev" aria-label="上一个">←</button
+      ><button id="next" aria-label="下一个">→</button>
+    </div>
+  </footer>
+</main>
+<script>
+  const ctx = document.querySelector("canvas").getContext("2d");
+  const scenes = [
+    [
+      "Daybreak",
+      "06:18 AM",
+      [
+        "#aed0d3",
+        "#fcf2d5",
+        "#fff8d6",
+        "#94aaab",
+        "#66888b",
+        "#3e6669",
+        "#264549",
+        "#102d2f",
+      ],
+    ],
+    [
+      "Afterglow",
+      "05:42 PM",
+      [
+        "#e6c29e",
+        "#ffebbd",
+        "#f66132",
+        "#cd896b",
+        "#ab5a43",
+        "#763934",
+        "#452733",
+        "#271e26",
+      ],
+    ],
+    [
+      "Blue hour",
+      "07:08 PM",
+      [
+        "#92a4cf",
+        "#f7d5c7",
+        "#ffe1ae",
+        "#8583ac",
+        "#606797",
+        "#3a4268",
+        "#272e50",
+        "#161c37",
+      ],
+    ],
+  ];
+  let active = 1;
+  function show(i) {
+    active = i;
+    const [name, hour, palette] = scenes[i];
+    document.querySelector("h1").textContent = name;
+    document.querySelector("#time").textContent = "Field notes   /   " + hour;
+    document.querySelector("#index").textContent = "0" + (i + 1) + "  —  03";
+    document.querySelectorAll("nav button").forEach((b, j) => {
+      b.classList.toggle("active", i === j);
+      b.onclick = () => show(j);
+    });
+    const sky = ctx.createLinearGradient(0, 0, 0, 600);
+    sky.addColorStop(0, palette[0]);
+    sky.addColorStop(1, palette[1]);
+    ctx.fillStyle = sky;
+    ctx.fillRect(0, 0, 1440, 888);
+    ctx.fillStyle = palette[2];
+    ctx.beginPath();
+    ctx.arc(1100, 295 + i * 36, 149, 0, 7);
+    ctx.fill();
+    let seed = 523;
+    const rand = () => (seed = (seed * 16807) % 2147483647) / 2147483647;
+    const layers = [
+      [510, 460, 548, 412, 480, 382, 450, 300, 405, 240],
+      [400, 515, 536, 493, 595, 503, 410, 455, 391, 318],
+      [490, 535, 552, 624, 640, 550, 492, 441, 397, 427],
+      [540, 590, 683, 660, 708, 689, 628, 520, 559, 495],
+      [602, 665, 680, 745, 741, 701, 697, 643, 598, 572],
+    ];
+    layers.forEach((line, n) => {
+      ctx.fillStyle = palette[n + 3];
+      ctx.beginPath();
+      ctx.moveTo(0, 888);
+      let noise = 0;
+      for (let x = 0; x < 1440; x++) {
+        const j = Math.floor(x / 160),
+          k = x / 160 - j;
+        noise = noise * 0.962 + (rand() - 0.5) * (n < 2 ? 14 : 4);
+        const y =
+          line[j] * (1 - k) +
+          line[j + 1] * k +
+          noise +
+          Math.sin(x * 0.042 + n) * 6;
+        ctx.lineTo(x, y);
+        if (n > 2 && x % 4 === 0) {
+          ctx.lineTo(x + 3, y - rand() * ((n - 2) * 12));
+          ctx.lineTo(x + 5, y);
+        }
+      }
+      ctx.lineTo(1440, 888);
+      ctx.fill();
+    });
+    const data = ctx.getImageData(0, 0, 1440, 888);
+    for (let j = 0; j < data.data.length; j += 4) {
+      const k = rand() * 13 - 6;
+      for (let c = 0; c < 3; c++) data.data[j + c] += k;
+    }
+    ctx.putImageData(data, 0, 0);
+  }
+  next.onclick = () => show((active + 1) % 3);
+  prev.onclick = () => show((active + 2) % 3);
+  show(active);
+</script>

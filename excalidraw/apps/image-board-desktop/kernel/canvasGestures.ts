@@ -1,0 +1,42 @@
+// Appended only to the response for an inline canvas frame. The project file
+// stays intact. Never forward field values, arbitrary keys or DOM fragments.
+export const canvasGestures = `<script>
+(() => {
+  let active = false, compare = false;
+  const send = (kind, fields) => parent.postMessage({ channel: 'corestudio:canvas', kind, ...fields }, '*');
+  addEventListener('message', e => {
+    if (e.source === parent && e.data?.channel === 'corestudio:compare') compare = e.data.enabled === true;
+  });
+  addEventListener('pointerdown', e => { if (e.isTrusted) active = true }, true);
+  addEventListener('focusin', () => active = true);
+  addEventListener('blur', () => active = false);
+  addEventListener('wheel', e => {
+    if (!e.isTrusted || compare) return;
+    const zoom = e.ctrlKey || e.metaKey;
+    if (active && !zoom) {
+      const horizontal = Math.abs(e.deltaX) > Math.abs(e.deltaY);
+      if (e.composedPath().some(node => {
+        if (!(node instanceof Element)) return false;
+        const style = getComputedStyle(node);
+        const root = node === document.scrollingElement;
+        const overflow = horizontal ? style.overflowX : style.overflowY;
+        return (root ? !/hidden|clip/.test(overflow) : /auto|scroll/.test(overflow)) &&
+          (horizontal ? node.scrollWidth > node.clientWidth + 1 : node.scrollHeight > node.clientHeight + 1);
+      })) return;
+    }
+    e.preventDefault();
+    const step = e.deltaMode === 1 ? 16 : e.deltaMode === 2 ? innerHeight : 1;
+    send('wheel', { x:e.clientX / innerWidth, y:e.clientY / innerHeight,
+      dx:e.deltaX * step, dy:e.deltaY * step, zoom, shift:e.shiftKey });
+  }, { passive:false, capture:true });
+  addEventListener('keydown', e => {
+    if (!e.isTrusted || e.isComposing || e.defaultPrevented) return;
+    if (e.key === 'Escape') { active = false; send('escape'); }
+    if (!compare && e.code === 'Space' && !e.repeat &&
+        !e.target.closest?.('input,textarea,select,button,[contenteditable],[role="textbox"]')) {
+      e.preventDefault();
+      send('hand');
+    }
+  });
+})();
+</script>`;

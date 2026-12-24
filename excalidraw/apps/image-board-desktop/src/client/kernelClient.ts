@@ -1,3 +1,5 @@
+import type { ActivityTarget, ActivityUpdate } from "../../kernel/roomActivity";
+import { DOCUMENT_PATCH, encodeDocumentPatch } from "../../sceneDocuments";
 import type {
   GenerationJob,
   StartGenerationInput,
@@ -20,6 +22,9 @@ import type {
 import type { ScenePatch } from "../../kernel/scenePatch";
 import { MAX_THUMBS, MAX_THUMB_BYTES, THUMB_BATCH_TYPE, THUMB_TYPES, type ThumbKey } from "../../thumbnailBatch";
 
+export const isProjectInUse = (error: unknown): error is Error =>
+  error instanceof Error && "reason" in error && error.reason === "PROJECT_IN_USE";
+
 export class KernelHttpClient {
   constructor(
     public readonly baseUrl: string,
@@ -33,27 +38,32 @@ export class KernelHttpClient {
     };
   }
 
+  public workspace<T>(body: Record<string, unknown>) {
+    return this.requestJson<T>("POST", "/api/workspaces", body);
+  }
+
   private async requestJson<T>(
     method: string,
     path: string,
     body?: unknown,
   ): Promise<T> {
-    const payload = body === undefined ? undefined : JSON.stringify(body);
+    const payload = body instanceof ArrayBuffer ? body : body === undefined ? undefined : JSON.stringify(body);
     const res = await fetch(`${this.baseUrl}${path}`, {
       method,
       headers: this.authHeaders(
-        body !== undefined ? { "Content-Type": "application/json" } : {},
+        body !== undefined ? { "Content-Type": body instanceof ArrayBuffer ? DOCUMENT_PATCH : "application/json" } : {},
       ),
       body: payload,
-      keepalive: path.endsWith("/scene") && !!payload && payload.length <= 20000,
+      keepalive: path.endsWith("/scene") && typeof payload === "string" && payload.length <= 20000,
     });
     const json = (await res.json()) as {
       ok: boolean;
       data?: T;
-      error?: { code?: string; message?: string; details?: { seq?: number } };
+      error?: { code?: string; message?: string; details?: { seq?: number; reason?: string } };
     };
     if (!res.ok || !json.ok) {
       throw Object.assign(new Error(json.error?.message || `请求失败（${res.status}）`), {
+        reason: json.error?.details?.reason,
         status: res.status, stale: res.status === 409 && json.error?.details?.seq !== undefined,
       });
     }
@@ -68,21 +78,21 @@ export class KernelHttpClient {
     return this.requestJson("POST", "/api/projects/forget", { projectPath });
   }
 
-  public openProject(projectPath: string): Promise<ProjectSnapshotPayload> {
-    return this.requestJson("POST", "/api/projects/open", { projectPath });
+  public openProject(projectPath: string, attempt?: string): Promise<ProjectSnapshotPayload> {
+    return this.requestJson("POST", "/api/projects/open", { projectPath, attempt });
   }
 
   public createProject(
     projectPath: string,
-    name?: string,
+    name?: string, attempt?: string,
   ): Promise<ProjectSnapshotPayload> {
-    return this.requestJson("POST", "/api/projects/create", { projectPath, name });
+    return this.requestJson("POST", "/api/projects/create", { projectPath, name, attempt });
   }
 
-  public closeProject(projectId: string, clientId: string, roomId: string): Promise<{ closed: boolean }> {
+  public closeProject(projectId: string, clientId: string, roomId: string, attempt?: string, reload = false): Promise<{ closed: boolean }> {
     return this.requestJson(
       "POST",
-      `/api/projects/${encodeURIComponent(projectId)}/close?clientId=${encodeURIComponent(clientId)}&roomId=${encodeURIComponent(roomId)}`,
+      `/api/projects/${encodeURIComponent(projectId)}/close?clientId=${encodeURIComponent(clientId)}&roomId=${encodeURIComponent(roomId)}${reload ? "&reload=1" : ""}${attempt ? `&attempt=${encodeURIComponent(attempt)}` : ""}`,
     );
   }
 
@@ -97,10 +107,12 @@ export class KernelHttpClient {
     projectId: string,
     input: ScenePatch & { roomId: string; baseSeq: number; origin: string },
   ): Promise<{ seq: number }> {
+    const chars = input.upsert.reduce((sum, el) => sum +
+      (typeof el.customData?.markdown === "string" ? el.customData.markdown.length : 0), 0);
     return this.requestJson(
       "PUT",
       `/api/projects/${encodeURIComponent(projectId)}/scene`,
-      input,
+      chars > 1024 * 1024 ? encodeDocumentPatch(input).buffer : input,
     );
   }
 
@@ -127,7 +139,7 @@ export class KernelHttpClient {
   public linkDirectory(
     projectId: string,
     dirPath: string,
-  ): Promise<{ root: unknown; added: boolean }> {
+  ): Promise<{ root: LinkedDirectorySnapshot["roots"][number]; added: boolean }> {
     return this.requestJson(
       "POST",
       `/api/projects/${encodeURIComponent(projectId)}/linked`,
@@ -377,6 +389,10 @@ export class KernelHttpClient {
     };
   }
 
+  public setAgentAccess(projectId: string, roomId: string, enabled: boolean) {
+    return this.requestJson("POST", `/api/projects/${encodeURIComponent(projectId)}/agent-access`, { enabled, roomId });
+  }
+
   public async presentationUrl(projectId: string, ref: string): Promise<string> {
     const path = ref.startsWith("linked_")
       ? `linked/${encodeURIComponent(ref.slice(7))}/raw`
@@ -393,6 +409,14 @@ export class KernelHttpClient {
     });
     if (!res.ok) throw new Error(`Failed to read image (${res.status})`);
     return res.blob();
+  }
+
+  public copyBundle(projectId: string, roomId: string, bundle: string) {
+    return this.requestJson<string>("POST", `/api/projects/${encodeURIComponent(projectId)}/bundles/copy`, { roomId, bundle });
+  }
+
+  public pasteBundle(projectId: string, roomId: string, bundle: string, token: string) {
+    return this.requestJson<void>("POST", `/api/projects/${encodeURIComponent(projectId)}/bundles/paste`, { roomId, bundle, token });
   }
 
   public async fetchDocumentImage(projectId: string, ref: string, src: string, signal: AbortSignal, bundled = false) {
@@ -415,6 +439,39 @@ export class KernelHttpClient {
     });
     if (!res.ok) throw new Error(`Failed to read document (${res.status})`);
     return res.text();
+  }
+
+  public connectActivity(onUpdate: (update: ActivityUpdate) => void) {
+    const url = this.baseUrl.replace(/^http/, "ws") + "/ws/activity?token=" + encodeURIComponent(this.token);
+    let socket: WebSocket;
+    let retry: ReturnType<typeof setTimeout> | undefined;
+    let stopped = false;
+    let subscription = "[]";
+    const connect = () => {
+      socket = new WebSocket(url);
+      socket.onopen = () => { if (!stopped) socket.send(subscription); };
+      socket.onmessage = (event) => {
+        if (stopped) return;
+        let update: ActivityUpdate;
+        try { update = JSON.parse(String(event.data)); } catch { return; }
+        onUpdate(update);
+      };
+      socket.onclose = () => { if (!stopped) retry = setTimeout(connect, 1500); };
+    };
+    connect();
+    return {
+      watch(tabs: ActivityTarget[]) {
+        const next = JSON.stringify(tabs.map(({projectId,roomId}) => ({projectId,roomId})));
+        if (subscription === next) return;
+        subscription = next;
+        if (socket.readyState === WebSocket.OPEN) socket.send(subscription);
+      },
+      close() {
+        stopped = true;
+        clearTimeout(retry);
+        socket.close();
+      },
+    };
   }
 
   /** Opens a live WebSocket subscription to a project room with automatic viewport reporting. */

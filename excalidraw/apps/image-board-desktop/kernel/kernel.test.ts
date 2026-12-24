@@ -10,7 +10,7 @@ import { KernelHttpClient } from "../src/client/kernelClient";
 import { SceneSync } from "../src/client/sceneSync";
 import { runIntegrationSetup } from "./mcp/setupAgent";
 import { CoreStudioKernel } from "./kernel";
-import { cardOf } from "./cards";
+import { cardOf, noteCard } from "./cards";
 import { mapHtmlResources, mapStyleUrls } from "./documentResources";
 import { startKernelServer, type RunningKernelServer } from "./server";
 import type { RoomEvent, SceneElement } from "./types";
@@ -84,6 +84,261 @@ describe("CoreStudio v2 Kernel (M1)", () => {
   const rect: SceneElement = {
     id: "box", type: "rectangle", x: 7, y: 4, width: 10, height: 15, angle: 0, version: 1,
   };
+
+  it("accepts stable external images, ignores managed folders and never revives deletions", async () => {
+    const { kernel, projectsDir } = await setupEnv();
+    const dir = path.join(projectsDir, "intake");
+    const room = await kernel.rooms.createAndOpen(dir);
+    const other = Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=", "base64");
+    for (const folder of ["inbox", "child", "cache"]) await fs.mkdir(path.join(dir, folder), { recursive: true });
+    await fs.writeFile(path.join(dir, "child/project.json"), "{}");
+    for (const name of ["child/skip.png", "cache/skip.png", "assets/skip.png", "exports/skip.png", ".hidden.png"]) {
+      await fs.writeFile(path.join(dir, name), other);
+    }
+    await fs.writeFile(path.join(dir, "a.png"), TINY_PNG);
+    await fs.writeFile(path.join(dir, "b.png"), TINY_PNG);
+    await fs.writeFile(path.join(dir, "inbox/new.png"), other);
+    await fs.writeFile(path.join(dir, "bad.png"), "broken");
+    await fs.writeFile(path.join(dir, "bad.svg"), '<svg onload="alert(1)"></svg>');
+    await kernel.intake.scan(room, 100);
+    expect(room.seq).toBe(0);
+    await kernel.intake.scan(room, 3000);
+    const records = Object.values(room.data.imageRecords);
+    expect(records).toHaveLength(2);
+    expect(records.some(r => r.assetPath.startsWith("assets/") && r.fileName === "new.png")).toBe(true);
+    expect(records.some(r => r.assetPath === "a.png" || r.assetPath === "b.png")).toBe(true);
+    expect(room.data.scene.elements).toHaveLength(2);
+    expect(room.seq).toBe(1);
+    room.appendElements(room.data.scene.elements.map(e => ({ ...e, isDeleted: true })), "test");
+    await kernel.rooms.close(room.projectId);
+    const reopened = await kernel.rooms.open(dir);
+    await kernel.intake.scan(reopened, 5000);
+    await kernel.intake.scan(reopened, 9000);
+    expect(reopened.data.scene.elements.filter(el => !el.isDeleted)).toHaveLength(0);
+    expect(Object.keys(reopened.data.imageRecords)).toHaveLength(2);
+  });
+
+  it("saves three large editable documents atomically and accepts their deletion", async () => {
+    const { server, kernel, projectsDir } = await setupEnv();
+    const client = new KernelHttpClient(server.baseUrl, server.kernelToken);
+    const snap = await client.createProject(path.join(projectsDir, "long-text"));
+    const text = "中文".repeat(1024 * 1024 * 2);
+    const elements = [1, 2, 3].map(i => noteCard(text + i, i + ".txt", "text"));
+    const send = (baseSeq: number, upsert: SceneElement[]) => client.updateScene(snap.projectId,
+      { roomId: snap.roomId, upsert, remove: [], origin: "ui", baseSeq });
+    expect((await send(0, elements)).seq).toBe(1);
+    const saved = await kernel.store.readProject(snap.projectPath!);
+    expect(saved.scene.elements.map((e, i) => e.customData?.markdown === text + (i + 1))).toEqual([true, true, true]);
+    expect((await send(1, elements.map(e => ({ ...e, isDeleted: true })))).seq).toBe(2);
+  }, 15000);
+
+  it("copies only the specified Markdown bundle between projects, including after source close", async () => {
+    const { kernel, projectsDir, server, deliverablesDir } = await setupEnv();
+    const client = new KernelHttpClient(server.baseUrl, server.kernelToken);
+    const a = await kernel.rooms.createAndOpen(path.join(projectsDir, "a"));
+    const b = await kernel.rooms.createAndOpen(path.join(projectsDir, "b"));
+    await fs.writeFile(path.join(deliverablesDir, "index.md"), "![test](a.png)");
+    await fs.writeFile(path.join(deliverablesDir, "a.png"), TINY_PNG);
+    const el = await kernel.delivery.prepareDocumentFolder(a, deliverablesDir);
+    a.appendElements([el], "test");
+    const bundle = cardOf(el)!.documentBundle!;
+    const token = await client.copyBundle(a.projectId, a.roomId, bundle);
+    await kernel.rooms.close(a.projectId);
+    await expect(client.pasteBundle(b.projectId, b.roomId, bundle, "bad")).rejects.toThrow();
+    await client.pasteBundle(b.projectId, b.roomId, bundle, token);
+    expect((await client.fetchDocumentImage(b.projectId, bundle, "a.png", new AbortController().signal, true)).size).toBe(TINY_PNG.length);
+  });
+
+  it("abandons only the final unadopted request and releases its writer lease", async () => {
+    const { server, kernel, projectsDir } = await setupEnv();
+    const c = new KernelHttpClient(server.baseUrl, server.kernelToken);
+    const dir = path.join(projectsDir, "canceled");
+    const a = await c.createProject(dir, "canceled", "open-a");
+    await c.openProject(dir, "open-b");
+    expect(await c.closeProject(a.projectId, "ui", a.roomId, "open-a")).toEqual({ closed: false });
+    expect(await c.closeProject(a.projectId, "ui", a.roomId, "open-b")).toEqual({ closed: true });
+    const other = new CoreStudioKernel({ settingsDir: projectsDir });
+    try { await other.rooms.open(dir); } finally { await other.close(); }
+    const adopted = await c.openProject(dir, "open-c");
+    await kernel.rooms.open(dir);
+    expect(await c.closeProject(a.projectId, "ui", adopted.roomId, "open-c")).toEqual({ closed: false });
+  });
+
+  it("saves a separate recovery project without overwriting divergent scene files", async () => {
+    const { kernel, projectsDir } = await setupEnv();
+    const original = await kernel.rooms.createAndOpen(path.join(projectsDir, "external"));
+    const record = await kernel.assets.ingestImageFromBuffer(original, { buffer: TINY_PNG, mimeType: "image/png" });
+    const disk = path.join(original.projectPath, original.data.meta.sceneFile);
+    const local = { ...original.data.scene, elements: [rect] };
+    await fs.writeFile(disk, "external");
+    await expect(original.assertWritable()).rejects.toMatchObject({ code: "CONFLICT" });
+    const target = await kernel.store.saveRecoveryCopy(original.data, local, projectsDir);
+    const copy = await kernel.store.readProject(target);
+    expect(copy.meta.projectId).not.toBe(original.projectId);
+    expect(copy.scene.elements).toEqual([rect]);
+    expect(await fs.readFile(path.join(target, copy.imageRecords[record.fileId].assetPath))).toEqual(TINY_PNG);
+    expect(await fs.readFile(disk, "utf8")).toBe("external");
+  });
+
+  it("首页合并两种项目，根目录恢复最近画布，移除记录不会删除文件或向 Agent 暴露历史", async () => {
+    const { kernel, server, projectsDir } = await setupEnv();
+    const client = new KernelHttpClient(server.baseUrl, server.kernelToken);
+    const legacy = await kernel.store.createProject(path.join(projectsDir, "旧版"));
+    const root = path.join(projectsDir, "新版");
+    const project = await kernel.workspaces.create(root);
+    const board = await project.createBoard("评审");
+    await kernel.workspaces.remember(board);
+    await kernel.workspaces.close(project.id);
+    const list = await client.listProjects();
+    expect(list.recent).toHaveLength(2);
+    expect(list.recent).toContainEqual(expect.objectContaining({
+      name:"新版", workspaceId:project.id, projectId:project.id, projectPath:root,
+      lastOpenedAt:expect.any(String)
+    }));
+    expect(kernel.workspaces.listOpen()).toHaveLength(0);
+    const opened = await client.openProject(root);
+    expect(opened).toMatchObject({projectId:board.boardId,workspacePath:root});
+    expect((await client.openProject(path.join(root,"boards",project.defaultBoardId))).projectId).toBe(project.defaultBoardId);
+    await client.forgetProject(root);
+    expect((await client.listProjects()).recent?.map(e => e.projectPath)).toEqual([legacy.projectPath]);
+    expect((await client.openProject(root)).meta.workspaceId).toBe(project.id);
+  });
+
+  it("最后一张画布关闭后释放项目，其他窗口和活跃会话仍然受保护", async () => {
+    const { kernel, server, projectsDir } = await setupEnv();
+    const other = await setupEnv();
+    const client = new KernelHttpClient(server.baseUrl, server.kernelToken);
+    const ws = await kernel.workspaces.create(path.join(projectsDir, "工作台"));
+    const a = await ws.openBoard(ws.defaultBoardId);
+    const b = await ws.createBoard("二");
+    const detach = a.subscribe(() => {}, "other");
+    const close = (room: typeof a) => client.closeProject(room.boardId, "ui", room.roomId);
+    expect((await close(a)).closed).toBe(false);
+    detach();
+    expect((await close(a)).closed).toBe(true);
+    expect(kernel.workspaces.listOpen()).toHaveLength(1);
+    const session = kernel.sessions.create(b, true);
+    expect((await close(b)).closed).toBe(false);
+    expect(session.live).toBe(true);
+    session.end();
+    await vi.waitFor(() => expect(kernel.workspaces.listOpen()).toHaveLength(0));
+    expect((await other.kernel.workspaces.open(ws.root)).id).toBe(ws.id);
+  });
+
+  it("关闭唯一画布或放弃导航都释放占用，不误关已接管的项目", async () => {
+    const { kernel, server, projectsDir } = await setupEnv();
+    const c = new KernelHttpClient(server.baseUrl, server.kernelToken);
+    const root = path.join(projectsDir, "桌面");
+    const a = await c.workspace<{ projectId: string; roomId: string }>({
+      action: "create",
+      path: root,
+      attempt: "one",
+    });
+    expect(await c.closeProject(a.projectId, "ui", a.roomId, "one")).toEqual({ closed: true });
+    expect(kernel.workspaces.listOpen()).toHaveLength(0);
+    const b = await c.openProject(root, "two");
+    await c.openProject(root);
+    expect(await c.closeProject(b.projectId, "ui", b.roomId, "two")).toEqual({ closed: false });
+    expect(await c.closeProject(b.projectId, "ui", b.roomId)).toEqual({ closed: true });
+    expect(kernel.workspaces.listOpen()).toHaveLength(0);
+  });
+
+  it("两个画布并发关联不丢记录，暂停与解除也通知同项目其他画布", async () => {
+    const { kernel, server, projectsDir, deliverablesDir } = await setupEnv();
+    const c = new KernelHttpClient(server.baseUrl, server.kernelToken);
+    const ws = await kernel.workspaces.create(path.join(projectsDir, "设计"));
+    const a = await ws.openBoard(ws.defaultBoardId);
+    const b = await ws.createBoard("B");
+    const events: string[] = [];
+    b.subscribe((e) => {
+      if (e.type === "linked.updated") events.push(e.projectId);
+    });
+    const dirs = ["甲", "乙", "丙", "丁"].map((n) => path.join(deliverablesDir, n));
+    for (const d of dirs) await fs.mkdir(d);
+    const results = await Promise.all(dirs.map((d, i) => c.linkDirectory(i % 2 ? a.boardId : b.boardId, d)));
+    expect((await c.getLinkedDirectories(a.boardId)).roots).toHaveLength(4);
+    await Promise.all([
+      c.pauseDirectory(a.boardId, results[0].root.id, true),
+      c.unlinkDirectory(b.boardId, results[1].root.id),
+    ]);
+    const { roots } = await c.getLinkedDirectories(b.boardId);
+    expect(roots).toHaveLength(3);
+    expect(roots.find((r) => r.id === results[0].root.id)?.paused).toBe(true);
+    expect(events).toEqual(Array(6).fill(b.boardId));
+  });
+
+  it("关联目录扫描 dist 和 build，保留其他目录排除规则和四层深度限制", async () => {
+    const { kernel, projectsDir, deliverablesDir } = await setupEnv();
+    const room = await kernel.rooms.createAndOpen(path.join(projectsDir, "产物"));
+    const visible = ["dist/index.html", "应用/build/预览.html", "dist/甲/乙/丙/说明.md"];
+    const skipped = [
+      "node_modules/dist/index.html", "dist-electron/index.html", "build/.cache/index.html",
+      "dist/甲/乙/丙/丁/index.html",
+    ];
+    for (const relative of [...visible, ...skipped]) {
+      const file = path.join(deliverablesDir, relative);
+      await fs.mkdir(path.dirname(file), { recursive: true });
+      await fs.writeFile(file, "示例");
+    }
+    await kernel.linkedDirs.linkDirectory(room.projectPath, deliverablesDir);
+    const { files } = await kernel.linkedDirs.getSnapshot(room.projectPath, { includeHostPaths: true });
+    expect(files.map(file => file.relative).sort()).toEqual(visible.sort());
+  });
+
+  it("路径关联支持本地文件 URL、去重和无效目录反馈，不改变画布", async () => {
+    const { kernel, server, projectsDir, deliverablesDir } = await setupEnv();
+    const room = await kernel.rooms.createAndOpen(path.join(projectsDir, "参考"));
+    const client = new KernelHttpClient(server.baseUrl, server.kernelToken);
+    const dir = path.join(deliverablesDir, "样机 草图");
+    await fs.mkdir(dir);
+    await fs.writeFile(path.join(dir, "稿件.txt"), "样本");
+    const first = await client.linkDirectory(room.projectId, new URL("file://" + dir).href);
+    expect(first.added).toBe(true);
+    expect((await client.linkDirectory(room.projectId, dir)).added).toBe(false);
+    await expect(client.linkDirectory(room.projectId, "资料")).rejects.toThrow("绝对路径");
+    await expect(client.linkDirectory(room.projectId, path.join(dir, "稿件.txt"))).rejects.toThrow("文件夹");
+    await expect(client.linkDirectory(room.projectId, dir + "-missing")).rejects.toThrow("文件夹");
+    const snapshot = await client.getLinkedDirectories(room.projectId);
+    expect(snapshot.roots).toHaveLength(1);
+    expect(snapshot.files.map(f => f.name)).toEqual(["稿件.txt"]);
+    expect(room.data.scene.elements).toEqual([]);
+  });
+
+  it("项目被占用时保留写入保护，并明确标记占用原因", async () => {
+    const owner = await setupEnv();
+    const other = await setupEnv();
+    const project = await owner.kernel.rooms.createAndOpen(path.join(owner.projectsDir, "评审"));
+    const client = new KernelHttpClient(other.server.baseUrl, other.server.kernelToken);
+    await expect(client.openProject(project.projectPath)).rejects.toMatchObject({
+      status: 409, reason: "PROJECT_IN_USE", message: "此项目已在另一个 CoreStudio 中打开。",
+    });
+    expect(other.kernel.rooms.getByPath(project.projectPath)).toBeNull();
+    await owner.kernel.rooms.close(project.projectId);
+    expect((await client.openProject(project.projectPath)).projectId).toBe(project.projectId);
+  });
+
+  it("单画布项目直接打开，保留原目录结构和场景", async () => {
+    const { kernel, server, projectsDir } = await setupEnv();
+    const client = new KernelHttpClient(server.baseUrl, server.kernelToken);
+    const original = await kernel.store.createProject(path.join(projectsDir, "设计"));
+    const root = original.projectPath;
+    const file = path.join(root, "project.json");
+    const before = await fs.readFile(file);
+    const opened = await client.openProject(root);
+    expect(opened).toMatchObject({ projectId: original.meta.projectId, projectPath: root, scene: original.scene });
+    expect((await client.openProject(root)).roomId).toBe(opened.roomId);
+    expect(await fs.readFile(file)).toEqual(before);
+    await client.updateScene(opened.projectId, {
+      roomId: opened.roomId, upsert: [rect], remove: [], origin: "ui", baseSeq: opened.seq,
+    });
+    await kernel.rooms.close(opened.projectId);
+    const reopened = await client.openProject(root);
+    expect(reopened.projectId).toBe(opened.projectId);
+    expect(reopened.scene.elements).toContainEqual(expect.objectContaining({ id: rect.id }));
+    for (const entry of ["workspace.json", "catalog.sqlite", "boards"]) {
+      await expect(fs.stat(path.join(root, entry))).rejects.toMatchObject({ code: "ENOENT" });
+    }
+  });
 
   it("keeps desktop recents independent of active rooms and never deletes the project", async () => {
     const { kernel, server, projectsDir } = await setupEnv();
@@ -400,6 +655,7 @@ describe("CoreStudio v2 Kernel (M1)", () => {
     const place = (name: string) => kernel.delivery.placeLinkedFileOnCanvas(room, files.find(f => f.name === name)!.id);
     await place("copy.md");
     await place("copy.html");
+    expect(room.data.scene.elements.every(el => !el.customData?.linkedFileId)).toBe(true);
     await expect(place("missing.md")).rejects.toThrow("absent.png");
     expect(room.data.scene.elements).toHaveLength(2);
     expect(Object.keys(room.data.imageRecords)).toHaveLength(0);
@@ -532,6 +788,387 @@ describe("CoreStudio v2 Kernel (M1)", () => {
     await fs.writeFile(cli, "hand edit");
     expect((await setup()).ok).toBe(false);
     expect(await fs.readFile(cli, "utf8")).toBe("hand edit");
+  });
+
+  async function agentSession(server: RunningKernelServer) {
+    const client = new Client({ name: "reviewer", version: "2" });
+    await client.connect(new StreamableHTTPClientTransport(new URL(server.mcpUrl), {
+      requestInit: { headers: { Authorization: `Bearer ${server.kernelToken}` } },
+    }));
+    cleanups.push(() => client.close());
+    return async (name: string, args: Record<string, unknown> = {}) => {
+      const res = await client.callTool({ name, arguments: args });
+      return JSON.parse((res.content as { text: string }[])[0].text);
+    };
+  }
+
+  it("桌面活动流只汇总已关注房间的任务和投递，不参与视口、历史和占用判定", async () => {
+    const { server, projectsDir, kernel, deliverablesDir } = await setupEnv();
+    const space = await kernel.workspaces.create(path.join(projectsDir, "工作台"));
+    const a = await space.openBoard(space.defaultBoardId);
+    const b = await space.createBoard("B");
+    const url = server.baseUrl.replace("http", "ws") + "/ws/activity?token=";
+    const socket = new WebSocket(url + server.kernelToken);
+    const events: import("./roomActivity").ActivityUpdate[] = [];
+    socket.on("message", (raw) => events.push(JSON.parse(String(raw))));
+    cleanups.push(async () => {
+      socket.close();
+    });
+    await new Promise<void>((resolve, reject) => {
+      socket.once("error", reject);
+      socket.once("open", () => resolve());
+    });
+    const watch = (room: typeof a) =>
+      socket.send(JSON.stringify([{ projectId: room.boardId, roomId: room.roomId }]));
+    watch(a);
+    await vi.waitFor(() =>
+      expect(events.at(-1)).toMatchObject({ roomId: a.roomId, activity: { delivered: 0, agent: 0 } }),
+    );
+    expect(a.hasOtherViews("ui")).toBe(false);
+    expect(await kernel.workspaces.recentProjects()).toEqual([]);
+    const call = await agentSession(server);
+    expect((await call("open_board", { workspaceId: space.id, boardId: a.boardId })).ok).toBe(true);
+    expect(events).toHaveLength(1);
+    expect((await call("write_markdown", { source: "不应出现在状态流" })).ok).toBe(true);
+    const files = ["a.md", "b.md"].map((name) => path.join(deliverablesDir, name));
+    for (const file of files) await fs.writeFile(file, "不应出现在状态流");
+    await kernel.delivery.deliverFiles(a, { files, task: "不要传到导航" });
+    await vi.waitFor(() => expect(events.at(-1)?.activity).toMatchObject({ agent: 0, delivered: 3 }));
+    expect(events.some((e) => e.activity?.agent === 1)).toBe(true);
+    expect(JSON.stringify(events)).not.toMatch(/不应出现在状态流|不要传到导航|scene|elements|projectPath/);
+    await kernel.delivery.writeHtmlCard(b, { source: "<p>其他画布</p>" });
+    watch(b);
+    await vi.waitFor(() =>
+      expect(events.at(-1)).toMatchObject({ roomId: b.roomId, activity: { delivered: 1 } }),
+    );
+    await kernel.delivery.writeMarkdownCard(a, { source: "不再订阅" });
+    await kernel.delivery.writeMarkdownCard(b, { source: "第二次" });
+    await vi.waitFor(() => expect(events.at(-1)?.activity?.delivered).toBe(2));
+    expect(events.filter((e) => e.roomId === a.roomId).at(-1)?.activity?.delivered).toBe(3);
+    expect(await kernel.closeTab(b, "ui")).toBe(true);
+    await vi.waitFor(() => expect(events.at(-1)).toEqual({ roomId: b.roomId, activity: null }));
+    const denied = new WebSocket(url + server.getBoardToken(a.boardId));
+    await new Promise<void>((resolve, reject) => {
+      denied.once("error", (e) => (String(e).includes("401") ? resolve() : reject(e)));
+      denied.once("open", () => {
+        denied.close();
+        reject(new Error("内嵌页面不应订阅桌面活动"));
+      });
+    });
+  });
+
+  it("only desktop visits update the local recent list and closed spaces stay out of MCP", async () => {
+    const { server, projectsDir, kernel } = await setupEnv();
+    const space = await kernel.workspaces.create(path.join(projectsDir, "工业设计"));
+    const board = await space.createBoard("材质");
+    const visit = async (boardId: string, token: string) => {
+      const socket = new WebSocket(
+        server.baseUrl.replace("http", "ws") + "/ws?projectId=" + boardId + "&token=" + token
+      );
+      await new Promise<void>((resolve, reject) => {
+        socket.once("error", reject);
+        socket.once("open", () => socket.close());
+        socket.once("close", () => resolve());
+      });
+    };
+    await visit(board.boardId, server.kernelToken);
+    const call = await agentSession(server);
+    const other = await call("open_board", { workspaceId: space.id, boardId: space.defaultBoardId });
+    await visit(space.defaultBoardId, new URL(other.data.boardUrl).searchParams.get("token")!);
+    await call("end_session");
+    await kernel.workspaces.close(space.id);
+    expect((await call("list_workspaces")).data.workspaces).toEqual([]);
+    expect(await kernel.workspaces.desktopList()).toMatchObject([{ id: space.id, recent: true }]);
+    expect((await kernel.workspaces.resume(space.id)).boardId).toBe(board.boardId);
+  });
+
+  it("isolates the desktop library, per-session viewports, and a closed temporary board", async () => {
+    const { server, projectsDir, kernel } = await setupEnv();
+    const request = async (body: object, token = server.kernelToken) =>
+      fetch(server.baseUrl + "/api/workspaces", {
+        method: "POST",
+        headers: { Authorization: "Bearer " + token, "Content-Type": "application/json" },
+        body: JSON.stringify(body),
+      });
+    const res = await request({ action: "create", path: path.join(projectsDir, "space") });
+    expect(res.status).toBe(200);
+    const { data: snap } = (await res.json()) as any;
+    const args = { workspaceId: snap.meta.workspaceId, boardId: snap.projectId };
+    const room = kernel.workspaces.get(args.workspaceId).room(args.boardId)!;
+    room.appendElements(
+      [
+        { ...rect, id: "one" },
+        { ...rect, id: "two" },
+      ],
+      "test"
+    );
+    const a = await agentSession(server),
+      b = await agentSession(server);
+    const first = await a("open_board", args);
+    const second = await b("open_board", { ...args, continuous: true });
+    const connections: WebSocket[] = [];
+    for (const [i, session] of [first, second].entries()) {
+      const token = new URL(session.data.boardUrl).searchParams.get("token")!;
+      expect((await request({ action: "list", ...args }, token)).status).toBe(401);
+      const sock = new WebSocket(
+        server.baseUrl.replace("http", "ws") + "/ws?projectId=" + args.boardId + "&token=" + token
+      );
+      connections.push(sock);
+      await new Promise<void>((resolve) => sock.once("open", () => resolve()));
+      sock.send(
+        JSON.stringify({ type: "viewport.update", viewport: { selectedElementIds: [i ? "two" : "one"] } })
+      );
+    }
+    await vi.waitFor(async () => expect((await a("read_workspace")).data.selection.elementIds).toEqual(["one"]));
+    expect((await b("read_workspace")).data.selection.elementIds).toEqual(["two"]);
+    for (const sock of connections) sock.close();
+    await vi.waitFor(async () => expect((await a("read_workspace")).ok).toBe(false));
+    expect((await a("write_markdown", { source: "迟到" })).ok).toBe(false);
+    expect((await b("write_markdown", { source: "持续授权" })).ok).toBe(true);
+    expect((await b("end_session")).ok).toBe(true);
+    expect((await b("write_markdown", { source: "撤销" })).ok).toBe(false);
+  });
+
+  it("prevents a scoped session reading other boards, reusing stopped grants or falling back on a failed switch", async () => {
+    const { server, projectsDir, kernel } = await setupEnv();
+    const ws = await kernel.workspaces.create(path.join(projectsDir, "space"));
+    const a = await ws.openBoard(ws.defaultBoardId),
+      b = await ws.createBoard("保密");
+    await kernel.delivery.writeHtmlCard(b, { source: "<b>private</b>" });
+    const item = ws.library.list()[0];
+    const call = await agentSession(server);
+    const target = { workspaceId: ws.id, boardId: a.boardId };
+    const { data } = await call("open_board", target);
+    const token = new URL(data.boardUrl).searchParams.get("token")!;
+    const url = server.baseUrl + "/api/projects/" + a.boardId + "/presentations/" + item.id + "?frame=1";
+    const get = (key: string) => fetch(url, { headers: { Authorization: "Bearer " + key } });
+    expect((await get(token)).status).toBe(403);
+    const signed = (await (await get(server.kernelToken)).json()) as any;
+    expect(await (await fetch(signed.data.url)).text()).toContain("private");
+    await b.setAgentAccess(false);
+    expect((await call("open_board", { ...target, boardId: b.boardId })).ok).toBe(false);
+    expect((await call("write_markdown", { source: "迟到" })).ok).toBe(false);
+    expect((await get(token)).status).toBe(401);
+    expect((await call("open_board", target)).ok).toBe(true);
+    await a.setAgentAccess(false);
+    await a.setAgentAccess(true);
+    expect((await call("write_markdown", { source: "旧会话" })).ok).toBe(false);
+    expect(a.seq).toBe(0);
+  });
+
+  it("drops the previous target when a project switch is rejected or fails", async () => {
+    const { projectsDir, kernel, server } = await setupEnv();
+    const first = await kernel.rooms.createAndOpen(path.join(projectsDir, "first"));
+    const second = await kernel.rooms.createAndOpen(path.join(projectsDir, "second"));
+    await second.setAgentAccess(false);
+    const call = await agentSession(server);
+    for (const project of [second.projectId, "missing"]) {
+      expect((await call("bind_project", { project: first.projectId })).ok).toBe(true);
+      expect((await call("bind_project", { project })).ok).toBe(false);
+      expect((await call("list_projects")).data.boundProjectId).toBeNull();
+      expect((await call("write_markdown", { source: "迟到" })).ok).toBe(false);
+      expect((await call("write_markdown", { project: first.projectId, source: "迟到" })).ok).toBe(false);
+    }
+    expect(first.seq).toBe(0);
+    expect(second.seq).toBe(0);
+    await second.setAgentAccess(true);
+    expect((await call("board_claim", { stableBoardId: second.data.meta.stableBoardId })).ok).toBe(true);
+    expect((await call("write_markdown", { source: "新目标" })).ok).toBe(true);
+    expect(second.seq).toBe(1);
+  });
+
+  it("requires a confirmed target for a batch ID and resolves racing retries across connections", async () => {
+    const { projectsDir, deliverablesDir, kernel, server } = await setupEnv();
+    const room = await kernel.rooms.createAndOpen(path.join(projectsDir, "race"));
+    const file = path.join(deliverablesDir, "A.html");
+    await fs.writeFile(file, "<h1>First</h1>");
+    const a = await agentSession(server);
+    const b = await agentSession(server);
+    const args = { file, task: "竞态", deliveryId: randomUUID() };
+    expect((await a("deliver", args)).error?.code).toBe("CONFLICT");
+    await a("read_workspace", {});
+    expect((await a("read_workspace", { deliveryId: args.deliveryId })).error?.code).toBe("CONFLICT");
+    expect((await a("deliver", args)).error?.code).toBe("CONFLICT");
+    expect(room.seq).toBe(0);
+    await a("bind_project", { project: room.projectId });
+    await b("bind_project", { project: room.projectId });
+    const original = kernel.assets.ingestHtmlFromFile.bind(kernel.assets);
+    vi.spyOn(kernel.assets, "ingestHtmlFromFile").mockImplementationOnce(async (...input) => {
+      const page = await original(...input);
+      await b("deliver", args);
+      return page;
+    });
+    expect((await a("deliver", args)).error?.details.code).toBe("DELIVERY_ALREADY_PLACED");
+    expect(room.seq).toBe(1);
+    expect(await fs.readdir(path.join(room.projectPath, "assets/presentations"))).toHaveLength(1);
+    expect((await a("read_workspace", { deliveryId: args.deliveryId })).data.delivery.positions).toHaveLength(1);
+  });
+
+  it("rejects an entire prepared batch if receiving was stopped and resumed before commit", async () => {
+    const { projectsDir, deliverablesDir, kernel, server } = await setupEnv();
+    const room = await kernel.rooms.createAndOpen(path.join(projectsDir, "stop"));
+    const file = path.join(deliverablesDir, "A.png");
+    await fs.writeFile(file, TINY_PNG);
+    const call = await agentSession(server);
+    await call("bind_project", { project: room.projectId });
+    const original = kernel.assets.prepareImageFromFile.bind(kernel.assets);
+    vi.spyOn(kernel.assets, "prepareImageFromFile").mockImplementationOnce(async (...input) => {
+      const image = await original(...input);
+      await room.setAgentAccess(false);
+      await room.setAgentAccess(true);
+      return image;
+    });
+    expect((await call("deliver", { file, task: "停止前发出" })).ok).toBe(false);
+    expect(room.seq).toBe(0);
+    expect(room.data.imageRecords).toEqual({});
+    expect((await fs.readdir(path.join(room.projectPath, "assets"))).filter(f => f.endsWith(".png"))).toEqual([]);
+  });
+
+  it("cancels an unfinished HTML import when the agent switches boards", async () => {
+    const { projectsDir, kernel, server } = await setupEnv();
+    const first = await kernel.rooms.createAndOpen(path.join(projectsDir, "first"));
+    const second = await kernel.rooms.createAndOpen(path.join(projectsDir, "second"));
+    const call = await agentSession(server);
+    await call("bind_project", { project: first.projectId });
+    const original = kernel.assets.ingestHtmlFromString.bind(kernel.assets);
+    const ingest = vi.spyOn(kernel.assets, "ingestHtmlFromString").mockImplementationOnce(async (...args) => {
+      const entry = await original(...args);
+      await call("bind_project", { project: second.projectId });
+      return entry;
+    });
+    const result = await call("write_html", { source: "<h1>Late</h1>" });
+    expect(ingest).toHaveBeenCalledOnce();
+    expect(result.error?.code).toBe("CONFLICT");
+    expect(first.seq).toBe(0);
+    expect(second.seq).toBe(0);
+    expect(await fs.readdir(path.join(first.projectPath, "assets/presentations"))).toEqual([]);
+  });
+
+  it("does not publish or retain partial image and HTML imports on a failed batch", async () => {
+    const { projectsDir, deliverablesDir, kernel, server } = await setupEnv();
+    const room = await kernel.rooms.createAndOpen(path.join(projectsDir, "batch"));
+    const call = await agentSession(server);
+    await call("bind_project", { project: room.projectId });
+    const image = path.join(deliverablesDir, "ref.png");
+    const html = path.join(deliverablesDir, "home.html");
+    await fs.writeFile(image, TINY_PNG);
+    await fs.writeFile(html, "<h1>home</h1>");
+    const events: RoomEvent[] = [];
+    room.subscribe(event => events.push(event));
+    const missing = path.join(deliverablesDir, "missing.md");
+    const args = { task: "首页", files: [image, html, missing], deliveryId: "retry-batch" };
+    expect((await call("deliver", args)).ok).toBe(false);
+    expect((await call("write_image", { files: [image, "missing.png"] })).ok).toBe(false);
+    expect(room.data.imageRecords).toEqual({});
+    expect(events).toEqual([]);
+    const assets = path.join(room.projectPath, "assets");
+    expect((await fs.readdir(assets)).filter(f => f.endsWith(".png"))).toEqual([]);
+    expect(await fs.readdir(path.join(assets, "presentations"))).toEqual([]);
+    await fs.writeFile(missing, "可交付");
+    expect((await call("deliver", args)).data.delivered).toBe(3);
+    expect(Object.keys(room.data.imageRecords)).toHaveLength(1);
+    expect(events.map(e => e.type)).toEqual(["assets.updated", "scene.updated", "delivery.notice"]);
+    await kernel.rooms.close(room.projectId);
+    const reopened = await kernel.rooms.open(room.projectPath);
+    expect(Object.keys(reopened.data.imageRecords)).toHaveLength(1);
+    expect(reopened.data.scene.elements).toHaveLength(4);
+  });
+
+  it("reports an existing delivery after reconnect and reopen without replaying or reading its source", async () => {
+    const { projectsDir, deliverablesDir, kernel, server } = await setupEnv();
+    const room = await kernel.rooms.createAndOpen(path.join(projectsDir, "reopen"));
+    const file = path.join(deliverablesDir, "independent.html");
+    await fs.writeFile(file, "<h1>one</h1>");
+    const agent = await agentSession(server);
+    await agent("bind_project", { project: room.projectId });
+    const args = { file, task: "首页", deliveryId: "retry-" + randomUUID() };
+    const first = await agent("deliver", args);
+    expect(first.ok).toBe(true);
+    await fs.unlink(file);
+    await kernel.rooms.close(room.projectId);
+    const reopened = await kernel.rooms.open(room.projectPath);
+    const next = await agentSession(server);
+    await next("bind_project", { project: room.projectId });
+    const replay = await next("deliver", args);
+    expect(replay.error?.details).toMatchObject({ code: "DELIVERY_ALREADY_PLACED", elementIds: first.data.elementIds });
+    expect(reopened.seq).toBe(0);
+    const card = reopened.data.scene.elements.find(el => el.id === first.data.elementIds[0])!;
+    reopened.appendElements([{ ...card, x: 300, y: 101, version: 2 }], "user");
+    const current = await next("read_workspace", { deliveryId: args.deliveryId });
+    expect(current.data.delivery.positions).toEqual([{ id: card.id, x: 300, y: 101 }]);
+    reopened.appendElements([{ ...card, isDeleted: true }], "user");
+    expect((await next("read_workspace", { deliveryId: args.deliveryId })).data.delivery)
+      .toMatchObject({ found: true, elementIds: [], positions: [] });
+    expect((await next("deliver", args)).error?.details.code).toBe("DELIVERY_ALREADY_PLACED");
+    expect(JSON.stringify(reopened.data.scene)).not.toContain(deliverablesDir);
+    expect(JSON.stringify(reopened.data.scene)).not.toContain(args.deliveryId);
+  });
+
+  it("keeps agent copies independent, resolves a fixed selection and delivers one row below it once", async () => {
+    const { projectsDir, deliverablesDir: dir, kernel, server } = await setupEnv();
+    const room = await kernel.rooms.createAndOpen(path.join(projectsDir, "review"));
+    const call = await agentSession(server);
+    const file = path.join(dir, "home.html");
+    await fs.writeFile(file, "<button>Original</button>");
+    const enroll = vi.spyOn(kernel.linkedDirs, "linkDirectory");
+    await call("bind_project", { project: room.projectId });
+    const first = await call("deliver", { files: [file, file], task: "首页" });
+    expect(first.ok).toBe(true);
+    expect(enroll).not.toHaveBeenCalled();
+    await fs.writeFile(file, "<button>Changed</button>");
+    const [a, b] = first.data.elementIds.map((id: string) => room.data.scene.elements.find(el => el.id === id)!);
+    const note = noteCard("保留左侧布局");
+    const obstacle = { ...noteCard("不移动"), x: a.x, y: a.y + a.height + 180 };
+    room.appendElements([{ ...note, x: b.x, y: b.y }, obstacle], "user");
+    const ref = { projectId: room.projectId, items: [b, a, note].map(({ id, version, versionNonce }) => ({ id, version, versionNonce })) };
+    const read = await call("read_workspace", { reference: ref });
+    expect(read.data.project).not.toHaveProperty("boardUrl");
+    expect(read.data.project).not.toHaveProperty("projectPath");
+    const items = read.data.selection.items;
+    expect(items.map((item: SceneElement) => item.id)).toEqual([a.id, b.id, note.id]);
+    expect(items[2].text).toBe("保留左侧布局");
+    expect(items[0].path).not.toBe(items[1].path);
+    expect(await fs.readFile(items[0].path, "utf8")).toContain("Original");
+    expect(JSON.stringify(read)).not.toContain(dir);
+    const args = { files: [file, file, file], below: ref, task: "下一轮", deliveryId: "group-1" };
+    const place = () => call("deliver", args);
+    const [placed, concurrent] = await Promise.all([place(), place()]);
+    expect(concurrent.data.elementIds).toEqual(placed.data.elementIds);
+    expect(placed.ok).toBe(true);
+    const row = room.data.scene.elements.filter(el => placed.data.elementIds.includes(el.id));
+    expect(row).toHaveLength(3);
+    expect(row[0].y).toBeGreaterThan(obstacle.y + obstacle.height);
+    expect(row[2].y).toBe(row[0].y);
+    expect(row[2].x).toBeGreaterThan(row[1].x + row[1].width);
+    const seq = room.seq;
+    expect((await place()).data.elementIds).toEqual(placed.data.elementIds);
+    expect(room.seq).toBe(seq);
+    expect((await call("deliver", { ...args, below: { ...ref, projectId: "other" } })).ok).toBe(false);
+    room.appendElements([{ ...a, version: a.version + 1 }], "user");
+    expect((await call("read_workspace", { reference: ref })).ok).toBe(false);
+    expect((await call("deliver", { ...args, deliveryId: "group-2" })).ok).toBe(false);
+    expect(room.seq).toBe(seq + 1);
+    const blocked = await fetch(`${server.baseUrl}/api/projects/${room.projectId}/agent-access`, {
+      method: "POST", headers: { Authorization: `Bearer ${server.getBoardToken(room.projectId)}`, "Content-Type": "application/json" },
+      body: JSON.stringify({ enabled: false, roomId: room.roomId }),
+    });
+    expect(blocked.status).toBe(403);
+    const pendingAppend = room.agentWriter();
+    const stop = await fetch(`${server.baseUrl}/api/projects/${room.projectId}/agent-access`, {
+      method: "POST", headers: { Authorization: `Bearer ${server.kernelToken}`, "Content-Type": "application/json" },
+      body: JSON.stringify({ enabled: false, roomId: room.roomId }),
+    });
+    expect(stop.ok).toBe(true);
+    expect((await call("deliver", { file, task: "迟到" })).ok).toBe(false);
+    expect((await call("bind_project", { project: room.projectId })).ok).toBe(false);
+    await room.setAgentAccess(true);
+    expect(() => pendingAppend([note], "agent:deliver")).toThrow("停止接收");
+    expect((await call("deliver", { file, task: "旧绑定" })).ok).toBe(false);
+    expect((await call("bind_project", { project: room.projectId })).ok).toBe(true);
+    const other = await kernel.rooms.createAndOpen(path.join(projectsDir, "other"));
+    expect((await call("deliver", { ...args, project: other.projectId })).ok).toBe(false);
+    expect(other.data.scene.elements).toHaveLength(0);
+    expect(room.seq).toBe(seq + 1);
   });
 
   it("delivers only explicitly listed document dependencies through MCP, with offline copies and safe replacement", async () => {
@@ -1086,10 +1723,8 @@ describe("CoreStudio v2 Kernel (M1)", () => {
     expect(thumbGen).not.toHaveBeenCalled(); // 1x1 image served directly as original
   });
 
-  it("serves all 11 MCP tools, 2 Resources, sandboxed HTML streaming, WebSocket broadcasts, and security guards", async () => {
+  it("serves all 16 MCP tools, 2 Resources, sandboxed HTML streaming, WebSocket broadcasts, and security guards", async () => {
     const { root, projectsDir, kernel, server } = await setupEnv({ withPreview: true });
-    // Put deliverables OUTSIDE os.tmpdir()? Wait: in tests temp root is inside os.tmpdir(),
-    // so auto-link skips temp dirs — create a non-temp check separately and verify delivery + WS here.
     const projectPath = path.join(projectsDir, "coffee-maker");
     const created = await kernel.store.createProject(projectPath, "咖啡机概念设计");
 
@@ -1123,14 +1758,19 @@ describe("CoreStudio v2 Kernel (M1)", () => {
     await client.connect(transport);
     cleanups.push(() => client.close());
 
-    // 1) Verify exact 11 orthogonal tools & annotations
+    // 1) Verify project and workspace tools and annotations
     const tools = await client.listTools();
     expect(tools.tools.map((t) => t.name).sort()).toEqual([
       "bind_project",
       "board_claim",
+      "create_board",
       "deliver",
+      "end_session",
+      "list_boards",
       "list_projects",
+      "list_workspaces",
       "locate_canvas",
+      "open_board",
       "read_preview",
       "read_workspace",
       "write_diagram",
@@ -1138,8 +1778,9 @@ describe("CoreStudio v2 Kernel (M1)", () => {
       "write_image",
       "write_markdown",
     ]);
-    const listTool = tools.tools.find((t) => t.name === "list_projects");
-    expect(listTool?.annotations?.readOnlyHint).toBe(true);
+    for (const name of ["list_projects", "list_workspaces", "list_boards"]) {
+      expect(tools.tools.find(t => t.name === name)?.annotations?.readOnlyHint).toBe(true);
+    }
 
     const callJson = async (name: string, args: Record<string, unknown> = {}) => {
       const res = await client.callTool({ name, arguments: args });

@@ -55,7 +55,7 @@ export async function readLiveKernelSession(
  * Stdio <-> Streamable HTTP MCP proxy (`corestudio mcp`).
  * - When CoreStudio Desktop Kernel is running, forwards transparently to live `/mcp`.
  * - When Desktop is closed, boots an in-process pure-Node Kernel MCP server directly
- *   over stdio so MCP hosts can always connect, list all 11 tools, and inspect/deliver offline!
+ *   over stdio so MCP hosts can always connect, discover tools, and inspect/deliver offline!
  */
 export async function runMcpStdioProxy(
   sessionPath = defaultKernelSessionPath(),

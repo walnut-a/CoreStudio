@@ -45,6 +45,7 @@
     "check:desktop-secrets": "yarn --cwd ./apps/image-board-desktop check:secrets",
     "preview:desktop": "yarn --cwd ./apps/image-board-desktop preview",
     "dev:desktop": "yarn --cwd ./apps/image-board-desktop dev:desktop",
+    "dev:html": "yarn --cwd ./apps/image-board-desktop dev:html",
     "dev:composer": "yarn --cwd ./apps/image-board-desktop dev:composer",
     "verify:desktop:source": "yarn --cwd ./apps/image-board-desktop runtime:verify:source",
     "verify:desktop:preview": "yarn --cwd ./apps/image-board-desktop runtime:verify:preview",

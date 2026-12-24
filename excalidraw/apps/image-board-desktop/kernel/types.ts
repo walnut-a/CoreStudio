@@ -110,6 +110,7 @@ export interface ProjectSummary {
 }
 
 export interface RecentProjectEntry {
+  workspaceId?: string;
   projectId: string;
   name: string;
   projectPath: string;
@@ -158,7 +159,8 @@ export interface ClientViewportState {
 }
 
 export type RoomEvent =
-  | { type: "room.ready"; projectId: string; roomId: string; seq: number; assetCount: number }
+  | { type: "agent.access"; projectId: string; enabled: boolean }
+  | { type: "room.ready"; projectId: string; roomId: string; seq: number; assetCount: number; agentEnabled?: boolean }
   | {
       type: "scene.updated";
       projectId: string;
@@ -170,6 +172,10 @@ export type RoomEvent =
       type: "assets.updated";
       projectId: string;
       imageRecords: ImageRecordMap;
+    }
+  | {
+      type: "library.updated";
+      projectId: string;
     }
   | {
       type: "linked.updated";
@@ -184,6 +190,7 @@ export type RoomEvent =
     }
   | {
       type: "viewport.locate";
+      clientId?: string;
       projectId: string;
       elementId?: string;
       fileId?: string;

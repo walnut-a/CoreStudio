@@ -10,7 +10,7 @@ import React, {
   useState,
 } from "react";
 import type { ImageCrop, ImageRecord, LinkedFileEntry } from "../client/types";
-import { useWorkspace as useKernelWorkspace } from "../client/useWorkspace";
+import { tabLabel, useWorkspace as useKernelWorkspace } from "../client/useWorkspace";
 import type { ComposerDraft, GenerationReuseDraft } from "../generation/GenerationComposer";
 import type { BrowseMemory, CanvasMaterialItem } from "../workspace/MaterialsBrowser";
 import { Comparison } from "../workspace/comparison";
@@ -58,6 +58,11 @@ import "../ui/ProjectStatusToast.css";
 import "../ui/ProjectLoading.css";
 import "../ui/RuntimeIdentityBadge.css";
 import "./App.css";
+
+const LazyWorkspaceManager = lazy(async () => {
+  const mod = await import("../workspace/WorkspaceManager");
+  return { default: mod.WorkspaceManager };
+});
 
 const LazyMaterialsBrowser = lazy(async () => {
   const mod = await import("../workspace/MaterialsBrowser");
@@ -277,6 +282,48 @@ export const App: React.FC = () => {
   return <ProjectShell key={key} {...{ ws, tab, covers, navCollapsed, setNavCollapsed, tabOrder, setTabOrder }} />;
 };
 
+function SaveActions({ ws }: { ws: ReturnType<typeof useKernelWorkspace> }) {
+  const [confirm, setConfirm] = useState<"reload" | "close" | null>(null);
+  const [busy, setBusy] = useState(false);
+  const [result, setResult] = useState("");
+  const [fallback, setFallback] = useState(false);
+  const native = ws.host?.native;
+  const saveCopy = async (sceneOnly = false) => {
+    const scene = ws.getLocalScene();
+    if (!native || !ws.snapshot || !scene) return;
+    setBusy(true);
+    try {
+      const file = sceneOnly
+        ? await native.saveFile({ defaultName: "画布恢复.excalidraw", data: new TextEncoder().encode(JSON.stringify(scene)) })
+        : await native.saveRecoveryCopy(ws.snapshot.projectId, ws.snapshot.roomId, scene);
+      if (file) setResult(`已另存到 ${file}`);
+    } catch (error) {
+      setResult(error instanceof Error ? error.message : "另存失败");
+      setFallback(true);
+    } finally {
+      setBusy(false);
+    }
+  };
+  if (confirm) return <>
+    <span>放弃未保存的修改？此操作无法撤销。</span>
+    <button className="project-status-toast__action" onClick={() => {
+      void ws.discardAndLeave(confirm === "reload");
+      setConfirm(null);
+    }}>确认放弃并{confirm === "reload" ? "重载" : "关闭"}</button>
+    <button className="project-status-toast__action" onClick={() => setConfirm(null)}>取消</button>
+  </>;
+  return <>
+    {result && <span>{result}</span>}
+    <button className="project-status-toast__action" disabled={busy} onClick={() => void ws.flushPendingSave()}>重试</button>
+    {native && <>
+      <button className="project-status-toast__action" disabled={busy} onClick={() => void saveCopy()}>另存项目副本</button>
+      {fallback && <button className="project-status-toast__action" disabled={busy} onClick={() => void saveCopy(true)}>仅存画布（不含外部素材）</button>}
+      <button className="project-status-toast__action" disabled={busy} onClick={() => setConfirm("reload")}>放弃并重载</button>
+      <button className="project-status-toast__action" disabled={busy} onClick={() => setConfirm("close")}>放弃并关闭</button>
+    </>}
+  </>;
+}
+
 const ProjectShell: React.FC<{
   ws: ReturnType<typeof useKernelWorkspace>;
   tab: TabState;
@@ -290,6 +337,7 @@ const ProjectShell: React.FC<{
   const [composerOpen, setComposerOpen] = useState(tab.composerOpen);
   const [reuseDraft, setReuseDraft] = useState<GenerationReuseDraft | null>(null);
   const [settingsTab, setSettingsTab] = useState<SettingsTab | null>(null);
+  const [managing, setManaging] = useState<HTMLElement | null>(null);
   const [selectedIds, setSelectedIds] = useState<string[]>([]);
   const [fitSignal, setFitSignal] = useState(0);
   const [exportSignal, setExportSignal] = useState(0);
@@ -401,22 +449,18 @@ const ProjectShell: React.FC<{
     setComposerOpen(true);
   };
 
-  // Wire native OS menu actions (`Cmd+O`, `Cmd+Shift+N`)
-  useEffect(() => {
-    const native = ws.host?.native;
-    if (!native) return;
-    return native.onMenuAction((action) => {
-      if (action === "open-project") {
-        void native.pickDirectory("打开 CoreStudio 项目文件夹").then((dir) => {
-          if (dir) void ws.openProjectPath(dir);
-        });
-      } else if (action === "new-project") {
-        void native.pickDirectory("选择新建项目的文件夹").then((dir) => {
-          if (dir) void ws.createProjectAtPath(dir);
-        });
-      }
-    });
-  }, [ws.host?.native, ws.openProjectPath, ws.createProjectAtPath]);
+  const pickProject = useCallback(async (action: "open" | "create") => {
+    const path = await ws.host?.native?.pickDirectory(action === "open"
+      ? "打开 CoreStudio 项目文件夹" : "选择新建项目的空文件夹");
+    if (!path) return;
+    if (action === "create") await ws.createProjectAtPath(path);
+    else await ws.openProjectPath(path);
+  }, [ws.host?.native, ws.createProjectAtPath, ws.openProjectPath]);
+
+  useEffect(() => ws.host?.native?.onMenuAction(action => {
+    if (action === "open-project") void pickProject("open");
+    if (action === "new-project") void pickProject("create");
+  }), [ws.host?.native, pickProject]);
 
   // Global workbench keyboard shortcuts (`⌘G`, `⌘B`, `⌘\`)
   useEffect(() => {
@@ -474,12 +518,12 @@ const ProjectShell: React.FC<{
         cover.push({ fileId: item.fileId, revision: item.revision });
       }
     }
-    const { projectPath, projectId } = ws.snapshot ?? {};
+    const { projectPath, projectId, workspacePath, meta } = ws.snapshot ?? {};
     if (!ws.client || !projectPath || !projectId || ws.host?.mode !== "desktop") return;
     if (JSON.stringify(tab.cover) === JSON.stringify(cover)) return;
     tab.cover = cover;
-    void saveCover(coverKey(projectPath, projectId), { client: ws.client, projectId }, cover).catch(() => { tab.cover = undefined; });
-  }, [canvasItems, tab, ws.client, ws.host?.mode, ws.snapshot?.projectPath, ws.snapshot?.projectId]);
+    void saveCover(coverKey(workspacePath ?? projectPath, String(meta?.workspaceId ?? projectId)), { client: ws.client, projectId }, cover).catch(() => { tab.cover = undefined; });
+  }, [canvasItems, tab, ws.client, ws.host?.mode, ws.snapshot?.projectPath, ws.snapshot?.projectId, ws.snapshot?.workspacePath, ws.snapshot?.meta.workspaceId]);
 
   const canvasTargets = useMemo(
     () =>
@@ -648,7 +692,12 @@ const ProjectShell: React.FC<{
   const orderedNavTabs = useMemo<DesktopProjectTabItem[]>(() => {
     const raw = ws.tabs
       .filter((t): t is typeof t & { projectPath: string } => Boolean(t.projectPath))
-      .map((t) => ({ projectId: t.projectId, projectPath: t.projectPath, name: t.name }));
+      .map((t) => ({
+        projectPath: t.projectPath,
+        coverKey: coverKey(t.workspacePath ?? t.projectPath, t.workspaceId ?? t.projectId),
+        name: tabLabel(t, ws.tabs),
+        activity: t.activity,
+      }));
     if (tabOrder.length === 0) return raw;
     const map = new Map(raw.map((t) => [t.projectPath, t]));
     const ordered: DesktopProjectTabItem[] = [];
@@ -693,19 +742,10 @@ const ProjectShell: React.FC<{
   const isMacDesktop = isDesktop && ws.host.platform === "darwin";
   const hasRunningJobs = ws.generationJobs.some((j) => j.status === "running");
 
-  const handleOpenFolder = async () => {
-    const dir = await ws.host?.native?.pickDirectory("打开 CoreStudio 项目文件夹");
-    if (dir) await ws.openProjectPath(dir);
-  };
-
-  const handleCreateProject = async () => {
-    const dir = await ws.host?.native?.pickDirectory("选择新建项目的空文件夹");
-    if (dir) await ws.createProjectAtPath(dir);
-  };
-
-  const handleLinkDirectory = async () => {
+  const handleLinkDirectory = async (paths?: string[]) => {
+    if (paths) return ws.linkDirectories(paths);
     const dir = await ws.host?.native?.pickDirectory("选择要关联的本地素材目录");
-    if (dir) await ws.linkDirectory(dir);
+    return dir ? ws.linkDirectories([dir]) : [];
   };
 
   const activeProjectPath = ws.snapshot?.projectPath ?? null;
@@ -771,7 +811,17 @@ const ProjectShell: React.FC<{
         } as React.CSSProperties
       }
     >
-      {/* ── Authentic v1 Left Desktop Project Navigation ── */}
+      {isDesktop && managing && (
+        <Suspense fallback={null}>
+          <LazyWorkspaceManager
+            anchor={managing}
+            ws={ws}
+            selectedIds={selectedIds}
+            onPickProject={pickProject}
+            onClose={() => setManaging(null)}
+          />
+        </Suspense>
+      )}
       {isDesktop && (
         <ProjectNavigation
           collapsed={navCollapsed}
@@ -806,12 +856,12 @@ const ProjectShell: React.FC<{
             loadingPath={feedback?.source === "recent" ? feedback.path : undefined}
             creating={feedback?.source === "create"}
             covers={covers}
-            onCreateProject={() => void handleCreateProject()}
-            onOpenProject={() => void handleOpenFolder()}
+            onCreateProject={() => void pickProject("create")}
+            onOpenProject={() => void pickProject("open")}
             recentProjects={ws.projects}
             onRemoveRecentProject={isDesktop ? removeRecent : undefined}
             onCopyPath={path => void copyTextWithNotice(path, "项目路径")}
-            openProjectPaths={orderedNavTabs.map((t) => t.projectPath)}
+            openProjectPaths={ws.tabs.flatMap(t => t.workspacePath ?? t.projectPath ?? [])}
             recentProjectsLoadStatus={isDesktop ? ws.libraryStatus : "loaded"}
             onReloadRecentProjects={ws.refreshProjects}
             onOpenRecentProject={(projectPath) => void ws.openProjectPath(projectPath, "recent")}
@@ -826,19 +876,30 @@ const ProjectShell: React.FC<{
         <WorkspaceProvider workspace={workspaceController}>
           {workspaceState.solo !== materialsId && (
             <WorkbenchTopbar
-              projectName={ws.snapshot.meta.name}
+              workspaceLabel={ws.snapshot.meta.workspaceId ? "切换画布" : "切换项目"}
+              onWorkspace={isDesktop ? setManaging : undefined}
+              projectName={orderedNavTabs.find(t => t.projectPath === activeProjectPath)?.name ?? ws.snapshot.meta.name}
               navigationToggle={navToggle}
               onFit={() => setFitSignal((s) => s + 1)}
               onToggleGrid={() => setGridToggleSignal((s) => s + 1)}
               onExport={() => setExportSignal((s) => s + 1)}
               onRevealProject={
                 ws.host.native && ws.snapshot.projectPath
-                  ? () => void ws.host!.native!.revealInFinder(ws.snapshot!.projectPath!)
+                  ? () => void ws.host!.native!.revealInFinder(ws.snapshot!.workspacePath ?? ws.snapshot!.projectPath!)
                   : undefined
               }
               onShowHelp={() => setHelpSignal((s) => s + 1)}
-              onCopyForAgent={() =>
-                void copyTextWithNotice(ws.snapshot!.boardUrl, "内嵌画布链接")
+              receiving={ws.snapshot.meta.agentAccess?.enabled !== false}
+              onToggleReceiving={isDesktop && !ws.snapshot.readOnlyReason ? () => {
+                const { projectId, roomId, meta } = ws.snapshot!;
+                const enabled = meta.agentAccess?.enabled === false;
+                void ws.client!.setAgentAccess(projectId, roomId, enabled).then(
+                  () => ws.showNotice(enabled ? "已恢复接收，请 Agent 重新确认项目" : "此项目已停止接收 Agent 投递"),
+                  err => ws.showNotice(err instanceof Error ? err.message : String(err)),
+                );
+              } : undefined}
+              onCopyForAgent={ws.snapshot.boardUrl ? () =>
+                void copyTextWithNotice(ws.snapshot!.boardUrl, "内嵌画布链接") : undefined
               }
               onSettings={() => setSettingsTab("general")}
             >
@@ -915,6 +976,8 @@ const ProjectShell: React.FC<{
 
                 <Suspense fallback={null}>
                   {materialsPane && <LazyMaterialsBrowser
+                    library={isDesktop && !!ws.snapshot.meta.workspaceId ?
+                      {ws, onPlace: id => placeLinked.current?.(["asset:" + id])} : undefined}
                     memory={tab.browser}
                     linkedReady={ws.linkedReady}
                     pane={materialsPane}
@@ -960,10 +1023,8 @@ const ProjectShell: React.FC<{
                       openSlides(slides, materialsId, placement);
                     }}
                     onQuickLookCanvasItem={openQuickLookForCanvasItem}
-                    onLinkDirectory={() => void handleLinkDirectory()}
-                    onLinkFolderPath={(folderPath) =>
-                      void ws.linkDirectory(folderPath)
-                    }
+                    onLinkDirectory={handleLinkDirectory}
+                    onNotice={ws.showNotice}
                     onUnlinkDirectory={(id) => void ws.unlinkDirectory(id)}
                     onRefreshLinked={() => void ws.refreshLinked()}
                     onPlaceLinkedFiles={(files) => {
@@ -1063,6 +1124,7 @@ const ProjectShell: React.FC<{
                   onSelectionChange={setSelectedIds}
                   onQuickLookElements={openQuickLookForElements}
                   onSplitElements={openSplitElements}
+                  onCopyReference={text => void copyTextWithNotice(text, "选区引用")}
                   onNotice={ws.showNotice}
                 />
               </Suspense>
@@ -1164,7 +1226,7 @@ const ProjectShell: React.FC<{
             activeProjectName={ws.snapshot?.meta.name}
             activeBoardUrl={ws.snapshot?.boardUrl}
             linked={ws.linked}
-            onLinkDirectory={() => void handleLinkDirectory()}
+            onLinkDirectory={handleLinkDirectory}
             onPauseDirectory={async (id, paused) => {
               if (!ws.activeProjectId) return;
               await ws.client!.pauseDirectory(ws.activeProjectId, id, paused);
@@ -1201,12 +1263,12 @@ const ProjectShell: React.FC<{
               <button className="project-status-toast__action" onClick={() => ws.resolveConflict(false)}>采用对方</button>
             </>
           ) : ws.saveError ? (
-            <button className="project-status-toast__action" onClick={() => void ws.flushPendingSave()}>重试</button>
+            <SaveActions ws={ws} />
           ) : (
             <button className="project-status-toast__action" onClick={ws.clearError}>关闭</button>
           )}
         </div>
-      ) : !ws.loadingProject && ws.deliveryNotice && (
+      ) : !ws.loadingProject && !ws.notice && ws.deliveryNotice && (
         <div className="project-status-toast project-status-toast--success" role="status" aria-live="polite">
           <span className="project-status-toast__dot project-status-toast__dot--success" aria-hidden="true" />
           <span>
@@ -1235,10 +1297,9 @@ const ProjectShell: React.FC<{
           </button>
         </div>
       )}
-      {ws.notice && !ws.deliveryNotice && !ws.error && !ws.saveError && !ws.loadingProject && (
-        <div className="project-status-toast" role="status" aria-live="polite">
-          <span className="project-status-toast__dot" aria-hidden="true" />
-          <span>{ws.notice}</span>
+      {ws.notice && !ws.error && !ws.saveError && !ws.loadingProject && (
+        <div className="project-status-toast project-status-toast--notice" role="status" aria-live="polite">
+          {ws.notice}
         </div>
       )}
     </div>

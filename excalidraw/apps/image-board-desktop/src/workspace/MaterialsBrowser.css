@@ -55,6 +55,10 @@
   right: 0;
   max-height: min(360px, calc(100cqh - 94px));
 }
+.material-sources .directory-popup {
+  width: 100%;
+  scrollbar-gutter: auto;
+}
 .material-sources .materials-popup svg { width: 16px; height: 16px; flex: none; }
 .material-sources .materials-popup small { color: var(--corestudio-secondary-text-color); }
 .material-conditions { display: flex; gap: 6px; padding: 3px 12px; }
@@ -157,7 +161,7 @@
   border-top: 1px solid var(--corestudio-chrome-border);
   margin: 4px;
 }
-.material-sources .materials-popup button,
+.material-sources .materials-popup > button,
 .workspace-heading .materials-popup button,
 .materials-popup label {
   box-sizing: border-box;

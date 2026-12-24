@@ -1,6 +1,6 @@
 import { contextBridge, ipcRenderer, webUtils } from "electron";
 
-import type { DiagramSource, PreviewRequest, SceneElement } from "../kernel/types";
+import type { DiagramSource, PreviewRequest, SceneDocument, SceneElement } from "../kernel/types";
 
 export type RenderRequest =
   | { type: "diagram"; source: DiagramSource }
@@ -20,6 +20,7 @@ export interface DesktopHostBootstrap {
 export interface CoreStudioNativeHost {
   getBootstrap: () => Promise<DesktopHostBootstrap>;
   getPathForFile: (file: File) => string;
+  saveRecoveryCopy: (id: string, roomId: string, scene: SceneDocument) => Promise<string | null>;
   pickDirectory: (title?: string) => Promise<string | null>;
   pickFiles: (options?: {
     title?: string;
@@ -43,6 +44,7 @@ export interface CoreStudioNativeHost {
 const nativeHost: CoreStudioNativeHost = {
   getBootstrap: () => ipcRenderer.invoke("corestudio:get-bootstrap"),
   getPathForFile: (file) => webUtils.getPathForFile(file),
+  saveRecoveryCopy: (id, roomId, scene) => ipcRenderer.invoke("corestudio:save-recovery", id, roomId, scene),
   pickDirectory: (title) => ipcRenderer.invoke("corestudio:pick-directory", title),
   pickFiles: (options) => ipcRenderer.invoke("corestudio:pick-files", options),
   saveFile: (options) => ipcRenderer.invoke("corestudio:save-file", options),

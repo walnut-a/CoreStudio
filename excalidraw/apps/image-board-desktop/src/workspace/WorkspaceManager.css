@@ -1,0 +1,160 @@
+.workbench-menu-surface.cs-switch {
+  position: fixed;
+  z-index: calc(var(--side-dock-z-index, 1000) + 20);
+  width: min(268px, calc(100vw - 24px));
+  min-width: 0;
+  color: var(--text-primary-color);
+  font: 400 var(--ui-text-size-md) / 1.4 var(--ui-font);
+  outline: none;
+  overscroll-behavior: contain;
+}
+.cs-switch fieldset {
+  border: 0;
+  margin: 0;
+  padding: 0;
+  min-width: 0;
+}
+.cs-switch header, .cs-switch form, .cs-row, .cs-import-item {
+  display: flex;
+  align-items: center;
+  min-width: 0;
+}
+.cs-switch button {
+  min-width: 0;
+  text-align: left;
+  white-space: nowrap;
+  overflow: hidden;
+}
+.cs-switch button span:not([data-collapsed]),
+.cs-switch strong {
+  white-space: nowrap;
+  text-overflow: ellipsis;
+  overflow: hidden;
+  min-width: 0;
+}
+.cs-switch button span:not([data-collapsed]) {
+  flex: 1;
+}
+.cs-switch [data-collapsed] {
+  display: flex;
+}
+.cs-switch [data-collapsed="true"] svg {
+  transform: rotate(-90deg);
+}
+.cs-switch svg {
+  width: var(--ui-icon-size-md);
+  height: var(--ui-icon-size-md);
+  flex: none;
+  color: var(--corestudio-secondary-text-color);
+}
+.cs-row:is(:hover, :focus-within) {
+  background: var(--toolbar-hover);
+}
+.cs-switch .cs-row {
+  border-radius: var(--workspace-control-radius, 7px);
+}
+.cs-row button:first-child:is(:hover, :focus-visible) {
+  background: transparent;
+}
+.cs-switch .cs-more,
+.cs-switch header button:only-child,
+.cs-switch header button:last-child {
+  width: 32px;
+  padding: 0;
+  justify-content: center;
+  flex: none;
+}
+.cs-switch .cs-more {
+  opacity: 0;
+}
+.cs-row:hover .cs-more,
+.cs-row:focus-within .cs-more {
+  opacity: 1;
+}
+.cs-switch header {
+  height: 36px;
+  padding: 0 0 3px;
+  gap: 4px;
+}
+.cs-switch header button:first-child:has(+ strong) {
+  width: 32px;
+  padding: 0;
+  justify-content: center;
+}
+.cs-switch header strong {
+  padding-inline: 7px;
+  font-size: var(--ui-text-size-md);
+}
+.cs-switch header button:first-child:has(span) {
+  font-weight: 600;
+}
+.cs-switch header button:first-child:has(span) svg:last-child {
+  width: 11px;
+}
+.cs-switch button[aria-current="page"],
+.cs-switch button[aria-current="page"] svg,
+.cs-switch .cs-confirm {
+  color: var(--color-primary);
+  font-weight: 500;
+}
+.cs-scroll {
+  max-height: 46vh;
+  overflow: auto;
+}
+.cs-switch form input {
+  width: 100%;
+  min-width: 0;
+  box-sizing: border-box;
+  outline: 0;
+  padding: 8px 10px;
+  border: 0;
+  font: inherit;
+  background: var(--workspace-desk);
+  border-radius: var(--workspace-control-radius);
+  color: inherit;
+}
+.cs-switch form button {
+  width: auto;
+  flex: none;
+  color: var(--color-primary);
+}
+.cs-switch button:disabled {
+  opacity: 0.5;
+  cursor: default;
+}
+.cs-switch small,
+.cs-switch p {
+  color: var(--corestudio-secondary-text-color);
+  margin: 6px 9px;
+  overflow-wrap: anywhere;
+}
+.cs-switch p[role="alert"] {
+  color: var(--color-danger);
+}
+
+.cs-switch button:focus-visible,
+.cs-switch form input:focus-visible {
+  outline: 2px solid var(--color-primary);
+  outline-offset: -2px;
+}
+.cs-switch .materials-search {
+  margin: 4px;
+  width: auto;
+}
+.cs-switch .cs-row:has([aria-current="page"]) {
+  background: var(--workspace-selected);
+}
+.cs-import-item {
+  gap: 8px;
+  padding: 6px 8px;
+}
+.cs-switch small {
+  display: block;
+  font-size: var(--ui-text-size-xs);
+}
+.cs-switch button small {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  max-width: 40%;
+  margin-inline: 0;
+}

@@ -15,14 +15,19 @@ import {
   resolveInsideRoot,
   writeJsonAtomic,
 } from "./fsSafe";
+import { workspaceRequest } from "./workspaceRoutes";
+import { BoardRoom } from "./workspace";
 import { cardOf } from "./cards";
+import { canvasGestures } from "./canvasGestures";
 import type { StartGenerationInput } from "./generation/engine";
 import { PROVIDER_IDS } from "./generation/providerCatalog";
 import type { CustomProviderModel, ProviderId } from "./generation/providerTypes";
 import type { ProjectRoom } from "./roomHub";
+import { DOCUMENT_PATCH, MAX_PATCH_JSON_BYTES, MAX_PATCH_TEXT_BYTES } from "../sceneDocuments";
+import { decodeDocumentPatch } from "./sceneDocuments";
 import { sendThumbnails } from "./thumbnailBatch";
 import { localResourcePath, mapHtmlResources, mapStyleUrls, MAX_DOCUMENT_REWRITE, MAX_STYLE_BYTES, MAX_FONT_BYTES, STYLE_MIME_BY_EXT } from "./documentResources";
-import { resolveBundleResource } from "./documentBundle";
+import { BundleClipboard, resolveBundleResource } from "./documentBundle";
 import { type ScenePatch, validElements } from "./scenePatch";
 import type { CoreStudioKernel } from "./kernel";
 import { createCoreStudioMcpServer } from "./mcp/server";
@@ -148,7 +153,7 @@ async function readJsonBody<T = Record<string, unknown>>(req: IncomingMessage, l
 
 // Sandboxed frames cannot bubble key events to their host. Append the exit
 // gesture to the preview stream only, leaving the original HTML untouched.
-async function serveHtml(res: ServerResponse, handle: fs.FileHandle, preview: boolean, resourceUrl?: (src: string) => string) {
+async function serveHtml(res: ServerResponse, handle: fs.FileHandle, preview: boolean, resourceUrl?: (src: string) => string, canvas = false) {
   res.writeHead(200, {
     "Content-Type": "text/html; charset=utf-8",
     "Content-Security-Policy": "sandbox allow-scripts allow-forms allow-popups",
@@ -168,7 +173,7 @@ async function serveHtml(res: ServerResponse, handle: fs.FileHandle, preview: bo
     } else {
       await pipeline(handle.createReadStream(), res, { end: false });
     }
-    res.end(preview ? `<script>window.addEventListener("keydown", e => {
+    res.end(preview && canvas ? canvasGestures : preview ? `<script>window.addEventListener("keydown", e => {
       if (e.isTrusted && !e.isComposing && !e.defaultPrevented && e.key === "Escape")
         parent.postMessage("corestudio:exit-presentation-fullscreen", "*")
     })</script>` : "");
@@ -181,32 +186,45 @@ export async function startKernelServer(
   options: KernelServerOptions,
 ): Promise<RunningKernelServer> {
   const { kernel } = options;
+  const clipboard = new BundleClipboard();
   const kernelToken = options.kernelToken ?? randomBytes(32).toString("hex");
   const boardTokenSalt = randomBytes(16).toString("hex");
   const getBoardToken = (projectId: string) =>
     createHash("sha256")
-      .update(`${boardTokenSalt}\0${projectId}\0${kernel.rooms.get(projectId)?.roomId}`)
+      .update(`${boardTokenSalt}\0${projectId}\0${kernel.room(projectId)?.roomId}`)
       .digest("hex");
 
   let boundPort = options.port ?? 0;
   const getBaseUrl = () => `http://127.0.0.1:${boundPort}`;
-  const previewTicket = (projectId: string, pathname: string) =>
-    createHmac("sha256", getBoardToken(projectId)).update(pathname).digest("hex");
-  const documentResourceUrl = (projectId: string, base: string) => (relative: string) => {
+  const uploads = new WeakMap<ProjectRoom, Set<string>>();
+  const previewTicket = (projectId: string, pathname: string, shared = false) =>
+    createHmac("sha256", shared ? kernelToken : getBoardToken(projectId))
+      .update(shared ? getBoardToken(projectId) + "/" + pathname : pathname).digest("hex");
+  const documentResourceUrl = (projectId: string, base: string, shared = false) => (relative: string) => {
     const route = STYLE_MIME_BY_EXT[path.extname(relative).toLowerCase()] ? "resources" : "images";
     const resourcePath = `${base}/${route}/${encodeURIComponent(relative)}`;
-    return `${getBaseUrl()}${resourcePath}?view=${previewTicket(projectId, resourcePath)}`;
+    return `${getBaseUrl()}${resourcePath}?view=${previewTicket(projectId, resourcePath, shared)}`;
   };
   const getBoardUrl = (projectId: string) =>
     `${getBaseUrl()}/board/${encodeURIComponent(projectId)}?token=${getBoardToken(projectId)}`;
 
+  function notifyLinked(room: ProjectRoom) {
+    if (room instanceof BoardRoom) kernel.workspaces.get(room.workspaceId).notifyLinked();
+    else room.emit({ type: "linked.updated", projectId: room.projectId });
+  }
+
   function snapshot(room: ProjectRoom, desktop: boolean) {
     const { imageRecords: _, layout, intake, agentAccess, ...meta } = room.data.meta;
     return {
-      projectId: room.projectId, roomId: room.roomId, ...(desktop ? { projectPath: room.projectPath } : {}),
+      projectId: room.projectId, roomId: room.roomId,
+      ...(desktop && { activity: room.activity.snapshot }),
+      ...(desktop && (room.library
+        ? { projectPath: path.join(room.projectPath, "boards", room.projectId), workspacePath: room.projectPath,
+            workspaceName: kernel.workspaces.get(String(meta.workspaceId)).name }
+        : { projectPath: room.projectPath })),
       readOnlyReason: room.data.readOnlyReason,
-      meta, scene: room.data.scene, imageRecords: room.data.imageRecords, seq: room.seq,
-      boardUrl: getBoardUrl(room.projectId),
+      meta: { ...meta, agentAccess: { enabled: agentAccess?.enabled !== false } }, scene: room.data.scene, imageRecords: room.data.imageRecords, seq: room.seq,
+      boardUrl: desktop ? getBoardUrl(room.projectId) : undefined,
     };
   }
 
@@ -245,7 +263,7 @@ export async function startKernelServer(
     if (safeTokenEqual(token, kernelToken)) {
       return { isDesktop: true };
     }
-    if (scopedProjectId && safeTokenEqual(token, getBoardToken(scopedProjectId))) {
+    if (scopedProjectId && (safeTokenEqual(token, getBoardToken(scopedProjectId)) || kernel.sessions.find(token,scopedProjectId))) {
       return { isDesktop: false };
     }
     throw kernelError("UNAUTHORIZED", "Invalid authentication token.");
@@ -480,11 +498,22 @@ export async function startKernelServer(
           }
         }
 
+        if(method==="POST"&&pathname==="/api/workspaces"){
+          authorize(req,url);
+          sendJson(res,200,{ok:true,data:await workspaceRequest(kernel,await readJsonBody(req),snapshot)});
+          return;
+        }
         // ── Project Collection Routes (Desktop / Kernel Token) ──────────────
         if (method === "GET" && pathname === "/api/projects") {
           authorize(req, url);
           const projects = await kernel.rooms.listAvailableProjects();
-          const recent = url.searchParams.has("recent") ? await kernel.store.listRecent() : undefined;
+          let recent;
+          if (url.searchParams.has("recent")) {
+            const spaces = await kernel.workspaces.recentProjects();
+            const roots = new Set(spaces.map(entry => entry.projectPath));
+            const legacy = await kernel.store.listRecent();
+            recent = [...spaces, ...legacy.filter(entry => !roots.has(entry.projectPath))];
+          }
           sendJson(res, 200, { ok: true, data: { projects, recent } });
           return;
         }
@@ -493,6 +522,8 @@ export async function startKernelServer(
           authorize(req, url);
           const { projectPath } = await readJsonBody<{ projectPath?: string }>(req);
           if (!projectPath || typeof projectPath !== "string") throw kernelError("BAD_REQUEST", "projectPath is required.");
+          const entry = (await kernel.workspaces.recentProjects()).find(item => item.projectPath === projectPath);
+          if (entry) await kernel.workspaces.forget(entry.workspaceId);
           await kernel.store.removeRecent(projectPath);
           sendJson(res, 200, { ok: true, data: {} });
           return;
@@ -500,11 +531,25 @@ export async function startKernelServer(
 
         if (method === "POST" && pathname === "/api/projects/open") {
           authorize(req, url);
-          const body = await readJsonBody<{ projectPath?: string }>(req);
+          const body = await readJsonBody<{ projectPath?: string; attempt?: string }>(req);
           if (!body.projectPath) {
             throw kernelError("BAD_REQUEST", "projectPath is required.");
           }
-          const room = await kernel.rooms.open(body.projectPath, true);
+          const root = body.projectPath;
+          if (await fs.lstat(path.join(root, "workspace.json")).catch(() => false)) {
+            const board = await kernel.workspaces.openLastBoard(root, body.attempt);
+            sendJson(res, 200, { ok: true, data: snapshot(board, true) });
+            return;
+          }
+          if (
+            path.basename(path.dirname(root)) === "boards" &&
+            (await fs.lstat(path.join(root, "board.json")).catch(() => false))
+          ) {
+            const board = await kernel.workspaces.openLastBoard(path.dirname(path.dirname(root)), body.attempt, path.basename(root));
+            sendJson(res, 200, { ok: true, data: snapshot(board, true) });
+            return;
+          }
+          const room = await kernel.rooms.open(body.projectPath, true, body.attempt);
           sendJson(res, 200, {
             ok: true,
             data: snapshot(room, true),
@@ -514,11 +559,11 @@ export async function startKernelServer(
 
         if (method === "POST" && pathname === "/api/projects/create") {
           authorize(req, url);
-          const body = await readJsonBody<{ projectPath?: string; name?: string }>(req);
+          const body = await readJsonBody<{ projectPath?: string; name?: string; attempt?: string }>(req);
           if (!body.projectPath) {
             throw kernelError("BAD_REQUEST", "projectPath is required.");
           }
-          const room = await kernel.rooms.createAndOpen(body.projectPath, body.name);
+          const room = await kernel.rooms.createAndOpen(body.projectPath, body.name, body.attempt);
           sendJson(res, 200, {
             ok: true,
             data: snapshot(room, true),
@@ -535,24 +580,68 @@ export async function startKernelServer(
           const canPreview = method === "GET" && /^\/(presentations\/[^/]+|linked\/[^/]+\/raw)$/.test(sub);
           const resource = method === "GET" && sub.match(/^\/(linked|bundles)\/([^/]+)\/(images|resources)\/([^/]+)$/);
           const ticket = canPreview || resource ? previewTicket(projectId, pathname) : "";
-          const preview = !!ticket && safeTokenEqual(url.searchParams.get("view") ?? "", ticket);
+          const view = url.searchParams.get("view") ?? "";
+          const sharedPreview = !!ticket && safeTokenEqual(view, previewTicket(projectId, pathname, true));
+          const preview = sharedPreview || (!!ticket && safeTokenEqual(view, ticket));
           const { isDesktop } = preview ? { isDesktop: false } : authorize(req, url, projectId);
-          if (canPreview && !preview && url.searchParams.has("frame")) {
-            sendJson(res, 200, { ok: true, data: { url: `${getBaseUrl()}${pathname}?view=${ticket}` } });
-            return;
-          }
-          const room = kernel.rooms.get(projectId);
+          const room = kernel.room(projectId);
           if (!room || room.closed) {
             throw kernelError("NOT_FOUND", `Project room is not open: ${projectId}`);
+          }
+
+          if (room.library && !isDesktop && !sharedPreview) {
+            if (sub.startsWith("/linked")) {
+              if (sub === "/linked" && method === "GET") {
+                sendJson(res, 200, { ok: true, data: { roots: [], files: [] } });
+                return;
+              }
+              throw kernelError("FORBIDDEN", "会话无权访问素材目录。");
+            }
+            const allowed = room.data.scene.elements.filter((el) => !el.isDeleted).map(cardOf);
+            if (
+              sub.startsWith("/presentations/") &&
+              method === "GET" &&
+              !allowed.some((c) => c?.assetRef === decodeURIComponent(sub.slice(15)))
+            )
+              throw kernelError("FORBIDDEN", "此网页不在当前画布。");
+            if (
+              resource &&
+              resource[1] === "bundles" &&
+              !allowed.some(
+                (c) => c?.documentBundle === resource[2] || c?.assetRef?.startsWith("bundle-" + resource[2] + "-")
+              )
+            )
+              throw kernelError("FORBIDDEN", "文档不属于当前画布。");
+          }
+          if (canPreview && !preview && url.searchParams.has("frame")) {
+            const signed = room.library && isDesktop ? previewTicket(projectId, pathname, true) : ticket;
+            sendJson(res, 200, { ok: true, data: { url: `${getBaseUrl()}${pathname}?view=${signed}` } });
+            return;
+          }
+          if (method === "POST" && sub === "/agent-access") {
+            if (!isDesktop) throw kernelError("FORBIDDEN", "只能在桌面端设置 Agent 接收权限。");
+            const { enabled, roomId } = await readJsonBody(req);
+            if (typeof enabled !== "boolean" || roomId !== room.roomId) throw kernelError("CONFLICT", "请确认当前项目。");
+            await room.setAgentAccess(enabled);
+            sendJson(res, 200, { ok: true, data: { enabled } });
+            return;
           }
 
           if (method === "POST" && sub === "/close") {
             if (!isDesktop) throw kernelError("FORBIDDEN", "Only Desktop host may close rooms.");
             const clientId = url.searchParams.get("clientId");
-            const keep = clientId && (url.searchParams.get("roomId") !== room.roomId || room.hasOtherViews(clientId) ||
-              kernel.generation.listJobs(projectId).some(job => job.status === "running"));
-            if (!keep) await kernel.rooms.close(projectId, "closed");
-            sendJson(res, 200, { ok: true, data: { closed: !keep } });
+            const attempt = url.searchParams.get("attempt");
+            let closed = false;
+            if (!clientId || (url.searchParams.get("roomId") === room.roomId && (!attempt || room.abandon(attempt)))) {
+              if (room instanceof BoardRoom) {
+                closed = await kernel.closeTab(room, clientId ?? "", !url.searchParams.has("reload"));
+              } else if (!clientId || (!room.hasOtherViews(clientId) &&
+                !kernel.generation.listJobs(projectId).some(job => job.status === "running"))) {
+                await kernel.rooms.close(projectId, "closed");
+                closed = true;
+              }
+            }
+            sendJson(res, 200, { ok: true, data: { closed } });
             return;
           }
 
@@ -565,9 +654,10 @@ export async function startKernelServer(
           }
 
           if (method === "PUT" && sub === "/scene") {
-            const body = await readJsonBody<ScenePatch & { roomId: string; baseSeq: number; origin?: string }>(
-              req, 2 * MAX_JSON_BODY_BYTES,
-            );
+            const body: ScenePatch & { roomId: string; baseSeq: number; origin?: string } =
+              req.headers["content-type"] === DOCUMENT_PATCH
+                ? decodeDocumentPatch(await readBodyBuffer(req, 4 + MAX_PATCH_JSON_BYTES + MAX_PATCH_TEXT_BYTES))
+                : await readJsonBody(req, MAX_PATCH_JSON_BYTES);
             if (!Number.isSafeInteger(body?.baseSeq) || !validElements(body.upsert) ||
                 !Array.isArray(body.remove) || body.remove.some(id => typeof id !== "string") ||
                 (body.order !== undefined && !Array.isArray(body.order)) ||
@@ -577,6 +667,17 @@ export async function startKernelServer(
             if (body.roomId !== room.roomId) throw kernelError("CONFLICT", "项目已重新打开，旧窗口无法继续保存。");
             const { upsert, remove, order, appState, baseSeq, origin } = body;
             await room.assertWritable();
+            if (room.library && !isDesktop) {
+              const cards = room.data.scene.elements.map(cardOf);
+              for (const el of upsert) {
+                const card = cardOf(el);
+                if (card?.assetRef && !uploads.get(room)?.has(card.assetRef) &&
+                    !cards.some(c => c?.assetRef === card.assetRef))
+                  throw kernelError("FORBIDDEN", "网页不属于当前画布。");
+                if (card?.documentBundle && !cards.some(c => c?.documentBundle === card.documentBundle))
+                  throw kernelError("FORBIDDEN", "文档不属于当前画布。");
+              }
+            }
             const seq = room.updateScene({ upsert, remove, order, appState },
               origin ?? (isDesktop ? "desktop" : "embedded"), baseSeq);
             await room.flush();
@@ -586,7 +687,8 @@ export async function startKernelServer(
 
           if (method === "POST" && sub === "/viewport") {
             const body = await readJsonBody<ClientViewportState & { clientId?: string }>(req);
-            room.setClientViewport(body.clientId ?? (isDesktop ? "desktop" : "embedded"), {
+            const viewer = kernel.sessions.find(extractToken(req,url),projectId);
+            room.setClientViewport(viewer?.clientId ?? body.clientId ?? (isDesktop ? "desktop" : "embedded"), {
               scrollX: Number(body.scrollX) || 0,
               scrollY: Number(body.scrollY) || 0,
               zoom: Number(body.zoom) || 1,
@@ -626,7 +728,8 @@ export async function startKernelServer(
               rawR === "thumb" || rawR === "preview" || rawR === "original"
                 ? rawR
                 : "original";
-            const resolved = await kernel.assets.resolveAsset(room, fileId, rendition);
+            const shared=isDesktop&&room.library&&!room.data.imageRecords[fileId]?room.library.get(fileId).record:undefined;
+            const resolved = await kernel.assets.resolveAsset(room, fileId, rendition,shared);
             if (req.headers["if-none-match"] === resolved.etag) {
               res.writeHead(304, {
                 ETag: resolved.etag,
@@ -675,6 +778,22 @@ export async function startKernelServer(
             return;
           }
 
+          if (method === "POST" && (sub === "/bundles/copy" || sub === "/bundles/paste")) {
+            if (!isDesktop) throw kernelError("FORBIDDEN", "跨项目复制仅限桌面端。");
+            const {roomId, bundle, token} = await readJsonBody<{roomId: string;bundle: string;token: string}>(req);
+            if (roomId !== room.roomId) throw kernelError("CONFLICT", "项目已重新打开。");
+            if (sub === "/bundles/copy") {
+              if (!room.data.scene.elements.some(el => !el.isDeleted && cardOf(el)?.documentBundle === bundle)) {
+                throw kernelError("NOT_FOUND", "请等待文档保存后再复制。");
+              }
+              sendJson(res, 200, { ok: true, data: await clipboard.copy(room, bundle) });
+            } else {
+              await clipboard.paste(room, bundle, token);
+              sendJson(res, 200, { ok: true, data: {} });
+            }
+            return;
+          }
+
           const documentMatch = sub.match(/^\/documents\/([^/]+)$/);
           if (method === "GET" && documentMatch) {
             const ref = decodeURIComponent(documentMatch[1]);
@@ -707,6 +826,11 @@ export async function startKernelServer(
               buffer.toString("utf8"),
               fileName,
             );
+            if (room.library && !isDesktop) {
+              const refs = uploads.get(room) ?? new Set<string>();
+              refs.add(saved.assetRef);
+              uploads.set(room, refs);
+            }
             sendJson(res, 200, { ok: true, data: saved });
             return;
           }
@@ -716,10 +840,10 @@ export async function startKernelServer(
           if (method === "GET" && presMatch) {
             const assetRef = decodeURIComponent(presMatch[1]);
             const { handle, size } = await kernel.assets.openPresentationHtml(room, assetRef);
-            const bundle = /^bundle-([a-f0-9]{64})-[a-f0-9]{8}\.html$/.exec(assetRef)?.[1];
+            const bundle = /^bundle-([a-f0-9]{64})-(?:[a-f0-9]{8}|[a-f0-9]{64})\.html$/.exec(assetRef)?.[1];
             const resourceUrl = preview && bundle && size <= MAX_DOCUMENT_REWRITE
-              ? documentResourceUrl(projectId, `/api/projects/${encodeURIComponent(projectId)}/bundles/${bundle}`) : undefined;
-            await serveHtml(res, handle, preview, resourceUrl);
+              ? documentResourceUrl(projectId, `/api/projects/${encodeURIComponent(projectId)}/bundles/${bundle}`, sharedPreview) : undefined;
+            await serveHtml(res, handle, preview, resourceUrl, url.searchParams.get("canvas") === "1");
             return;
           }
 
@@ -740,7 +864,7 @@ export async function startKernelServer(
             if (!body.dirPath) throw kernelError("BAD_REQUEST", "dirPath is required.");
             await room.assertWritable();
             const linked = await kernel.linkedDirs.linkDirectory(room.projectPath, body.dirPath);
-            room.emit({ type: "linked.updated", projectId });
+            notifyLinked(room);
             sendJson(res, 200, { ok: true, data: linked });
             return;
           }
@@ -762,7 +886,7 @@ export async function startKernelServer(
             if (typeof paused !== "boolean") throw kernelError("BAD_REQUEST", "paused is required");
             await room.assertWritable();
             await kernel.linkedDirs.pauseDirectory(room.projectPath, decodeURIComponent(unlinkMatch[1]), paused);
-            room.emit({ type: "linked.updated", projectId });
+            notifyLinked(room);
             sendJson(res, 200, { ok: true, data: { paused } });
             return;
           }
@@ -773,7 +897,7 @@ export async function startKernelServer(
             const rootId = decodeURIComponent(unlinkMatch[1]);
             await room.assertWritable();
             const removed = await kernel.linkedDirs.unlinkDirectory(room.projectPath, rootId);
-            if (removed) room.emit({ type: "linked.updated", projectId });
+            if (removed) notifyLinked(room);
             sendJson(res, 200, { ok: true, data: { removed } });
             return;
           }
@@ -827,7 +951,7 @@ export async function startKernelServer(
                 const raw = await readHandleBounded(handle, MAX_STYLE_BYTES, "CSS");
                 const base = pathname.slice(0, pathname.lastIndexOf("/resources/"));
                 css = Buffer.from(mapStyleUrls(new TextDecoder("utf-8", { fatal: true }).decode(raw),
-                  relative, documentResourceUrl(projectId, base)));
+                  relative, documentResourceUrl(projectId, base, sharedPreview)));
               } finally { await handle.close(); }
             }
             res.writeHead(200, {
@@ -858,7 +982,7 @@ export async function startKernelServer(
             if (entry.kind === "html") {
               const resourceUrl = preview && stat.size <= MAX_DOCUMENT_REWRITE
                 ? documentResourceUrl(projectId, pathname.slice(0, -"/raw".length)) : undefined;
-              await serveHtml(res, handle, preview, resourceUrl);
+              await serveHtml(res, handle, preview, resourceUrl, url.searchParams.get("canvas") === "1");
               return;
             }
             const headers: Record<string, string | number> = {
@@ -956,6 +1080,42 @@ export async function startKernelServer(
         return;
       }
       const url = new URL(req.url ?? "/", getBaseUrl());
+      // One metadata-only channel per desktop. Watching a tab must not register
+      // a viewport, keep a project open, or change its recent-board history.
+      if (url.pathname === "/ws/activity") {
+        authorize(req, url);
+        wss.handleUpgrade(req, socket, head, (ws) => {
+          const subscriptions = new Map<string, () => void>();
+          const clear = () => {
+            for (const unsubscribe of subscriptions.values()) unsubscribe();
+            subscriptions.clear();
+          };
+          wsSubscriptions.set(ws, clear);
+          ws.on("close", () => { clear(); wsSubscriptions.delete(ws); });
+          ws.on("message", (raw) => {
+            let targets: unknown;
+            try { targets = JSON.parse(String(raw)); } catch { return; }
+            if (!Array.isArray(targets)) return;
+            const next = new Set(targets.map(t => t?.roomId));
+            for (const [id, unsubscribe] of subscriptions) {
+              if (!next.has(id)) { unsubscribe(); subscriptions.delete(id); }
+            }
+            for (const target of targets) {
+              if (typeof target?.roomId !== "string" || typeof target.projectId !== "string") continue;
+              const { projectId, roomId } = target;
+              if (subscriptions.has(roomId)) continue;
+              const room = kernel.room(projectId);
+              const send = (activity: import("./roomActivity").ActivitySnapshot | null) => {
+                if (!activity) subscriptions.delete(roomId);
+                if (ws.readyState === 1) ws.send(JSON.stringify({ roomId, activity }));
+              };
+              if (!room || room.closed || room.roomId !== roomId) send(null);
+              else subscriptions.set(roomId, room.activity.subscribe(send));
+            }
+          });
+        });
+        return;
+      }
       if (url.pathname !== "/ws") {
         socket.write("HTTP/1.1 404 Not Found\r\n\r\n");
         socket.destroy();
@@ -968,16 +1128,25 @@ export async function startKernelServer(
         return;
       }
       const { isDesktop } = authorize(req, url, projectId);
-      const room = kernel.rooms.get(projectId);
+      const room = kernel.room(projectId);
       if (!room || room.closed) {
         socket.write("HTTP/1.1 404 Not Found\r\n\r\n");
         socket.destroy();
         return;
       }
-      const clientId = url.searchParams.get("clientId") || randomUUID();
+      const session=kernel.sessions.find(extractToken(req,url),projectId);
+      const clientId = session?.clientId || url.searchParams.get("clientId") || randomUUID();
       wss.handleUpgrade(req, socket, head, (ws) => {
+        if (isDesktop && room instanceof BoardRoom) {
+          room.retryClose = undefined;
+          room.background = false;
+          void kernel.workspaces.remember(room).catch(() => {
+            console.warn("[workspace] 无法更新最近使用记录。");
+          });
+        }
         const unsub = room.subscribe((event: RoomEvent) => {
-          if (!isDesktop && event.type === "generation.updated") return;
+          if (event.type === "viewport.locate" && event.clientId && event.clientId !== clientId) return;
+          if (!isDesktop && (event.type === "generation.updated" || event.type === "library.updated")) return;
           if (!isDesktop && event.type === "delivery.notice") event = { ...event, linkedDirectory: undefined };
           if (ws.readyState === 1) {
             ws.send(JSON.stringify(event));
@@ -985,10 +1154,13 @@ export async function startKernelServer(
           }
         }, clientId);
         ws.send(JSON.stringify({ type: "room.ready", projectId, roomId: room.roomId, seq: room.seq,
-          assetCount: Object.keys(room.data.imageRecords).length }));
+          agentEnabled: room.data.meta.agentAccess?.enabled !== false, assetCount: Object.keys(room.data.imageRecords).length }));
+        const detached=session?.attach(()=>{if(ws.readyState===1){ws.send(JSON.stringify({type:"room.closed",projectId,reason:"session-ended"}));ws.close();}});
         wsSubscriptions.set(ws, () => {
+          detached?.();
           unsub();
           room.removeClientViewport(clientId);
+          if (room instanceof BoardRoom) room.retryClose?.();
         });
         ws.on("message", (raw) => {
           try {

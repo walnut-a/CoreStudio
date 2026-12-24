@@ -1,6 +1,7 @@
 node_modules/
 dist/
 dist-electron/
+html-lab-build/
 release/
 release-dev/
 .electron-dev-profile/

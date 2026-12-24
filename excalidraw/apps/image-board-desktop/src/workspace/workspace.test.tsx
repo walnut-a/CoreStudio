@@ -161,6 +161,56 @@ describe("CoreStudio v2 Workspace (M3)", () => {
     view.unmount();
   });
 
+  it("关联文件夹支持拖放、路径重试和取消，普通文件不建立关联", async () => {
+    const state = createWorkspace();
+    const link = vi.fn(async (_paths?: string[]) => ["r1"]);
+    const place = vi.fn();
+    const { container } = render(
+      <WorkspaceProvider workspace={{ state, dispatch: vi.fn() }}>
+        <MaterialsBrowser pane={state.panes[1] as GridPane} projectId="demo" isDesktop
+          client={new KernelHttpClient("http://localhost", "test")} selectedIds={[]} canvasItems={[]}
+          linked={{ roots: [{ id: "r1", name: "草图", status: "ready", linked: true, fileCount: 0 }], files: [] }}
+          onLinkDirectory={link} onManageLinked={vi.fn()} onUnlinkDirectory={vi.fn()} onNotice={vi.fn()}
+          onRefreshLinked={vi.fn()} onPlaceLinkedFiles={place} onLocateCanvasItem={vi.fn()}
+          onSplitCanvasItems={vi.fn()} onSplitLinkedFiles={vi.fn()} onQuickLookCanvasItem={vi.fn()}
+          onQuickLookLinkedFile={vi.fn()} />
+      </WorkspaceProvider>,
+    );
+    const pane = container.querySelector('[data-kind="grid"]')!;
+    const file = (name: string, isDirectory: boolean) => ({
+      kind: "file", webkitGetAsEntry: () => ({ isDirectory }), getAsFile: () => new File([], name),
+    });
+    const items = [file("草图", true), file("图.png", false), file("CMF", true), file("CMF", true)];
+    vi.stubGlobal("corestudioHost", { getPathForFile: (f: File) => "/设计/" + f.name });
+    try {
+      const dataTransfer = { items, types: ["Files"], files: items.map(i => i.getAsFile()) };
+      fireEvent.dragOver(pane, { dataTransfer });
+      fireEvent.drop(pane, { dataTransfer });
+      await waitFor(() => expect(link).toHaveBeenCalledWith(["/设计/草图", "/设计/CMF"]));
+      expect(link).toHaveBeenCalledTimes(1);
+      expect(place).not.toHaveBeenCalled();
+    } finally {
+      vi.unstubAllGlobals();
+    }
+    const menu = container.querySelector(".materials-source")!;
+    const openPath = () => {
+      fireEvent.click(menu);
+      fireEvent.click(screen.getByText("通过路径添加…"));
+      return screen.getByRole("textbox", { name: "文件夹路径" });
+    };
+    fireEvent.keyDown(openPath(), { key: "Escape" });
+    expect(screen.queryByRole("textbox")).toBeNull();
+    const input = openPath();
+    link.mockRejectedValueOnce(new Error("找不到文件夹"));
+    fireEvent.change(input, { target: { value: "  '/设计/草 图'  " } });
+    fireEvent.click(screen.getByRole("button", { name: "添加" }));
+    expect(await screen.findByText("找不到文件夹")).toBeTruthy();
+    expect(link).toHaveBeenLastCalledWith(["/设计/草 图"]);
+    fireEvent.click(screen.getByRole("button", { name: "添加" }));
+    await waitFor(() => expect(screen.queryByRole("textbox")).toBeNull());
+    expect(menu.textContent).toContain("草图");
+  });
+
   it("windows the material list and acts on the visible project or linked item", () => {
     const client = new KernelHttpClient("http://127.0.0.1:60910", "tok");
     const state = createWorkspace();
@@ -183,7 +233,7 @@ describe("CoreStudio v2 Workspace (M3)", () => {
       <WorkspaceProvider workspace={{ state, dispatch: vi.fn() }}>
         <MaterialsBrowser
           pane={state.panes[1] as GridPane}
-          onLinkFolderPath={vi.fn()}
+          onNotice={vi.fn()}
           onManageLinked={vi.fn()}
           client={client}
           projectId="proj-1"

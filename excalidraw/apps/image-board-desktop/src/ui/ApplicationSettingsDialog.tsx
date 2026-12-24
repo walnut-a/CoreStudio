@@ -21,6 +21,7 @@ import {
   refreshIcon,
   revealProjectIcon,
 } from "./CoreStudioIcons";
+import { DirectoryPathForm, directoryDrop, directoryMessage, type LinkDirectories } from "./DirectoryLink";
 import { DesktopButton } from "./DesktopButton";
 import {
   copy,
@@ -66,7 +67,7 @@ export interface ApplicationSettingsDialogProps {
   activeProjectName?: string;
   activeBoardUrl?: string;
   linked: LinkedDirectorySnapshot;
-  onLinkDirectory: () => void;
+  onLinkDirectory: LinkDirectories;
   onPauseDirectory?: (id: string, paused: boolean) => Promise<void>;
   onUnlinkDirectory: (rootId: string) => void;
   onRefreshLinked: () => void;
@@ -119,6 +120,7 @@ export const ApplicationSettingsDialog: React.FC<ApplicationSettingsDialogProps>
   const [customModels, setCustomModels] = useState<CustomProviderModel[]>([]);
   const [saving, setSaving] = useState(false);
   const [updatingDirectory, setUpdatingDirectory] = useState(false);
+  const [enterPath, setEnterPath] = useState(false);
   const [directoryError, setDirectoryError] = useState("");
   const [testing, setTesting] = useState(false);
   const [message, setMessage] = useState<string | null>(null);
@@ -244,6 +246,23 @@ export const ApplicationSettingsDialog: React.FC<ApplicationSettingsDialogProps>
   ];
 
   const activeRoots = linked.roots.filter((r) => r.linked);
+  const link: LinkDirectories = async paths => {
+    setDirectoryError("");
+    const ids = await onLinkDirectory(paths);
+    if (ids.length) setEnterPath(false);
+    return ids;
+  };
+  const directoryButtons = (
+    <div className="settings-folder-actions">
+      <DesktopButton onClick={() => { setDirectoryError(""); setEnterPath(true); }}>
+        {copy.linked.addByPath}
+      </DesktopButton>
+      <DesktopButton variant="primary" onClick={() => void link().catch(e => setDirectoryError(directoryMessage(e)))}>
+        {plusIcon} {copy.linked.addDirectory}
+      </DesktopButton>
+    </div>
+  );
+  const pathForm = <DirectoryPathForm link={link} close={() => setEnterPath(false)} />;
 
   return (
     <div
@@ -286,7 +305,7 @@ export const ApplicationSettingsDialog: React.FC<ApplicationSettingsDialogProps>
                 aria-selected={tab === item.id}
                 tabIndex={tab === item.id ? 0 : -1}
                 className="app-settings-nav__item"
-                onClick={() => setTab(item.id)}
+                onClick={() => { setEnterPath(false); setDirectoryError(""); setTab(item.id); }}
               >
                 {item.icon}
                 <span>{item.label}</span>
@@ -294,7 +313,9 @@ export const ApplicationSettingsDialog: React.FC<ApplicationSettingsDialogProps>
             ))}
           </nav>
 
-          <div className="app-settings-content" key={tab} role="tabpanel" aria-label={navItems.find(item => item.id === tab)?.label}>
+          <div className="app-settings-content"
+            {...(tab === "linked" && activeProjectName ? directoryDrop(link, setDirectoryError) : {})}
+            key={tab} role="tabpanel" aria-label={navItems.find(item => item.id === tab)?.label}>
             {tab === "general" && (
               <div className="settings-page settings-general">
                 <div className="settings-page__header"><h3>{copy.applicationSettings.general}</h3></div>
@@ -688,7 +709,7 @@ export const ApplicationSettingsDialog: React.FC<ApplicationSettingsDialogProps>
                     <h3>{copy.linked.settings}</h3>
                     <p>
                       {activeProjectName
-                        ? copy.linked.scope(activeProjectName)
+                        ? copy.linked.scope
                         : copy.linked.openProject}
                     </p>
                   </div>
@@ -697,23 +718,20 @@ export const ApplicationSettingsDialog: React.FC<ApplicationSettingsDialogProps>
                       <DesktopButton onClick={onRefreshLinked}>
                         {refreshIcon} {copy.linked.rescanAll}
                       </DesktopButton>
-                      <DesktopButton variant="primary" onClick={onLinkDirectory}>
-                        {plusIcon} {copy.linked.addDirectory}
-                      </DesktopButton>
+                      {!enterPath && directoryButtons}
                     </div>
                   )}
                 </div>
 
+                {activeProjectName && enterPath && activeRoots.length > 0 && pathForm}
                 {activeProjectName && (
                   <div className="v2-settings-group">
                     {activeRoots.length === 0 ? (
                       <div className="settings-folder-empty">
                         <span aria-hidden="true">{projectFolderIcon}</span>
                         <strong>在素材浏览器中查看本地文件</strong>
-                        <p>添加常用的参考图库、项目资料或设计文档所在的文件夹。</p>
-                        <DesktopButton variant="primary" onClick={onLinkDirectory}>
-                          {plusIcon} {copy.linked.addDirectory}
-                        </DesktopButton>
+                        <p>{copy.linked.dropFolders}</p>
+                        {enterPath ? pathForm : directoryButtons}
                       </div>
                     ) : (
                       activeRoots.map((root) => (

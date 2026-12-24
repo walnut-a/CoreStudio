@@ -18,6 +18,22 @@ describe("CoreStudio v2 GenerationEngine (M4)", () => {
     while (dirs.length) await fs.rm(dirs.pop()!, { recursive: true, force: true }).catch(() => {});
   });
 
+  it("rejects unsupported counts before adding a placeholder and preserves explicit Gemini resolution", async () => {
+    const root = await fs.mkdtemp(path.join(os.tmpdir(), "cs-size-"));
+    dirs.push(root);
+    const runner = vi.fn(async () => { throw new Error("stop"); });
+    const kernel = new CoreStudioKernel({ settingsDir: root, generationRunner: runner });
+    stops.push(() => kernel.close());
+    const room = await kernel.rooms.createAndOpen(path.join(root, "project"));
+    const input = { provider: "gemini" as const, model: "gemini-3-pro-image", prompt: "test", aspectRatio: "16:9", resolution: "1K" };
+    const cfg = await kernel.generation.settings.getPublicSnapshot();
+    expect(cfg.providers.find(p => p.provider === "gemini")!.models.find(m => m.id === input.model)?.maxImageCount).toBe(1);
+    await expect(kernel.generation.startJob(room, { ...input, count: 4 })).rejects.toMatchObject({ code: "BAD_REQUEST" });
+    expect(room.seq).toBe(0);
+    await kernel.generation.startJob(room, input);
+    await vi.waitFor(() => expect(runner).toHaveBeenCalledWith(expect.objectContaining({ request: expect.objectContaining({ resolution: "1K", aspectRatio: "16:9" }) })));
+  });
+
   it("masks API keys over HTTP, resolves reference images, backfills placeholder in-place, and supports retry", async () => {
     const root = await fs.realpath(
       await fs.mkdtemp(path.join(os.tmpdir(), "cs-v2-gen-")),
@@ -136,6 +152,7 @@ describe("CoreStudio v2 GenerationEngine (M4)", () => {
     const jobsAfterFail = kernel.generation.listJobs(room.projectId);
     const failedJob = jobsAfterFail.find((j) => j.jobId === failedStart.job.jobId)!;
     expect(failedJob.status).toBe("error");
+    expect(room.activity.snapshot).toMatchObject({ generating: 0, completed: 1, failed: 1 });
     expect(failedJob.errorMessage).toContain("rate limited");
 
     const failed = room.data.scene.elements.find(el => el.id === failedJob.placeholderElementId)!;
@@ -149,6 +166,7 @@ describe("CoreStudio v2 GenerationEngine (M4)", () => {
     await new Promise((r) => setTimeout(r, 80));
     const jobsAfterRetry = kernel.generation.listJobs(room.projectId);
     expect(jobsAfterRetry[0].status).toBe("done");
+    expect(room.activity.snapshot).toMatchObject({ generating: 0, completed: 2, failed: 1 });
     expect(jobsAfterRetry[0].resultFileIds).toHaveLength(1);
     expect(jobsAfterRetry[0].placeholderElementId).toBe(failed.id);
     expect(room.data.scene.elements.find(el => el.id === jobsAfterRetry[0].resultElementIds[0]))
@@ -171,7 +189,9 @@ describe("CoreStudio v2 GenerationEngine (M4)", () => {
     const room = await kernel.rooms.createAndOpen(path.join(settingsDir, "project"));
     const input = { provider: "gemini" as const, model: "test", prompt: "test" };
     const gone = await kernel.generation.startJob(room, input);
+    expect(room.activity.snapshot.generating).toBe(1);
     room.appendElements([], "ui", new Set([gone.placeholderElementId]));
+    expect(room.activity.snapshot).toMatchObject({ generating: 0, completed: 0, failed: 0 });
     const closed = await kernel.generation.startJob(room, input);
     await kernel.rooms.close(room.projectId);
     release();

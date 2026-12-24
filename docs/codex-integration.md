@@ -514,6 +514,17 @@ corestudio --version --json 报告当前集成合同。
 
 “Agent 集成”让 本地 Agent 通过本地客户端安全地读取和写回 CoreStudio 项目。它不是账户连接功能；Agent Bridge 和消耗用户图片服务额度的权限分别控制。
 
+## 工作空间与画布协作
+
+桌面端统一显示为「项目」。打开项目直接进入画布，无需选择格式或导入。
+
+先确认用户同意交付的内容和目标。拒绝后保持原来的交付方式。按内核返回的标识选择工具。有 `workspaceId` 时按下面的步骤选择画布，单独列在 `list_projects` 中的项目使用 `bind_project`。
+
+1. 用 `list_workspaces()` 查看已打开的工作空间，再用 `list_boards({ workspaceId })` 核对画布、分组和 ID。遇到重名先确认。只在用户要求新建画布时调用 `create_board({ workspaceId, name, parentId })`。
+2. 用 `open_board({ workspaceId, boardId })` 进入指定画布。需要网页时打开返回的临时地址，不要把凭据写进文档或日志。只有用户明确同意关页后继续投递，才传 `continuous: true`。临时网页最后一个连接断开后停投。会话最久 8 小时。
+3. 用 `read_workspace()` 读取本次会话选区，或传入用户复制的 `reference`。通过 `deliver` 交付允许的文件和依赖。用唯一的 `deliveryId` 标记批次。断线重连后重新确认同一画布，再用 `read_workspace({ deliveryId })` 核对结果。切换失败、停止接收和授权失效都应停下，不能退回上一个目标。
+4. 用 `end_session()` 结束协作。确认后才能重新进入。原始文件的后续变化不会同步到画布。
+
 ## 两条产品路径
 
 | 路径 | 适用场景 | 调度者 | 写入方式 |
@@ -551,9 +562,12 @@ CoreStudio 提供 **MCP 一等协作入口**（支持标准 stdio `corestudio mc
 
 - **免仪式直连绑定**：Agent 可直接调用 `list_projects` 发现所有已打开与未打开的历史项目，并通过 `bind_project` 直接绑定并按需加载，无需手动打开浏览器或复制粘贴连接指令；若在浏览器中打开了内嵌画布页，仍支持通过 `board_claim` 配对。
 - **独立投递**：先确认当前 `deliver` 工具声明了 `resourceFiles`，旧内核可能忽略未知字段。示例：`deliver({ files: ["/abs/brief.md", "/abs/index.html"], resourceFiles: ["/abs/styles/main.css", "/abs/hero.png"], task: "方案评审" })`。1–32 份主文件共用一个画框；最多 256 项显式授权的资源仅按静态引用复制，须包含 CSS 间接依赖。无依赖传 `[]`，不建立目录关联。HTML 与带图 Markdown 解析上限 1 MiB。等待最终回执，进度通知不是保存成功；断线先核对画布再决定是否重试。
-- **兼容投递**：省略 `resourceFiles` 时沿用单文件复制（HTML 最高 128 MiB、图片 64 MiB、Markdown 16 MiB），不收集相对依赖，尝试关联来源目录（系统临时目录及项目内部除外）。仅在用户希望关联时使用。
+- **单文件投递**。新版内核省略 `resourceFiles` 时仅复制入口文件，HTML 上限 128 MiB，图片 64 MiB，Markdown 16 MiB。不收集相对依赖，不加入来源目录。
+- **从选区继续**。选中两页 HTML 和批注后，点击「复制引用给 Agent」。确认项目及交付范围后，Agent 调用 `bind_project({ project: reference.projectId })` 和 `read_workspace({ reference })`，按复制时的对象读取位置、文字和项目副本。换选区不影响这次引用。引用的对象有改动或被删除时需重新复制。
+- **在下方排新方案**。确认工具支持 `below` 和 `deliveryId` 后调用 `deliver({ files: ["/abs/C.html", "/abs/D.html", "/abs/E.html"], resourceFiles: [], below: reference, deliveryId: batchId, task: "首页下一轮" })`。先用 `bind_project` 选定已确认的项目。每批生成一个新的 UUID 作为 `batchId`，只有重试同一批才复用。桌面项目菜单可停止或恢复接收，恢复后旧会话需重新确认并绑定。
+- **断线核对**。重新绑定原项目，确认 `read_workspace` 支持 `deliveryId` 后调用 `read_workspace({ deliveryId: batchId })`。查看 `delivery.found` 和 `delivery.positions`，只列仍在画布上的卡片。跨会话重复投递会返回冲突，`error.details.code` 为 `DELIVERY_ALREADY_PLACED`。没有批次号、工具不支持或标记已清除时，请人工核对。即使 `found` 为假也不要自动重投。
 - **内嵌画布平等消费内核**：内嵌 Agent Board 与桌面端共同消费同一 `SyncKernel`，支持沙箱内联播放 HTML 卡片与全屏 Quick Look、内联编辑 Markdown 卡片、投递提示条与选区栏叠放不遮挡，以及左侧可折叠「素材与目录」抽屉（1:1 画布素材定位与关联目录一键放上画布）。
-- 图片与 HTML 存入项目，Markdown 成为可编辑卡片。原文件单独保存不会覆盖画布上的独立副本，Agent 在同一连接中再次投递时才原位更新原卡片；手动移动、缩放、改写或移除的卡片受到保护，不会静默覆盖或补回。
+- 图片与 HTML 存入项目，Markdown 成为可编辑卡片。外部修改不影响已有副本。再次拖入同名文件会创建独立副本。仅在用户明确要求更新同一成品时，才使用同一会话内的单文件 `artifactId` 原位更新。
 - 需要支持此能力的客户端和配套的 Agent 集成。通过设置更新集成，让 Agent 加载新版 Skill 或重新连接 MCP。投递由 Agent 发起，普通聊天和不支持该流程的工具不会自动发送文件。
 
 ## CLI 边界

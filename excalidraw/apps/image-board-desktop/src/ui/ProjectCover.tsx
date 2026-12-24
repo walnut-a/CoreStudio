@@ -70,7 +70,7 @@ export function ProjectCover({ cacheKey, fallback, compact }: { cacheKey: string
       void read(cacheKey).then(record => {
         if (ticket !== version) return;
         release();
-        active = record?.blobs.slice(0, compact ? 1 : 3).map(blob => URL.createObjectURL(blob)) ?? [];
+        active = record?.blobs.slice(0, compact ? 2 : 3).map(blob => URL.createObjectURL(blob)) ?? [];
         setUrls(active);
       }).catch(() => {});
     };
@@ -78,7 +78,12 @@ export function ProjectCover({ cacheKey, fallback, compact }: { cacheKey: string
     updates.addEventListener(cacheKey, refresh);
     return () => { version++; release(); updates.removeEventListener(cacheKey, refresh); };
   }, [cacheKey, compact]);
-  if (compact && urls[0]) return <img src={urls[0]} className="project-nav__cover" alt="" draggable={false} />;
+  if (compact && urls[0]) return (
+    <span className="project-nav__cover" aria-hidden="true">
+      {urls[1] && <img src={urls[1]} alt="" draggable={false} />}
+      <img src={urls[0]} alt="" draggable={false} />
+    </span>
+  );
   return urls.length ? <span className="welcome-project-cover" aria-hidden="true">
     {urls.map(url => <span key={url} className="v2-thumb"><img src={url} loading="lazy" alt="" /></span>)}
   </span> : <>{fallback}</>;

@@ -457,6 +457,26 @@ export const withSavedContext = (
   }
 };
 
+// A crop is recorded in the pixels of the rendition used when editing.
+// A replacement image or an export may use a different resolution.
+export const getImageSourceRect = (
+  crop: ExcalidrawImageElement["crop"],
+  naturalWidth: number,
+  naturalHeight: number,
+) => {
+  if (!crop) {
+    return { x: 0, y: 0, width: naturalWidth, height: naturalHeight };
+  }
+  const sx = crop.naturalWidth ? naturalWidth / crop.naturalWidth : 1;
+  const sy = crop.naturalHeight ? naturalHeight / crop.naturalHeight : 1;
+  return {
+    x: crop.x * sx,
+    y: crop.y * sy,
+    width: crop.width * sx,
+    height: crop.height * sy,
+  };
+};
+
 const drawElementOnCanvas = (
   element: NonDeletedExcalidrawElement,
   rc: RoughCanvas,
@@ -564,14 +584,11 @@ const drawElementOnCanvas = (
             context.clip();
           }
 
-          const { x, y, width, height } = element.crop
-            ? element.crop
-            : {
-                x: 0,
-                y: 0,
-                width: img.naturalWidth,
-                height: img.naturalHeight,
-              };
+          const { x, y, width, height } = getImageSourceRect(
+            element.crop,
+            img.naturalWidth,
+            img.naturalHeight,
+          );
 
           const shouldInvertImage =
             renderConfig.theme === THEME.DARK &&

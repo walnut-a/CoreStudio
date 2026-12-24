@@ -16,12 +16,16 @@ import "./WorkbenchTopbar.css";
 interface WorkbenchTopbarProps {
   projectName: string;
   navigationToggle?: ReactNode;
+  onWorkspace?: (anchor: HTMLElement) => void;
+  workspaceLabel?: string;
   onFit: () => void;
   onExport?: () => void;
   exportLabel?: string;
   onToggleGrid?: () => void;
   onRevealProject?: () => void;
   onShowHelp?: () => void;
+  receiving?: boolean;
+  onToggleReceiving?: () => void;
   onCopyForAgent?: () => void;
   onSettings: () => void;
   children?: ReactNode;
@@ -30,12 +34,16 @@ interface WorkbenchTopbarProps {
 export function WorkbenchTopbar({
   projectName,
   navigationToggle,
+  onWorkspace,
+  workspaceLabel,
   onFit,
   onExport,
   exportLabel = copy.menu.exportImage,
   onToggleGrid,
   onRevealProject,
   onShowHelp,
+  receiving,
+  onToggleReceiving,
   onCopyForAgent,
   onSettings,
   children,
@@ -125,6 +133,7 @@ export function WorkbenchTopbar({
           </button>
           {open && (
             <div role="menu" aria-label={copy.workbench.menu}>
+              {onWorkspace && item(projectFolderIcon, workspaceLabel ?? "切换项目", () => onWorkspace(trigger.current!))}
               {item(fitImageIcon, copy.workbench.fitCanvas, onFit)}
               {item(gridViewIcon, "切换画布网格", onToggleGrid)}
               {item(exportImageIcon, exportLabel, onExport)}
@@ -134,6 +143,7 @@ export function WorkbenchTopbar({
                 copy.applicationSettings.agentPage.copyToAgent,
                 onCopyForAgent,
               )}
+              {item(agentBridgeIcon, receiving ? "停止接收 Agent 投递" : "恢复接收 Agent 投递", onToggleReceiving)}
               <hr />
               {item(settingsGearIcon, "快捷键与帮助 (?)", onShowHelp)}
               {item(

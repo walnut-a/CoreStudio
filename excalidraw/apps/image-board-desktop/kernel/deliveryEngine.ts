@@ -1,3 +1,4 @@
+import type { ArtifactReference } from "../artifactReference";
 import { createHash, randomUUID } from "node:crypto";
 import path from "node:path";
 import type { AssetPipeline } from "./assetPipeline";
@@ -18,17 +19,18 @@ import {
 import type { LinkedDirectoryEngine } from "./linkedDirectoryEngine";
 import type { ProjectRoom } from "./roomHub";
 import { validElements } from "./scenePatch";
-import { kernelError, type DiagramSource, type SceneElement } from "./types";
+import { kernelError, type DiagramSource, type ImageRecordMap, type SceneElement } from "./types";
 
 import { baseElement, cardOf, htmlCard, imageCard, noteCard, textFileKind, PRESENTATION_LINK_PREFIX } from "./cards";
 
 const FRAME_PADDING = 40;
 const ITEM_GAP = 32;
 
-function findPlacementOrigin(room: ProjectRoom): { x: number; y: number } {
+type WriteGuard = (()=>void) & {clientId?:string};
+function findPlacementOrigin(room: ProjectRoom, guard?: WriteGuard): { x: number; y: number } {
   const live = room.data.scene.elements.filter((el) => !el.isDeleted);
   if (live.length === 0) {
-    const vp = room.getPrimaryViewport();
+    const vp = room.library ? (guard?.clientId ? room.viewportFor(guard.clientId) : null) : room.getPrimaryViewport();
     if (vp) {
       const z = vp.zoom || 1;
       return {
@@ -48,6 +50,34 @@ function findPlacementOrigin(room: ProjectRoom): { x: number; y: number } {
   return { x: Math.round(maxRight + 120), y: Math.round(minTop) };
 }
 
+export function resolveReference(room: ProjectRoom, ref: ArtifactReference) {
+  if (ref.projectId !== room.projectId || !ref.items.length ||
+      new Set(ref.items.map(item => item.id)).size !== ref.items.length) {
+    throw kernelError("CONFLICT", "选区与当前项目不符，请重新确认项目和选区。");
+  }
+  const current = new Map(room.data.scene.elements.map(el => [el.id, el]));
+  return ref.items.map(item => {
+    const el = current.get(item.id);
+    if (!el || el.isDeleted || (el.version ?? 0) !== item.version || (el.versionNonce ?? 0) !== item.versionNonce) {
+      throw kernelError("CONFLICT", "引用的内容已改变或删除，请重新复制选区。", { elementId: item.id });
+    }
+    return el;
+  });
+}
+
+function belowSelection(room: ProjectRoom, ref: ArtifactReference, width: number, height: number) {
+  const selected = resolveReference(room, ref);
+  const x = Math.min(...selected.map(el => el.x)) - FRAME_PADDING;
+  let y = Math.max(...selected.map(el => el.y + el.height)) + FRAME_PADDING * 2;
+  const obstacles = room.data.scene.elements.filter(el => !el.isDeleted &&
+    el.x < x + width + ITEM_GAP && el.x + el.width > x - ITEM_GAP);
+  for (const el of obstacles.sort((a, b) => a.y - b.y)) {
+    if (el.y >= y + height + ITEM_GAP) break;
+    y = Math.max(y, el.y + el.height + FRAME_PADDING * 2);
+  }
+  return { x, y };
+}
+
 // Kept only by the originating MCP session. Never infer ownership from a visible artifactId.
 export type DeliveryHistory = Map<string, { frameId: string; id: string; content: string }>;
 
@@ -64,6 +94,70 @@ export interface DeliverResult {
   fileIds: string[];
   linkedDirectories: string[];
   delivered: number;
+}
+
+// Scope a retry to this project's explicit delivery ID. The marker contains
+// neither source paths nor file content and grants no right to modify a card.
+function deliveryKeyOf(id: string) {
+  return createHash("sha256").update(id).digest("hex");
+}
+
+export function findDelivery(room: ProjectRoom, deliveryId: string) {
+  const key = deliveryKeyOf(deliveryId);
+  const previous = room.data.scene.elements.filter(el =>
+    (el.customData?.corestudio as { deliveryKey?: string })?.deliveryKey === key);
+  const positions = previous
+    .filter(el => el.type !== "frame" && !el.isDeleted)
+    .map(({ id, x, y }) => ({ id, x, y }));
+  return {
+    found: previous.length > 0,
+    frameId: previous.find(el => el.type === "frame" && !el.isDeleted)?.id,
+    elementIds: positions.map(item => item.id),
+    positions,
+  };
+}
+
+function rejectReplay(room: ProjectRoom, deliveryId?: string) {
+  if (!deliveryId) return;
+  const receipt = findDelivery(room, deliveryId);
+  if (receipt.found) {
+    throw kernelError("CONFLICT", "此批次已投递过。请核对现有卡片，不会重复放置。", {
+      code: "DELIVERY_ALREADY_PLACED", ...receipt,
+    });
+  }
+}
+
+// Only freshly created, privately named files belong to this batch.
+// Content-addressed document resources may already serve other pages.
+class PendingCopies {
+  readonly images: ImageRecordMap = {};
+  private readonly pages: string[] = [];
+  private readonly commit: ReturnType<ProjectRoom["agentWriter"]>;
+  private committed = false;
+
+  constructor(private readonly room: ProjectRoom, beforeAppend?: WriteGuard) {
+    this.commit = room.agentWriter(beforeAppend, this.images);
+  }
+
+  trackPage(asset: string) {
+    this.pages.push(path.join(this.room.data.meta.assetsDir, "presentations", asset));
+  }
+
+  append(elements: SceneElement[], origin: string, replaceIds?: Set<string>) {
+    this.commit(elements, origin, replaceIds);
+    this.committed = true;
+  }
+
+  async discard() {
+    if (this.committed || this.room.library) return;
+    const files = [...this.pages, ...Object.values(this.images).map(record => record.assetPath)];
+    for (const file of files) {
+      const target = resolveInsideRoot(this.room.projectPath, file);
+      if (await fs.realpath(target).catch(() => null) === target) {
+        await fs.unlink(target).catch(() => {});
+      }
+    }
+  }
 }
 
 export class DeliveryEngine {
@@ -102,13 +196,20 @@ export class DeliveryEngine {
     }
   }
 
-  /** Explicit resource lists opt out of legacy source linking, including an empty list. */
-  public async deliverFiles(
+  /** Copy only the entry files and explicitly permitted dependencies. */
+  public deliverFiles(...args: Parameters<DeliveryEngine["deliverBatch"]>) {
+    return args[0].activity.deliver(() => this.deliverBatch(...args), result => result.delivered);
+  }
+
+  private async deliverBatch(
     room: ProjectRoom,
     input: {
       files: string[];
       resourceFiles?: string[];
       task: string;
+      below?: ArtifactReference;
+      beforeAppend?: WriteGuard;
+      deliveryId?: string;
       artifactId?: string;
       prompt?: string;
       referenceFileIds?: string[];
@@ -116,10 +217,18 @@ export class DeliveryEngine {
     },
     history?: DeliveryHistory,
   ): Promise<DeliverResult> {
+    const deliveryKey = input.deliveryId && deliveryKeyOf(input.deliveryId);
+    rejectReplay(room, input.deliveryId);
+    const batch = new PendingCopies(room, () => {
+      input.beforeAppend?.();
+      // Another MCP connection can finish the same batch while we prepare.
+      rejectReplay(room, input.deliveryId);
+    });
     if (input.files.length === 0 || input.files.length > 32) {
       throw kernelError("BAD_REQUEST", "deliver requires between 1 and 32 files.");
     }
 
+    if (input.below) resolveReference(room, input.below);
     const allowed = input.resourceFiles && new Set(input.resourceFiles.map(file => {
       if (!path.isAbsolute(file)) throw kernelError("BAD_REQUEST", "文档资源必须使用绝对路径。");
       return path.resolve(file);
@@ -131,125 +240,132 @@ export class DeliveryEngine {
     const frameId = previous?.frameId ?? randomUUID();
     const createdElements: SceneElement[] = [];
     const createdFileIds: string[] = [];
-    const linkedDirs = new Set<string>();
 
-    for (let i = 0; i < input.files.length; i += 1) {
-      const filePath = input.files[i];
-      if (!path.isAbsolute(filePath)) {
-        throw kernelError("BAD_REQUEST", `Delivery file path must be absolute: ${filePath}`);
+    try {
+      for (let i = 0; i < input.files.length; i += 1) {
+        input.beforeAppend?.();
+        const filePath = input.files[i];
+        if (!path.isAbsolute(filePath)) {
+          throw kernelError("BAD_REQUEST", `Delivery file path must be absolute: ${filePath}`);
+        }
+        const ext = path.extname(filePath).toLowerCase();
+        let el: SceneElement;
+
+        if (IMAGE_MIME_BY_EXT[ext]) {
+          const record = await this.assets.prepareImageFromFile(room, filePath, {
+            sourceType: "agent-delivery",
+            ...(input.prompt ? { prompt: input.prompt } : {}),
+            ...(input.referenceFileIds?.length
+              ? { referenceFileIds: input.referenceFileIds }
+              : {}),
+          });
+          batch.images[record.fileId] = record;
+          createdFileIds.push(record.fileId);
+          el = imageCard(record);
+        } else if (allowed && isDocumentFile(filePath)) {
+          el = await this.prepareLocalDocument(room, path.dirname(filePath), path.basename(filePath), allowed);
+        } else if (ALLOWED_HTML_EXTS.has(ext)) {
+          el = htmlCard(await this.assets.ingestHtmlFromFile(room, filePath));
+        } else if (ALLOWED_MARKDOWN_EXTS.has(ext)) {
+          el = noteCard(await this.readLocalMarkdownFile(filePath), path.basename(filePath), textFileKind(filePath));
+        } else {
+          throw kernelError("BAD_REQUEST", `Unsupported artifact type: ${ext || "(none)"}`);
+        }
+
+        const card = cardOf(el);
+        if (card?.kind === "html") batch.trackPage(card.assetRef);
+        el.frameId = frameId;
+        el.customData = {
+          ...el.customData,
+          corestudio: { task: input.task, artifactId: input.artifactId, deliveryKey },
+        };
+        createdElements.push(el);
+
+        if (input.onProgress) {
+          await Promise.resolve(input.onProgress(i + 1, input.files.length, filePath)).catch(
+            () => {},
+          );
+        }
       }
-      const ext = path.extname(filePath).toLowerCase();
-      let el: SceneElement;
 
-      if (IMAGE_MIME_BY_EXT[ext]) {
-        const record = await this.assets.ingestImageFromFile(room, filePath, {
-          sourceType: "agent-delivery",
-          ...(input.prompt ? { prompt: input.prompt } : {}),
-          ...(input.referenceFileIds?.length
-            ? { referenceFileIds: input.referenceFileIds }
-            : {}),
-        });
-        createdFileIds.push(record.fileId);
-        el = imageCard(record);
-      } else if (allowed && isDocumentFile(filePath)) {
-        el = await this.prepareLocalDocument(room, path.dirname(filePath), path.basename(filePath), allowed);
-      } else if (ALLOWED_HTML_EXTS.has(ext)) {
-        el = htmlCard(await this.assets.ingestHtmlFromFile(room, filePath));
-      } else if (ALLOWED_MARKDOWN_EXTS.has(ext)) {
-        el = noteCard(await this.readLocalMarkdownFile(filePath), path.basename(filePath), textFileKind(filePath));
+      // Re-read immediately before committing. File import above can take long enough
+      // for the owner to move, edit or delete the target.
+      if (previous || (key && history?.has(key))) {
+        const card = room.data.scene.elements.find((el) => el.id === previous?.id);
+        const frame = room.data.scene.elements.find((el) => el.id === frameId);
+        const next = createdElements[0];
+        if (!previous || previous !== history?.get(key) || !card || card.isDeleted || card.locked ||
+            !frame || frame.isDeleted || frame.locked || cardContent(card) !== previous.content ||
+            card.type !== next.type || cardOf(card)?.kind !== cardOf(next)?.kind) {
+          throw kernelError("CONFLICT", "成品已修改、锁定或删除，请保留现有内容或换一个成品标识。", {
+            code: "WRITEBACK_CONFLICT", elementId: previous?.id,
+          });
+        }
+        const customData = { ...card.customData, ...next.customData };
+        if (!next.customData?.documentBundle) delete customData.documentBundle;
+        createdElements[0] = {
+          ...card,
+          fileId: next.fileId,
+          link: next.link,
+          customData,
+          updated: next.updated,
+          version: (card.version ?? 1) + 1,
+          versionNonce: next.versionNonce,
+        };
+        batch.append(createdElements, "agent:deliver");
       } else {
-        throw kernelError("BAD_REQUEST", `Unsupported artifact type: ${ext || "(none)"}`);
-      }
-
-      el.frameId = frameId;
-      el.customData = {
-        ...el.customData,
-        corestudio: { task: input.task, artifactId: input.artifactId },
-      };
-      createdElements.push(el);
-
-      if (!allowed) {
-        const linked = await this.linkedDirs
-          .linkDirectory(room.projectPath, path.dirname(filePath), { skipIfTempOrProject: true })
-          .catch(() => null);
-        if (linked?.root.path) linkedDirs.add(linked.root.path);
-      }
-
-      if (input.onProgress) {
-        await Promise.resolve(input.onProgress(i + 1, input.files.length, filePath)).catch(
-          () => {},
-        );
-      }
-    }
-
-    // Re-read immediately before committing. File import above can take long enough
-    // for the owner to move, edit or delete the target.
-    if (previous || (key && history?.has(key))) {
-      const card = room.data.scene.elements.find((el) => el.id === previous?.id);
-      const frame = room.data.scene.elements.find((el) => el.id === frameId);
-      const next = createdElements[0];
-      if (!previous || previous !== history?.get(key) || !card || card.isDeleted || card.locked ||
-          !frame || frame.isDeleted || frame.locked || cardContent(card) !== previous.content ||
-          card.type !== next.type || cardOf(card)?.kind !== cardOf(next)?.kind) {
-        throw kernelError("CONFLICT", "成品已修改、锁定或删除，请保留现有内容或换一个成品标识。", {
-          code: "WRITEBACK_CONFLICT", elementId: previous?.id,
+        const width = Math.max(320, createdElements.reduce((w, el) => w + el.width + ITEM_GAP, FRAME_PADDING * 2 - ITEM_GAP));
+        const height = Math.max(240, Math.max(...createdElements.map(el => el.height)) + FRAME_PADDING * 2);
+        const origin = input.below ? belowSelection(room, input.below, width, height) : findPlacementOrigin(room,input.beforeAppend);
+        let x = origin.x + FRAME_PADDING;
+        for (const el of createdElements) {
+          el.x = x;
+          el.y = origin.y + FRAME_PADDING;
+          x += el.width + ITEM_GAP;
+        }
+        const frame = baseElement("frame", origin.x, origin.y, width, height, {
+          id: frameId, name: input.task, strokeColor: "#b8bec8",
+          ...(deliveryKey && { customData: { corestudio: { deliveryKey } } }),
         });
+        batch.append([frame, ...createdElements], "agent:deliver");
       }
-      const customData = { ...card.customData, ...next.customData };
-      if (!next.customData?.documentBundle) delete customData.documentBundle;
-      createdElements[0] = {
-        ...card,
-        fileId: next.fileId,
-        link: next.link,
-        customData,
-        updated: next.updated,
-        version: (card.version ?? 1) + 1,
-        versionNonce: next.versionNonce,
-      };
-      room.appendElements(createdElements, "agent:deliver");
-    } else {
-      const origin = findPlacementOrigin(room);
-      let x = origin.x + FRAME_PADDING;
-      for (const el of createdElements) {
-        el.x = x;
-        el.y = origin.y + FRAME_PADDING;
-        x += el.width + ITEM_GAP;
-      }
-      const width = Math.max(320, x - origin.x - ITEM_GAP + FRAME_PADDING);
-      const height = Math.max(240, Math.max(...createdElements.map(el => el.height)) + FRAME_PADDING * 2);
-      const frame = baseElement("frame", origin.x, origin.y, width, height, {
-        id: frameId, name: input.task, strokeColor: "#b8bec8",
-      });
-      room.appendElements([frame, ...createdElements], "agent:deliver");
+    } catch (error) {
+      await batch.discard();
+      throw error;
     }
     if (key) {
       const [card] = createdElements;
       history?.set(key, { frameId, id: card.id, content: cardContent(card) });
     }
-    await room.flush();
-
-    if (linkedDirs.size > 0) {
-      room.emit({ type: "linked.updated", projectId: room.projectId });
-    }
     const elementIds = createdElements.map((e) => e.id);
+    try {
+      await room.flush();
+    } catch (error) {
+      throw kernelError("CONFLICT", "已放上画布，保存失败。请先核对项目，不要重复投递。", {
+        placed: true, elementIds, reason: error instanceof Error ? error.message : String(error),
+      });
+    }
     room.emit({
       type: "delivery.notice",
       projectId: room.projectId,
       elementIds,
       task: input.task,
-      ...(linkedDirs.size > 0 ? { linkedDirectory: [...linkedDirs][0] } : {}),
     });
 
     return {
       frameId,
       elementIds,
       fileIds: createdFileIds,
-      linkedDirectories: [...linkedDirs],
+      linkedDirectories: [],
       delivered: createdElements.length,
     };
   }
 
-  public async writeHtmlCard(
+  public writeHtmlCard(...args: Parameters<DeliveryEngine["saveHtmlCard"]>) {
+    return args[0].activity.deliver(() => this.saveHtmlCard(...args));
+  }
+
+  private async saveHtmlCard(
     room: ProjectRoom,
     input: {
       file?: string;
@@ -258,7 +374,9 @@ export class DeliveryEngine {
       elementId?: string;
       expectedVersion?: string;
     },
+    beforeAppend?: WriteGuard,
   ): Promise<{ elementId: string; assetRef: string; version: string }> {
+    const batch = new PendingCopies(room, beforeAppend);
     if (!input.file && !input.source) {
       throw kernelError("BAD_REQUEST", "write_html requires either `file` or `source`.");
     }
@@ -272,54 +390,65 @@ export class DeliveryEngine {
     const html = input.file
       ? await this.assets.ingestHtmlFromFile(room, input.file, input.name)
       : await this.assets.ingestHtmlFromString(room, input.source!, input.name);
+    batch.trackPage(html.assetRef);
     const version = html.sha256.slice(0, 12);
-
-    if (input.elementId) {
-      const existing = room.data.scene.elements.find(
-        (el) => !el.isDeleted && el.id === input.elementId,
-      );
-      if (!existing) {
-        throw kernelError("NOT_FOUND", `HTML card not found: ${input.elementId}`);
-      }
-      if (existing.locked) {
-        throw kernelError("CONFLICT", "HTML card is locked by the designer.");
-      }
-      const currentVer = existing.customData?.version;
-      if (existing.type !== "embeddable" || cardOf(existing)?.kind !== "html" || currentVer !== input.expectedVersion) {
-        throw kernelError(
-          "CONFLICT",
-          `Version mismatch (expected ${input.expectedVersion}, actual ${currentVer}).`,
+    try {
+      if (input.elementId) {
+        const existing = room.data.scene.elements.find(
+          (el) => !el.isDeleted && el.id === input.elementId,
         );
+        if (!existing) {
+          throw kernelError("NOT_FOUND", `HTML card not found: ${input.elementId}`);
+        }
+        if (existing.locked) {
+          throw kernelError("CONFLICT", "HTML card is locked by the designer.");
+        }
+        const currentVer = existing.customData?.version;
+        if (existing.type !== "embeddable" || cardOf(existing)?.kind !== "html" || currentVer !== input.expectedVersion) {
+          throw kernelError(
+            "CONFLICT",
+            `Version mismatch (expected ${input.expectedVersion}, actual ${currentVer}).`,
+          );
+        }
+        const updated: SceneElement = {
+          ...existing,
+          link: PRESENTATION_LINK_PREFIX + encodeURIComponent(html.assetRef),
+          version: (existing.version ?? 1) + 1,
+          versionNonce: Math.floor(Math.random() * 2_000_000_000),
+          updated: Date.now(),
+          customData: {
+            ...(existing.customData ?? {}),
+            presentationName: html.name,
+            size: html.size,
+            version,
+          },
+        };
+        batch.append([updated], "agent:write_html", new Set([existing.id]));
+        await room.flush();
+        return { elementId: updated.id, assetRef: html.assetRef, version };
       }
-      const updated: SceneElement = {
-        ...existing,
-        link: PRESENTATION_LINK_PREFIX + encodeURIComponent(html.assetRef),
-        version: (existing.version ?? 1) + 1,
-        versionNonce: Math.floor(Math.random() * 2_000_000_000),
-        updated: Date.now(),
-        customData: {
-          ...(existing.customData ?? {}),
-          presentationName: html.name,
-          size: html.size,
-          version,
-        },
-      };
-      room.appendElements([updated], "agent:write_html", new Set([existing.id]));
-      await room.flush();
-      return { elementId: updated.id, assetRef: html.assetRef, version };
-    }
 
-    const origin = findPlacementOrigin(room);
-    const card = { ...htmlCard(html), ...origin };
-    room.appendElements([card], "agent:write_html");
-    await room.flush();
-    return { elementId: card.id, assetRef: html.assetRef, version };
+      const origin = findPlacementOrigin(room,beforeAppend);
+      const card = { ...htmlCard(html), ...origin };
+      batch.append([card], "agent:write_html");
+      await room.flush();
+      return { elementId: card.id, assetRef: html.assetRef, version };
+    } catch (error) {
+      await batch.discard();
+      throw error;
+    }
   }
 
-  public async writeMarkdownCard(
+  public writeMarkdownCard(...args: Parameters<DeliveryEngine["saveMarkdownCard"]>) {
+    return args[0].activity.deliver(() => this.saveMarkdownCard(...args));
+  }
+
+  private async saveMarkdownCard(
     room: ProjectRoom,
     input: { file?: string; source?: string; title?: string },
+    beforeAppend?: WriteGuard,
   ): Promise<{ elementId: string }> {
+    const append = room.agentWriter(beforeAppend);
     if (!input.file && !input.source) {
       throw kernelError("BAD_REQUEST", "write_markdown requires either `file` or `source`.");
     }
@@ -330,47 +459,65 @@ export class DeliveryEngine {
       throw kernelError("BAD_REQUEST", "Markdown content must not be empty.");
     }
     await room.assertWritable();
-    const origin = findPlacementOrigin(room);
+    const origin = findPlacementOrigin(room,beforeAppend);
     const card = { ...noteCard(text, input.title), ...origin };
-    room.appendElements([card], "agent:write_markdown");
+    append([card], "agent:write_markdown");
     await room.flush();
     return { elementId: card.id };
   }
 
-  public async writeImages(
+  public writeImages(...args: Parameters<DeliveryEngine["saveImages"]>) {
+    return args[0].activity.deliver(() => this.saveImages(...args), result => result.elementIds.length);
+  }
+
+  private async saveImages(
     room: ProjectRoom,
     input: { files: string[]; prompt?: string; referenceFileIds?: string[] },
+    beforeAppend?: WriteGuard,
   ): Promise<{ elementIds: string[]; fileIds: string[] }> {
+    const batch = new PendingCopies(room, beforeAppend);
     if (!input.files.length || input.files.length > 32) {
       throw kernelError("BAD_REQUEST", "write_image requires 1–32 image paths.");
     }
     const elements: SceneElement[] = [];
     const fileIds: string[] = [];
-    for (const filePath of input.files) {
-      const record = await this.assets.ingestImageFromFile(room, filePath, {
-        sourceType: "agent-write",
-        ...(input.prompt ? { prompt: input.prompt } : {}),
-        ...(input.referenceFileIds?.length
-          ? { referenceFileIds: input.referenceFileIds }
-          : {}),
-      });
-      fileIds.push(record.fileId);
-      elements.push(imageCard(record));
+    try {
+      for (const filePath of input.files) {
+        const record = await this.assets.prepareImageFromFile(room, filePath, {
+          sourceType: "agent-write",
+          ...(input.prompt ? { prompt: input.prompt } : {}),
+          ...(input.referenceFileIds?.length
+            ? { referenceFileIds: input.referenceFileIds }
+            : {}),
+        });
+        batch.images[record.fileId] = record;
+        fileIds.push(record.fileId);
+        elements.push(imageCard(record));
+      }
+      const origin = findPlacementOrigin(room,beforeAppend);
+      for (const element of elements) {
+        Object.assign(element, origin);
+        origin.x += element.width + ITEM_GAP;
+      }
+      batch.append(elements, "agent:write_image");
+    } catch (error) {
+      await batch.discard();
+      throw error;
     }
-    const origin = findPlacementOrigin(room);
-    for (const element of elements) {
-      Object.assign(element, origin);
-      origin.x += element.width + ITEM_GAP;
-    }
-    room.appendElements(elements, "agent:write_image");
     await room.flush();
     return { elementIds: elements.map((e) => e.id), fileIds };
   }
 
-  public async writeDiagram(
+  public writeDiagram(...args: Parameters<DeliveryEngine["saveDiagram"]>) {
+    return args[0].activity.deliver(() => this.saveDiagram(...args));
+  }
+
+  private async saveDiagram(
     room: ProjectRoom,
     input: DiagramSource & { diagramId?: string; replace?: boolean },
+    beforeAppend?: WriteGuard,
   ): Promise<{ diagramId: string; elementIds: string[] }> {
+    const append = room.agentWriter(beforeAppend);
     const diagramId = input.diagramId?.trim() || `diagram-${randomUUID().slice(0, 8)}`;
     if (!!input.elements?.length === !!input.mermaid?.trim()) {
       throw kernelError("BAD_REQUEST", "请提供一组图形或一段 Mermaid 定义。");
@@ -408,7 +555,7 @@ export class DeliveryEngine {
       x: Math.min(...items.map((el) => el.x)),
       y: Math.min(...items.map((el) => el.y)),
     });
-    const origin = previous.length ? topLeft(previous) : findPlacementOrigin(room);
+    const origin = previous.length ? topLeft(previous) : findPlacementOrigin(room,beforeAppend);
     const start = topLeft(elements);
     const created = elements.map((el) => ({
       ...el,
@@ -416,7 +563,7 @@ export class DeliveryEngine {
       y: el.y + origin.y - start.y,
       customData: { ...el.customData, corestudio: { diagramId } },
     }));
-    room.appendElements(created, "agent:write_diagram", new Set(previous.map((el) => el.id)));
+    append(created, "agent:write_diagram", new Set(previous.map((el) => el.id)));
     await room.flush();
     return { diagramId, elementIds: created.map((el) => el.id) };
   }
@@ -526,7 +673,6 @@ export class DeliveryEngine {
       const { text } = await this.linkedDirs.readLinkedText(room.projectPath, fileId);
       element = await this.documentCard(room, entry.name, text, resolve);
     }
-    element.customData = { ...element.customData, linkedFileId: fileId };
     return { element, name: entry.name, record: element.fileId ? room.data.imageRecords[element.fileId] : undefined };
   }
 

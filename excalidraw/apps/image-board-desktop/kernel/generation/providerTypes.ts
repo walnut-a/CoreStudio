@@ -90,6 +90,7 @@ export interface CustomProviderModel {
 }
 
 export interface GenerationRequest {
+  resolution?: string;
   generationSource?: GenerationSource;
   provider: ProviderId;
   model: string;

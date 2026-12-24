@@ -1,0 +1,64 @@
+.app-settings-content[data-link-drop] { position: relative; }
+[data-link-drop]::after {
+  content: attr(data-link-drop);
+  position: absolute;
+  inset: 5px;
+  z-index: 40;
+  display: grid;
+  place-items: center;
+  pointer-events: none;
+  border: 1px dashed var(--color-primary);
+  border-radius: var(--workspace-pane-radius);
+  color: var(--color-primary);
+  background: color-mix(in srgb, var(--island-bg-color) 92%, transparent);
+  font: 500 var(--ui-text-size-md) / 1.4 var(--ui-font);
+}
+.directory-path {
+  width: 100%;
+  min-width: 0;
+  text-align: left;
+  font: 400 var(--ui-text-size-md) / 1.4 var(--ui-font);
+  color: var(--corestudio-secondary-text-color);
+}
+.directory-path__row {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 3px 4px 3px 9px;
+  background: var(--toolbar-hover);
+  border-radius: var(--workspace-control-radius);
+}
+.directory-path__row:focus-within {
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--color-primary) 55%, transparent);
+  background: var(--island-bg-color);
+}
+.directory-path svg { width: 16px; height: 16px; flex: none; }
+.directory-path input {
+  min-width: 0;
+  flex: 1;
+  font: inherit;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: var(--text-primary-color);
+  outline: none;
+}
+.directory-path .directory-path__row button[type] {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  flex: none;
+  width: auto;
+  height: 26px;
+  padding: 0 5px;
+  border-radius: var(--workspace-control-radius);
+  border: none;
+  background: transparent;
+  font: inherit;
+  color: inherit;
+  cursor: pointer;
+}
+.directory-path .directory-path__row button[type="submit"] { color: var(--color-primary); font-weight: 500; }
+.directory-path .directory-path__row button:disabled { opacity: .45; cursor: default; }
+.directory-path .directory-path__row button:enabled:hover { background: var(--toolbar-hover); }
+.directory-path [role="alert"] { color: var(--color-danger-color); margin: 6px 6px 2px; overflow-wrap: anywhere; }

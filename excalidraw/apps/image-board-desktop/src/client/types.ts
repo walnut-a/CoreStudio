@@ -43,6 +43,7 @@ export interface ProjectSnapshotPayload {
   readOnlyReason?: string;
   projectId: string;
   projectPath?: string;
+  workspacePath?: string;
   meta: ProjectMeta;
   scene: SceneDocument;
   imageRecords: ImageRecordMap;

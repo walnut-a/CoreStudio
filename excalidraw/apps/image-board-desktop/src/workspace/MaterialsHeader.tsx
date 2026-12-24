@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState, type ReactNode } from "react";
+import { DirectoryPathForm, type LinkDirectories } from "../ui/DirectoryLink";
 import { copy } from "../ui/copy";
 import {
   LineIcon,
@@ -8,6 +9,7 @@ import {
   gridViewIcon,
   projectFolderIcon,
   recentProjectIcon,
+  sourceLinkIcon,
   settingsGearIcon,
   settingsSlidersIcon,
 } from "../ui/CoreStudioIcons";
@@ -31,13 +33,16 @@ const listIcon = (
   </LineIcon>
 );
 
-export function MaterialSources({ sources, source, choose, manage }: {
+export function MaterialSources({ sources, source, choose, manage, link, pick }: {
   sources: MaterialSource[];
   source: string;
   choose: (source: string) => void;
   manage?: () => void;
+  link?: LinkDirectories;
+  pick?: () => void;
 }) {
   const [open, setOpen] = useState(false);
+  const [enterPath, setEnterPath] = useState(false);
   const root = useRef<HTMLDivElement>(null);
   const trigger = useRef<HTMLButtonElement>(null);
   const directory = sources.find(item => item.id === source);
@@ -75,10 +80,15 @@ export function MaterialSources({ sources, source, choose, manage }: {
       }}>
         <button ref={trigger} type="button" className="materials-source" aria-haspopup="menu"
           aria-expanded={open} aria-pressed={!!directory} title={directory?.path || directory?.label || copy.linked.settings}
-          onClick={() => setOpen(!open)}>
+          onClick={() => { setEnterPath(false); setOpen(!open); }}>
           <span>{directory?.label || copy.linked.settings}</span>{chevronDownIcon()}
         </button>
-        {open && <div role="menu" className="materials-popup" aria-label={copy.linked.settings}>
+        {open && enterPath && link && (
+          <div className="materials-popup directory-popup">
+            <DirectoryPathForm link={link} close={dismiss} />
+          </div>
+        )}
+        {open && !enterPath && <div role="menu" className="materials-popup" aria-label={copy.linked.settings}>
           {sources.map(({ id, label, path, count }) => (
             <button type="button" key={id} title={path || label} role="menuitemradio"
               aria-checked={id === source} onClick={() => { choose(id); dismiss(); }}>
@@ -88,9 +98,16 @@ export function MaterialSources({ sources, source, choose, manage }: {
               {id === source && checkIcon}
             </button>
           ))}
-          {manage && <><hr /><button type="button" role="menuitem" onClick={() => { dismiss(); manage(); }}>
+          {(pick || link || manage) && <hr />}
+          {pick && <button type="button" role="menuitem" onClick={() => { dismiss(); pick(); }}>
+            {projectFolderIcon}{copy.linked.addDirectory}…
+          </button>}
+          {link && <button type="button" role="menuitem" onClick={() => setEnterPath(true)}>
+            {sourceLinkIcon}{copy.linked.addByPath}…
+          </button>}
+          {manage && <button type="button" role="menuitem" onClick={() => { dismiss(); manage(); }}>
             {settingsGearIcon}{copy.linked.controls}
-          </button></>}
+          </button>}
         </div>}
       </div>
     </div>

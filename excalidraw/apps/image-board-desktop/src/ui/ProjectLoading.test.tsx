@@ -37,6 +37,14 @@ describe("project navigation feedback", () => {
     expect(result.current.projectFeedback).toBeNull();
   });
 
+  it("首页只保留打开项目和新建项目", () => {
+    const { container } = render(
+      <WelcomePane loading={false} onCreateProject={vi.fn()} onOpenProject={vi.fn()} />,
+    );
+    const actions = container.querySelectorAll(".welcome-quick-actions button");
+    expect(Array.from(actions, button => button.textContent)).toEqual(["打开项目", "新建项目"]);
+  });
+
   it("marks only the target control busy", () => {
     const projects = ["a", "b"].map(name => ({ name, projectPath: `/${name}`, lastOpenedAt: "" }));
     const home = { loading: true, recentProjects: projects, onCreateProject: vi.fn(), onOpenProject: vi.fn() };

@@ -180,6 +180,103 @@ describe("CoreStudio v2 Kernel (M1)", () => {
     expect(await fs.readFile(disk, "utf8")).toBe("external");
   });
 
+  it("首页合并两种项目，根目录恢复最近画布，移除记录不会删除文件或向 Agent 暴露历史", async () => {
+    const { kernel, server, projectsDir } = await setupEnv();
+    const client = new KernelHttpClient(server.baseUrl, server.kernelToken);
+    const legacy = await kernel.store.createProject(path.join(projectsDir, "旧版"));
+    const root = path.join(projectsDir, "新版");
+    const project = await kernel.workspaces.create(root);
+    const board = await project.createBoard("评审");
+    await kernel.workspaces.remember(board);
+    await kernel.workspaces.close(project.id);
+    const list = await client.listProjects();
+    expect(list.recent).toHaveLength(2);
+    expect(list.recent).toContainEqual(expect.objectContaining({
+      name:"新版", workspaceId:project.id, projectId:project.id, projectPath:root,
+      lastOpenedAt:expect.any(String)
+    }));
+    expect(kernel.workspaces.listOpen()).toHaveLength(0);
+    const opened = await client.openProject(root);
+    expect(opened).toMatchObject({projectId:board.boardId,workspacePath:root});
+    expect((await client.openProject(path.join(root,"boards",project.defaultBoardId))).projectId).toBe(project.defaultBoardId);
+    await client.forgetProject(root);
+    expect((await client.listProjects()).recent?.map(e => e.projectPath)).toEqual([legacy.projectPath]);
+    expect((await client.openProject(root)).meta.workspaceId).toBe(project.id);
+  });
+
+  it("关联目录扫描 dist 和 build，保留其他目录排除规则和四层深度限制", async () => {
+    const { kernel, projectsDir, deliverablesDir } = await setupEnv();
+    const room = await kernel.rooms.createAndOpen(path.join(projectsDir, "产物"));
+    const visible = ["dist/index.html", "应用/build/预览.html", "dist/甲/乙/丙/说明.md"];
+    const skipped = [
+      "node_modules/dist/index.html", "dist-electron/index.html", "build/.cache/index.html",
+      "dist/甲/乙/丙/丁/index.html",
+    ];
+    for (const relative of [...visible, ...skipped]) {
+      const file = path.join(deliverablesDir, relative);
+      await fs.mkdir(path.dirname(file), { recursive: true });
+      await fs.writeFile(file, "示例");
+    }
+    await kernel.linkedDirs.linkDirectory(room.projectPath, deliverablesDir);
+    const { files } = await kernel.linkedDirs.getSnapshot(room.projectPath, { includeHostPaths: true });
+    expect(files.map(file => file.relative).sort()).toEqual(visible.sort());
+  });
+
+  it("路径关联支持本地文件 URL、去重和无效目录反馈，不改变画布", async () => {
+    const { kernel, server, projectsDir, deliverablesDir } = await setupEnv();
+    const room = await kernel.rooms.createAndOpen(path.join(projectsDir, "参考"));
+    const client = new KernelHttpClient(server.baseUrl, server.kernelToken);
+    const dir = path.join(deliverablesDir, "样机 草图");
+    await fs.mkdir(dir);
+    await fs.writeFile(path.join(dir, "稿件.txt"), "样本");
+    const first = await client.linkDirectory(room.projectId, new URL("file://" + dir).href);
+    expect(first.added).toBe(true);
+    expect((await client.linkDirectory(room.projectId, dir)).added).toBe(false);
+    await expect(client.linkDirectory(room.projectId, "资料")).rejects.toThrow("绝对路径");
+    await expect(client.linkDirectory(room.projectId, path.join(dir, "稿件.txt"))).rejects.toThrow("文件夹");
+    await expect(client.linkDirectory(room.projectId, dir + "-missing")).rejects.toThrow("文件夹");
+    const snapshot = await client.getLinkedDirectories(room.projectId);
+    expect(snapshot.roots).toHaveLength(1);
+    expect(snapshot.files.map(f => f.name)).toEqual(["稿件.txt"]);
+    expect(room.data.scene.elements).toEqual([]);
+  });
+
+  it("项目被占用时保留写入保护，并明确标记占用原因", async () => {
+    const owner = await setupEnv();
+    const other = await setupEnv();
+    const project = await owner.kernel.rooms.createAndOpen(path.join(owner.projectsDir, "评审"));
+    const client = new KernelHttpClient(other.server.baseUrl, other.server.kernelToken);
+    await expect(client.openProject(project.projectPath)).rejects.toMatchObject({
+      status: 409, reason: "PROJECT_IN_USE", message: "此项目已在另一个 CoreStudio 中打开。",
+    });
+    expect(other.kernel.rooms.getByPath(project.projectPath)).toBeNull();
+    await owner.kernel.rooms.close(project.projectId);
+    expect((await client.openProject(project.projectPath)).projectId).toBe(project.projectId);
+  });
+
+  it("单画布项目直接打开，保留原目录结构和场景", async () => {
+    const { kernel, server, projectsDir } = await setupEnv();
+    const client = new KernelHttpClient(server.baseUrl, server.kernelToken);
+    const original = await kernel.store.createProject(path.join(projectsDir, "设计"));
+    const root = original.projectPath;
+    const file = path.join(root, "project.json");
+    const before = await fs.readFile(file);
+    const opened = await client.openProject(root);
+    expect(opened).toMatchObject({ projectId: original.meta.projectId, projectPath: root, scene: original.scene });
+    expect((await client.openProject(root)).roomId).toBe(opened.roomId);
+    expect(await fs.readFile(file)).toEqual(before);
+    await client.updateScene(opened.projectId, {
+      roomId: opened.roomId, upsert: [rect], remove: [], origin: "ui", baseSeq: opened.seq,
+    });
+    await kernel.rooms.close(opened.projectId);
+    const reopened = await client.openProject(root);
+    expect(reopened.projectId).toBe(opened.projectId);
+    expect(reopened.scene.elements).toContainEqual(expect.objectContaining({ id: rect.id }));
+    for (const entry of ["workspace.json", "catalog.sqlite", "boards"]) {
+      await expect(fs.stat(path.join(root, entry))).rejects.toMatchObject({ code: "ENOENT" });
+    }
+  });
+
   it("keeps desktop recents independent of active rooms and never deletes the project", async () => {
     const { kernel, server, projectsDir } = await setupEnv();
     const first = await kernel.rooms.createAndOpen(path.join(projectsDir, "first"));

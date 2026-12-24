@@ -146,3 +146,74 @@ it("restores only the returning workspace board's local viewport and live select
   });
   unmount();
 });
+
+it("多目录关联逐个写入且跳过重复路径，只刷新一次列表", async () => {
+  const { result, finish, unmount } = await workspace();
+  await act(finish);
+  const client = result.current.client!;
+  const calls: string[] = [];
+  const link = vi.spyOn(client, "linkDirectory").mockImplementation(async (_, dir) => {
+    calls.push("start " + dir);
+    await Promise.resolve();
+    calls.push("end " + dir);
+    return { root: { id: dir, name: dir, status: "ready", linked: true, fileCount: 0 }, added: true };
+  });
+  vi.mocked(client.getLinkedDirectories).mockClear();
+  await act(async () => {
+    expect(await result.current.linkDirectories(["/a", "/b", "/a"])).toEqual(["/a", "/b"]);
+  });
+  expect(calls).toEqual(["start /a", "end /a", "start /b", "end /b"]);
+  expect(link).toHaveBeenCalledTimes(2);
+  expect(client.getLinkedDirectories).toHaveBeenCalledTimes(1);
+  unmount();
+});
+
+it("重复打开占用项目会重新计时，其他冲突仍保留错误", async () => {
+  const { result, finish, unmount } = await workspace();
+  await act(finish);
+  vi.useFakeTimers();
+  try {
+    const open = vi.mocked(result.current.client!.openProject);
+    const message = "此项目已在另一个 CoreStudio 中打开。";
+    open.mockRejectedValue(Object.assign(new Error(message), { status: 409, reason: "PROJECT_IN_USE" }));
+    const retry = async () => { await result.current.openProjectPath("C", "recent"); };
+    await act(retry);
+    expect(result.current.error).toBeNull();
+    expect(result.current.notice).toBe(message);
+    expect(result.current.activeProjectId).toBe("B");
+    act(() => { vi.advanceTimersByTime(2000); });
+    await act(retry);
+    act(() => { vi.advanceTimersByTime(2000); });
+    expect(result.current.notice).toBe(message);
+    act(() => { vi.advanceTimersByTime(1200); });
+    expect(result.current.notice).toBeNull();
+    open.mockRejectedValueOnce(Object.assign(new Error("项目文件已被替换"), { status: 409 }));
+    await act(retry);
+    act(() => { vi.advanceTimersByTime(4000); });
+    expect(result.current.error).toBe("项目文件已被替换");
+  } finally {
+    unmount();
+    vi.useRealTimers();
+  }
+});
+
+it("新建项目直接创建多画布项目，最近列表按项目根目录恢复", async () => {
+  const { result, finish, unmount } = await workspace();
+  await act(finish);
+  const snap = { ...snapshot("board"), workspacePath: "/设计" };
+  snap.meta.workspaceId = "new-id";
+  const client = result.current.client!;
+  const create = vi.spyOn(client, "createProject").mockResolvedValue(snapshot("old"));
+  const request = vi.spyOn(client, "workspace").mockResolvedValue(snap);
+  vi.mocked(client.listProjects).mockResolvedValue({ projects: [], recent: [{
+    workspaceId: "new-id", projectPath: "/设计", name: "设计", projectId: "new-id", lastOpenedAt: ""
+  }] });
+  await act(async () => { await result.current.createProjectAtPath("/设计"); });
+  expect(create).not.toHaveBeenCalled();
+  expect(request).toHaveBeenCalledWith(expect.objectContaining({action:"create",path:"/设计"}));
+  expect(result.current.projects[0]?.selectionAvailability).toBe("available");
+  expect(result.current.tabs.at(-1)?.workspacePath).toBe("/设计");
+  await act(async () => { await result.current.openProjectPath("/设计", "recent"); });
+  expect(request).toHaveBeenLastCalledWith({ action: "resume", workspaceId: "new-id" });
+  unmount();
+});

@@ -110,6 +110,7 @@ export interface ProjectSummary {
 }
 
 export interface RecentProjectEntry {
+  workspaceId?: string;
   projectId: string;
   name: string;
   projectPath: string;

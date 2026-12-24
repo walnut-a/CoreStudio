@@ -27,7 +27,7 @@ export class WorkspaceCatalog {
   constructor(file: string, workspaceId: string, defaultBoardId: string, create = false) {
     // V2/CLI hosts without node:sqlite can continue to open legacy projects.
     const sqlite = process.getBuiltinModule("node:sqlite");
-    if (!sqlite) throw kernelError("INTERNAL_ERROR", "此运行环境缺少 node:sqlite，无法打开工作空间。");
+    if (!sqlite) throw kernelError("INTERNAL_ERROR", "此运行环境缺少 node:sqlite，无法打开项目。");
     this.db = new sqlite.DatabaseSync(file);
     try {
       this.db.exec("PRAGMA trusted_schema=OFF; PRAGMA foreign_keys=ON;");
@@ -48,7 +48,7 @@ export class WorkspaceCatalog {
       }
       const meta = this.db.prepare("SELECT * FROM workspace").get() as Record<string, unknown> | undefined;
       if (meta?.id !== workspaceId || meta.defaultBoardId !== defaultBoardId) {
-        throw kernelError("CONFLICT", "工作空间清单与目录数据库不一致。");
+        throw kernelError("CONFLICT", "项目清单与目录数据库不一致。");
       }
       this.validate(defaultBoardId);
     } catch (error) {
@@ -79,7 +79,7 @@ export class WorkspaceCatalog {
 
   private validate(defaultBoardId: string) {
     const all = new Map(this.list().map((item) => [item.id, item]));
-    const invalid = () => kernelError("CONFLICT", "工作空间的画布清单无效，已保留原文件。");
+    const invalid = () => kernelError("CONFLICT", "项目的画布清单无效，已保留原文件。");
     if (all.get(defaultBoardId)?.kind !== "board") throw invalid();
     const counts = new Map<string | null, number>();
     for (const item of all.values()) {

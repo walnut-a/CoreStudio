@@ -512,7 +512,9 @@ corestudio --version --json 报告当前集成合同。
 
 ## 工作空间与画布协作
 
-先确认用户同意交付的内容和目标。拒绝后保持原来的交付方式。选择工作空间时按下面的步骤操作，旧项目继续使用 `bind_project`。
+桌面端统一显示为「项目」。打开项目直接进入画布，无需选择格式或导入。
+
+先确认用户同意交付的内容和目标。拒绝后保持原来的交付方式。按内核返回的标识选择工具。有 `workspaceId` 时按下面的步骤选择画布，单独列在 `list_projects` 中的项目使用 `bind_project`。
 
 1. 用 `list_workspaces()` 查看已打开的工作空间，再用 `list_boards({ workspaceId })` 核对画布、分组和 ID。遇到重名先确认。只在用户要求新建画布时调用 `create_board({ workspaceId, name, parentId })`。
 2. 用 `open_board({ workspaceId, boardId })` 进入指定画布。需要网页时打开返回的临时地址，不要把凭据写进文档或日志。只有用户明确同意关页后继续投递，才传 `continuous: true`。临时网页最后一个连接断开后停投。会话最久 8 小时。

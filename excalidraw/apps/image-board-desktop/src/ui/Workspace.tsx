@@ -475,8 +475,10 @@ export function WorkspacePanel({
   paneIcon,
   pane,
   actions,
+  dropHandlers,
   children,
 }: {
+  dropHandlers?: Pick<React.HTMLAttributes<HTMLElement>, "onDragOver" | "onDragLeave" | "onDrop">;
   label?: string;
   fullTitle?: string;
   paneIcon?: ReactNode;
@@ -545,6 +547,7 @@ export function WorkspacePanel({
     <section
       ref={root}
       className="workspace-panel"
+      {...dropHandlers}
       aria-label={title}
       data-workspace-id={pane.id}
       data-kind={pane.kind}

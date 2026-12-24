@@ -10,7 +10,7 @@ import type {
   ProviderId,
 } from "../../kernel/generation/providerTypes";
 import { SceneSync } from "./sceneSync";
-import { KernelHttpClient } from "./kernelClient";
+import { isProjectInUse, KernelHttpClient } from "./kernelClient";
 import {
   resolveHostContext,
   type ClientViewportState,
@@ -27,6 +27,7 @@ export interface OpenTab {
   projectId: string;
   name: string;
   projectPath?: string;
+  workspacePath?: string;
 }
 
 export interface DeliveryNotice {
@@ -55,7 +56,7 @@ export function useWorkspace() {
   const [generationJobs, setGenerationJobs] = useState<GenerationJob[]>([]);
   const { loadingProject, projectFeedback, setPending } = useProjectLoading();
   const [error, setError] = useState<string | null>(null);
-  const [notice, setNotice] = useState<string | null>(null);
+  const [notice, setNotice] = useState<{ text: string } | null>(null);
   const [deliveryNotice, setDeliveryNotice] = useState<DeliveryNotice | null>(null);
   const [locateSignal, setLocateSignal] = useState<{
     seq: number;
@@ -68,6 +69,7 @@ export function useWorkspace() {
     `ui-${Math.random().toString(36).slice(2, 10)}`,
   );
   const views = useRef(new Map<string, ClientViewportState>());
+  const linking = useRef<string | null>(null);
   const boardKey = useRef<string | null>(null);
   const viewportRef = useRef<ClientViewportState | null>(null);
   const wsRef = useRef<ReturnType<KernelHttpClient["connectRoomWs"]> | null>(null);
@@ -85,12 +87,12 @@ export function useWorkspace() {
     [host],
   );
 
-  const showNotice = useCallback((msg: string) => {
-    setNotice(msg);
-    setTimeout(() => {
-      setNotice((prev) => (prev === msg ? null : prev));
-    }, 3200);
-  }, []);
+  const showNotice = useCallback((text: string) => setNotice({ text }), []);
+  useEffect(() => {
+    if (!notice) return;
+    const timer = setTimeout(() => setNotice(null), 3200);
+    return () => clearTimeout(timer);
+  }, [notice]);
 
   // 1) Boot host context (Electron Desktop or Embedded Agent Board)
   useEffect(() => {
@@ -116,12 +118,12 @@ export function useWorkspace() {
       const { projects: list, recent } = await client.listProjects();
       if (request !== libraryRequest.current) return;
       const available = new Map(list.map(p => [p.projectPath, p]));
-      const entries = recent ?? list.map(p => ({ ...p, lastOpenedAt: "" }));
+      const entries: import("../../kernel/types").RecentProjectEntry[] = recent ?? list.map(p => ({ ...p, lastOpenedAt: "" }));
       setProjects(entries.map(entry => {
         const match = available.get(entry.projectPath);
-        const valid = match && (match.projectId === entry.projectId || entry.projectId === entry.projectPath);
+        const valid = !entry.workspaceId && match && (match.projectId === entry.projectId || entry.projectId === entry.projectPath);
         return { ...entry, name: valid ? match.name : entry.name,
-          selectionAvailability: valid ? "available" as const : "unavailable" as const };
+          selectionAvailability: entry.workspaceId || valid ? "available" as const : "unavailable" as const };
       }).sort((a, b) => (Date.parse(b.lastOpenedAt) || 0) - (Date.parse(a.lastOpenedAt) || 0)));
       setLibraryStatus("loaded");
     } catch (err) {
@@ -209,6 +211,7 @@ export function useWorkspace() {
         } } });
       } else setSnapshot(snap);
       setActiveProjectId(current.current);
+      setNotice(null);
       setError(snap?.readOnlyReason ? `只读 · ${snap.readOnlyReason}` : null);
       setSaveError(null);
       setRoomClosed(!!snap?.readOnlyReason);
@@ -238,7 +241,7 @@ export function useWorkspace() {
           if (remote) setRemoteSceneVersion(v => v + 1);
         });
       syncRef.current = sync;
-      const tab = { projectId, roomId: snap.roomId, name: snap.meta.name, projectPath: snap.projectPath };
+      const tab = { projectId, roomId: snap.roomId, name: snap.meta.name, projectPath: snap.projectPath, workspacePath: snap.workspacePath };
       setTabs(prev => prev.some(t => t.projectId === projectId)
         ? prev.map(t => t.projectId === projectId ? tab : t) : [...prev, tab]);
       void refreshLinked(projectId);
@@ -248,7 +251,10 @@ export function useWorkspace() {
     [client, refreshGenerationJobs, refreshLinked, refreshProviders],
   );
 
-  const navigate = useCallback(async (target: ProjectLoad, load: (attempt: string) => Promise<ProjectSnapshotPayload | null>) => {
+  const navigate = useCallback(async (
+    target: ProjectLoad,
+    load: (attempt: string) => Promise<ProjectSnapshotPayload | null>,
+  ) => {
     const ticket = ++navigation.current;
     setPending(target);
     try {
@@ -264,19 +270,27 @@ export function useWorkspace() {
       void refreshProjects();
       return true;
     } catch (err) {
-      if (ticket === navigation.current) setError(message(err));
+      if (ticket === navigation.current) {
+        if (isProjectInUse(err)) showNotice(err.message);
+        else setError(message(err));
+      }
       return false;
     } finally {
       if (ticket === navigation.current) setPending(null);
     }
-  }, [activateProjectSnapshot, client, flushPendingSave, refreshProjects, setPending]);
+  }, [activateProjectSnapshot, client, flushPendingSave, refreshProjects, setPending, showNotice]);
 
   const openProjectPath = useCallback(async (projectPath: string, source: "open" | "recent" | "sidebar" = "open") => {
-    if (client) await navigate(source === "open" ? { source } : { source, path: projectPath }, attempt => client.openProject(projectPath, attempt));
-  }, [client, navigate]);
+    if (!client) return;
+    const workspaceId = source === "recent" ? projects.find(p => p.projectPath === projectPath)?.workspaceId : undefined;
+    await navigate(source === "open" ? { source } : { source, path: projectPath },
+      attempt => workspaceId
+        ? client.workspace<ProjectSnapshotPayload>({ action: "resume", workspaceId })
+        : client.openProject(projectPath, attempt));
+  }, [client, navigate, projects]);
 
   const createProjectAtPath = useCallback(async (projectPath: string, name?: string) => {
-    if (client) await navigate({ source: "create" }, attempt => client.createProject(projectPath, name, attempt));
+    if (client) return navigate({ source: "create" }, () => client.workspace<ProjectSnapshotPayload>({ action: "create", path: projectPath, name }));
   }, [client, navigate]);
 
   const selectTab = async (projectId: string | null) => {
@@ -405,7 +419,7 @@ export function useWorkspace() {
         } else if (event.type === "library.updated") {
           setLibraryVersion(version => version + 1);
         } else if (event.type === "linked.updated") {
-          void refreshLinked(activeProjectId);
+          if (linking.current !== activeProjectId) void refreshLinked(activeProjectId);
         } else if (event.type === "delivery.notice") {
           setDeliveryNotice({
             id: Date.now(),
@@ -466,15 +480,36 @@ export function useWorkspace() {
     setLocateSignal({ seq: Date.now(), ...target });
   }, []);
 
-  const linkDirectory = useCallback(
-    async (dirPath: string) => {
-      if (!client || !activeProjectId) return;
-      await client.linkDirectory(activeProjectId, dirPath);
+  const linkDirectories = useCallback(async (paths: string[]) => {
+    if (!client || !activeProjectId || current.current !== activeProjectId) return [];
+    if (linking.current) throw new Error("正在关联文件夹，请稍后再试。");
+    linking.current = activeProjectId;
+    const ids = new Set<string>();
+    let added = 0;
+    const failed: string[] = [];
+    try {
+      // Each request updates the same directory manifest and local grants.
+      for (const path of new Set(paths)) {
+        if (current.current !== activeProjectId) return [];
+        try {
+          const result = await client.linkDirectory(activeProjectId, path);
+          ids.add(result.root.id);
+          if (result.added) added++;
+        } catch (error) {
+          failed.push(message(error));
+        }
+      }
+      if (current.current !== activeProjectId) return [];
+      if (!ids.size) throw new Error(failed[0] ?? "请拖入文件夹。");
       await refreshLinked(activeProjectId);
-      showNotice("已关联目录");
-    },
-    [activeProjectId, client, refreshLinked, showNotice],
-  );
+      if (current.current !== activeProjectId) return [];
+      const summary = added ? (added === 1 ? "已关联文件夹" : `已关联 ${added} 个文件夹`) : "文件夹已关联";
+      showNotice(failed.length ? `${summary}，${failed.length} 个未能关联` : summary);
+      return [...ids];
+    } finally {
+      linking.current = null;
+    }
+  }, [activeProjectId, client, refreshLinked, showNotice]);
 
   const unlinkDirectory = useCallback(
     async (rootId: string) => {
@@ -597,7 +632,7 @@ export function useWorkspace() {
       syncRef.current?.resolve(keepLocal);
       void flushPendingSave();
     },
-    notice,
+    notice: notice?.text ?? null,
     libraryVersion,
     deliveryNotice,
     locateSignal,
@@ -623,7 +658,7 @@ export function useWorkspace() {
     scheduleSceneSave,
     reportViewport,
     triggerLocate,
-    linkDirectory,
+    linkDirectories,
     unlinkDirectory,
     saveProvider,
     deleteProvider,

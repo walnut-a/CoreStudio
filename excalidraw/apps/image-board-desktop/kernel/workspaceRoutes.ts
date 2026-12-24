@@ -26,7 +26,7 @@ const args = z.object({
   y: z.number().finite().optional(),
 });
 function required<T>(value: T | undefined): T {
-  if (value === undefined) throw kernelError("BAD_REQUEST", "缺少工作空间操作参数。");
+  if (value === undefined) throw kernelError("BAD_REQUEST", "缺少项目操作参数。");
   return value;
 }
 
@@ -36,7 +36,7 @@ export async function workspaceRequest(
   snapshot: (room: ProjectRoom, desktop: boolean) => unknown,
 ) {
   const parsed = args.safeParse(raw);
-  if (!parsed.success) throw kernelError("BAD_REQUEST", "工作空间参数无效。");
+  if (!parsed.success) throw kernelError("BAD_REQUEST", "项目参数无效。");
   const p = parsed.data;
   const manager = kernel.workspaces;
   if (p.action === "spaces") return manager.desktopList();
@@ -108,7 +108,7 @@ export async function workspaceRequest(
     case "search":
       return ws.search(required(p.query));
     default:
-      throw kernelError("BAD_REQUEST", "未知工作空间操作。");
+      throw kernelError("BAD_REQUEST", "未知项目操作。");
   }
   return { ok: true };
 }

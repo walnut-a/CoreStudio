@@ -25,7 +25,7 @@ export async function acquireProjectLease(canonical: string): Promise<() => void
     } catch (err) {
       if ((err as NodeJS.ErrnoException).code !== "EADDRINUSE") throw err;
       if (attempt || process.platform === "win32" || !(await removeAbandonedSocket(endpoint))) {
-        throw kernelError("CONFLICT", "另一个 CoreStudio 或离线 Agent 正在编辑此项目，请先关闭它。");
+        throw kernelError("CONFLICT", "此项目已在另一个 CoreStudio 中打开。", { reason: "PROJECT_IN_USE" });
       }
     }
   }

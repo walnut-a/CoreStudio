@@ -49,8 +49,13 @@ const zhCnCopy = {
   },
   linked: {
     addDirectory: "添加文件夹",
+    addByPath: "通过路径添加",
+    folderPath: "文件夹路径",
+    pastePath: "粘贴文件夹路径",
+    dropToLink: "松开以关联文件夹",
+    add: "添加",
     empty: "把常用的文件夹放在这里",
-    emptyBody: "在设置中关联文件夹，或直接拖到这里。原文件保留在原处。",
+    emptyBody: "拖入文件夹，或在上方目录菜单中通过路径添加。",
     all: "全部目录",
     recent: "最近更新",
     added: "新增",
@@ -64,8 +69,7 @@ const zhCnCopy = {
     controls: "管理目录",
     settings: "关联目录",
     openProject: "关联目录按项目保存，请先打开项目。",
-    scope: (name: string) =>
-      `仅用于「${name}」。原文件保留在原处，添加到画布时复制为独立副本。`,
+    scope: "目录供本项目使用。添加到画布时会复制文件，原件保留在原处。",
     dropFolders: "可以把一个或多个文件夹拖到这里",
     folderList: "返回目录列表",
     watching: "监听中",
@@ -341,8 +345,8 @@ const zhCnCopy = {
     title: "选择项目开始",
     description:
       "本地优先的富媒体画布，支持图片、流程图、SVG、Markdown 与 HTML 演示，所有素材均保存在项目文件夹中。",
-    newProjectHint: "创建空白画布与本地素材文件夹",
-    openProjectHint: "从本地文件夹继续已有画布",
+    newProjectHint: "在空文件夹中新建项目和第一张画布",
+    openProjectHint: "选择已有的 CoreStudio 项目文件夹",
     recentTitle: "最近项目",
     searchPlaceholder: "搜索项目名称或路径",
     clearSearch: "清除搜索",
@@ -592,7 +596,7 @@ const zhCnCopy = {
     importImagesFailed: "导入图片失败。",
     revealProjectFailed: "无法显示项目文件夹。",
     saveProjectFailed: "项目保存失败。",
-    saveBeforeOpenFailed: "旧项目未能保存，已停止打开新项目。",
+    saveBeforeOpenFailed: "当前项目未能保存，已停止切换。",
     generateFailed: "生成图片失败。",
   },
   debugError: {
@@ -1282,7 +1286,7 @@ const zhCnCopy = {
         description:
           "生成图缺少来源字段。提示词允许为空，但来源不能为空，否则后续无法判断它来自 CoreStudio 还是 Agent。",
         suggestion:
-          "旧项目修复会把这类记录补为 CoreStudio 来源；新写入会在保存前直接校验并拒绝不完整数据。",
+          "修复项目时会把这类记录补为 CoreStudio 来源。保存前会校验新记录并拒绝不完整数据。",
       },
       "broken-parent-link": {
         title: "图片编辑链前序缺失",

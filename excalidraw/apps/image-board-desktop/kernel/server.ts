@@ -211,7 +211,10 @@ export async function startKernelServer(
   function snapshot(room: ProjectRoom, desktop: boolean) {
     const { imageRecords: _, layout, intake, agentAccess, ...meta } = room.data.meta;
     return {
-      projectId: room.projectId, roomId: room.roomId, ...(desktop ? { projectPath: room.library?path.join(room.projectPath,"boards",room.projectId):room.projectPath } : {}),
+      projectId: room.projectId, roomId: room.roomId,
+      ...(desktop && (room.library
+        ? { projectPath: path.join(room.projectPath, "boards", room.projectId), workspacePath: room.projectPath }
+        : { projectPath: room.projectPath })),
       readOnlyReason: room.data.readOnlyReason,
       meta: { ...meta, agentAccess: { enabled: agentAccess?.enabled !== false } }, scene: room.data.scene, imageRecords: room.data.imageRecords, seq: room.seq,
       boardUrl: desktop ? getBoardUrl(room.projectId) : undefined,
@@ -497,7 +500,13 @@ export async function startKernelServer(
         if (method === "GET" && pathname === "/api/projects") {
           authorize(req, url);
           const projects = await kernel.rooms.listAvailableProjects();
-          const recent = url.searchParams.has("recent") ? await kernel.store.listRecent() : undefined;
+          let recent;
+          if (url.searchParams.has("recent")) {
+            const spaces = await kernel.workspaces.recentProjects();
+            const roots = new Set(spaces.map(entry => entry.projectPath));
+            const legacy = await kernel.store.listRecent();
+            recent = [...spaces, ...legacy.filter(entry => !roots.has(entry.projectPath))];
+          }
           sendJson(res, 200, { ok: true, data: { projects, recent } });
           return;
         }
@@ -506,6 +515,8 @@ export async function startKernelServer(
           authorize(req, url);
           const { projectPath } = await readJsonBody<{ projectPath?: string }>(req);
           if (!projectPath || typeof projectPath !== "string") throw kernelError("BAD_REQUEST", "projectPath is required.");
+          const entry = (await kernel.workspaces.recentProjects()).find(item => item.projectPath === projectPath);
+          if (entry) await kernel.workspaces.forget(entry.workspaceId);
           await kernel.store.removeRecent(projectPath);
           sendJson(res, 200, { ok: true, data: {} });
           return;
@@ -519,8 +530,8 @@ export async function startKernelServer(
           }
           const root = body.projectPath;
           if (await fs.lstat(path.join(root, "workspace.json")).catch(() => false)) {
-            const ws = await kernel.workspaces.open(root);
-            sendJson(res, 200, { ok: true, data: snapshot(await ws.openBoard(ws.defaultBoardId), true) });
+            const board = await kernel.workspaces.openLastBoard(root);
+            sendJson(res, 200, { ok: true, data: snapshot(board, true) });
             return;
           }
           if (

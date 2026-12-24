@@ -17,6 +17,7 @@ import {
 } from "../ui/CoreStudioIcons";
 import React, { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { MaterialInfo, searchIcon } from "./MaterialsHeader";
+import { isProjectInUse } from "../client/kernelClient";
 import type { useWorkspace } from "../client/useWorkspace";
 import type { WorkspaceItem } from "../../kernel/workspaceCatalog";
 import "./WorkspaceManager.css";
@@ -38,13 +39,24 @@ const fileSize = (bytes: number) =>
     : (bytes / 1048576).toFixed(2) + " MiB";
 const message = (e: unknown) => (e instanceof Error ? e.message : String(e));
 
-type Step = "boards" | "spaces" | "options" | "new" | "folder" | "rename" | "move" | "search" | "import";
+type Step =
+  | "boards"
+  | "spaces"
+  | "options"
+  | "new"
+  | "folder"
+  | "rename"
+  | "move"
+  | "search"
+  | "import";
 export function WorkspaceManager({
   ws,
   onClose,
   selectedIds,
   anchor,
+  onPickProject,
 }: {
+  onPickProject: (action: "open" | "create") => Promise<void>;
   ws: State;
   onClose: () => void;
   selectedIds: string[];
@@ -147,7 +159,8 @@ export function WorkspaceManager({
       if (!(await ws.flushPendingSave())) throw Error("请先保存当前画布。");
       await fn();
     } catch (e) {
-      setError(message(e));
+      if (isProjectInUse(e)) ws.showNotice(e.message);
+      else setError(message(e));
     } finally {
       setBusy(false);
     }
@@ -158,13 +171,10 @@ export function WorkspaceManager({
       if (elementId) ws.triggerLocate({ elementId });
     }
   };
-  const choose = (action: "open" | "create") =>
-    run(async () => {
-      const path = await ws.host?.native?.pickDirectory(
-        action === "open" ? "打开工作空间" : "选择空文件夹作为工作空间",
-      );
-      if (path) await open({ action, path });
-    });
+  const choose = (action: "open" | "create") => {
+    onClose();
+    void onPickProject(action);
+  };
   const edit = (action: string, extra: Record<string, unknown> = {}) =>
     run(async () => {
       await client.workspace({ action, workspaceId, target: active?.id, ...extra });
@@ -174,10 +184,10 @@ export function WorkspaceManager({
     });
   const addProject = (toNew = false) =>
     run(async () => {
-      const dir = await ws.host?.native?.pickDirectory("选择已关闭的旧项目");
+      const dir = await ws.host?.native?.pickDirectory("选择要导入画布的项目文件夹");
       if (!dir) return;
       const path =
-        batch?.path ?? (toNew ? await ws.host?.native?.pickDirectory("为新工作空间选择空文件夹") : undefined);
+        batch?.path ?? (toNew ? await ws.host?.native?.pickDirectory("为新项目选择空文件夹") : undefined);
       if (toNew && !path) return;
       const paths = Array.from(new Set([...(batch?.paths ?? []), dir]));
       const preview = await client.workspace<Preview>({
@@ -254,21 +264,21 @@ export function WorkspaceManager({
       : step === "search"
       ? "搜索"
       : step === "import"
-      ? "导入旧项目"
+      ? "导入画布"
       : step === "new"
       ? "新建画布"
       : step === "folder"
       ? "新建分组"
       : step === "rename"
       ? "重命名"
-      : "工作空间";
+      : "切换项目";
   return (
     <div
       ref={panel}
       tabIndex={-1}
       className="workbench-menu-surface cs-switch"
       role="dialog"
-      aria-label="切换画布"
+      aria-label={step === "boards" ? "切换画布" : heading}
       onKeyDown={(e) => {
         e.stopPropagation();
         if (e.nativeEvent.isComposing || busy) return;
@@ -299,9 +309,9 @@ export function WorkspaceManager({
         {step === "boards" ? (
           <>
             <header>
-              <button title="切换工作空间" onClick={() => go("spaces")}>
+              <button title="切换项目" onClick={() => go("spaces")}>
                 {projectFolderIcon}
-                <span>{space?.name ?? "工作空间"}</span>
+                <span>{space?.name ?? "项目"}</span>
                 {chevronDownIcon()}
               </button>
               <button title="搜索画布和内容" aria-label="搜索画布和内容" onClick={() => go("search")}>
@@ -359,14 +369,14 @@ export function WorkspaceManager({
                   ))}
                 </div>
                 {!!spaces.length && <hr />}
-                <button onClick={() => choose("create")}>{plusIcon}新建工作空间…</button>
-                <button onClick={() => choose("open")}>{projectFolderIcon}打开工作空间…</button>
+                <button onClick={() => choose("create")}>{plusIcon}新建项目…</button>
+                <button onClick={() => choose("open")}>{projectFolderIcon}打开项目…</button>
                 {workspaceId && <button onClick={() => rename("folder")}>{projectFolderIcon}新建分组</button>}
                 <hr />
                 <button onClick={() => addProject(!workspaceId)}>
-                  {fileIcon}导入旧项目{space ? "到「" + space.name + "」" : ""}…
+                  {fileIcon}导入画布{space ? "到「" + space.name + "」" : ""}…
                 </button>
-                {workspaceId && <button onClick={() => addProject(true)}>{fileIcon}从旧项目新建工作空间…</button>}
+                {workspaceId && <button onClick={() => addProject(true)}>{fileIcon}从画布新建项目…</button>}
               </>
             )}
             {step === "options" && active && (

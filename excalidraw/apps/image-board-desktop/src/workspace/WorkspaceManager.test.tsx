@@ -18,10 +18,10 @@ const panelProps = {
   ),
 };
 
-function setup() {
+function setup(workspaceId = "space") {
   const openWorkspace = vi.fn(async () => true);
   const ws = {
-    snapshot: { meta: { workspaceId: "space" }, projectId: "a" },
+    snapshot: { meta: { workspaceId }, projectId: "a" },
     flushPendingSave: async () => true,
     clearError: vi.fn(),
     openWorkspace,
@@ -45,6 +45,7 @@ function setup() {
   };
   const { container } = render(
     <WorkspaceManager
+      onPickProject={vi.fn()}
       ws={ws as unknown as ReturnType<typeof useWorkspace>}
       selectedIds={[]}
       onClose={vi.fn()}
@@ -80,7 +81,7 @@ it("reveals a single name field only on demand", async () => {
   );
 });
 
-it("selects old projects with the native picker, previews automatically, and waits for confirmation", async () => {
+it("手动导入画布时预检并等待确认，不显示项目版本选项", async () => {
   const pickDirectory = vi.fn(async () => "/old");
   const openWorkspace = vi.fn(async () => true);
   const request = vi.fn(async ({ action }: { action: string }) => {
@@ -105,6 +106,7 @@ it("selects old projects with the native picker, previews automatically, and wai
   };
   render(
     <WorkspaceManager
+      onPickProject={vi.fn()}
       ws={ws as unknown as ReturnType<typeof useWorkspace>}
       selectedIds={[]}
       onClose={vi.fn()}
@@ -112,7 +114,8 @@ it("selects old projects with the native picker, previews automatically, and wai
     />,
   );
   fireEvent.click(await screen.findByText("设计"));
-  fireEvent.click(await screen.findByText(/导入旧项目到/));
+  expect(screen.getByRole("dialog").textContent).not.toMatch(/旧项目|旧版|新版|工作空间/);
+  fireEvent.click(await screen.findByText(/导入画布到/));
   await screen.findByText(/老画布/);
   expect(pickDirectory).toHaveBeenCalledTimes(1);
   expect(request.mock.calls.some(([x]) => x.action === "import")).toBe(false);
@@ -209,4 +212,10 @@ it("素材行保留双击放置、更多操作、两份比较和图库切换", a
   expect(props.toggle).toHaveBeenCalled();
   view.rerender(<WorkspaceLibraryPanel {...props} list={false} />);
   expect(screen.getByText("雾银").closest(".v2-mat-tile")).toBeTruthy();
+});
+
+it("项目菜单不要求用户选择存储格式", async () => {
+  const { container } = setup("");
+  await screen.findByText("打开项目…");
+  expect(container.textContent).not.toMatch(/旧项目|旧版|新版|工作空间|直接打开|导入为新项目/);
 });

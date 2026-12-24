@@ -31,6 +31,7 @@ import {
   quickLookIcon,
   toolImageIcon,
 } from "../ui/CoreStudioIcons";
+import { directoryDrop, directoryMessage, type LinkDirectories } from "../ui/DirectoryLink";
 import { DesktopButton } from "../ui/DesktopButton";
 import { WorkspacePanel, useWorkspace } from "../ui/Workspace";
 import type { Placement } from "../ui/splitLayout";
@@ -93,8 +94,8 @@ export interface MaterialsBrowserProps {
   onLocateFileId?: (fileId: string) => void;
   onSplitCanvasItems: (items: CanvasMaterialItem[], placement?: Placement) => void;
   onQuickLookCanvasItem: (item: CanvasMaterialItem, sequence?: CanvasMaterialItem[]) => void;
-  onLinkDirectory: () => void;
-  onLinkFolderPath: (folderPath: string) => void;
+  onLinkDirectory: LinkDirectories;
+  onNotice: (message: string) => void;
   onUnlinkDirectory: (rootId: string) => void;
   onRefreshLinked: () => void;
   onPlaceLinkedFiles: (files: LinkedFileEntry[]) => void;
@@ -134,7 +135,7 @@ export const MaterialsBrowser: React.FC<MaterialsBrowserProps> = ({
   onSplitCanvasItems,
   onQuickLookCanvasItem: openPreview,
   onLinkDirectory,
-  onLinkFolderPath,
+  onNotice,
   onRefreshLinked,
   onPlaceLinkedFiles,
   onSplitLinkedFiles,
@@ -156,7 +157,6 @@ export const MaterialsBrowser: React.FC<MaterialsBrowserProps> = ({
   const [linkedSort, setLinkedSort] = useState<LinkedSortMode>(saved?.linkedSort ?? "time");
   const [subDir, setSubDir] = useState(saved?.subDir ?? "");
   const [density, setDensity] = useState(saved?.density ?? 1);
-  const [dragOver, setDragOver] = useState(false);
   const [chosenIds, setChosenIds] = useState<string[]>([]);
   const [detailTarget, setDetailTarget] = useState<
     | { source: "canvas"; item: CanvasMaterialItem }
@@ -351,13 +351,13 @@ export const MaterialsBrowser: React.FC<MaterialsBrowserProps> = ({
     }
   }, [isLocal, source, sources, linkedReady]);
 
-  const chooseSource = (next: string) => {
+  const chooseSource = (next: string, refresh = true) => {
     if (source === next && isLocal) return;
     setSource(next);
     setSubDir("");
     setChosenIds([]);
     anchorRef.current = null;
-    if (next !== "project" && next !== "generated") onRefreshLinked();
+    if (refresh && next !== "project" && next !== "generated") onRefreshLinked();
   };
 
   const applySelection = (
@@ -387,16 +387,18 @@ export const MaterialsBrowser: React.FC<MaterialsBrowserProps> = ({
     return true;
   };
 
-  const handleDrop = (e: React.DragEvent) => {
-    e.preventDefault();
-    setDragOver(false);
-    if (!isDesktop) return;
-    const files = Array.from(e.dataTransfer.files);
-    for (const file of files) {
-      const filePath = e.currentTarget.ownerDocument.defaultView?.corestudioHost?.getPathForFile?.(file);
-      if (filePath) onLinkFolderPath(filePath);
+  const link: LinkDirectories = async paths => {
+    const ids = await onLinkDirectory(paths);
+    if (ids.length) {
+      setAll(false);
+      setDetailTarget(null);
+      setQuery("");
+      setLinkedKindFilter("all");
+      chooseSource(ids.length === 1 ? ids[0] : "all", false);
     }
+    return ids;
   };
+  const pickFolder = () => void link().catch(error => onNotice(directoryMessage(error)));
 
   const chosenCanvasItems = useMemo(
     () => filteredCanvas.filter((i) => chosenIds.includes(i.id)),
@@ -629,7 +631,8 @@ export const MaterialsBrowser: React.FC<MaterialsBrowserProps> = ({
   const end = Math.min(rowCount, first + visibleRows);
 
   const renderPanel = (actions: React.ReactNode, body: React.ReactNode) => (
-    <WorkspacePanel pane={pane} label={copy.workspace.assets} actions={<>{navigationToggle}{actions}</>}>
+    <WorkspacePanel pane={pane} label={copy.workspace.assets}
+      dropHandlers={isDesktop ? directoryDrop(link, onNotice) : undefined} actions={<>{navigationToggle}{actions}</>}>
       {library && <div className="cs-scope" role="group" aria-label="素材范围">
         <button type="button" aria-pressed={!all} onClick={() => setAll(false)}>当前画布</button>
         <button type="button" aria-pressed={all} onClick={() => setAll(true)}>全部素材</button>
@@ -643,19 +646,9 @@ export const MaterialsBrowser: React.FC<MaterialsBrowserProps> = ({
       toggle={() => workspace.dispatch({ type: "toggleView" })} renderPanel={renderPanel} />;
   }
   return renderPanel(headerNode,
-      <div
-        className="linked-browser v2-materials-browser"
-        data-drop={dragOver || undefined}
-        onDragOver={(e) => {
-          if (isDesktop && e.dataTransfer.types.includes("Files")) {
-            e.preventDefault();
-            setDragOver(true);
-          }
-        }}
-        onDragLeave={() => setDragOver(false)}
-        onDrop={handleDrop}
-      >
+      <div className="linked-browser v2-materials-browser">
         <MaterialSources sources={sources} source={source} choose={chooseSource}
+          link={isDesktop ? link : undefined} pick={isDesktop ? pickFolder : undefined}
           manage={isDesktop ? onManageLinked : undefined} />
         <MaterialConditions query={query} clearSearch={() => setQuery("")}
           filter={filteredActive ? filterSummary : ""} clearFilter={clearFilters} />
@@ -735,7 +728,7 @@ export const MaterialsBrowser: React.FC<MaterialsBrowserProps> = ({
                 {projectFolderIcon}
                 <p>
                   {activeRoots.length === 0
-                    ? "尚未关联本地目录，拖入文件夹或点击右上角菜单添加。"
+                    ? copy.linked.emptyBody
                     : "当前目录没有可展示的文件。"}
                 </p>
               </div>
@@ -1123,7 +1116,7 @@ export const MaterialsBrowser: React.FC<MaterialsBrowserProps> = ({
                 <button
                   type="button"
                   className="v2-small-btn v2-btn-with-icon"
-                  onClick={onLinkDirectory}
+                  onClick={pickFolder}
                 >
                   {plusIcon}
                   <span>{copy.linked.addDirectory}</span>

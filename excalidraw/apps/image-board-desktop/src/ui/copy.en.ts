@@ -38,9 +38,14 @@ export const enCopy: DesktopCopy = {
   },
   linked: {
     addDirectory: "Add folder",
+    addByPath: "Add by path",
+    folderPath: "Folder path",
+    pastePath: "Paste folder path",
+    dropToLink: "Drop to link folders",
+    add: "Add",
     empty: "Keep your folders here",
     emptyBody:
-      "Link folders in Settings or drop them here. Originals stay in place.",
+      "Drop folders here or add a path from the folder menu above.",
     all: "All folders",
     recent: "Recent changes",
     added: "New",
@@ -54,8 +59,7 @@ export const enCopy: DesktopCopy = {
     controls: "Manage folders",
     settings: "Linked folders",
     openProject: "Open a project to manage its linked folders.",
-    scope: (name: string) =>
-      `Only for “${name}”. Originals stay in place; files added to the canvas are copied into the project.`,
+    scope: "Folders are shared within this project. Adding a file to the canvas copies it and keeps the original in place.",
     dropFolders: "Drop one or more folders here",
     folderList: "Back to linked folders",
     watching: "Watching",

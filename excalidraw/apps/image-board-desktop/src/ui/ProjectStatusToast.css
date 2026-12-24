@@ -40,10 +40,20 @@
   background: color-mix(in srgb, var(--text-primary-color) 5%, var(--island-bg-color));
 }
 
-.image-board-app--left-dock-open .project-status-toast {
+.image-board-app--left-dock-open .project-status-toast:not(.project-status-toast--notice) {
   left: calc(
     var(--corestudio-left-sidebar-width) + 1rem + env(safe-area-inset-left, 0px)
   );
+}
+
+.project-status-toast--notice {
+  left: 50%;
+  bottom: calc(88px + env(safe-area-inset-bottom, 0px));
+  transform: translateX(-50%);
+  width: max-content;
+  padding: 8px 14px;
+  text-align: center;
+  overflow-wrap: anywhere;
 }
 
 .project-status-toast--success {

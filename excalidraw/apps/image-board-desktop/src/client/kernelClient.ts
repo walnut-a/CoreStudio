@@ -21,6 +21,9 @@ import type {
 import type { ScenePatch } from "../../kernel/scenePatch";
 import { MAX_THUMBS, MAX_THUMB_BYTES, THUMB_BATCH_TYPE, THUMB_TYPES, type ThumbKey } from "../../thumbnailBatch";
 
+export const isProjectInUse = (error: unknown): error is Error =>
+  error instanceof Error && "reason" in error && error.reason === "PROJECT_IN_USE";
+
 export class KernelHttpClient {
   constructor(
     public readonly baseUrl: string,
@@ -55,10 +58,11 @@ export class KernelHttpClient {
     const json = (await res.json()) as {
       ok: boolean;
       data?: T;
-      error?: { code?: string; message?: string; details?: { seq?: number } };
+      error?: { code?: string; message?: string; details?: { seq?: number; reason?: string } };
     };
     if (!res.ok || !json.ok) {
       throw Object.assign(new Error(json.error?.message || `请求失败（${res.status}）`), {
+        reason: json.error?.details?.reason,
         status: res.status, stale: res.status === 409 && json.error?.details?.seq !== undefined,
       });
     }
@@ -134,7 +138,7 @@ export class KernelHttpClient {
   public linkDirectory(
     projectId: string,
     dirPath: string,
-  ): Promise<{ root: unknown; added: boolean }> {
+  ): Promise<{ root: LinkedDirectorySnapshot["roots"][number]; added: boolean }> {
     return this.requestJson(
       "POST",
       `/api/projects/${encodeURIComponent(projectId)}/linked`,

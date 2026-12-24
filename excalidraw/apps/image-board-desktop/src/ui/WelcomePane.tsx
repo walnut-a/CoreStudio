@@ -22,7 +22,6 @@ interface WelcomePaneProps {
   loading: boolean;
   loadingPath?: string;
   creating?: boolean;
-  onWorkspace?: (anchor: HTMLElement) => void;
   onCreateProject: () => void;
   onOpenProject: () => void;
   onReloadRecentProjects?: () => void | Promise<void>;
@@ -139,7 +138,6 @@ export const WelcomePane = ({
   loading,
   loadingPath,
   creating,
-  onWorkspace,
   onCreateProject,
   onOpenProject,
   onReloadRecentProjects,
@@ -232,7 +230,6 @@ export const WelcomePane = ({
             </div>
             {manualProjectActionsVisible ? (
               <div className="welcome-quick-actions">
-                {onWorkspace && <DesktopButton size="small" onClick={event => onWorkspace(event.currentTarget)} disabled={loading}>工作空间</DesktopButton>}
                 <DesktopButton size="small" onClick={onOpenProject} title={copy.welcome.openProjectHint} disabled={loading}>
                   {projectFolderIcon}{copy.welcome.openProject}
                 </DesktopButton>

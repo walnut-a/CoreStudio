@@ -23,7 +23,7 @@ interface Manifest {
 const MANIFEST = "workspace.json";
 const CATALOG = "catalog.sqlite";
 const digest = (text: string) => createHash("sha256").update(text).digest("hex");
-const changed = () => kernelError("CONFLICT", "工作空间已移动或文件已被替换，已停止写入。");
+const changed = () => kernelError("CONFLICT", "项目已移动或文件已被替换，已停止写入。");
 
 async function identity(file: string, directory = false) {
   const stat = await fs.lstat(file, { bigint: true });
@@ -313,7 +313,7 @@ export class Workspace {
   }
 
   private ensureOpen() {
-    if (this.closed) throw kernelError("CONFLICT", "工作空间已关闭。");
+    if (this.closed) throw kernelError("CONFLICT", "项目已关闭。");
   }
 
   list() {
@@ -620,6 +620,7 @@ async function initialize(root: string, name: string, seed?: Seed) {
 }
 
 interface RecentSpace {
+  lastOpenedAt?: string;
   id: string;
   path: string;
   name: string;
@@ -660,11 +661,29 @@ export class WorkspaceManager {
     return this.queue.run(async () => {
       const ws = this.opened.get(room.workspaceId);
       if (!ws || room.closed || ws.room(room.boardId) !== room) return;
-      const latest = { id: ws.id, name: ws.name, path: ws.root, boardId: room.boardId };
+      const latest = {
+        id: ws.id,
+        name: ws.name,
+        path: ws.root,
+        boardId: room.boardId,
+        lastOpenedAt: new Date().toISOString(),
+      };
       const entries = await this.recent();
       const rest = entries.filter((entry) => entry.id !== ws.id && entry.path !== ws.root);
       await writeJsonAtomic(this.recentFile, [latest, ...rest.slice(0, 9)]);
     });
+  }
+
+  recentProjects() {
+    return this.queue.run(async () =>
+      (await this.recent()).map(({ id, name, path, lastOpenedAt }) => ({
+        projectId: id,
+        workspaceId: id,
+        projectPath: path,
+        name,
+        lastOpenedAt: typeof lastOpenedAt === "string" ? lastOpenedAt : "",
+      })),
+    );
   }
 
   forget(id: string) {
@@ -690,16 +709,28 @@ export class WorkspaceManager {
     });
   }
 
+  async openLastBoard(folder: string) {
+    const ws = await this.open(folder);
+    const previous = await this.queue.run(async () =>
+      (await this.recent()).find((item) => item.id === ws.id && item.path === ws.root),
+    );
+    return this.lastBoard(ws, previous?.boardId);
+  }
+
+  private lastBoard(ws: Workspace, boardId?: string) {
+    const found = boardId && ws.list().some((item) => item.kind === "board" && item.id === boardId);
+    return ws.openBoard(found ? boardId : ws.defaultBoardId);
+  }
+
   resume(id: string) {
     return this.queue.run(async () => {
       const entry = (await this.recent()).find((item) => item.id === id);
       if (!entry || (await fs.realpath(entry.path).catch(() => null)) !== entry.path)
-        throw kernelError("NOT_FOUND", "工作空间已移动或暂时无法访问，请重新选择文件夹。");
+        throw kernelError("NOT_FOUND", "项目已移动或暂时无法访问，请重新选择文件夹。");
       const existing = this.opened.get(id);
       const ws = existing ?? (await this.load(entry.path, undefined, undefined, id));
       try {
-        const found = ws.list().some((item) => item.kind === "board" && item.id === entry.boardId);
-        return await ws.openBoard(found ? entry.boardId : ws.defaultBoardId);
+        return await this.lastBoard(ws, entry.boardId);
       } catch (error) {
         if (!existing) await ws.close();
         throw error;
@@ -709,7 +740,7 @@ export class WorkspaceManager {
 
   get(id: string) {
     const ws = this.opened.get(id);
-    if (!ws) throw kernelError("NOT_FOUND", "请先打开工作空间。");
+    if (!ws) throw kernelError("NOT_FOUND", "请先打开项目。");
     return ws;
   }
   room(id: string) {
@@ -725,9 +756,9 @@ export class WorkspaceManager {
 
   create(folder: string, name?: string, seed?: Seed) {
     return this.queue.run(async () => {
-      if (!folder.trim()) throw kernelError("BAD_REQUEST", "请指定工作空间目录。");
+      if (!folder.trim()) throw kernelError("BAD_REQUEST", "请指定项目目录。");
       const absolute = path.resolve(folder);
-      if (await isSensitivePath(absolute)) throw kernelError("FORBIDDEN", "不能在此目录创建工作空间。");
+      if (await isSensitivePath(absolute)) throw kernelError("FORBIDDEN", "不能在此目录创建项目。");
       await fs.mkdir(path.dirname(absolute), { recursive: true });
       const root = path.join(await fs.realpath(path.dirname(absolute)), path.basename(absolute));
       return this.load(root, itemName(name ?? path.basename(root)), seed);
@@ -745,7 +776,7 @@ export class WorkspaceManager {
   }
 
   private async load(root: string, name?: string, seed?: Seed, expectedId?: string) {
-    if (await isSensitivePath(root)) throw kernelError("FORBIDDEN", "不能在此目录打开工作空间。");
+    if (await isSensitivePath(root)) throw kernelError("FORBIDDEN", "不能在此目录打开项目。");
     const release = await acquireProjectLease(root);
     let catalog: WorkspaceCatalog | undefined;
     try {
@@ -754,7 +785,7 @@ export class WorkspaceManager {
           if (error.code !== "ENOENT") throw error;
           return [];
         });
-        if (entries.length) throw kernelError("CONFLICT", "请使用新目录或空目录创建工作空间。");
+        if (entries.length) throw kernelError("CONFLICT", "请使用新目录或空目录创建项目。");
         await initialize(root, name, seed);
       }
       const dirId = await checkDirectory(root);
@@ -769,10 +800,10 @@ export class WorkspaceManager {
         !isId(meta.defaultBoardId) ||
         itemName(meta.name) !== meta.name
       )
-        throw kernelError("BAD_REQUEST", "工作空间清单无效。");
+        throw kernelError("BAD_REQUEST", "项目清单无效。");
       if (expectedId && meta.workspaceId !== expectedId)
-        throw kernelError("CONFLICT", "这个位置的工作空间已更换，请重新选择文件夹。");
-      if (this.opened.has(meta.workspaceId)) throw kernelError("CONFLICT", "此工作空间的另一份副本已打开。");
+        throw kernelError("CONFLICT", "这个位置的项目已更换，请重新选择文件夹。");
+      if (this.opened.has(meta.workspaceId)) throw kernelError("CONFLICT", "此项目的另一份副本已打开。");
       const file = path.join(root, CATALOG);
       const dbId = await identity(file);
       const checkRoot = async () => {

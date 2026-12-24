@@ -31,7 +31,7 @@ export type ObjectFile = { file: string; ext: string; digest: string; size: numb
 export class WorkspaceMigration {
   constructor(private store: ProjectStore) {}
   private async scan(ws: Pick<Workspace, "id" | "root" | "imported">, dirs: string[], fresh = false) {
-    if (!dirs.length || dirs.length > 100) throw kernelError("BAD_REQUEST", "请选择 1–100 个旧项目。");
+    if (!dirs.length || dirs.length > 100) throw kernelError("BAD_REQUEST", "请选择 1–100 个项目。");
     const objects = new Map<string, ObjectFile>();
     const boards: ImportedBoard[] = [];
     const revisions: string[] = [];
@@ -48,12 +48,12 @@ export class WorkspaceMigration {
           ws.root.startsWith(root + path.sep) ||
           (await isSensitivePath(root))
         )
-          throw kernelError("BAD_REQUEST", "来源项目和目标工作空间必须使用独立目录。");
+          throw kernelError("BAD_REQUEST", "原项目和新项目必须使用独立目录。");
         releases.push(await acquireProjectLease(root));
         const existing = await fs.lstat(path.join(root, "cache", "scene-commit.json")).catch((e) => {
           if (e.code !== "ENOENT") throw e;
         });
-        if (existing) throw kernelError("CONFLICT", "原项目有未完成的保存，请先使用旧项目入口恢复。");
+        if (existing) throw kernelError("CONFLICT", "原项目有未完成的保存，请先打开原项目完成恢复。");
         const project = await this.store.readProject(root);
         if (project.readOnlyReason) throw kernelError("CONFLICT", project.readOnlyReason);
         checks.push(() => this.store.assertCurrent(project));

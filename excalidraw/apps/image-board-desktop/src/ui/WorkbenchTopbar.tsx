@@ -133,7 +133,7 @@ export function WorkbenchTopbar({
           </button>
           {open && (
             <div role="menu" aria-label={copy.workbench.menu}>
-              {onWorkspace && item(projectFolderIcon, workspaceLabel ?? "工作空间", () => onWorkspace(trigger.current!))}
+              {onWorkspace && item(projectFolderIcon, workspaceLabel ?? "切换项目", () => onWorkspace(trigger.current!))}
               {item(fitImageIcon, copy.workbench.fitCanvas, onFit)}
               {item(gridViewIcon, "切换画布网格", onToggleGrid)}
               {item(exportImageIcon, exportLabel, onExport)}

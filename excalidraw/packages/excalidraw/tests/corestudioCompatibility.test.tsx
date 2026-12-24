@@ -7,9 +7,14 @@ import {
   viewportCoordsToSceneCoords,
 } from "@excalidraw/common";
 
-import type { FileId } from "@excalidraw/element/types";
+import type {
+  FileId,
+  NonDeletedExcalidrawElement,
+} from "@excalidraw/element/types";
 
 import { Excalidraw } from "../index";
+import { actionLink } from "../actions/actionLink";
+import { getShapeActionPredicates } from "../components/shapeActionPredicates";
 
 import type { BinaryFileData, Collaborator, DataURL, SocketId } from "../types";
 
@@ -27,6 +32,275 @@ import {
 const { h } = window;
 
 describe("CoreStudio Excalidraw compatibility", () => {
+  const setupEmbedLabel = async (grouped = false) => {
+    mockBoundingClientRect();
+    onTestFinished(restoreOriginalGetBoundingClientRect);
+    const { container, unmount } = await render(
+      <Excalidraw
+        validateEmbeddable
+        UIOptions={{
+          getEmbeddableInteraction: (element) => ({
+            link: false,
+            renderLabel: () => <span>{element.id}</span>,
+          }),
+        }}
+        renderEmbeddable={() => <input aria-label="page" />}
+      />,
+    );
+    await waitFor(() => expect(h.state.width).toBe(200));
+    const groupIds = grouped ? ["pages"] : [];
+    const page = {
+      ...API.createElement({
+        type: "embeddable",
+        x: 30,
+        y: 80,
+        width: 120,
+        height: 80,
+        groupIds,
+      }),
+      link: "https://html.corestudio.invalid/page",
+    };
+    const peer = API.createElement({
+      type: "rectangle",
+      x: 220,
+      y: 80,
+      width: 60,
+      height: 60,
+      groupIds,
+    });
+    const behind = API.createElement({
+      type: "rectangle",
+      x: 10,
+      y: 40,
+      width: 150,
+      height: 34,
+      backgroundColor: "red",
+    });
+    API.setElements([page, peer, behind]);
+    const label = container.querySelector(".excalidraw__embeddable-label");
+    expect(label).not.toBeNull();
+    const start = {
+      clientX: 50,
+      clientY: 65,
+      pointerType: "mouse",
+      pointerId: 1,
+    };
+    const end = { ...start, clientX: 80, clientY: 95 };
+    return {
+      page,
+      peer,
+      behind,
+      label: label!,
+      start,
+      end,
+      container,
+      unmount,
+    };
+  };
+
+  it("releases the active handle exactly once when the canvas unmounts", async () => {
+    const { label, start, end, unmount } = await setupEmbedLabel();
+    const finished = vi.fn();
+    const win = label.ownerDocument.defaultView!;
+    h.app.onPointerUpEmitter.on(finished);
+    fireEvent.pointerDown(label, start);
+    fireEvent.pointerMove(label, end);
+    unmount();
+    expect(finished).toHaveBeenCalledTimes(1);
+    fireEvent.pointerUp(win, end);
+    fireEvent.blur(win);
+    expect(finished).toHaveBeenCalledTimes(1);
+  });
+
+  it("routes embed labels to native selection over underlying shapes and respects shift", async () => {
+    const { page, peer, label, start, container } = await setupEmbedLabel();
+    const input = container.querySelector<HTMLInputElement>(
+      '[aria-label="page"]',
+    )!;
+    input.focus();
+    fireEvent.pointerDown(label, start);
+    fireEvent.pointerUp(label, start);
+    expect(h.state.selectedElementIds).toEqual({ [page.id]: true });
+    expect(h.state.showHyperlinkPopup).toBe(false);
+    expect(
+      container.querySelector(".excalidraw-hyperlinkContainer"),
+    ).toBeNull();
+    expect(h.app.actionManager.isActionEnabled(actionLink)).toBe(false);
+    expect(input.ownerDocument.activeElement).toBe(
+      container.querySelector(".excalidraw"),
+    );
+    API.setSelectedElements([peer]);
+    fireEvent.pointerDown(label, { ...start, shiftKey: true });
+    fireEvent.pointerUp(label, { ...start, shiftKey: true });
+    expect(h.state.selectedElementIds).toEqual({
+      [peer.id]: true,
+      [page.id]: true,
+    });
+    fireEvent.pointerDown(label, { ...start, shiftKey: true });
+    fireEvent.pointerUp(label, { ...start, shiftKey: true });
+    expect(h.state.selectedElementIds).toEqual({ [peer.id]: true });
+  });
+
+  it("ignores jitter and unrelated pointers on embed labels", async () => {
+    const { page, label, start, end } = await setupEmbedLabel();
+    fireEvent.pointerDown(label, start);
+    fireEvent.pointerMove(label, { ...start, clientX: start.clientX + 2 });
+    fireEvent.pointerMove(label, { ...end, pointerId: 2 });
+    fireEvent.pointerUp(label, { ...end, pointerId: 2 });
+    expect(h.state.cursorButton).toBe("down");
+    fireEvent.pointerUp(label, start);
+    expect(h.elements.find((el) => el.id === page.id)).toMatchObject({
+      x: 30,
+      y: 80,
+    });
+  });
+
+  it("does not lose a queued move when a different pointer moves or cancels", async () => {
+    const { page, label, start, end } = await setupEmbedLabel();
+    fireEvent.pointerDown(label, start);
+    fireEvent.pointerMove(label, end);
+    fireEvent.pointerMove(label, { ...start, pointerId: 2 });
+    fireEvent.pointerCancel(label, { ...start, pointerId: 2 });
+    expect(h.state.cursorButton).toBe("down");
+    fireEvent.pointerUp(label, end);
+    expect(h.elements.find((el) => el.id === page.id)).toMatchObject({
+      x: 60,
+      y: 110,
+    });
+  });
+
+  it.each(["pointercancel", "lostpointercapture", "blur"])(
+    "ends embed labels drag on %s without leaving a live pointer",
+    async (reason) => {
+      const { page, label, start, end } = await setupEmbedLabel();
+      fireEvent.pointerDown(label, start);
+      fireEvent.pointerMove(label, end);
+      if (reason === "blur") {
+        fireEvent.blur(label.ownerDocument.defaultView!);
+      } else if (reason === "pointercancel") {
+        fireEvent.pointerCancel(label, end);
+      } else {
+        fireEvent.lostPointerCapture(label, end);
+      }
+      expect(h.state.cursorButton).toBe("up");
+      expect(h.state.selectedElementsAreBeingDragged).toBe(false);
+      const x = h.elements.find((el) => el.id === page.id)!.x;
+      fireEvent.pointerMove(label, start);
+      fireEvent.pointerUp(label, start);
+      expect(h.elements.find((el) => el.id === page.id)!.x).toBe(x);
+    },
+  );
+
+  it.each([true, false])(
+    "drags the full selection via embed labels (grouped=%s)",
+    async (grouped) => {
+      const { page, peer, behind, label, start, end } = await setupEmbedLabel(
+        grouped,
+      );
+      if (!grouped) {
+        API.setSelectedElements([page, peer]);
+      }
+      fireEvent.pointerDown(label, start);
+      fireEvent.pointerMove(label, end);
+      fireEvent.pointerUp(label, end);
+      expect(h.state.selectedElementsAreBeingDragged).toBe(false);
+      expect(h.elements.find((el) => el.id === page.id)).toMatchObject({
+        x: 60,
+        y: 110,
+      });
+      expect(h.elements.find((el) => el.id === peer.id)).toMatchObject({
+        x: 250,
+        y: 110,
+      });
+      expect(h.elements.find((el) => el.id === behind.id)).toMatchObject({
+        x: 10,
+        y: 40,
+      });
+    },
+  );
+
+  it("keeps layout controls for host-managed embeds without changing other selections", async () => {
+    const a = API.createElement({
+      type: "embeddable",
+      backgroundColor: "#ffffff",
+    });
+    const b = API.createElement({ type: "embeddable" });
+    const other = API.createElement({ type: "embeddable" });
+    const rect = API.createElement({ type: "rectangle" });
+    const image = API.createElement({ type: "image" });
+    await render(
+      <Excalidraw
+        UIOptions={{
+          getEmbeddableInteraction: (el) =>
+            el.id === a.id || el.id === b.id
+              ? { controls: "layout", link: false }
+              : undefined,
+        }}
+      />,
+    );
+    API.setElements([a, b, other, rect, image]);
+    const controls = (...selection: NonDeletedExcalidrawElement[]) => {
+      API.setSelectedElements(selection);
+      return getShapeActionPredicates(
+        h.state,
+        selection,
+        h.app.scene.getNonDeletedElementsMap(),
+        h.app,
+      );
+    };
+    expect(controls(a)).toMatchObject({
+      strokeColor: false,
+      backgroundColor: false,
+      fill: false,
+      strokeWidth: false,
+      strokeStyle: false,
+      sloppiness: false,
+      roundness: false,
+      link: false,
+      opacity: true,
+      layers: true,
+      showExtraActions: true,
+    });
+    expect(controls(a, b)).toMatchObject({ strokeColor: false, align: true });
+    expect(controls(other)).toMatchObject({ strokeColor: true, link: true });
+    expect(controls(rect).strokeColor).toBe(true);
+    expect(controls(image).cropEditor).toBe(true);
+    expect(controls(a, rect).strokeColor).toBe(true);
+  });
+
+  it("supports native links on a custom layout-only model and ordinary controls on other embeds", async () => {
+    const model = API.createElement({ type: "embeddable" });
+    const other = API.createElement({ type: "embeddable" });
+    await render(
+      <Excalidraw
+        UIOptions={{
+          getEmbeddableInteraction: (element) =>
+            element.id === model.id ? { controls: "layout" } : undefined,
+        }}
+      />,
+    );
+    API.setElements([model, other]);
+    API.setSelectedElements([model]);
+    expect(h.app.actionManager.isActionEnabled(actionLink)).toBe(true);
+    expect(
+      getShapeActionPredicates(
+        h.state,
+        [model],
+        h.app.scene.getNonDeletedElementsMap(),
+        h.app,
+      ),
+    ).toMatchObject({ link: true, strokeWidth: false, opacity: true });
+    API.setSelectedElements([other]);
+    expect(
+      getShapeActionPredicates(
+        h.state,
+        [other],
+        h.app.scene.getNonDeletedElementsMap(),
+        h.app,
+      ),
+    ).toMatchObject({ link: true, strokeWidth: true });
+  });
+
   it("respects the host's per-element link policy during hit testing", async () => {
     await render(
       <Excalidraw

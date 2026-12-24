@@ -221,6 +221,7 @@ export const CanvasAdapter: React.FC<CanvasAdapterProps> = ({
   const [reloadNonces, setReloadNonces] = useState<Record<string, number>>({});
   const [editingMarkdownId, setEditingMarkdownId] = useState<string | null>(null);
   const [drawing, setDrawing] = useState(false);
+  const [transforming, setTransforming] = useState(false);
   const [isImageCropping, setIsImageCropping] = useState(false);
   const [fileSelected, setFileSelected] = useState(false);
   const [hudState, setHudState] = useState<{
@@ -235,7 +236,7 @@ export const CanvasAdapter: React.FC<CanvasAdapterProps> = ({
     selectionBounds: null,
   });
 
-  const html = useHtmlWorkspace(apiRef, snapshot, hudState.selectedIds, !!readOnly, onEditEnd, onCopyReference, onNotice);
+  const html = useHtmlWorkspace(apiRef, snapshot, hudState.selectedIds, onCopyReference, onNotice);
   const { mode, pair, exit, startHand } = html;
 
   recordsRef.current = snapshot.imageRecords;
@@ -419,6 +420,7 @@ export const CanvasAdapter: React.FC<CanvasAdapterProps> = ({
       const sceneEls = elements as unknown as SceneElement[];
       const nextZoom = appState.zoom?.value || 1;
       setDrawing(appState.activeTool.type !== "selection" || !!appState.croppingElementId);
+      setTransforming(appState.selectedElementsAreBeingDragged || appState.isResizing || appState.isRotating);
       const nextCropping = Boolean(appState.croppingElementId);
       setIsImageCropping((prev) => {
         if (prev !== nextCropping) {
@@ -450,7 +452,7 @@ export const CanvasAdapter: React.FC<CanvasAdapterProps> = ({
         onSelectionChange?.(selectedIds);
       }
 
-      const items = extractCanvasFileOverlayItems(sceneEls);
+      const items = extractCanvasFileOverlayItems(sceneEls, appState.selectedElementIds);
       const selectionBounds = getSelectionOverlayBounds(sceneEls, selectedIds);
       const viewportSnap: CanvasViewportSnapshot = {
         scrollX: Math.round(appState.scrollX * 10) / 10,
@@ -894,8 +896,7 @@ export const CanvasAdapter: React.FC<CanvasAdapterProps> = ({
     () => ({
       defaultSidebar: false,
       defaultToolbar: false,
-      isElementLinkEnabled: (element: ExcalidrawElement) =>
-        element.type !== "embeddable" || cardOf(element)?.kind !== "html",
+      getEmbeddableInteraction: html.getEmbeddableInteraction,
       getFormFactor: () => "desktop" as const,
       helpDialogHeader: <CoreStudioHelpHeader locale={DESKTOP_LANG_CODE} />,
       canvasActions: {
@@ -906,14 +907,15 @@ export const CanvasAdapter: React.FC<CanvasAdapterProps> = ({
         saveAsImage: false,
       },
     }),
-    [],
+    [html.getEmbeddableInteraction],
   );
 
   return (
     <div
       ref={html.host}
       className="v2-canvas-host"
-      data-html-live={html.comparing || (!drawing && !html.space)}
+      data-html-live={html.comparing || (!drawing && !transforming && !html.space)}
+      data-transforming={transforming}
       data-compare={html.comparing}
       onDragOverCapture={(e) => {
         if (e.dataTransfer.types.includes("application/x-corestudio-linked-file")) {

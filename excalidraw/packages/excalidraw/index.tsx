@@ -2,6 +2,7 @@ import React, {
   useCallback,
   useContext,
   useEffect,
+  useMemo,
   useRef,
   useState,
 } from "react";
@@ -125,11 +126,25 @@ const ExcalidrawBase = (props: ExcalidrawProps) => {
   } = props;
 
   const canvasActions = props.UIOptions?.canvasActions;
+  const { getEmbeddableInteraction, isElementLinkEnabled } =
+    props.UIOptions ?? {};
+  // Reuse the same link policy for rendering, hit testing, popups and commands.
+  const linkPolicy = useMemo<AppProps["UIOptions"]["isElementLinkEnabled"]>(
+    () =>
+      getEmbeddableInteraction
+        ? (element) =>
+            isElementLinkEnabled?.(element) !== false &&
+            (element.type !== "embeddable" ||
+              getEmbeddableInteraction(element)?.link !== false)
+        : isElementLinkEnabled,
+    [getEmbeddableInteraction, isElementLinkEnabled],
+  );
 
   // FIXME normalize/set defaults in parent component so that the memo resolver
   // compares the same values
   const UIOptions: AppProps["UIOptions"] = {
     ...props.UIOptions,
+    isElementLinkEnabled: linkPolicy,
     canvasActions: {
       ...DEFAULT_UI_OPTIONS.canvasActions,
       ...canvasActions,

@@ -144,6 +144,14 @@ export interface LinkedFileEntry {
   status: "ready" | "missing";
 }
 
+export interface LinkedMetadata {
+  id: string;
+  revision: string;
+  title?: string;
+  width?: number;
+  height?: number;
+}
+
 export interface LinkedDirectorySnapshot {
   roots: LinkedRoot[];
   files: LinkedFileEntry[];

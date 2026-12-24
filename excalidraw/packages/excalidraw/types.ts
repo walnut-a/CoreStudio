@@ -1223,9 +1223,29 @@ export type CanvasActions = Partial<{
   saveAsImage: boolean;
 }>;
 
+/** Optional host controls for an existing embed. Nothing is stored in the scene. */
+export type EmbeddableInteraction = {
+  /** Hide drawing tools while retaining opacity, arrangement and selection actions. */
+  controls?: "layout";
+  /** Suppress the native link UI for an internal identifier. */
+  link?: false;
+  /** Screen pixels relative to the editor. The editor owns pointer gestures. */
+  renderLabel?: (position: {
+    left: number;
+    top: number;
+    width: number;
+    viewportWidth: number;
+    selected: boolean;
+  }) => JSX.Element | null;
+};
+
 export type UIOptions = Partial<{
   /** Hosts may use links as internal identifiers without a clickable link icon. */
   isElementLinkEnabled: (element: NonDeletedExcalidrawElement) => boolean;
+  /** Return undefined to keep the native behavior for this embed. */
+  getEmbeddableInteraction: (
+    element: ExcalidrawEmbeddableElement,
+  ) => EmbeddableInteraction | undefined;
   /** Replaces the upstream resource links above the native shortcut list. */
   helpDialogHeader: React.ReactNode;
   dockedSidebarBreakpoint: number;
@@ -1374,6 +1394,8 @@ export type PointerDownState = Readonly<{
     center: { x: number; y: number };
   };
   hit: {
+    /** A DOM handle explicitly identifies the hit, independent of canvas geometry. */
+    viaHandle?: boolean;
     // The element the pointer is "hitting", is determined on the initial
     // pointer down event
     element: NonDeleted<ExcalidrawElement> | null;

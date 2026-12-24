@@ -407,6 +407,10 @@ import {
   selectGroupsForSelectedElements,
 } from "./App.selection";
 import { AppSelectionTool } from "./App.selectionTool";
+import {
+  listenToElementHandle,
+  renderEmbeddableHandle,
+} from "./elementHandles";
 import { AppWrap } from "./App.wrap";
 import BraveMeasureTextError from "./BraveMeasureTextError";
 import { ContextMenu, CONTEXT_MENU_SEPARATOR } from "./ContextMenu";
@@ -1820,6 +1824,7 @@ class App extends React.Component<AppProps, AppState> {
   };
 
   private renderEmbeddables() {
+    const labels: React.ReactNode[] = [];
     const scale = this.state.zoom.value;
     const normalizedWidth = this.state.width;
     const normalizedHeight = this.state.height;
@@ -1858,6 +1863,22 @@ class App extends React.Component<AppProps, AppState> {
 
           if (!shouldRender) {
             return null;
+          }
+
+          const left = x + renderState.offset.x * scale - this.state.offsetLeft;
+          const top = y + renderState.offset.y * scale - this.state.offsetTop;
+          if (this.props.UIOptions.getEmbeddableInteraction) {
+            const label = renderEmbeddableHandle(
+              this,
+              el,
+              isVisible,
+              left,
+              top,
+              this.handleCanvasPointerDown,
+            );
+            if (label) {
+              labels.push(label);
+            }
           }
 
           let src: IframeData | null;
@@ -1997,15 +2018,7 @@ class App extends React.Component<AppProps, AppState> {
               })}
               style={{
                 transform: isVisible
-                  ? `translate(${
-                      x +
-                      renderState.offset.x * this.state.zoom.value -
-                      this.state.offsetLeft
-                    }px, ${
-                      y +
-                      renderState.offset.y * this.state.zoom.value -
-                      this.state.offsetTop
-                    }px) scale(${scale})`
+                  ? `translate(${left}px, ${top}px) scale(${scale})`
                   : "none",
                 display: isVisible ? "block" : "none",
                 opacity:
@@ -2104,6 +2117,7 @@ class App extends React.Component<AppProps, AppState> {
             </div>
           );
         })}
+        {labels}
       </>
     );
   }
@@ -2544,6 +2558,9 @@ class App extends React.Component<AppProps, AppState> {
                             !this.state.viewModeEnabled && <FileDropOverlay />}
                           {this.isDefaultUIEnabled() &&
                             selectedElements.length === 1 &&
+                            this.props.UIOptions.isElementLinkEnabled?.(
+                              firstSelectedElement,
+                            ) !== false &&
                             this.state.openDialog?.name !==
                               "elementLinkSelector" &&
                             this.state.showHyperlinkPopup && (
@@ -7384,7 +7401,7 @@ class App extends React.Component<AppProps, AppState> {
       }
       if (
         hitElement &&
-        (hitElement.link || isEmbeddableElement(hitElement)) &&
+        this.selection.canShowLinkInfo(hitElement) &&
         this.state.selectedElementIds[hitElement.id] &&
         !this.state.contextMenu &&
         !this.state.showHyperlinkPopup
@@ -7631,6 +7648,7 @@ class App extends React.Component<AppProps, AppState> {
 
   private handleCanvasPointerDown = (
     event: React.PointerEvent<HTMLElement>,
+    handleTarget?: NonDeletedExcalidrawElement,
   ) => {
     if (
       !this.isInteractionEnabled() &&
@@ -7884,13 +7902,14 @@ class App extends React.Component<AppProps, AppState> {
 
     // State for the duration of a pointer interaction, which starts with a
     // pointerDown event, ends with a pointerUp event (or another pointerDown)
-    const pointerDownState = this.initialPointerDownState(event);
+    const pointerDownState = this.initialPointerDownState(event, handleTarget);
 
     this.setState({
       selectedElementsAreBeingDragged: false,
     });
 
     if (
+      !handleTarget &&
       this.text.handleTextAutoResizeHandlePointerDown(
         selectedElements,
         pointerDownState.origin,
@@ -8045,8 +8064,12 @@ class App extends React.Component<AppProps, AppState> {
     );
 
     if (!this.state.viewModeEnabled || this.isActiveToolPointerCapturing()) {
-      this.ownerWindow.addEventListener(EVENT.POINTER_MOVE, onPointerMove);
-      this.ownerWindow.addEventListener(EVENT.POINTER_UP, onPointerUp);
+      if (handleTarget) {
+        listenToElementHandle(this, event, onPointerMove, onPointerUp);
+      } else {
+        this.ownerWindow.addEventListener(EVENT.POINTER_MOVE, onPointerMove);
+        this.ownerWindow.addEventListener(EVENT.POINTER_UP, onPointerUp);
+      }
       this.ownerWindow.addEventListener(EVENT.KEYDOWN, onKeyDown);
       this.ownerWindow.addEventListener(EVENT.KEYUP, onKeyUp);
       pointerDownState.eventListeners.onMove = onPointerMove;
@@ -8258,6 +8281,7 @@ class App extends React.Component<AppProps, AppState> {
 
   private initialPointerDownState(
     event: React.PointerEvent<HTMLElement>,
+    handleTarget?: NonDeletedExcalidrawElement,
   ): PointerDownState {
     const origin = viewportCoordsToSceneCoords(event, this.state);
     const selectedElements = this.scene.getSelectedElements(this.state);
@@ -8277,7 +8301,7 @@ class App extends React.Component<AppProps, AppState> {
         ),
       ),
       scrollbars: isOverScrollBars(
-        currentScrollBars,
+        handleTarget ? { horizontal: null, vertical: null } : currentScrollBars,
         event.clientX - this.state.offsetLeft,
         event.clientY - this.state.offsetTop,
       ),
@@ -8297,8 +8321,9 @@ class App extends React.Component<AppProps, AppState> {
         center: { x: (maxX + minX) / 2, y: (maxY + minY) / 2 },
       },
       hit: {
-        element: null,
-        allHitElements: [],
+        viaHandle: !!handleTarget,
+        element: handleTarget ?? null,
+        allHitElements: handleTarget ? [handleTarget] : [],
         wasAddedToSelection: false,
         cycleTarget: null,
         hasBeenDuplicated: false,
@@ -8306,6 +8331,7 @@ class App extends React.Component<AppProps, AppState> {
         editedTextId: this.duplicate.handedOverTextId,
         arrowLabel: false,
         hasHitCommonBoundingBoxOfSelectedElements:
+          !handleTarget &&
           this.selection.isHittingCommonBoundingBoxOfSelectedElements(
             origin,
             selectedElements,

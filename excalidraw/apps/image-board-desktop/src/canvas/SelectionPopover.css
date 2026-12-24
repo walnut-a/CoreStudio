@@ -16,6 +16,14 @@
   --side-dock-content-padding-inline: 0px;
 }
 
+/* The outer popover owns the scroll range. A contained inner scroller
+   swallows trackpad input even when it has no overflow of its own. */
+.selection-popover > .inspector-sidebar {
+  height: auto;
+  overflow: visible;
+  overscroll-behavior: auto;
+}
+
 .selection-popover.viewer-image-info {
   position: absolute;
   z-index: 5;

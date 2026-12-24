@@ -38,9 +38,12 @@ export const actionLink = register({
   },
   trackEvent: { category: "hyperlink", action: "click" },
   keyTest: (event) => event[KEYS.CTRL_OR_CMD] && event.key === KEYS.K,
-  predicate: (elements, appState) => {
+  predicate: (elements, appState, appProps) => {
     const selectedElements = getSelectedElements(elements, appState);
-    return selectedElements.length === 1;
+    return (
+      selectedElements.length === 1 &&
+      appProps.UIOptions?.isElementLinkEnabled?.(selectedElements[0]) !== false
+    );
   },
   PanelComponent: ({ elements, appState, updateData }) => {
     const selectedElements = getSelectedElements(elements, appState);

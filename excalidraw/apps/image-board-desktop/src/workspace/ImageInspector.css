@@ -536,6 +536,22 @@
   font-weight: var(--font-weight-medium);
 }
 
+.inspector-sidebar__html {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: var(--ui-space-xs);
+  padding: var(--ui-space-xs) var(--side-dock-content-padding-inline) var(--ui-space-md);
+  color: var(--corestudio-secondary-text-color);
+  font-size: var(--ui-text-size-sm);
+  font-variant-numeric: tabular-nums;
+}
+
+.inspector-sidebar__html h3 {
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+
 .inspector-sidebar__section--tools {
   border-top: 1px solid var(--side-dock-border, var(--default-border-color));
 }

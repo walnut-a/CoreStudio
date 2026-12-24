@@ -40,6 +40,7 @@ import type { GridPane } from "../ui/workspaceState";
 import { WorkspaceLibraryPanel, type LibrarySource } from "./WorkspaceLibraryPanel";
 import { AssetThumb, FileThumb } from "./AssetThumb";
 import { generationHistory } from "./generationHistory";
+import { linkedMaterialInfo, modifiedLabel, useLinkedMetadata } from "./linkedMaterialInfo";
 import {
   adjacentTile,
   buildBrowseLayout,
@@ -72,7 +73,7 @@ export interface CanvasMaterialItem {
 export interface BrowseMemory {
   all?: boolean;
   library?: { query: string; favorite: boolean; trash: boolean; page: number; scroll: number };
-  filters?: { source: string; query: string; kindFilter: AssetKindFilter; imageOrigin: ImageOriginFilter;
+  filters?: { source: string; linkedSource?: string; query: string; kindFilter: AssetKindFilter; imageOrigin: ImageOriginFilter;
     linkedKindFilter: AssetKindFilter; linkedSort: LinkedSortMode; subDir: string; oldestFirst: boolean; density: number };
   positions?: Map<string, number>;
 }
@@ -116,6 +117,15 @@ type ImageOriginFilter = "all" | "generated" | "imported";
 type LinkedSortMode = "time" | "name";
 const imageOriginLabels = { all: "图片", generated: "AI 生成图片", imported: "导入图片" };
 
+// Row shortcuts must not override the native activation of a nested action button.
+const rowActions = {
+  onClick: (event: React.MouseEvent) => event.stopPropagation(),
+  onDoubleClick: (event: React.MouseEvent) => event.stopPropagation(),
+  onKeyDown: (event: React.KeyboardEvent) => {
+    if (event.key === "Enter" || event.key === " ") event.stopPropagation();
+  },
+};
+
 export const MaterialsBrowser: React.FC<MaterialsBrowserProps> = ({
   pane,
   library,
@@ -149,7 +159,10 @@ export const MaterialsBrowser: React.FC<MaterialsBrowserProps> = ({
   const localMemory = useRef<BrowseMemory>({});
   const [all, setAll] = useState(!!library && !!memory?.all);
   const saved = memory?.filters;
-  const [source, setSource] = useState(saved?.source ?? "project");
+  const initial = saved?.source ?? "project";
+  const [localSource, setLocalSource] = useState(initial === "project" || initial === "generated" ? initial : null);
+  const [linkedSource, setLinkedSource] = useState(saved?.linkedSource ?? (localSource ? "all" : initial));
+  const source = localSource ?? linkedSource;
   const [query, setQuery] = useState(saved?.query ?? "");
   const [kindFilter, setKindFilter] = useState<AssetKindFilter>(saved?.kindFilter ?? "all");
   const [imageOrigin, setImageOrigin] = useState<ImageOriginFilter>(saved?.imageOrigin ?? "all");
@@ -177,17 +190,17 @@ export const MaterialsBrowser: React.FC<MaterialsBrowserProps> = ({
   });
 
   const history = source === "generated";
-  const isLocal = source === "project" || history;
+  const isLocal = localSource !== null;
   const [oldestFirst, setOldestFirst] = useState(saved?.oldestFirst ?? false);
   const isList = !pane.gallery;
 
   // Close in-pane gallery detail when switching back to List mode or changing source
   useEffect(() => {
-    if (isList) setDetailTarget(null);
+    setDetailTarget(null);
   }, [isList, source]);
 
   const view = isList ? "list" : "gallery";
-  const positionKey = JSON.stringify([view, source, subDir, query, kindFilter, imageOrigin, linkedKindFilter, linkedSort, oldestFirst]);
+  const positionKey = JSON.stringify([view, source, isLocal ? "" : subDir, query, kindFilter, imageOrigin, linkedKindFilter, linkedSort, oldestFirst]);
   const onScroll = (e: React.UIEvent<HTMLDivElement>) => {
     const scrollTop = e.currentTarget.scrollTop;
     const positions = offsets.current;
@@ -198,9 +211,9 @@ export const MaterialsBrowser: React.FC<MaterialsBrowserProps> = ({
   };
   useLayoutEffect(() => {
     if (!memory) return;
-    memory.filters = { source, subDir, query, kindFilter, imageOrigin, linkedKindFilter, linkedSort, oldestFirst, density };
+    memory.filters = { source, linkedSource, subDir, query, kindFilter, imageOrigin, linkedKindFilter, linkedSort, oldestFirst, density };
     memory.positions = offsets.current;
-  }, [memory, source, subDir, query, kindFilter, imageOrigin, linkedKindFilter, linkedSort, oldestFirst, density]);
+  }, [memory, source, linkedSource, subDir, query, kindFilter, imageOrigin, linkedKindFilter, linkedSort, oldestFirst, density]);
 
   useLayoutEffect(() => {
     const el = galleryScrollRef.current;
@@ -234,6 +247,9 @@ export const MaterialsBrowser: React.FC<MaterialsBrowserProps> = ({
     () => linked.roots.filter((r) => r.linked),
     [linked.roots],
   );
+
+  const rootsById = useMemo(() => new Map(activeRoots.map(root => [root.id, root])), [activeRoots]);
+  const currentRoot = rootsById.get(source);
 
   const generations = useMemo(
     () => history ? generationHistory(imageRecords ?? {}, canvasItems) : [],
@@ -310,11 +326,11 @@ export const MaterialsBrowser: React.FC<MaterialsBrowserProps> = ({
   }, [linked.files, linkedKindFilter, linkedSort, q, source]);
 
   const { folders, directFiles } = useMemo(() => {
+    const stats = new Map<string, { name: string; count: number; modifiedAt: number }>();
     if (isLocal || source === "all" || source === "recent" || q) {
-      return { folders: [] as string[], directFiles: scopedLinkedFiles };
+      return { folders: [], directFiles: scopedLinkedFiles };
     }
     const prefix = subDir ? `${subDir}/` : "";
-    const folderSet = new Set<string>();
     const filesHere: LinkedFileEntry[] = [];
     for (const f of scopedLinkedFiles) {
       const rel = f.relative.replace(/\\/g, "/");
@@ -322,13 +338,17 @@ export const MaterialsBrowser: React.FC<MaterialsBrowserProps> = ({
       const rest = prefix ? rel.slice(prefix.length) : rel;
       const slash = rest.indexOf("/");
       if (slash >= 0) {
-        folderSet.add(rest.slice(0, slash));
+        const name = rest.slice(0, slash);
+        const folder = stats.get(name) ?? { name, count: 0, modifiedAt: f.modifiedAt };
+        folder.count++;
+        folder.modifiedAt = Math.max(folder.modifiedAt, f.modifiedAt);
+        stats.set(name, folder);
       } else {
         filesHere.push(f);
       }
     }
     return {
-      folders: Array.from(folderSet).sort((a, b) => a.localeCompare(b)),
+      folders: Array.from(stats.values()).sort((a, b) => a.name.localeCompare(b.name)),
       directFiles: filesHere,
     };
   }, [isLocal, q, scopedLinkedFiles, source, subDir]);
@@ -343,21 +363,27 @@ export const MaterialsBrowser: React.FC<MaterialsBrowserProps> = ({
     : isDesktop ? "画布暂无图片或卡片，拖入图片或按 ⌘G 开始生图" : "画布暂无图片或卡片，可以拖入图片";
 
   useEffect(() => {
-    if (linkedReady && !isLocal && !sources.some(entry => entry.id === source)) {
-      setSource("all");
+    if (linkedReady && !sources.some(entry => entry.id === linkedSource)) {
+      setLinkedSource("all");
       setSubDir("");
+      if (isLocal) return;
       setChosenIds([]);
       anchorRef.current = null;
     }
-  }, [isLocal, source, sources, linkedReady]);
+  }, [isLocal, linkedSource, sources, linkedReady]);
 
   const chooseSource = (next: string, refresh = true) => {
-    if (source === next && isLocal) return;
-    setSource(next);
-    setSubDir("");
+    if (source === next && refresh) return;
+    if (next === "project" || next === "generated") {
+      setLocalSource(next);
+    } else {
+      setLocalSource(null);
+      setLinkedSource(next);
+      if (next !== linkedSource || !refresh) setSubDir("");
+      if (refresh) onRefreshLinked();
+    }
     setChosenIds([]);
     anchorRef.current = null;
-    if (refresh && next !== "project" && next !== "generated") onRefreshLinked();
   };
 
   const applySelection = (
@@ -626,9 +652,31 @@ export const MaterialsBrowser: React.FC<MaterialsBrowserProps> = ({
   const linkedIdList = useMemo(() => directFiles.map(f => f.id), [directFiles]);
   // 58px per row and a 4px gap. Preserve the full scroll extent and keyboard overscan.
   const rowPitch = 62;
+  const emptyLinked = (
+    <div className="v2-materials-empty">
+      {projectFolderIcon}
+      <strong>{copy.linked.empty}</strong>
+      {isDesktop && <>
+        <p>{copy.linked.emptyBody}</p>
+        <button type="button" className="v2-small-btn v2-btn-with-icon" onClick={pickFolder}>
+          {plusIcon}
+          <span>{copy.linked.addDirectory}</span>
+        </button>
+      </>}
+    </div>
+  );
+  const openFolderByKey = (event: React.KeyboardEvent<HTMLDivElement>) => {
+    if (event.key !== "Enter" && event.key !== " ") return;
+    event.preventDefault();
+    event.currentTarget.click();
+  };
   const visibleRows = Math.ceil(galleryViewport.height / rowPitch) + 8;
   const first = Math.max(0, Math.min(Math.floor(galleryViewport.scrollTop / rowPitch) - 4, rowCount - visibleRows));
   const end = Math.min(rowCount, first + visibleRows);
+  const visibleFiles = useMemo(() => isLocal || !isList || all ? [] :
+    directFiles.slice(Math.max(0, first - folders.length), Math.max(0, end - folders.length)),
+  [all, isList, isLocal, directFiles, first, end, folders.length]);
+  const metadataFor = useLinkedMetadata(client, projectId, visibleFiles, galleryScrollRef);
 
   const renderPanel = (actions: React.ReactNode, body: React.ReactNode) => (
     <WorkspacePanel pane={pane} label={copy.workspace.assets}
@@ -647,7 +695,7 @@ export const MaterialsBrowser: React.FC<MaterialsBrowserProps> = ({
   }
   return renderPanel(headerNode,
       <div className="linked-browser v2-materials-browser">
-        <MaterialSources sources={sources} source={source} choose={chooseSource}
+        <MaterialSources sources={sources} source={source} linkedSource={linkedSource} choose={chooseSource}
           link={isDesktop ? link : undefined} pick={isDesktop ? pickFolder : undefined}
           manage={isDesktop ? onManageLinked : undefined} />
         <MaterialConditions query={query} clearSearch={() => setQuery("")}
@@ -723,14 +771,11 @@ export const MaterialsBrowser: React.FC<MaterialsBrowserProps> = ({
                 {fileIcon}
                 <p>{emptyProjectText}</p>
               </div>
-            ) : !isLocal && folders.length === 0 && directFiles.length === 0 ? (
+            ) : !isLocal && activeRoots.length === 0 ? emptyLinked
+            : !isLocal && folders.length === 0 && directFiles.length === 0 ? (
               <div className="v2-materials-empty">
                 {projectFolderIcon}
-                <p>
-                  {activeRoots.length === 0
-                    ? copy.linked.emptyBody
-                    : "当前目录没有可展示的文件。"}
-                </p>
+                <p>当前目录没有可展示的文件。</p>
               </div>
             ) : (
               <div
@@ -807,7 +852,7 @@ export const MaterialsBrowser: React.FC<MaterialsBrowserProps> = ({
                             </span>
                             <div
                               className="v2-gallery-photo__actions"
-                              onClick={(e) => e.stopPropagation()}
+                              {...rowActions}
                             >
                               {reuseButton(item)}
                               <button
@@ -825,7 +870,7 @@ export const MaterialsBrowser: React.FC<MaterialsBrowserProps> = ({
                       })
                   : (() => {
                       const combined = [
-                        ...folders.map((folder) => ({
+                        ...folders.map(({ name: folder }) => ({
                           kind: "folder" as const,
                           folder,
                         })),
@@ -850,6 +895,7 @@ export const MaterialsBrowser: React.FC<MaterialsBrowserProps> = ({
                                 role="button"
                                 tabIndex={0}
                                 className="image-browse-tile v2-gallery-folder"
+                                onKeyDown={openFolderByKey}
                                 style={{
                                   left: `${box.left}px`,
                                   top: `${box.top}px`,
@@ -914,7 +960,7 @@ export const MaterialsBrowser: React.FC<MaterialsBrowserProps> = ({
                               </span>
                               <div
                                 className="v2-gallery-photo__actions"
-                                onClick={(e) => e.stopPropagation()}
+                                {...rowActions}
                               >
                                 <button
                                   type="button"
@@ -1083,7 +1129,7 @@ export const MaterialsBrowser: React.FC<MaterialsBrowserProps> = ({
                     </> : undefined} />
                     <div
                       className="v2-mat-row__actions"
-                      onClick={(e) => e.stopPropagation()}
+                      {...rowActions}
                     >
                       {reuseButton(item)}
                       <button
@@ -1107,25 +1153,9 @@ export const MaterialsBrowser: React.FC<MaterialsBrowserProps> = ({
                 );
               })
             )
-          ) : activeRoots.length === 0 ? (
-            <div className="v2-materials-empty">
-              {projectFolderIcon}
-              <strong>{copy.linked.empty}</strong>
-              <p>{copy.linked.emptyBody}</p>
-              {isDesktop && (
-                <button
-                  type="button"
-                  className="v2-small-btn v2-btn-with-icon"
-                  onClick={pickFolder}
-                >
-                  {plusIcon}
-                  <span>{copy.linked.addDirectory}</span>
-                </button>
-              )}
-            </div>
-          ) : (
+          ) : activeRoots.length === 0 ? emptyLinked : (
             <>
-              {folders.slice(first, end).map((folderName) => (
+              {folders.slice(first, end).map(({ name: folderName, count, modifiedAt }) => (
                 <div
                   key={`dir:${folderName}`}
                   data-source-row="true"
@@ -1137,23 +1167,16 @@ export const MaterialsBrowser: React.FC<MaterialsBrowserProps> = ({
                   onClick={() =>
                     setSubDir(subDir ? `${subDir}/${folderName}` : folderName)
                   }
-                  onKeyDown={(e) => {
-                    if (e.key === "Enter") {
-                      setSubDir(subDir ? `${subDir}/${folderName}` : folderName);
-                    }
-                  }}
+                  onKeyDown={openFolderByKey}
                 >
                   <div className="v2-mat-media">
                     <div className="v2-thumb v2-thumb--kind">
                       {projectFolderIcon}
                     </div>
                   </div>
-                  <div className="v2-mat-row__info">
-                    <div className="v2-mat-row__title" title={folderName}>
-                      {folderName}
-                    </div>
-                    {isList && <div className="v2-mat-row__meta">文件夹</div>}
-                  </div>
+                  <MaterialInfo name={folderName}
+                    meta={`${copy.linked.fileCount(count)} · ${modifiedLabel(modifiedAt)}`}
+                    detail={`${[currentRoot?.path || currentRoot?.name, subDir, folderName].filter(Boolean).join("/")}\n${copy.linked.fileCount(count)} · ${modifiedLabel(modifiedAt, true)}`} />
                 </div>
               ))}
 
@@ -1162,13 +1185,17 @@ export const MaterialsBrowser: React.FC<MaterialsBrowserProps> = ({
                   <p>当前目录暂无可预览素材</p>
                 </div>
               ) : (
-                directFiles.slice(Math.max(0, first - folders.length), Math.max(0, end - folders.length)).map((f) => {
+                visibleFiles.map((f) => {
                   const isSel = chosenIds.includes(f.id);
+                  const showFolder = (!currentRoot && activeRoots.length > 1) ||
+                    ((!currentRoot || !!q) && f.relative !== f.name);
+                  const info = linkedMaterialInfo(f, metadataFor(f), rootsById.get(f.rootId), showFolder);
                   return (
                     <div
                       key={f.id}
                       data-source-row="true"
                       draggable
+                      title={info.detail}
                       onDragStart={(e) => dragLinked(e, f)}
                       className={`v2-mat-item ${
                         isList ? "v2-mat-row" : "v2-mat-tile"
@@ -1209,10 +1236,10 @@ export const MaterialsBrowser: React.FC<MaterialsBrowserProps> = ({
                           <FileThumb kind={f.kind} />
                         )}
                       </div>
-                      <MaterialInfo name={f.name} detail={f.relative} meta={isList ? f.relative : undefined} />
+                      <MaterialInfo {...info} />
                       <div
                         className="v2-mat-row__actions"
-                        onClick={(e) => e.stopPropagation()}
+                        {...rowActions}
                       >
                         <button
                           type="button"

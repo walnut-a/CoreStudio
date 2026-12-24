@@ -1,4 +1,5 @@
 import type { ActivityTarget, ActivityUpdate } from "../../kernel/roomActivity";
+import type { LinkedMetadata } from "../../kernel/types";
 import { DOCUMENT_PATCH, encodeDocumentPatch } from "../../sceneDocuments";
 import type {
   GenerationJob,
@@ -134,6 +135,10 @@ export class KernelHttpClient {
       "GET",
       `/api/projects/${encodeURIComponent(projectId)}/linked`,
     );
+  }
+
+  public getLinkedMetadata(projectId: string, ids: string[]): Promise<LinkedMetadata[]> {
+    return this.requestJson("POST", `/api/projects/${encodeURIComponent(projectId)}/linked/metadata`, { ids });
   }
 
   public linkDirectory(

@@ -1497,3 +1497,11 @@ sha256: c9f4565fee75fb87de2c5672ff6efb7c5fa22585b4ffaf59ac2f145f3e4fc673
 - Apple 公证 `29c42b2f-2414-48ee-a42f-f38aa9c960ed` 已批准，App 和 DMG 票据、Gatekeeper、路径和密钥扫描、磁盘映像完整性检查通过。
 - 从 DMG 复制的应用通过正式与 QA 模式隔离启动、Skill 迁移、CLI 和 stdio MCP 握手测试。临时 HOME 中从 1.1.77 的集成 3.3.0 升级至 3.4.0，Skill 与随包内容一致。
 - [公开 DMG](https://github.com/walnut-a/CoreStudio/releases/download/v1.1.78/CoreStudio-1.1.78-arm64.dmg) 已重新下载并与本地公证包逐字节比对，共 137416380 字节，SHA-256：`218ce844d083379eb0352c2e8e3612924b14cf3ebdc75f787d3f74b72da0ed05`。
+
+## 1.1.79 发布说明
+
+- 一个项目可以创建多张画布，按组整理，共用项目素材库。右侧素材库可切换「当前画布」和「全部素材」。
+- 将多个 HTML 页面铺在画布上，直接缩放、对比和交互。可以拖入文件夹、选择文件夹或粘贴路径添加素材目录。目录更新不会改动画布上已收录的内容。
+- 左侧导航显示后台任务进度和新的 Agent 投递。Agent 可以按授权将成品投到指定画布。使用 Agent 的用户请在设置中将集成更新至 3.5.0 并重新连接 MCP。
+
+适用于 Apple Silicon Mac，macOS 13 或更高版本。升级前建议备份重要项目。

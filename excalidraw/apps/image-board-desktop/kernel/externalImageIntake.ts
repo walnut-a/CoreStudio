@@ -129,7 +129,10 @@ export class ExternalImageIntake {
       const entries = await fs
         .readdir(full, { withFileTypes: true })
         .catch(() => []);
-      if (dir && entries.some((e) => e.name === "project.json")) continue;
+      if (
+        dir &&
+        entries.some((e) => e.name === "project.json" || e.name === "workspace.json")
+      ) continue;
       for (const entry of entries) {
         const name = entry.name;
         const relative = dir ? dir + "/" + name : name;

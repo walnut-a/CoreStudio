@@ -36,14 +36,15 @@ import { WorkspacePanel, useWorkspace } from "../ui/Workspace";
 import type { Placement } from "../ui/splitLayout";
 import { copy } from "../ui/copy";
 import type { GridPane } from "../ui/workspaceState";
-import { AssetThumb } from "./AssetThumb";
+import { WorkspaceLibraryPanel, type LibrarySource } from "./WorkspaceLibraryPanel";
+import { AssetThumb, FileThumb } from "./AssetThumb";
 import { generationHistory } from "./generationHistory";
 import {
   adjacentTile,
   buildBrowseLayout,
   getBrowseWindow,
 } from "./browseLayout";
-import { MaterialsHeader, MaterialSources, type MaterialSource } from "./MaterialsHeader";
+import { MaterialInfo, MaterialConditions, MaterialsHeader, MaterialSources, type MaterialSource } from "./MaterialsHeader";
 import "./MaterialsBrowser.css";
 import "./ImageBrowseView.css";
 
@@ -68,6 +69,8 @@ export interface CanvasMaterialItem {
 }
 
 export interface BrowseMemory {
+  all?: boolean;
+  library?: { query: string; favorite: boolean; trash: boolean; page: number; scroll: number };
   filters?: { source: string; query: string; kindFilter: AssetKindFilter; imageOrigin: ImageOriginFilter;
     linkedKindFilter: AssetKindFilter; linkedSort: LinkedSortMode; subDir: string; oldestFirst: boolean; density: number };
   positions?: Map<string, number>;
@@ -75,6 +78,7 @@ export interface BrowseMemory {
 export interface MaterialsBrowserProps {
   memory?: BrowseMemory;
   linkedReady?: boolean;
+  library?: LibrarySource;
   pane: GridPane;
   client: KernelHttpClient;
   projectId: string;
@@ -109,13 +113,11 @@ function matchesKind(kind: string, filter: AssetKindFilter) {
 }
 type ImageOriginFilter = "all" | "generated" | "imported";
 type LinkedSortMode = "time" | "name";
-function fileBadge(kind: string) {
-  return matchesKind(kind, "document") ? fileIcon : kind.toUpperCase();
-}
 const imageOriginLabels = { all: "图片", generated: "AI 生成图片", imported: "导入图片" };
 
 export const MaterialsBrowser: React.FC<MaterialsBrowserProps> = ({
   pane,
+  library,
   memory,
   linkedReady = true,
   client,
@@ -143,6 +145,8 @@ export const MaterialsBrowser: React.FC<MaterialsBrowserProps> = ({
   onReuseGeneration,
 }) => {
   const workspace = useWorkspace()!;
+  const localMemory = useRef<BrowseMemory>({});
+  const [all, setAll] = useState(!!library && !!memory?.all);
   const saved = memory?.filters;
   const [source, setSource] = useState(saved?.source ?? "project");
   const [query, setQuery] = useState(saved?.query ?? "");
@@ -159,6 +163,10 @@ export const MaterialsBrowser: React.FC<MaterialsBrowserProps> = ({
     | { source: "linked"; file: LinkedFileEntry }
     | null
   >(null);
+  useLayoutEffect(() => {
+    if (memory) memory.all = all;
+    if (all) setDetailTarget(null);
+  }, [all, memory]);
   const anchorRef = useRef<string | null>(null);
   const galleryScrollRef = useRef<HTMLDivElement | null>(null);
   const offsets = useRef(memory?.positions ?? new Map<string, number>());
@@ -221,7 +229,7 @@ export const MaterialsBrowser: React.FC<MaterialsBrowserProps> = ({
     const obs = new ResizeObserver(measure);
     obs.observe(el);
     return () => obs.disconnect();
-  }, [view, positionKey, isLocal, linkedReady]);
+  }, [view, positionKey, isLocal, linkedReady, all]);
   const activeRoots = useMemo(
     () => linked.roots.filter((r) => r.linked),
     [linked.roots],
@@ -483,8 +491,6 @@ export const MaterialsBrowser: React.FC<MaterialsBrowserProps> = ({
     else { setLinkedKindFilter("all"); setLinkedSort("time"); }
   };
   const headerNode = (
-    <>
-      {navigationToggle}
       <MaterialsHeader
       count={rowCount}
       query={query}
@@ -578,7 +584,6 @@ export const MaterialsBrowser: React.FC<MaterialsBrowserProps> = ({
         )
       }
     />
-    </>
   );
 
   const galleryRatios = useMemo(() => {
@@ -623,8 +628,21 @@ export const MaterialsBrowser: React.FC<MaterialsBrowserProps> = ({
   const first = Math.max(0, Math.min(Math.floor(galleryViewport.scrollTop / rowPitch) - 4, rowCount - visibleRows));
   const end = Math.min(rowCount, first + visibleRows);
 
-  return (
-    <WorkspacePanel pane={pane} label={copy.workspace.assets} actions={headerNode}>
+  const renderPanel = (actions: React.ReactNode, body: React.ReactNode) => (
+    <WorkspacePanel pane={pane} label={copy.workspace.assets} actions={<>{navigationToggle}{actions}</>}>
+      {library && <div className="cs-scope" role="group" aria-label="素材范围">
+        <button type="button" aria-pressed={!all} onClick={() => setAll(false)}>当前画布</button>
+        <button type="button" aria-pressed={all} onClick={() => setAll(true)}>全部素材</button>
+      </div>}
+      {body}
+    </WorkspacePanel>
+  );
+  if (all && library) {
+    return <WorkspaceLibraryPanel {...library} memory={memory ?? localMemory.current}
+      list={isList} density={density} onDensity={setDensity}
+      toggle={() => workspace.dispatch({ type: "toggleView" })} renderPanel={renderPanel} />;
+  }
+  return renderPanel(headerNode,
       <div
         className="linked-browser v2-materials-browser"
         data-drop={dragOver || undefined}
@@ -639,16 +657,8 @@ export const MaterialsBrowser: React.FC<MaterialsBrowserProps> = ({
       >
         <MaterialSources sources={sources} source={source} choose={chooseSource}
           manage={isDesktop ? onManageLinked : undefined} />
-        {(q || filteredActive) && (
-          <div className="material-conditions">
-            {q && <button type="button" aria-label="清除搜索" title={query} onClick={() => setQuery("")}>
-              <span>“{query.trim()}”</span>{closeIcon}
-            </button>}
-            {filteredActive && <button type="button" aria-label={`移除筛选：${filterSummary}`} onClick={clearFilters}>
-              <span>{filterSummary}</span>{closeIcon}
-            </button>}
-          </div>
-        )}
+        <MaterialConditions query={query} clearSearch={() => setQuery("")}
+          filter={filteredActive ? filterSummary : ""} clearFilter={clearFilters} />
         {!isLocal && breadcrumbs.length > 0 && (
           <div className="v2-breadcrumbs">
             <button type="button" onClick={() => setSubDir("")}>
@@ -799,14 +809,7 @@ export const MaterialsBrowser: React.FC<MaterialsBrowserProps> = ({
                                   alt={item.title}
                                 />
                               ) : (
-                                <div
-                                  className={`v2-thumb v2-thumb--kind v2-thumb--${item.kind}`}
-                                >
-                                  <span>
-                                    {fileBadge(item.kind)}
-                                  </span>
-                                  <small>{item.title}</small>
-                                </div>
+                                <FileThumb kind={item.kind} title={item.title} />
                               )}
                             </span>
                             <div
@@ -913,12 +916,7 @@ export const MaterialsBrowser: React.FC<MaterialsBrowserProps> = ({
                                     alt={f.name}
                                   />
                                 ) : (
-                                  <div
-                                    className={`v2-thumb v2-thumb--kind v2-thumb--${f.kind}`}
-                                  >
-                                    <span>{fileBadge(f.kind)}</span>
-                                    <small>{f.name}</small>
-                                  </div>
+                                  <FileThumb kind={f.kind} title={f.name} />
                                 )}
                               </span>
                               <div
@@ -1083,22 +1081,13 @@ export const MaterialsBrowser: React.FC<MaterialsBrowserProps> = ({
                           alt={item.title}
                         />
                       ) : (
-                        <div
-                          className={`v2-thumb v2-thumb--kind v2-thumb--${item.kind}`}
-                        >
-                          <span>{fileBadge(item.kind)}</span>
-                        </div>
+                        <FileThumb kind={item.kind} />
                       )}
                     </div>
-                    <div className="v2-mat-row__info">
-                      <div className="v2-mat-row__title" title={item.title}>
-                        {item.title}
-                      </div>
-                      {isList && <div className="v2-mat-row__meta">
-                        {!history && item.sourceType === "generated" && <span className="material-origin">AI</span>}
-                        {item.meta}
-                      </div>}
-                    </div>
+                    <MaterialInfo name={item.title} meta={isList ? <>
+                      {!history && item.sourceType === "generated" && <span className="material-origin">AI</span>}
+                      {item.meta}
+                    </> : undefined} />
                     <div
                       className="v2-mat-row__actions"
                       onClick={(e) => e.stopPropagation()}
@@ -1224,23 +1213,10 @@ export const MaterialsBrowser: React.FC<MaterialsBrowserProps> = ({
                             alt={f.name}
                           />
                         ) : (
-                          <div
-                            className={`v2-thumb v2-thumb--kind v2-thumb--${f.kind}`}
-                          >
-                            <span>{fileBadge(f.kind)}</span>
-                          </div>
+                          <FileThumb kind={f.kind} />
                         )}
                       </div>
-                      <div className="v2-mat-row__info">
-                        <div className="v2-mat-row__title" title={f.name}>
-                          {f.name}
-                        </div>
-                        {isList && (
-                          <div className="v2-mat-row__meta" title={f.relative}>
-                            {f.relative}
-                          </div>
-                        )}
-                      </div>
+                      <MaterialInfo name={f.name} detail={f.relative} meta={isList ? f.relative : undefined} />
                       <div
                         className="v2-mat-row__actions"
                         onClick={(e) => e.stopPropagation()}
@@ -1467,6 +1443,5 @@ export const MaterialsBrowser: React.FC<MaterialsBrowserProps> = ({
           );
         })()}
       </div>
-    </WorkspacePanel>
   );
 };

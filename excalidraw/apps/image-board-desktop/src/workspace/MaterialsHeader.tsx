@@ -19,7 +19,7 @@ export interface MaterialSource {
   path?: string;
   count?: number;
 }
-const searchIcon = (
+export const searchIcon = (
   <LineIcon>
     <circle cx="10" cy="10" r="6.5" />
     <path d="m15 15 5 5" />
@@ -109,7 +109,7 @@ export function MaterialsHeader({
   list,
   toggle,
 }: {
-  count: number;
+  count?: number;
   query: string;
   search: (value: string) => void;
   filtered: boolean;
@@ -174,7 +174,7 @@ export function MaterialsHeader({
           />
         </label>
       ) : (
-        <small className="materials-count">{count}</small>
+        count != null && <small className="materials-count">{count}</small>
       )}
       <span className="materials-spacer" />
       <button
@@ -224,6 +224,39 @@ export function MaterialsHeader({
           {filters(dismiss)}
         </div>
       )}
+    </div>
+  );
+}
+
+export function MaterialConditions({ query, filter, clearSearch, clearFilter }: {
+  query: string;
+  filter: string;
+  clearSearch: () => void;
+  clearFilter: () => void;
+}) {
+  if (!query.trim() && !filter) return null;
+  return (
+    <div className="material-conditions">
+      {!!query.trim() && <button type="button" aria-label="清除搜索" title={query} onClick={clearSearch}>
+        <span>“{query.trim()}”</span>{closeIcon}
+      </button>}
+      {filter && <button type="button" aria-label={`移除筛选：${filter}`} onClick={clearFilter}>
+        <span>{filter}</span>{closeIcon}
+      </button>}
+    </div>
+  );
+}
+
+export function MaterialInfo({name, meta, prefix, detail}: {
+  name: string;
+  meta?: ReactNode;
+  prefix?: ReactNode;
+  detail?: string;
+}) {
+  return (
+    <div className="v2-mat-row__info">
+      <div className="v2-mat-row__title" title={name}>{prefix}{name}</div>
+      {meta != null && <div className="v2-mat-row__meta" title={detail}>{meta}</div>}
     </div>
   );
 }

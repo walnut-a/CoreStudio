@@ -17,6 +17,7 @@ const MAX_MANIFEST_BYTES = 2 * 1024 * 1024;
 
 // Immutable objects shared by copied documents, not separate canvas images.
 async function bundleDir(room: ProjectRoom, create: boolean) {
+  if(room.library) return room.library.directory();
   const assets = resolveInsideRoot(room.projectPath, room.data.meta.assetsDir);
   const dir = path.join(assets, "document-images");
   if (await fs.realpath(assets) !== assets) throw kernelError("FORBIDDEN", "Invalid assets directory.");

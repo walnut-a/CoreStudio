@@ -4,6 +4,15 @@
 
 “Agent 集成”让 本地 Agent 通过本地客户端安全地读取和写回 CoreStudio 项目。它不是账户连接功能；Agent Bridge 和消耗用户图片服务额度的权限分别控制。
 
+## 工作空间与画布协作
+
+先确认用户同意交付的内容和目标。拒绝后保持原来的交付方式。选择工作空间时按下面的步骤操作，旧项目继续使用 `bind_project`。
+
+1. 用 `list_workspaces()` 查看已打开的工作空间，再用 `list_boards({ workspaceId })` 核对画布、分组和 ID。遇到重名先确认。只在用户要求新建画布时调用 `create_board({ workspaceId, name, parentId })`。
+2. 用 `open_board({ workspaceId, boardId })` 进入指定画布。需要网页时打开返回的临时地址，不要把凭据写进文档或日志。只有用户明确同意关页后继续投递，才传 `continuous: true`。临时网页最后一个连接断开后停投。会话最久 8 小时。
+3. 用 `read_workspace()` 读取本次会话选区，或传入用户复制的 `reference`。通过 `deliver` 交付允许的文件和依赖。用唯一的 `deliveryId` 标记批次。断线重连后重新确认同一画布，再用 `read_workspace({ deliveryId })` 核对结果。切换失败、停止接收和授权失效都应停下，不能退回上一个目标。
+4. 用 `end_session()` 结束协作。确认后才能重新进入。原始文件的后续变化不会同步到画布。
+
 ## 两条产品路径
 
 | 路径 | 适用场景 | 调度者 | 写入方式 |

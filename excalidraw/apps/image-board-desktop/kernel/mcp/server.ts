@@ -60,7 +60,7 @@ function errResult(error: unknown): CallToolResult {
 }
 
 /**
- * Registers the 11 orthogonal CoreStudio v2 MCP tools and 2 read-only Resources
+ * Registers CoreStudio project and workspace tools and two read-only resources
  * directly on top of CoreStudioKernel (zero CLI or legacy HTTP translation).
  */
 export function createCoreStudioMcpServer(
@@ -75,6 +75,10 @@ export function createCoreStudioMcpServer(
   // Per-MCP-session bound project (remembered after `bind_project` / `board_claim`).
   // Retain identity across close, not the room's scene or its delivery history.
   let bound: Pick<ProjectRoom, "projectId" | "roomId" | "agentEpoch"> | null = null;
+  let page:import("../boardSessions").BoardSession|undefined;
+  const endPage=()=>{page?.end();page=undefined;};
+  server.server.onclose=endPage;
+  const selection=(room:ProjectRoom)=>room.library ? (page?.live?room.viewportFor(page.clientId):null) : room.getPrimaryViewport();
   // A failed/unfinished switch must not fall back to the last open project.
   let bindingAttempt = 0;
   const requireBatchTarget = () => {
@@ -85,12 +89,12 @@ export function createCoreStudioMcpServer(
   };
   const guardWrite = (room: ProjectRoom, signal: AbortSignal) => {
     const session = bound;
-    return () => {
+    return Object.assign(() => {
       if (!session || session !== bound || session.roomId !== room.roomId ||
-          session.agentEpoch !== room.agentEpoch || signal.aborted) {
+          session.agentEpoch !== room.agentEpoch || (room.library && !page?.live) || signal.aborted) {
         throw kernelError("CONFLICT", "投递已取消或项目绑定已改变。请重新确认目标。");
       }
-    };
+    }, { clientId: page?.clientId });
   };
   type Receipt = { signature: string; pending: Promise<DeliverResult> };
   const history = new WeakMap<ProjectRoom, { receipts: Map<string, Receipt>; deliveries: DeliveryHistory; diagrams: Set<string> }>();
@@ -108,12 +112,18 @@ export function createCoreStudioMcpServer(
       throw kernelError("CONFLICT", "上次绑定未完成，请用 bind_project 明确指定项目。");
     }
     if (bind) {
+      endPage();
       bindingAttempt++;
       bound = null;
     }
     const attempt = bindingAttempt;
     if (reference && (!target || reference.projectId !== target.projectId)) {
       throw kernelError("CONFLICT", "请先确认引用的项目并通过 bind_project 绑定。");
+    }
+    if(page&&!bind){
+      if(!page.live||!target||target.roomId!==page.room.roomId||(explicitProject && explicitProject!==page.room.boardId))
+        throw kernelError("CONFLICT","协作会话已结束或画布不匹配。");
+      return page.room;
     }
     const current = target && kernel.rooms.get(target.projectId);
     if (bind && target && !explicitProject && current?.roomId !== target.roomId) {
@@ -142,7 +152,7 @@ export function createCoreStudioMcpServer(
 
   const buildWorkspacePayload = async (room: ProjectRoom, reference?: ArtifactReference) => {
     const fixed = reference && resolveReference(room, reference);
-    const selectedSet = new Set(fixed?.map(el => el.id) ?? room.getPrimaryViewport()?.selectedElementIds ?? []);
+    const selectedSet = new Set(fixed?.map(el => el.id) ?? selection(room)?.selectedElementIds ?? []);
     const liveElements = room.data.scene.elements.filter((el) => !el.isDeleted);
     const selectedElements = liveElements.filter((el) => selectedSet.has(el.id));
     const selectedImages = selectedElements
@@ -166,7 +176,7 @@ export function createCoreStudioMcpServer(
       await handle.close();
       return { ...item, path: filePath };
     }));
-    const linked = !reference && await kernel.linkedDirs.getSnapshot(room.projectPath, {
+    const linked = !room.library && !reference && await kernel.linkedDirs.getSnapshot(room.projectPath, {
       includeHostPaths: true,
     });
     if (reference) resolveReference(room, reference);
@@ -174,7 +184,7 @@ export function createCoreStudioMcpServer(
       project: {
         projectId: room.projectId,
         name: room.data.meta.name,
-        ...(!reference && {
+        ...(!room.library && !reference && {
           projectPath: room.projectPath,
           stableBoardId: room.data.meta.stableBoardId,
           ...(options.getBoardUrl ? { boardUrl: options.getBoardUrl(room.projectId) } : {}),
@@ -270,6 +280,87 @@ export function createCoreStudioMcpServer(
     projectId: nonEmpty,
     items: z.array(z.object({ id: nonEmpty, version: z.number().int(), versionNonce: z.number().int() })).min(1).max(256),
   });
+
+  server.registerTool(
+    "list_workspaces",
+    {
+      description: "List open workspaces by name and ID. Confirm the requested target first.",
+      inputSchema: {},
+      annotations: READ_ONLY,
+    },
+    async () =>
+      okResult({ workspaces: kernel.workspaces.listOpen().map((w) => ({ workspaceId: w.id, name: w.name })) })
+  );
+  server.registerTool(
+    "list_boards",
+    {
+      description: "List boards and folders in the chosen workspace.",
+      inputSchema: { workspaceId: nonEmpty },
+      annotations: READ_ONLY,
+    },
+    async ({ workspaceId }) => {
+      try {
+        return okResult({ items: kernel.workspaces.get(workspaceId).list() });
+      } catch (e) {
+        return errResult(e);
+      }
+    }
+  );
+  server.registerTool(
+    "create_board",
+    {
+      description: "Create a board only when the user explicitly requested it.",
+      inputSchema: { workspaceId: nonEmpty, name: nonEmpty, parentId: nonEmpty.optional() },
+      annotations: NON_IDEMPOTENT_LOCAL,
+    },
+    async ({ workspaceId, name, parentId }) => {
+      try {
+        const room = await kernel.workspaces.get(workspaceId).createBoard(name, parentId);
+        return okResult({ boardId: room.boardId, workspaceId });
+      } catch (e) {
+        return errResult(e);
+      }
+    }
+  );
+  server.registerTool(
+    "open_board",
+    {
+      description:
+        "With user approval, start a scoped board session. Request continuous only if explicitly authorized to deliver after closing the page.",
+      inputSchema: { workspaceId: nonEmpty, boardId: nonEmpty, continuous: z.boolean().optional() },
+      annotations: NON_IDEMPOTENT_LOCAL,
+    },
+    async ({ workspaceId, boardId, continuous }) => {
+      const attempt = ++bindingAttempt;
+      endPage();
+      bound = null;
+      try {
+        const room = await kernel.workspaces.get(workspaceId).openBoard(boardId);
+        if (attempt !== bindingAttempt) throw kernelError("CONFLICT", "目标已变更。");
+        page = kernel.sessions.create(room, continuous === true);
+        bound = { projectId: room.projectId, roomId: room.roomId, agentEpoch: room.agentEpoch };
+        const url = options.getBoardUrl ? new URL(options.getBoardUrl(boardId)) : null;
+        url?.searchParams.set("token", page.token);
+        return okResult({ workspaceId, boardId, boardUrl: url?.href, continuous: page.continuous });
+      } catch (e) {
+        return errResult(e);
+      }
+    }
+  );
+  server.registerTool(
+    "end_session",
+    {
+      description: "End the current collaboration and cancel outstanding writes.",
+      inputSchema: {},
+      annotations: IDEMPOTENT_LOCAL,
+    },
+    async () => {
+      bindingAttempt++;
+      endPage();
+      bound = null;
+      return okResult({ ended: true });
+    }
+  );
 
   // ── 1. Project Discovery & Binding ────────────────────────────────────────
 
@@ -400,7 +491,7 @@ export function createCoreStudioMcpServer(
             reason: "Visual preview renderer is attached only in Desktop host mode.",
           });
         }
-        const selected = new Set(room.getPrimaryViewport()?.selectedElementIds ?? []);
+        const selected = new Set(selection(room)?.selectedElementIds ?? []);
         const elements = room.data.scene.elements.filter((el) => !el.isDeleted && (
           diagramId
             ? (el.customData?.corestudio as { diagramId?: string })?.diagramId === diagramId
@@ -678,6 +769,7 @@ export function createCoreStudioMcpServer(
         const room = await resolveBoundRoom(project);
         room.emit({
           type: "viewport.locate",
+          clientId: page?.clientId,
           projectId: room.projectId,
           ...(elementId ? { elementId } : {}),
           ...(fileId ? { fileId } : {}),

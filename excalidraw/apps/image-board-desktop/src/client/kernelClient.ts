@@ -34,6 +34,10 @@ export class KernelHttpClient {
     };
   }
 
+  public workspace<T>(body: Record<string, unknown>) {
+    return this.requestJson<T>("POST", "/api/workspaces", body);
+  }
+
   private async requestJson<T>(
     method: string,
     path: string,

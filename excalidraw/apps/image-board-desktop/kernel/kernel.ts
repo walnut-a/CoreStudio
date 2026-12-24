@@ -5,6 +5,9 @@ import { GenerationEngine, type GenerationRunner } from "./generation/engine";
 import { LinkedDirectoryEngine } from "./linkedDirectoryEngine";
 import type { DiagramSource, PreviewRequest, SceneElement } from "./types";
 import { ProjectStore } from "./projectStore";
+import { BoardSessions } from "./boardSessions";
+import { WorkspaceMigration } from "./workspaceMigration";
+import { WorkspaceManager } from "./workspace";
 import { RoomHub } from "./roomHub";
 
 export interface CoreStudioKernelOptions {
@@ -25,6 +28,10 @@ export class CoreStudioKernel {
   public readonly settingsDir: string;
   public readonly store: ProjectStore;
   public readonly rooms: RoomHub;
+  public readonly sessions=new BoardSessions();
+  public room(id:string){return this.rooms.get(id)??this.workspaces.room(id);}
+  public readonly migration: WorkspaceMigration;
+  public readonly workspaces: WorkspaceManager;
   public readonly intake: ExternalImageIntake;
   public readonly assets: AssetPipeline;
   public readonly linkedDirs: LinkedDirectoryEngine;
@@ -34,7 +41,9 @@ export class CoreStudioKernel {
 
   constructor(options: CoreStudioKernelOptions) {
     this.settingsDir = options.settingsDir;
+    this.workspaces = new WorkspaceManager(options.persistDebounceMs, options.settingsDir);
     this.store = new ProjectStore(options.settingsDir);
+    this.migration=new WorkspaceMigration(this.store);
     this.intake = new ExternalImageIntake(options.decodeExternalImage);
     this.rooms = new RoomHub(this.store, {
       persistDebounceMs: options.persistDebounceMs,
@@ -54,6 +63,6 @@ export class CoreStudioKernel {
   }
 
   public async close(reason = "kernel-closed"): Promise<void> {
-    await this.rooms.closeAll(reason);
+    await Promise.all([this.rooms.closeAll(reason), this.workspaces.closeAll(reason)]);
   }
 }

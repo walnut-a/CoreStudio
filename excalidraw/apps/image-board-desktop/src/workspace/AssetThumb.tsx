@@ -1,4 +1,5 @@
 import React, { useEffect, useRef, useState } from "react";
+import { fileIcon, toolImageIcon } from "../ui/CoreStudioIcons";
 import type { KernelHttpClient } from "../client/kernelClient";
 
 // Small bounded LRU of Object URLs for drawer thumbnails so scrolling 400+ items is instant.
@@ -116,3 +117,13 @@ export const AssetThumb: React.FC<AssetThumbProps> = ({
     </div>
   );
 };
+
+export function FileThumb({kind, title}: {kind: string; title?: string}) {
+  const isDocument = kind === "text" || kind === "markdown";
+  return (
+    <div className={`v2-thumb v2-thumb--kind v2-thumb--${kind}`}>
+      <span>{isDocument ? fileIcon : kind === "image" ? toolImageIcon : kind.toUpperCase()}</span>
+      {title && <small>{title}</small>}
+    </div>
+  );
+}

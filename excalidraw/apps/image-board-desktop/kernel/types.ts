@@ -173,6 +173,10 @@ export type RoomEvent =
       imageRecords: ImageRecordMap;
     }
   | {
+      type: "library.updated";
+      projectId: string;
+    }
+  | {
       type: "linked.updated";
       projectId: string;
     }
@@ -185,6 +189,7 @@ export type RoomEvent =
     }
   | {
       type: "viewport.locate";
+      clientId?: string;
       projectId: string;
       elementId?: string;
       fileId?: string;

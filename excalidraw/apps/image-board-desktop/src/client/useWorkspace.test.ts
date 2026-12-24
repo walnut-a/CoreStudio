@@ -114,3 +114,35 @@ it("ignores an older navigation result after C is active", async () => {
   expect(result.current.snapshot?.roomId).toBe("room-C");
   unmount();
 });
+
+it("restores only the returning workspace board's local viewport and live selection", async () => {
+  const { result, finish, unmount } = await workspace();
+  await act(finish);
+  vi.mocked(KernelHttpClient.prototype.openProject).mockImplementation(async (id) => {
+    const snap = snapshot(id);
+    snap.meta.workspaceId = "space";
+    snap.scene.elements = [box];
+    return snap;
+  });
+  await act(async () => result.current.openProjectPath("C"));
+  act(() =>
+    result.current.reportViewport({
+      scrollX: 33,
+      scrollY: 22,
+      zoom: 0.6,
+      width: 800,
+      height: 600,
+      selectedElementIds: ["box", "gone"],
+    })
+  );
+  await act(async () => result.current.openProjectPath("D"));
+  expect(result.current.snapshot?.scene.appState.scrollX).not.toBe(33);
+  await act(async () => result.current.openProjectPath("C"));
+  expect(result.current.snapshot?.scene.appState).toMatchObject({
+    scrollX: 33,
+    scrollY: 22,
+    zoom: { value: 0.6 },
+    selectedElementIds: { box: true },
+  });
+  unmount();
+});

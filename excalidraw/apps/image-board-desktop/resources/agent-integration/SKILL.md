@@ -7,12 +7,21 @@ description: 当用户要打开、读取或修改本机 CoreStudio 项目，任�
 
 CoreStudio 以 **MCP（Model Context Protocol）** 作为 Agent 协作的一等入口，默认通过标准 stdio（`corestudio mcp`）直连本地 `SyncKernel`，不依赖桌面界面焦点；也提供同机受鉴权的 Streamable HTTP 端点（`http://127.0.0.1:<port>/mcp`，需携带 `agent-session.json` 中的动态 `Authorization: Bearer <participantIssuerToken>`）。
 
+## 工作空间与画布协作
+
+先确认用户同意交付的内容和目标。拒绝后保持原来的交付方式。选择工作空间时按下面的步骤操作，旧项目继续使用 `bind_project`。
+
+1. 用 `list_workspaces()` 查看已打开的工作空间，再用 `list_boards({ workspaceId })` 核对画布、分组和 ID。遇到重名先确认。只在用户要求新建画布时调用 `create_board({ workspaceId, name, parentId })`。
+2. 用 `open_board({ workspaceId, boardId })` 进入指定画布。需要网页时打开返回的临时地址，不要把凭据写进文档或日志。只有用户明确同意关页后继续投递，才传 `continuous: true`。临时网页最后一个连接断开后停投。会话最久 8 小时。
+3. 用 `read_workspace()` 读取本次会话选区，或传入用户复制的 `reference`。通过 `deliver` 交付允许的文件和依赖。用唯一的 `deliveryId` 标记批次。断线重连后重新确认同一画布，再用 `read_workspace({ deliveryId })` 核对结果。切换失败、停止接收和授权失效都应停下，不能退回上一个目标。
+4. 用 `end_session()` 结束协作。确认后才能重新进入。原始文件的后续变化不会同步到画布。
+
 ## 核心工作流（4 步闭环）
 
 1. **确认本次任务和项目**
    - 用户已指定本次交付的项目和文件时，沿用授权。否则先问是否将这些成品放到指定画布，拒绝后按原方式交付。换项目或扩大范围须重新确认。
-   - 直接调用 `bind_project()`（仅打开 1 个项目时可零参数；有多个项目或要绑定**未打开**的历史/本地项目时，先调 `list_projects()` 查看所有已开/未开项目，再调 `bind_project({ project: "<项目名或绝对路径>" })`）。
-   - 用户粘贴选区引用时，用 `bind_project({ project: reference.projectId })` 绑定。停止接收或项目已关闭时，先让用户确认，不要自行换项目、重新绑定或改用其他通道。
+   - 对旧项目直接调用 `bind_project()`（仅打开 1 个项目时可零参数；有多个项目或要绑定**未打开**的历史/本地项目时，先调 `list_projects()` 查看所有已开/未开项目，再调 `bind_project({ project: "<项目名或绝对路径>" })`）。
+   - 用户粘贴旧项目选区引用时，用 `bind_project({ project: reference.projectId })` 绑定。停止接收或项目已关闭时，先让用户确认，不要自行换项目、重新绑定或改用其他通道。
    - *仅当用户把浏览器内嵌画布页上的 `stableBoardId` + `pageNonce` 发给你配对时*，才调用 `board_claim({ stableBoardId, pageNonce })`。
 
 2. **按用户指定范围读取**

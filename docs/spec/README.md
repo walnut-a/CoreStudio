@@ -8,7 +8,8 @@
 
 项目方向见 [CoreStudio 产品定位](../doc/corestudio-product-positioning.md)。各项规格保留制定时的范围与状态。
 
-- [以 Agent 产物为中心的工作台](2026-12-24-corestudio-artifact-workspace.md)（需求整理稿）通过一次首页方案评审串联独立副本交付、画布内交互、选区引用和下一轮交付。
+- [工作空间、画布与素材库](2026-12-24-corestudio-workspace-architecture.md)（工作空间主方案与源码验收）默认一张无限画布，按需增加画布，共享右侧素材库。包含存储设计、Agent 协作边界、V2 迁移和分阶段验收。
+- [以 Agent 产物为中心的工作台](2026-12-24-corestudio-artifact-workspace.md)（V2 首版验收记录）通过一次首页方案评审串联独立副本交付、画布内交互、选区引用和下一轮交付。
 - [独立同步内核（Sync Kernel）架构规格](2026-12-21-corestudio-sync-kernel.md)（阶段 1–2 实施中）将项目房间、资产写入与 Agent 协作抽离为独立无头内核，桌面端与内嵌画布页作为平权视图消费者。
 - [目录引用与画布副本模型](2026-12-21-corestudio-directory-reference-canvas-copy.md)（核心模型与底座首期已实施）确立关联目录纯引用发现、画布独立副本整理的单向边界，以及配套简化与底座减重清单。
 - [工作台需求 v2](2026-12-20-corestudio-workbench-interaction.md)（桌面端首轮开发）包含交互规则、4px 间距、组件复用与精简清单、源码验收结果。

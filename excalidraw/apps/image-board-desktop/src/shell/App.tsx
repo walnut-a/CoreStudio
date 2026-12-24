@@ -34,6 +34,7 @@ import {
   ProjectNavigation,
   type DesktopProjectTabItem,
 } from "../ui/ProjectNavigation";
+import { WorkspaceManager } from "../workspace/WorkspaceManager";
 import { WelcomePane } from "../ui/WelcomePane";
 import { WorkbenchTopbar } from "../ui/WorkbenchTopbar";
 import { WorkspacePanel, WorkspaceProvider, WorkspaceRail, WorkspaceTools } from "../ui/Workspace";
@@ -332,6 +333,7 @@ const ProjectShell: React.FC<{
   const [composerOpen, setComposerOpen] = useState(tab.composerOpen);
   const [reuseDraft, setReuseDraft] = useState<GenerationReuseDraft | null>(null);
   const [settingsTab, setSettingsTab] = useState<SettingsTab | null>(null);
+  const [managing, setManaging] = useState<HTMLElement | null>(null);
   const [selectedIds, setSelectedIds] = useState<string[]>([]);
   const [fitSignal, setFitSignal] = useState(0);
   const [exportSignal, setExportSignal] = useState(0);
@@ -813,6 +815,7 @@ const ProjectShell: React.FC<{
         } as React.CSSProperties
       }
     >
+      {isDesktop && managing && <WorkspaceManager anchor={managing} ws={ws} selectedIds={selectedIds} onClose={() => setManaging(null)} />}
       {/* ── Authentic v1 Left Desktop Project Navigation ── */}
       {isDesktop && (
         <ProjectNavigation
@@ -843,6 +846,7 @@ const ProjectShell: React.FC<{
         <div className="v2-home-host">
           {runtimeBadge && <div className="v2-home-badge-float">{runtimeBadge}</div>}
           <WelcomePane
+            onWorkspace={isDesktop ? setManaging : undefined}
             navigationToggle={navToggle}
             loading={ws.loadingProject}
             loadingPath={feedback?.source === "recent" ? feedback.path : undefined}
@@ -868,6 +872,8 @@ const ProjectShell: React.FC<{
         <WorkspaceProvider workspace={workspaceController}>
           {workspaceState.solo !== materialsId && (
             <WorkbenchTopbar
+              workspaceLabel={ws.snapshot.meta.workspaceId ? "切换画布" : "工作空间"}
+              onWorkspace={isDesktop ? setManaging : undefined}
               projectName={ws.snapshot.meta.name}
               navigationToggle={navToggle}
               onFit={() => setFitSignal((s) => s + 1)}
@@ -888,8 +894,8 @@ const ProjectShell: React.FC<{
                   err => ws.showNotice(err instanceof Error ? err.message : String(err)),
                 );
               } : undefined}
-              onCopyForAgent={() =>
-                void copyTextWithNotice(ws.snapshot!.boardUrl, "内嵌画布链接")
+              onCopyForAgent={ws.snapshot.boardUrl ? () =>
+                void copyTextWithNotice(ws.snapshot!.boardUrl, "内嵌画布链接") : undefined
               }
               onSettings={() => setSettingsTab("general")}
             >
@@ -966,6 +972,8 @@ const ProjectShell: React.FC<{
 
                 <Suspense fallback={null}>
                   {materialsPane && <LazyMaterialsBrowser
+                    library={isDesktop && !!ws.snapshot.meta.workspaceId ?
+                      {ws, onPlace: id => placeLinked.current?.(["asset:" + id])} : undefined}
                     memory={tab.browser}
                     linkedReady={ws.linkedReady}
                     pane={materialsPane}

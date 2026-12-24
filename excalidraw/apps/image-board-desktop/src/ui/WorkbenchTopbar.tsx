@@ -16,6 +16,8 @@ import "./WorkbenchTopbar.css";
 interface WorkbenchTopbarProps {
   projectName: string;
   navigationToggle?: ReactNode;
+  onWorkspace?: (anchor: HTMLElement) => void;
+  workspaceLabel?: string;
   onFit: () => void;
   onExport?: () => void;
   exportLabel?: string;
@@ -32,6 +34,8 @@ interface WorkbenchTopbarProps {
 export function WorkbenchTopbar({
   projectName,
   navigationToggle,
+  onWorkspace,
+  workspaceLabel,
   onFit,
   onExport,
   exportLabel = copy.menu.exportImage,
@@ -129,6 +133,7 @@ export function WorkbenchTopbar({
           </button>
           {open && (
             <div role="menu" aria-label={copy.workbench.menu}>
+              {onWorkspace && item(projectFolderIcon, workspaceLabel ?? "工作空间", () => onWorkspace(trigger.current!))}
               {item(fitImageIcon, copy.workbench.fitCanvas, onFit)}
               {item(gridViewIcon, "切换画布网格", onToggleGrid)}
               {item(exportImageIcon, exportLabel, onExport)}

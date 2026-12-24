@@ -642,6 +642,105 @@ describe("CoreStudio v2 Kernel (M1)", () => {
     };
   }
 
+  it("only desktop visits update the local recent list and closed spaces stay out of MCP", async () => {
+    const { server, projectsDir, kernel } = await setupEnv();
+    const space = await kernel.workspaces.create(path.join(projectsDir, "工业设计"));
+    const board = await space.createBoard("材质");
+    const visit = async (boardId: string, token: string) => {
+      const socket = new WebSocket(
+        server.baseUrl.replace("http", "ws") + "/ws?projectId=" + boardId + "&token=" + token
+      );
+      await new Promise<void>((resolve, reject) => {
+        socket.once("error", reject);
+        socket.once("open", () => socket.close());
+        socket.once("close", () => resolve());
+      });
+    };
+    await visit(board.boardId, server.kernelToken);
+    const call = await agentSession(server);
+    const other = await call("open_board", { workspaceId: space.id, boardId: space.defaultBoardId });
+    await visit(space.defaultBoardId, new URL(other.data.boardUrl).searchParams.get("token")!);
+    await call("end_session");
+    await kernel.workspaces.close(space.id);
+    expect((await call("list_workspaces")).data.workspaces).toEqual([]);
+    expect(await kernel.workspaces.desktopList()).toMatchObject([{ id: space.id, recent: true }]);
+    expect((await kernel.workspaces.resume(space.id)).boardId).toBe(board.boardId);
+  });
+
+  it("isolates the desktop library, per-session viewports, and a closed temporary board", async () => {
+    const { server, projectsDir, kernel } = await setupEnv();
+    const request = async (body: object, token = server.kernelToken) =>
+      fetch(server.baseUrl + "/api/workspaces", {
+        method: "POST",
+        headers: { Authorization: "Bearer " + token, "Content-Type": "application/json" },
+        body: JSON.stringify(body),
+      });
+    const res = await request({ action: "create", path: path.join(projectsDir, "space") });
+    expect(res.status).toBe(200);
+    const { data: snap } = (await res.json()) as any;
+    const args = { workspaceId: snap.meta.workspaceId, boardId: snap.projectId };
+    const room = kernel.workspaces.get(args.workspaceId).room(args.boardId)!;
+    room.appendElements(
+      [
+        { ...rect, id: "one" },
+        { ...rect, id: "two" },
+      ],
+      "test"
+    );
+    const a = await agentSession(server),
+      b = await agentSession(server);
+    const first = await a("open_board", args);
+    const second = await b("open_board", { ...args, continuous: true });
+    const connections: WebSocket[] = [];
+    for (const [i, session] of [first, second].entries()) {
+      const token = new URL(session.data.boardUrl).searchParams.get("token")!;
+      expect((await request({ action: "list", ...args }, token)).status).toBe(401);
+      const sock = new WebSocket(
+        server.baseUrl.replace("http", "ws") + "/ws?projectId=" + args.boardId + "&token=" + token
+      );
+      connections.push(sock);
+      await new Promise<void>((resolve) => sock.once("open", () => resolve()));
+      sock.send(
+        JSON.stringify({ type: "viewport.update", viewport: { selectedElementIds: [i ? "two" : "one"] } })
+      );
+    }
+    await vi.waitFor(async () => expect((await a("read_workspace")).data.selection.elementIds).toEqual(["one"]));
+    expect((await b("read_workspace")).data.selection.elementIds).toEqual(["two"]);
+    for (const sock of connections) sock.close();
+    await vi.waitFor(async () => expect((await a("read_workspace")).ok).toBe(false));
+    expect((await a("write_markdown", { source: "迟到" })).ok).toBe(false);
+    expect((await b("write_markdown", { source: "持续授权" })).ok).toBe(true);
+    expect((await b("end_session")).ok).toBe(true);
+    expect((await b("write_markdown", { source: "撤销" })).ok).toBe(false);
+  });
+
+  it("prevents a scoped session reading other boards, reusing stopped grants or falling back on a failed switch", async () => {
+    const { server, projectsDir, kernel } = await setupEnv();
+    const ws = await kernel.workspaces.create(path.join(projectsDir, "space"));
+    const a = await ws.openBoard(ws.defaultBoardId),
+      b = await ws.createBoard("保密");
+    await kernel.delivery.writeHtmlCard(b, { source: "<b>private</b>" });
+    const item = ws.library.list()[0];
+    const call = await agentSession(server);
+    const target = { workspaceId: ws.id, boardId: a.boardId };
+    const { data } = await call("open_board", target);
+    const token = new URL(data.boardUrl).searchParams.get("token")!;
+    const url = server.baseUrl + "/api/projects/" + a.boardId + "/presentations/" + item.id + "?frame=1";
+    const get = (key: string) => fetch(url, { headers: { Authorization: "Bearer " + key } });
+    expect((await get(token)).status).toBe(403);
+    const signed = (await (await get(server.kernelToken)).json()) as any;
+    expect(await (await fetch(signed.data.url)).text()).toContain("private");
+    await b.setAgentAccess(false);
+    expect((await call("open_board", { ...target, boardId: b.boardId })).ok).toBe(false);
+    expect((await call("write_markdown", { source: "迟到" })).ok).toBe(false);
+    expect((await get(token)).status).toBe(401);
+    expect((await call("open_board", target)).ok).toBe(true);
+    await a.setAgentAccess(false);
+    await a.setAgentAccess(true);
+    expect((await call("write_markdown", { source: "旧会话" })).ok).toBe(false);
+    expect(a.seq).toBe(0);
+  });
+
   it("drops the previous target when a project switch is rejected or fails", async () => {
     const { projectsDir, kernel, server } = await setupEnv();
     const first = await kernel.rooms.createAndOpen(path.join(projectsDir, "first"));
@@ -1409,7 +1508,7 @@ describe("CoreStudio v2 Kernel (M1)", () => {
     expect(thumbGen).not.toHaveBeenCalled(); // 1x1 image served directly as original
   });
 
-  it("serves all 11 MCP tools, 2 Resources, sandboxed HTML streaming, WebSocket broadcasts, and security guards", async () => {
+  it("serves all 16 MCP tools, 2 Resources, sandboxed HTML streaming, WebSocket broadcasts, and security guards", async () => {
     const { root, projectsDir, kernel, server } = await setupEnv({ withPreview: true });
     const projectPath = path.join(projectsDir, "coffee-maker");
     const created = await kernel.store.createProject(projectPath, "咖啡机概念设计");
@@ -1444,14 +1543,19 @@ describe("CoreStudio v2 Kernel (M1)", () => {
     await client.connect(transport);
     cleanups.push(() => client.close());
 
-    // 1) Verify exact 11 orthogonal tools & annotations
+    // 1) Verify project and workspace tools and annotations
     const tools = await client.listTools();
     expect(tools.tools.map((t) => t.name).sort()).toEqual([
       "bind_project",
       "board_claim",
+      "create_board",
       "deliver",
+      "end_session",
+      "list_boards",
       "list_projects",
+      "list_workspaces",
       "locate_canvas",
+      "open_board",
       "read_preview",
       "read_workspace",
       "write_diagram",
@@ -1459,8 +1563,9 @@ describe("CoreStudio v2 Kernel (M1)", () => {
       "write_image",
       "write_markdown",
     ]);
-    const listTool = tools.tools.find((t) => t.name === "list_projects");
-    expect(listTool?.annotations?.readOnlyHint).toBe(true);
+    for (const name of ["list_projects", "list_workspaces", "list_boards"]) {
+      expect(tools.tools.find(t => t.name === name)?.annotations?.readOnlyHint).toBe(true);
+    }
 
     const callJson = async (name: string, args: Record<string, unknown> = {}) => {
       const res = await client.callTool({ name, arguments: args });

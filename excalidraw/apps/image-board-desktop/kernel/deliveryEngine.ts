@@ -26,10 +26,11 @@ import { baseElement, cardOf, htmlCard, imageCard, noteCard, textFileKind, PRESE
 const FRAME_PADDING = 40;
 const ITEM_GAP = 32;
 
-function findPlacementOrigin(room: ProjectRoom): { x: number; y: number } {
+type WriteGuard = (()=>void) & {clientId?:string};
+function findPlacementOrigin(room: ProjectRoom, guard?: WriteGuard): { x: number; y: number } {
   const live = room.data.scene.elements.filter((el) => !el.isDeleted);
   if (live.length === 0) {
-    const vp = room.getPrimaryViewport();
+    const vp = room.library ? (guard?.clientId ? room.viewportFor(guard.clientId) : null) : room.getPrimaryViewport();
     if (vp) {
       const z = vp.zoom || 1;
       return {
@@ -134,7 +135,7 @@ class PendingCopies {
   private readonly commit: ReturnType<ProjectRoom["agentWriter"]>;
   private committed = false;
 
-  constructor(private readonly room: ProjectRoom, beforeAppend?: () => void) {
+  constructor(private readonly room: ProjectRoom, beforeAppend?: WriteGuard) {
     this.commit = room.agentWriter(beforeAppend, this.images);
   }
 
@@ -148,7 +149,7 @@ class PendingCopies {
   }
 
   async discard() {
-    if (this.committed) return;
+    if (this.committed || this.room.library) return;
     const files = [...this.pages, ...Object.values(this.images).map(record => record.assetPath)];
     for (const file of files) {
       const target = resolveInsideRoot(this.room.projectPath, file);
@@ -203,7 +204,7 @@ export class DeliveryEngine {
       resourceFiles?: string[];
       task: string;
       below?: ArtifactReference;
-      beforeAppend?: () => void;
+      beforeAppend?: WriteGuard;
       deliveryId?: string;
       artifactId?: string;
       prompt?: string;
@@ -311,7 +312,7 @@ export class DeliveryEngine {
       } else {
         const width = Math.max(320, createdElements.reduce((w, el) => w + el.width + ITEM_GAP, FRAME_PADDING * 2 - ITEM_GAP));
         const height = Math.max(240, Math.max(...createdElements.map(el => el.height)) + FRAME_PADDING * 2);
-        const origin = input.below ? belowSelection(room, input.below, width, height) : findPlacementOrigin(room);
+        const origin = input.below ? belowSelection(room, input.below, width, height) : findPlacementOrigin(room,input.beforeAppend);
         let x = origin.x + FRAME_PADDING;
         for (const el of createdElements) {
           el.x = x;
@@ -365,7 +366,7 @@ export class DeliveryEngine {
       elementId?: string;
       expectedVersion?: string;
     },
-    beforeAppend?: () => void,
+    beforeAppend?: WriteGuard,
   ): Promise<{ elementId: string; assetRef: string; version: string }> {
     const batch = new PendingCopies(room, beforeAppend);
     if (!input.file && !input.source) {
@@ -419,7 +420,7 @@ export class DeliveryEngine {
         return { elementId: updated.id, assetRef: html.assetRef, version };
       }
 
-      const origin = findPlacementOrigin(room);
+      const origin = findPlacementOrigin(room,beforeAppend);
       const card = { ...htmlCard(html), ...origin };
       batch.append([card], "agent:write_html");
       await room.flush();
@@ -433,7 +434,7 @@ export class DeliveryEngine {
   public async writeMarkdownCard(
     room: ProjectRoom,
     input: { file?: string; source?: string; title?: string },
-    beforeAppend?: () => void,
+    beforeAppend?: WriteGuard,
   ): Promise<{ elementId: string }> {
     const append = room.agentWriter(beforeAppend);
     if (!input.file && !input.source) {
@@ -446,7 +447,7 @@ export class DeliveryEngine {
       throw kernelError("BAD_REQUEST", "Markdown content must not be empty.");
     }
     await room.assertWritable();
-    const origin = findPlacementOrigin(room);
+    const origin = findPlacementOrigin(room,beforeAppend);
     const card = { ...noteCard(text, input.title), ...origin };
     append([card], "agent:write_markdown");
     await room.flush();
@@ -456,7 +457,7 @@ export class DeliveryEngine {
   public async writeImages(
     room: ProjectRoom,
     input: { files: string[]; prompt?: string; referenceFileIds?: string[] },
-    beforeAppend?: () => void,
+    beforeAppend?: WriteGuard,
   ): Promise<{ elementIds: string[]; fileIds: string[] }> {
     const batch = new PendingCopies(room, beforeAppend);
     if (!input.files.length || input.files.length > 32) {
@@ -477,7 +478,7 @@ export class DeliveryEngine {
         fileIds.push(record.fileId);
         elements.push(imageCard(record));
       }
-      const origin = findPlacementOrigin(room);
+      const origin = findPlacementOrigin(room,beforeAppend);
       for (const element of elements) {
         Object.assign(element, origin);
         origin.x += element.width + ITEM_GAP;
@@ -494,7 +495,7 @@ export class DeliveryEngine {
   public async writeDiagram(
     room: ProjectRoom,
     input: DiagramSource & { diagramId?: string; replace?: boolean },
-    beforeAppend?: () => void,
+    beforeAppend?: WriteGuard,
   ): Promise<{ diagramId: string; elementIds: string[] }> {
     const append = room.agentWriter(beforeAppend);
     const diagramId = input.diagramId?.trim() || `diagram-${randomUUID().slice(0, 8)}`;
@@ -534,7 +535,7 @@ export class DeliveryEngine {
       x: Math.min(...items.map((el) => el.x)),
       y: Math.min(...items.map((el) => el.y)),
     });
-    const origin = previous.length ? topLeft(previous) : findPlacementOrigin(room);
+    const origin = previous.length ? topLeft(previous) : findPlacementOrigin(room,beforeAppend);
     const start = topLeft(elements);
     const created = elements.map((el) => ({
       ...el,

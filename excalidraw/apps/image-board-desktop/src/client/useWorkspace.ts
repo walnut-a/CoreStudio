@@ -46,6 +46,7 @@ export function useWorkspace() {
   const libraryRequest = useRef(0);
   const [tabs, setTabs] = useState<OpenTab[]>([]);
   const [activeProjectId, setActiveProjectId] = useState<string | null>(null);
+  const [libraryVersion, setLibraryVersion] = useState(0);
   const [snapshot, setSnapshot] = useState<ProjectSnapshotPayload | null>(null);
   const [linkedReady, setLinkedReady] = useState(false);
   const [linked, setLinked] = useState<LinkedDirectorySnapshot>({ roots: [], files: [] });
@@ -66,6 +67,8 @@ export function useWorkspace() {
   const clientIdRef = useRef(
     `ui-${Math.random().toString(36).slice(2, 10)}`,
   );
+  const views = useRef(new Map<string, ClientViewportState>());
+  const boardKey = useRef<string | null>(null);
   const viewportRef = useRef<ClientViewportState | null>(null);
   const wsRef = useRef<ReturnType<KernelHttpClient["connectRoomWs"]> | null>(null);
   const saveTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
@@ -193,7 +196,18 @@ export function useWorkspace() {
     (snap: ProjectSnapshotPayload | null) => {
       setSession(v => v + 1);
       current.current = snap?.projectId ?? null;
-      setSnapshot(snap);
+      if (boardKey.current && viewportRef.current) views.current.set(boardKey.current, viewportRef.current);
+      boardKey.current = snap?.meta.workspaceId ? snap.projectId : null;
+      const view = boardKey.current && views.current.get(boardKey.current);
+      if (snap && view) {
+        const selected = new Set(view.selectedElementIds);
+        const selectedElementIds = Object.fromEntries(snap.scene.elements
+          .filter(el => !el.isDeleted && selected.has(el.id)).map(el => [el.id, true]));
+        setSnapshot({ ...snap, scene: { ...snap.scene, appState: {
+          ...snap.scene.appState, zoom: { value: view.zoom },
+          scrollX: view.scrollX, scrollY: view.scrollY, selectedElementIds,
+        } } });
+      } else setSnapshot(snap);
       setActiveProjectId(current.current);
       setError(snap?.readOnlyReason ? `只读 · ${snap.readOnlyReason}` : null);
       setSaveError(null);
@@ -388,6 +402,8 @@ export function useWorkspace() {
                 }
               : prev,
           );
+        } else if (event.type === "library.updated") {
+          setLibraryVersion(version => version + 1);
         } else if (event.type === "linked.updated") {
           void refreshLinked(activeProjectId);
         } else if (event.type === "delivery.notice") {
@@ -582,6 +598,7 @@ export function useWorkspace() {
       void flushPendingSave();
     },
     notice,
+    libraryVersion,
     deliveryNotice,
     locateSignal,
     remoteSceneVersion,
@@ -592,6 +609,13 @@ export function useWorkspace() {
     refreshProjects,
     refreshProviders: () => refreshProviders(activeProjectId ?? undefined),
     refreshLinked: useCallback(() => activeProjectId ? refreshLinked(activeProjectId) : Promise.resolve(), [activeProjectId, refreshLinked]),
+    renameTab: (id: string, name: string) => {
+      setTabs(prev => prev.map(tab => tab.projectId === id ? { ...tab, name } : tab));
+      setSnapshot(prev => prev?.projectId === id ? { ...prev, meta: { ...prev.meta, name } } : prev);
+    },
+    openWorkspace: (body: Record<string, unknown>) => client
+      ? navigate({ source: "open" }, () => client.workspace<ProjectSnapshotPayload>(body))
+      : Promise.resolve(false),
     openProjectPath,
     createProjectAtPath,
     selectTab,

@@ -13,7 +13,7 @@ import {
   type SceneDocument,
 } from "./types";
 
-const DEFAULT_SCENE_FILE = "scene.excalidraw.json";
+export const DEFAULT_SCENE_FILE = "scene.excalidraw.json";
 const RECENT_PROJECTS_FILE = "recent-projects.json";
 const MAX_RECENT_PROJECTS = 30;
 
@@ -89,7 +89,7 @@ const signature = async (file: string) => {
   return [stat.dev, stat.ino, stat.size, stat.mtimeNs, stat.ctimeNs].join(":");
 };
 
-async function readStable(file: string) {
+export async function readStable(file: string) {
   const revision = await signature(file);
   const text = await fs.readFile(file, "utf8");
   if (await signature(file) !== revision) throw divergence();
@@ -100,6 +100,8 @@ const commitPath = (root: string) => path.join(root, "cache", "scene-commit.json
 const verify = async (file: string, expected: string) => {
   if (await signature(file).catch(() => null) !== expected) throw divergence();
 };
+
+export { verify as verifyRevision };
 
 // Only the room holding the project lease may finish a v1/v2 interrupted save.
 // Never replay a marker over an unrelated edit, or follow paths supplied by it.
@@ -269,7 +271,8 @@ export class ProjectStore {
     } else if (imageRecordsFile !== "project.json") {
       try {
         const separatePath = resolveInsideRoot(projectPath, imageRecordsFile);
-        const raw = JSON.parse(await fs.readFile(separatePath, "utf8"));
+        if (await fs.realpath(separatePath) !== separatePath) throw divergence();
+        const raw = JSON.parse((await readStable(separatePath)).text);
         if (!raw || typeof raw !== "object" || Array.isArray(raw)) throw new Error();
         imageRecords = { ...raw };
       } catch {
@@ -325,7 +328,7 @@ export class ProjectStore {
       return this.readProject(projectPath);
     }
     const entries = await fs.readdir(projectPath);
-    if (entries.some(file => [DEFAULT_SCENE_FILE, "scene.excalidraw", "image-records.json"].includes(file))) {
+    if (entries.some(file => ["workspace.json", "board.json", DEFAULT_SCENE_FILE, "scene.excalidraw", "image-records.json"].includes(file))) {
       throw kernelError("CONFLICT", "目录中已有画布或素材记录，请先恢复项目清单。");
     }
     await this.writeNewProject(projectPath, name, createEmptyScene(), {});

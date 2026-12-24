@@ -104,7 +104,7 @@ it("runs offline, excludes a second writer and releases the durable project on e
   try {
     const { client, call } = await connect();
     try {
-      expect((await client.listTools()).tools).toHaveLength(11);
+      expect((await client.listTools()).tools).toHaveLength(16);
       await call("write_markdown", { source: "offline marker" });
       await expect(kernel.rooms.open(projectPath)).rejects.toMatchObject({ code: "CONFLICT" });
     } finally {

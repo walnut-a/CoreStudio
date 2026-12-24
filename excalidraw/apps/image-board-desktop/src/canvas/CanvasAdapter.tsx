@@ -248,7 +248,7 @@ export const CanvasAdapter: React.FC<CanvasAdapterProps> = ({
         collaborators: new Map(),
       },
       files: {},
-      scrollToContent: snapshot.scene.elements.some((e) => !e.isDeleted),
+      scrollToContent: !(snapshot.meta.workspaceId && snapshot.scene.appState.zoom) && snapshot.scene.elements.some((e) => !e.isDeleted),
     }),
     // eslint-disable-next-line react-hooks/exhaustive-deps
     [snapshot.projectId],
@@ -712,7 +712,11 @@ export const CanvasAdapter: React.FC<CanvasAdapterProps> = ({
       if (!loaderRef.current) return;
       try {
         if (typeof file === "string") {
-          const { element, record } = await client.prepareLinkedFile(snapshot.projectId, file);
+          const { element, record } = file.startsWith("asset:")
+            ? await client.workspace<{ element: SceneElement; record?: ImageRecord }>({
+                action: "prepare", workspaceId: snapshot.meta.workspaceId, boardId: snapshot.projectId, assetId: file.slice(6),
+              })
+            : await client.prepareLinkedFile(snapshot.projectId, file);
           if (record) onImageRecordAdded?.(record);
           created.push(element);
         } else if ("folder" in file) {
@@ -923,7 +927,7 @@ export const CanvasAdapter: React.FC<CanvasAdapterProps> = ({
         theme={theme}
         wheelZoomSensitivity={wheelZoomSensitivity}
         initialData={initialData}
-        initialState={initialData.elements?.length ? {
+        initialState={initialData.scrollToContent && initialData.elements?.length ? {
           viewport: { target: initialData.elements, fit: "scale-down" },
         } : undefined}
         onExcalidrawAPI={(api) => {

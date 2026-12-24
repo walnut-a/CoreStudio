@@ -33,7 +33,7 @@ async function footprint(cdp) {
     }
   }
 }
-async function run(policy, round) {
+async function run(policy, round, isolated = false) {
   const b = await chromium.launch({
     channel: "chrome",
     headless: true,
@@ -48,7 +48,8 @@ async function run(policy, round) {
     const errors = [];
     page.on("pageerror", (e) => errors.push(e.message));
     await page.goto(
-      "http://127.0.0.1:5198/html-canvas-lab.html?renderer=smooth",
+      "http://127.0.0.1:5198/html-canvas-lab.html?renderer=smooth" +
+        (isolated ? "&origin=isolated" : ""),
     );
     await page.locator('[data-renderer="smooth"]').waitFor();
     const select = (name, value) => page.getByLabel(name).selectOption(value);
@@ -57,6 +58,7 @@ async function run(policy, round) {
       await page
         .locator('[data-pressure]:not([data-pressure="unknown"])')
         .waitFor({ timeout: 5000 });
+    const started = performance.now();
     await select("网页数量", "100");
     const ready = () =>
       page.waitForFunction(
@@ -64,6 +66,13 @@ async function run(policy, round) {
           document.querySelectorAll(".lab-surface[data-ready]").length === 100,
       );
     await ready();
+    const readyMs = Math.round(performance.now() - started);
+    if (process.argv.includes("--origins")) {
+      const origins = await page
+        .locator(".lab-web")
+        .evaluateAll((nodes) => nodes.map((f) => new URL(f.src).origin));
+      assert.equal(new Set(origins).size, isolated ? 100 : 1);
+    }
     assert.equal(
       await page
         .frameLocator("iframe")
@@ -88,6 +97,14 @@ async function run(policy, round) {
       };
     };
     const report = { round, policy, browser: b.version() };
+    if (process.argv.includes("--origins")) {
+      const { processInfo } = await cdp.send("SystemInfo.getProcessInfo");
+      Object.assign(report, {
+        isolated,
+        readyMs,
+        renderers: processInfo.filter((p) => p.type === "renderer").length,
+      });
+    }
     await page.getByRole("button", { name: "性能测试" }).click();
     const row = page.locator(".reports tbody tr").first();
     await row.waitFor({ timeout: 30000 });
@@ -132,8 +149,19 @@ async function run(policy, round) {
     await b.close();
   }
 }
-const order = ["adaptive", "all", "auto"];
-for (const [i, modes] of [order, [...order].reverse()].entries()) {
-  for (const policy of modes) await run(policy, i + 1);
-  if (process.argv.includes("--once")) break;
+if (process.argv.includes("--origins")) {
+  const policy = process.argv.includes("--adaptive") ? "adaptive" : "all";
+  for (const [round, modes] of [
+    [false, true],
+    [true, false],
+  ].entries()) {
+    for (const isolated of modes) await run(policy, round + 1, isolated);
+    if (process.argv.includes("--once")) break;
+  }
+} else {
+  const order = ["adaptive", "all", "auto"];
+  for (const [i, modes] of [order, [...order].reverse()].entries()) {
+    for (const policy of modes) await run(policy, i + 1);
+    if (process.argv.includes("--once")) break;
+  }
 }

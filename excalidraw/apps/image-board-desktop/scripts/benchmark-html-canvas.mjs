@@ -22,7 +22,10 @@ try {
   const errors = [];
   page.on("pageerror", (error) => errors.push(error.message));
   await page.goto(
-    "http://127.0.0.1:5198/html-canvas-lab.html" + "?renderer=" + renderer,
+    "http://127.0.0.1:5198/html-canvas-lab.html" +
+      "?renderer=" +
+      renderer +
+      (process.argv.includes("--isolated") ? "&origin=isolated" : ""),
   );
   await page.waitForFunction(
     () => document.querySelectorAll("[data-ready]").length === 4,

@@ -117,7 +117,7 @@
     },
     {
       "id": "host-ui-action-policy",
-      "purpose": "Honor the host's canvas action policy, allow hiding default toolbar/footer chrome via defaultToolbar, export ZoomMenu for host toolbars, and allow host resources above native help shortcuts.",
+      "purpose": "Honor host canvas actions and per-element link visibility and hit testing, allow hiding default toolbar/footer chrome via defaultToolbar, export ZoomMenu for host toolbars, and allow host resources above native help shortcuts.",
       "disposition": "keep-core-patch",
       "corePaths": [
         "packages/excalidraw/components/Actions.tsx",
@@ -125,6 +125,8 @@
         "packages/excalidraw/components/HelpDialog.tsx",
         "packages/excalidraw/components/LayerUI.tsx",
         "packages/excalidraw/components/main-menu/MainMenu.tsx",
+        "packages/excalidraw/renderer/staticScene.ts",
+        "packages/excalidraw/scene/types.ts",
         "packages/excalidraw/types.ts"
       ],
       "contractTests": [

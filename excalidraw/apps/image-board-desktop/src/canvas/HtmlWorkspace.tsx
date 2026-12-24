@@ -12,11 +12,12 @@ import "./HtmlWorkspace.css";
 type Width = "auto" | "desktop" | "slides" | "phone";
 const widths = { auto: 0, desktop: 1280, slides: 0, phone: 390 };
 
-export function HtmlSurface({ client, projectId, title, asset, width, slot, onExit, onHand }: {
+export function HtmlSurface({ client, projectId, title, asset, placement, width, slot, onExit, onHand }: {
   client: KernelHttpClient;
   projectId: string;
   title: string;
   asset: string;
+  placement: string;
   width: Width;
   slot: number;
   onExit: () => void;
@@ -40,7 +41,7 @@ export function HtmlSurface({ client, projectId, title, asset, width, slot, onEx
     <div className="v2-html-card v2-html-card--frameless" data-slot={slot >= 0 ? slot : undefined}>
       <div ref={stage} className={`v2-html-card__stage v2-html-card__stage--${width}`}>
         <PresentationFrame
-          title={title} client={client} projectId={projectId} asset={asset} onExit={onExit}
+          title={title} client={client} projectId={projectId} asset={asset} placement={placement} onExit={onExit}
           className="v2-html-card__frame" canvas={{ compare: slot >= 0, onHand }}
           style={fixed ? {
             width: fixed, height: "calc(100% / var(--page-scale, 1))",

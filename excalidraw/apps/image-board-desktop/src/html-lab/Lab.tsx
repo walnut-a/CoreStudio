@@ -47,8 +47,10 @@ const duration = 8000;
 const counts = [2, 4, 12, 30, 60, 100];
 // Profiling is opt-in. Keep React instrumentation out of the A/B timing runs.
 function Lab({
+  port,
   trace,
 }: {
+  port?: number;
   trace?: { reactMs: number; commits: number; cameraMs: number };
 }) {
   const stage = useRef<StageApi>(null);
@@ -200,6 +202,7 @@ function Lab({
         " · " +
         renderers[renderer] +
         " · " +
+        (port ? "独立来源 · " : "") +
         name +
         " × " +
         count +
@@ -307,9 +310,9 @@ function Lab({
     }
     if (
       list.length > 100 ||
-      list.some((f) => !/[.]html?$/i.test(f.name) || f.size > 16 * 1024 * 1024)
+      list.some((f) => !/[.]html?$/i.test(f.name) || f.size > 32 * 1024 * 1024)
     ) {
-      setMessage("请选择最多 100 份单文件 HTML，每份不超过 16 MiB。");
+      setMessage("请选择最多 100 份单文件 HTML，每份不超过 32 MiB。");
       return;
     }
     try {
@@ -323,7 +326,7 @@ function Lab({
       setPreset("local");
       setPicks([]);
       setShowResults(false);
-      setMessage("已在本页打开。仅支持内联资源，刷新后清除。");
+      setMessage("已在本页打开。仅支持内联资源，刷新后需重新选择文件。");
     } catch {
       setMessage("读取 HTML 失败，请检查文件。");
     }
@@ -338,6 +341,7 @@ function Lab({
     <div
       ref={root}
       className="image-board-app html-lab"
+      data-origin={port ? "isolated" : "opaque"}
       data-theme="light"
       data-scheduler={engine.id}
       data-renderer={renderer}
@@ -352,7 +356,7 @@ function Lab({
       <header className="lab-top">
         <div className="lab-brand">
           <i />
-          HTML Canvas Lab
+          {port ? "HTML Lab · 独立来源" : "HTML Canvas Lab"}
         </div>
         <fieldset disabled={running || loading}>
           <select
@@ -474,6 +478,7 @@ function Lab({
       <Stage
         key={preset + "-" + count + "-" + width + "-" + batch}
         ref={stage}
+        port={port}
         scheduler={engine.impl}
         grouped={renderer !== "scene"}
         smooth={renderer === "smooth"}
@@ -679,7 +684,26 @@ function Lab({
 if (import.meta.env.DEV) {
   const host = document.getElementById("root")!;
   const root = createRoot(host);
-  if (new URL(host.ownerDocument.URL).searchParams.has("profile")) {
+  const url = new URL(host.ownerDocument.URL);
+  const port =
+    url.searchParams.get("origin") === "isolated"
+      ? Number(
+          host.ownerDocument.querySelector<HTMLMetaElement>(
+            'meta[name="lab-origin-port"]',
+          )?.content,
+        )
+      : undefined;
+  if (
+    port !== undefined &&
+    (url.origin !== "http://127.0.0.1:5198" ||
+      !Number.isInteger(port) ||
+      port < 1 ||
+      port > 65535 ||
+      port === 5198)
+  ) {
+    host.textContent =
+      "独立来源服务不可用，请通过 http://127.0.0.1:5198 打开 Lab。";
+  } else if (url.searchParams.has("profile")) {
     const trace = { reactMs: 0, commits: 0, cameraMs: 0 };
     root.render(
       <React.Profiler
@@ -689,8 +713,8 @@ if (import.meta.env.DEV) {
           trace.commits++;
         }}
       >
-        <Lab trace={trace} />
+        <Lab port={port} trace={trace} />
       </React.Profiler>,
     );
-  } else root.render(<Lab />);
+  } else root.render(<Lab port={port} />);
 }

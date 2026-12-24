@@ -40,6 +40,7 @@ export type StageApi = {
 type Props = {
   ref: React.Ref<StageApi>;
   pages: Page[];
+  port?: number;
   scheduler?: Scheduler;
   grouped: boolean;
   smooth: boolean;
@@ -164,15 +165,24 @@ function Surface({
           ⤢
         </button>
       </div>
-      {!released && (
-        <PresentationFrame
-          client={client}
-          projectId="lab"
-          asset={asset}
-          title={title + " " + (index + 1)}
-          className="lab-web"
-        />
-      )}
+      {!released &&
+        (client.origins[index] ? (
+          <iframe
+            src={client.origins[index]}
+            sandbox="allow-scripts allow-same-origin"
+            referrerPolicy="no-referrer"
+            title={title + " " + (index + 1)}
+            className="lab-web"
+          />
+        ) : (
+          <PresentationFrame
+            client={client}
+            projectId="lab"
+            asset={asset}
+            title={title + " " + (index + 1)}
+            className="lab-web"
+          />
+        ))}
     </div>
   );
 }
@@ -191,6 +201,7 @@ function updateCamera(board: ExcalidrawImperativeAPI, { x, y, z }: Camera) {
 export const Stage = memo(function Stage({
   ref,
   pages,
+  port,
   scheduler,
   grouped,
   smooth,
@@ -279,10 +290,10 @@ export const Stage = memo(function Stage({
   const mode = useRef({ grouped, plan });
   const [client, setClient] = useState<LabClient>();
   useLayoutEffect(() => {
-    const next = new LabClient(pages);
+    const next = new LabClient(pages, count, port);
     setClient(next);
     return () => next.dispose();
-  }, [pages]);
+  }, [pages, count, port]);
   const initialData = useMemo(
     () => ({
       elements: grid.map((b, i) => ({
@@ -566,7 +577,13 @@ export const Stage = memo(function Stage({
       ).find((f) => f.contentWindow === e.source);
       const surface = frame?.closest<HTMLElement>("[data-page]");
       if (!frame || !surface) return;
+      const index = Number(surface.dataset.page);
+      if (e.origin !== (client?.origins[index] ?? "null")) return;
       const data = e.data;
+      if (data.type === "shell") {
+        client?.send(frame, index);
+        return;
+      }
       if (data.type === "ready") surface.dataset.ready = "1";
       if (data.type === "touch") surface.dataset.touched = "1";
       if (data.type === "escape" || data.type === "hand") {
@@ -620,7 +637,7 @@ export const Stage = memo(function Stage({
       win.removeEventListener("keyup", up, true);
       win.removeEventListener("blur", blur);
     };
-  }, [apply, overview, testing, endDrag]);
+  }, [apply, overview, testing, endDrag, client]);
 
   const render = useCallback<NonNullable<ExcalidrawProps["renderEmbeddable"]>>(
     (el, state) => {

@@ -806,6 +806,7 @@ export const CanvasAdapter: React.FC<CanvasAdapterProps> = ({
         return (
           <HtmlSurface
             key={reloadNonces[element.id] ?? 0}
+            placement={element.id}
             title={title} client={client} projectId={snapshot.projectId} asset={assetRef}
             width={mode(element.id)} slot={pair.indexOf(element.id)} onExit={exit} onHand={startHand}
           />
@@ -893,6 +894,8 @@ export const CanvasAdapter: React.FC<CanvasAdapterProps> = ({
     () => ({
       defaultSidebar: false,
       defaultToolbar: false,
+      isElementLinkEnabled: (element: ExcalidrawElement) =>
+        element.type !== "embeddable" || cardOf(element)?.kind !== "html",
       getFormFactor: () => "desktop" as const,
       helpDialogHeader: <CoreStudioHelpHeader locale={DESKTOP_LANG_CODE} />,
       canvasActions: {

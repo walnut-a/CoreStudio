@@ -2,6 +2,7 @@ import { execFile } from "node:child_process";
 import { promisify } from "node:util";
 import path from "node:path";
 import { defineConfig } from "vite";
+import { originLab } from "./scripts/html-lab-origin.mts";
 import desktop from "./vite.config.mts";
 
 // Share at most one system reading per second across local Lab tabs.
@@ -31,6 +32,7 @@ export default defineConfig({
   ...desktop,
   plugins: [
     ...(desktop.plugins ?? []),
+    originLab(),
     {
       name: "html-canvas-lab-home",
       configureServer(server) {
@@ -59,6 +61,7 @@ export default defineConfig({
     port: 5198,
     strictPort: true,
     hmr: false,
+    headers: { "Content-Security-Policy": "frame-ancestors 'none'" },
     fs: {
       allow: [
         path.resolve(__dirname, "../.."),

@@ -297,6 +297,7 @@ export class GenerationEngine {
   }
 
   private emitJob(room: ProjectRoom, job: GenerationJob): void {
+    room.activity.generation(job.jobId, job.status);
     room.emit({
       type: "generation.updated",
       projectId: room.projectId,

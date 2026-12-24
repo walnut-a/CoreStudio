@@ -802,6 +802,61 @@ describe("CoreStudio v2 Kernel (M1)", () => {
     };
   }
 
+  it("桌面活动流只汇总已关注房间的任务和投递，不参与视口、历史和占用判定", async () => {
+    const { server, projectsDir, kernel, deliverablesDir } = await setupEnv();
+    const space = await kernel.workspaces.create(path.join(projectsDir, "工作台"));
+    const a = await space.openBoard(space.defaultBoardId);
+    const b = await space.createBoard("B");
+    const url = server.baseUrl.replace("http", "ws") + "/ws/activity?token=";
+    const socket = new WebSocket(url + server.kernelToken);
+    const events: import("./roomActivity").ActivityUpdate[] = [];
+    socket.on("message", (raw) => events.push(JSON.parse(String(raw))));
+    cleanups.push(async () => {
+      socket.close();
+    });
+    await new Promise<void>((resolve, reject) => {
+      socket.once("error", reject);
+      socket.once("open", () => resolve());
+    });
+    const watch = (room: typeof a) =>
+      socket.send(JSON.stringify([{ projectId: room.boardId, roomId: room.roomId }]));
+    watch(a);
+    await vi.waitFor(() =>
+      expect(events.at(-1)).toMatchObject({ roomId: a.roomId, activity: { delivered: 0, agent: 0 } }),
+    );
+    expect(a.hasOtherViews("ui")).toBe(false);
+    expect(await kernel.workspaces.recentProjects()).toEqual([]);
+    const call = await agentSession(server);
+    expect((await call("open_board", { workspaceId: space.id, boardId: a.boardId })).ok).toBe(true);
+    expect(events).toHaveLength(1);
+    expect((await call("write_markdown", { source: "不应出现在状态流" })).ok).toBe(true);
+    const files = ["a.md", "b.md"].map((name) => path.join(deliverablesDir, name));
+    for (const file of files) await fs.writeFile(file, "不应出现在状态流");
+    await kernel.delivery.deliverFiles(a, { files, task: "不要传到导航" });
+    await vi.waitFor(() => expect(events.at(-1)?.activity).toMatchObject({ agent: 0, delivered: 3 }));
+    expect(events.some((e) => e.activity?.agent === 1)).toBe(true);
+    expect(JSON.stringify(events)).not.toMatch(/不应出现在状态流|不要传到导航|scene|elements|projectPath/);
+    await kernel.delivery.writeHtmlCard(b, { source: "<p>其他画布</p>" });
+    watch(b);
+    await vi.waitFor(() =>
+      expect(events.at(-1)).toMatchObject({ roomId: b.roomId, activity: { delivered: 1 } }),
+    );
+    await kernel.delivery.writeMarkdownCard(a, { source: "不再订阅" });
+    await kernel.delivery.writeMarkdownCard(b, { source: "第二次" });
+    await vi.waitFor(() => expect(events.at(-1)?.activity?.delivered).toBe(2));
+    expect(events.filter((e) => e.roomId === a.roomId).at(-1)?.activity?.delivered).toBe(3);
+    expect(await kernel.closeTab(b, "ui")).toBe(true);
+    await vi.waitFor(() => expect(events.at(-1)).toEqual({ roomId: b.roomId, activity: null }));
+    const denied = new WebSocket(url + server.getBoardToken(a.boardId));
+    await new Promise<void>((resolve, reject) => {
+      denied.once("error", (e) => (String(e).includes("401") ? resolve() : reject(e)));
+      denied.once("open", () => {
+        denied.close();
+        reject(new Error("内嵌页面不应订阅桌面活动"));
+      });
+    });
+  });
+
   it("only desktop visits update the local recent list and closed spaces stay out of MCP", async () => {
     const { server, projectsDir, kernel } = await setupEnv();
     const space = await kernel.workspaces.create(path.join(projectsDir, "工业设计"));

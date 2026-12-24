@@ -1,3 +1,4 @@
+import type { ActivityTarget, ActivityUpdate } from "../../kernel/roomActivity";
 import { DOCUMENT_PATCH, encodeDocumentPatch } from "../../sceneDocuments";
 import type {
   GenerationJob,
@@ -438,6 +439,39 @@ export class KernelHttpClient {
     });
     if (!res.ok) throw new Error(`Failed to read document (${res.status})`);
     return res.text();
+  }
+
+  public connectActivity(onUpdate: (update: ActivityUpdate) => void) {
+    const url = this.baseUrl.replace(/^http/, "ws") + "/ws/activity?token=" + encodeURIComponent(this.token);
+    let socket: WebSocket;
+    let retry: ReturnType<typeof setTimeout> | undefined;
+    let stopped = false;
+    let subscription = "[]";
+    const connect = () => {
+      socket = new WebSocket(url);
+      socket.onopen = () => { if (!stopped) socket.send(subscription); };
+      socket.onmessage = (event) => {
+        if (stopped) return;
+        let update: ActivityUpdate;
+        try { update = JSON.parse(String(event.data)); } catch { return; }
+        onUpdate(update);
+      };
+      socket.onclose = () => { if (!stopped) retry = setTimeout(connect, 1500); };
+    };
+    connect();
+    return {
+      watch(tabs: ActivityTarget[]) {
+        const next = JSON.stringify(tabs.map(({projectId,roomId}) => ({projectId,roomId})));
+        if (subscription === next) return;
+        subscription = next;
+        if (socket.readyState === WebSocket.OPEN) socket.send(subscription);
+      },
+      close() {
+        stopped = true;
+        clearTimeout(retry);
+        socket.close();
+      },
+    };
   }
 
   /** Opens a live WebSocket subscription to a project room with automatic viewport reporting. */

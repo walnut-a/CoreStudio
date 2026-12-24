@@ -9,6 +9,7 @@ import type {
   CustomProviderModel,
   ProviderId,
 } from "../../kernel/generation/providerTypes";
+import type { ActivityCounts, ActivitySnapshot } from "../../kernel/roomActivity";
 import { SceneSync } from "./sceneSync";
 import { isProjectInUse, KernelHttpClient } from "./kernelClient";
 import {
@@ -28,7 +29,21 @@ export interface OpenTab {
   name: string;
   projectPath?: string;
   workspacePath?: string;
+  workspaceId?: string;
   workspaceName?: string;
+  totals?: ActivitySnapshot;
+  activity?: ActivityCounts;
+}
+
+// Use cumulative counters so a reconnect can replay the latest state without
+// duplicating notifications or losing deliveries made while disconnected.
+function updateActivity(tab: OpenTab, totals: ActivitySnapshot, reading: boolean): OpenTab {
+  const delta = (field: "delivered" | "completed" | "failed") =>
+    reading ? 0 : (tab.activity?.[field] ?? 0) + totals[field] - (tab.totals?.[field] ?? 0);
+  return { ...tab, totals, activity: {
+    agent: totals.agent, generating: totals.generating,
+    delivered: delta("delivered"), completed: delta("completed"), failed: delta("failed"),
+  }};
 }
 
 export function tabLabel(tab: OpenTab, tabs: OpenTab[]) {
@@ -100,6 +115,26 @@ export function useWorkspace() {
     () => (host ? new KernelHttpClient(host.kernelBaseUrl, host.token) : null),
     [host],
   );
+
+  const activityChannel = useRef<ReturnType<KernelHttpClient["connectActivity"]> | null>(null);
+  const watchTabs = host?.mode === "desktop" && tabs.length > 0;
+  useEffect(() => {
+    if (!client || !watchTabs) return;
+    const channel = client.connectActivity(({ roomId, activity }) => {
+      const active = current.current;
+      setTabs(prev => {
+        const tab = prev.find(item => item.roomId === roomId);
+        if (!tab || (activity && tab.totals && activity.version <= tab.totals.version)) return prev;
+        const next = activity ? updateActivity(tab, activity, tab.projectId === active)
+          : { ...tab, activity: undefined, totals: undefined };
+        return prev.map(item => item === tab ? next : item);
+      });
+    });
+    activityChannel.current = channel;
+    return () => { channel.close(); activityChannel.current = null; };
+  }, [client, watchTabs]);
+
+  useEffect(() => { activityChannel.current?.watch(tabs); }, [tabs, client]);
 
   const showNotice = useCallback((text: string) => setNotice({ text }), []);
   useEffect(() => {
@@ -260,9 +295,19 @@ export function useWorkspace() {
           if (remote) setRemoteSceneVersion(v => v + 1);
         });
       syncRef.current = sync;
-      const tab = { projectId, roomId: snap.roomId, name: snap.meta.name, projectPath: snap.projectPath, workspacePath: snap.workspacePath, workspaceName: snap.workspaceName };
-      setTabs(prev => prev.some(t => t.projectId === projectId)
-        ? prev.map(t => t.projectId === projectId ? tab : t) : [...prev, tab]);
+      const tab = {
+        projectId, roomId: snap.roomId, name: snap.meta.name,
+        projectPath: snap.projectPath, workspacePath: snap.workspacePath,
+        workspaceId: typeof snap.meta.workspaceId === "string" ? snap.meta.workspaceId : undefined,
+        workspaceName: snap.workspaceName,
+      };
+      setTabs(prev => {
+        const old = prev.find(t => t.projectId === projectId);
+        const prior = old?.roomId === snap.roomId ? old.totals : undefined;
+        const totals = prior && (!snap.activity || prior.version > snap.activity.version) ? prior : snap.activity;
+        const next = totals ? updateActivity(tab, totals, true) : tab;
+        return old ? prev.map(t => t === old ? next : t) : [...prev, next];
+      });
       void refreshLinked(projectId);
       void refreshGenerationJobs(projectId);
       void refreshProviders(projectId);

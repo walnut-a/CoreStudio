@@ -688,7 +688,12 @@ const ProjectShell: React.FC<{
   const orderedNavTabs = useMemo<DesktopProjectTabItem[]>(() => {
     const raw = ws.tabs
       .filter((t): t is typeof t & { projectPath: string } => Boolean(t.projectPath))
-      .map((t) => ({ projectId: t.projectId, projectPath: t.projectPath, name: tabLabel(t, ws.tabs) }));
+      .map((t) => ({
+        projectPath: t.projectPath,
+        coverKey: coverKey(t.workspacePath ?? t.projectPath, t.workspaceId ?? t.projectId),
+        name: tabLabel(t, ws.tabs),
+        activity: t.activity,
+      }));
     if (tabOrder.length === 0) return raw;
     const map = new Map(raw.map((t) => [t.projectPath, t]));
     const ordered: DesktopProjectTabItem[] = [];
@@ -804,7 +809,6 @@ const ProjectShell: React.FC<{
     >
       {isDesktop && managing && <WorkspaceManager anchor={managing} ws={ws}
         selectedIds={selectedIds} onPickProject={pickProject} onClose={() => setManaging(null)} />}
-      {/* ── Authentic v1 Left Desktop Project Navigation ── */}
       {isDesktop && (
         <ProjectNavigation
           collapsed={navCollapsed}

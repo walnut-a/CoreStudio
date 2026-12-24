@@ -45,3 +45,40 @@ it("reconnects after a transport failure but stops after room.closed", () => {
     vi.useRealTimers();
   }
 });
+
+it("桌面活动断线重连后只订阅仍打开的画布，关闭窗口后停止重试", () => {
+  const sockets: Socket[] = [];
+  class Socket {
+    static OPEN = 1;
+    readyState = 0;
+    onopen?: () => void;
+    onclose?: () => void;
+    send = vi.fn();
+    constructor() { sockets.push(this); }
+    open() { this.readyState = Socket.OPEN; this.onopen?.(); }
+    close() { this.readyState = 3; this.onclose?.(); }
+  }
+  vi.useFakeTimers();
+  vi.stubGlobal("WebSocket", Socket);
+  try {
+    const client = new KernelHttpClient("http://localhost", "test");
+    const channel = client.connectActivity(vi.fn());
+    const a = { projectId: "a", roomId: "ra" };
+    const b = { projectId: "b", roomId: "rb" };
+    channel.watch([a, b]);
+    sockets[0].open();
+    channel.watch([a, b]);
+    expect(sockets[0].send).toHaveBeenCalledTimes(1);
+    sockets[0].close();
+    channel.watch([b]);
+    vi.advanceTimersByTime(2000);
+    sockets[1].open();
+    expect(sockets[1].send).toHaveBeenCalledWith(JSON.stringify([b]));
+    channel.close();
+    vi.advanceTimersByTime(5000);
+    expect(sockets).toHaveLength(2);
+  } finally {
+    vi.unstubAllGlobals();
+    vi.useRealTimers();
+  }
+});

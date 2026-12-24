@@ -1,3 +1,4 @@
+import { RoomActivity } from "./roomActivity";
 import { randomUUID } from "node:crypto";
 import { applyPatch, type ScenePatch } from "./scenePatch";
 import { acquireProjectLease } from "./projectLease";
@@ -179,9 +180,11 @@ export abstract class SceneRoom<T extends { scene: SceneDocument; readOnlyReason
 }
 
 export class ProjectRoom extends SceneRoom<LoadedProject, ImageRecordMap> {
+  readonly activity = new RoomActivity();
   readonly library?: import("./workspaceLibrary").WorkspaceLibrary;
   constructor(data: LoadedProject, private readonly store: ProjectStore | null, debounceMs?: number, release?: () => void) {
     super(data, debounceMs, release);
+    this.subscribe(event => { if (event.type === "room.closed") this.activity.close(); });
   }
 
   public get projectId(): string {

@@ -1,5 +1,5 @@
 import React from "react";
-import { act, render, renderHook } from "@testing-library/react";
+import { act, fireEvent, render, renderHook } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { useProjectLoading } from "../client/useProjectLoading";
 import { WelcomePane } from "./WelcomePane";
@@ -61,4 +61,55 @@ describe("project navigation feedback", () => {
     expect(busy()[0]?.getAttribute('aria-selected')).toBe('false');
     expect(busy()[0]?.querySelector('.project-spinner')).toBeTruthy();
   });
+});
+
+it("侧栏区分投递、任务和两类未读，失败优先，悬停显示完整摘要", () => {
+  const props = {
+    activeProjectPath: "/b",
+    onActivateProject: vi.fn(),
+    onCollapse: vi.fn(),
+    onShowHome: vi.fn(),
+    onCloseProject: vi.fn(),
+  };
+  const tab = {
+    projectPath: "/a",
+    name: "方案",
+    activity: { agent: 0, generating: 0, delivered: 3, completed: 0, failed: 0 },
+  };
+  const renderTab = (change = {}) => (
+    <ProjectNavigation {...props} tabs={[{ ...tab, activity: { ...tab.activity, ...change } }]} />
+  );
+  const ui = render(renderTab());
+  const mark = () => ui.container.querySelector(".project-nav__activity")?.getAttribute("data-state");
+  const button = ui.getByRole("tab", { name: "方案" });
+  expect(mark()).toBe("delivered");
+  expect(button.getAttribute("aria-description")).toContain("收到 3 个新产物");
+  ui.rerender(renderTab({ completed: 2 }));
+  expect(mark()).toBe("delivered");
+  ui.rerender(renderTab({ delivered: 0, completed: 2 }));
+  expect(mark()).toBe("completed");
+  ui.rerender(renderTab({ generating: 1 }));
+  expect(mark()).toBe("generating");
+  ui.rerender(renderTab({ agent: 1, generating: 1 }));
+  expect(mark()).toBe("agent");
+  expect(button.getAttribute("aria-description")).toContain("Agent");
+  fireEvent.mouseEnter(button);
+  expect(ui.getByRole("tooltip").textContent).toContain("Agent");
+  ui.rerender(renderTab({ failed: 1, agent: 1, generating: 2, completed: 2 }));
+  expect(mark()).toBe("failed");
+  const summary = ui.getByRole("tooltip").textContent;
+  for (const part of ["失败", "Agent", "2 个任务进行中", "收到 3 个新产物", "2 个任务已完成"]) {
+    expect(summary).toContain(part);
+  }
+  fireEvent.keyDown(button, { key: "Escape" });
+  expect(ui.queryByRole("tooltip")).toBeNull();
+  fireEvent.focus(button);
+  expect(ui.getByRole("tooltip")).toBeTruthy();
+  fireEvent.blur(button);
+  expect(ui.queryByRole("tooltip")).toBeNull();
+  ui.rerender(renderTab({ delivered: 0 }));
+  expect(mark()).toBeUndefined();
+  ui.getByRole("button", { name: "关闭项目 方案" }).click();
+  expect(props.onCloseProject).toHaveBeenCalledWith("/a");
+  ui.unmount();
 });

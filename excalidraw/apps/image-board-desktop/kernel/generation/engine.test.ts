@@ -152,6 +152,7 @@ describe("CoreStudio v2 GenerationEngine (M4)", () => {
     const jobsAfterFail = kernel.generation.listJobs(room.projectId);
     const failedJob = jobsAfterFail.find((j) => j.jobId === failedStart.job.jobId)!;
     expect(failedJob.status).toBe("error");
+    expect(room.activity.snapshot).toMatchObject({ generating: 0, completed: 1, failed: 1 });
     expect(failedJob.errorMessage).toContain("rate limited");
 
     const failed = room.data.scene.elements.find(el => el.id === failedJob.placeholderElementId)!;
@@ -165,6 +166,7 @@ describe("CoreStudio v2 GenerationEngine (M4)", () => {
     await new Promise((r) => setTimeout(r, 80));
     const jobsAfterRetry = kernel.generation.listJobs(room.projectId);
     expect(jobsAfterRetry[0].status).toBe("done");
+    expect(room.activity.snapshot).toMatchObject({ generating: 0, completed: 2, failed: 1 });
     expect(jobsAfterRetry[0].resultFileIds).toHaveLength(1);
     expect(jobsAfterRetry[0].placeholderElementId).toBe(failed.id);
     expect(room.data.scene.elements.find(el => el.id === jobsAfterRetry[0].resultElementIds[0]))
@@ -187,7 +189,9 @@ describe("CoreStudio v2 GenerationEngine (M4)", () => {
     const room = await kernel.rooms.createAndOpen(path.join(settingsDir, "project"));
     const input = { provider: "gemini" as const, model: "test", prompt: "test" };
     const gone = await kernel.generation.startJob(room, input);
+    expect(room.activity.snapshot.generating).toBe(1);
     room.appendElements([], "ui", new Set([gone.placeholderElementId]));
+    expect(room.activity.snapshot).toMatchObject({ generating: 0, completed: 0, failed: 0 });
     const closed = await kernel.generation.startJob(room, input);
     await kernel.rooms.close(room.projectId);
     release();

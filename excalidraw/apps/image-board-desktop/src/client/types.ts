@@ -45,6 +45,7 @@ export interface ProjectSnapshotPayload {
   projectPath?: string;
   workspacePath?: string;
   workspaceName?: string;
+  activity?: import("../../kernel/roomActivity").ActivitySnapshot;
   meta: ProjectMeta;
   scene: SceneDocument;
   imageRecords: ImageRecordMap;

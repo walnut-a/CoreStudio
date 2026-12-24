@@ -217,6 +217,7 @@ export async function startKernelServer(
     const { imageRecords: _, layout, intake, agentAccess, ...meta } = room.data.meta;
     return {
       projectId: room.projectId, roomId: room.roomId,
+      ...(desktop && { activity: room.activity.snapshot }),
       ...(desktop && (room.library
         ? { projectPath: path.join(room.projectPath, "boards", room.projectId), workspacePath: room.projectPath,
             workspaceName: kernel.workspaces.get(String(meta.workspaceId)).name }
@@ -1079,6 +1080,42 @@ export async function startKernelServer(
         return;
       }
       const url = new URL(req.url ?? "/", getBaseUrl());
+      // One metadata-only channel per desktop. Watching a tab must not register
+      // a viewport, keep a project open, or change its recent-board history.
+      if (url.pathname === "/ws/activity") {
+        authorize(req, url);
+        wss.handleUpgrade(req, socket, head, (ws) => {
+          const subscriptions = new Map<string, () => void>();
+          const clear = () => {
+            for (const unsubscribe of subscriptions.values()) unsubscribe();
+            subscriptions.clear();
+          };
+          wsSubscriptions.set(ws, clear);
+          ws.on("close", () => { clear(); wsSubscriptions.delete(ws); });
+          ws.on("message", (raw) => {
+            let targets: unknown;
+            try { targets = JSON.parse(String(raw)); } catch { return; }
+            if (!Array.isArray(targets)) return;
+            const next = new Set(targets.map(t => t?.roomId));
+            for (const [id, unsubscribe] of subscriptions) {
+              if (!next.has(id)) { unsubscribe(); subscriptions.delete(id); }
+            }
+            for (const target of targets) {
+              if (typeof target?.roomId !== "string" || typeof target.projectId !== "string") continue;
+              const { projectId, roomId } = target;
+              if (subscriptions.has(roomId)) continue;
+              const room = kernel.room(projectId);
+              const send = (activity: import("./roomActivity").ActivitySnapshot | null) => {
+                if (!activity) subscriptions.delete(roomId);
+                if (ws.readyState === 1) ws.send(JSON.stringify({ roomId, activity }));
+              };
+              if (!room || room.closed || room.roomId !== roomId) send(null);
+              else subscriptions.set(roomId, room.activity.subscribe(send));
+            }
+          });
+        });
+        return;
+      }
       if (url.pathname !== "/ws") {
         socket.write("HTTP/1.1 404 Not Found\r\n\r\n");
         socket.destroy();

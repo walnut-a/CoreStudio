@@ -1,6 +1,7 @@
-import { useState } from "react";
-import type { DragEvent, KeyboardEvent } from "react";
+import { useCallback, useState } from "react";
+import type { DragEvent, KeyboardEvent as ReactKeyboardEvent } from "react";
 
+import type { ActivityCounts } from "../../kernel/roomActivity";
 import type { DesktopProjectTheme } from "./uiTypes";
 import { copy } from "./copy";
 import {
@@ -13,10 +14,12 @@ import {
 
 import "./ProjectNavigation.css";
 
-import { ProjectCover, coverKey } from "./ProjectCover";
+import { ProjectCover } from "./ProjectCover";
+import { ProjectActivity, tabActivity } from "./ProjectActivity";
 
 export interface DesktopProjectTabItem {
-  projectId?: string;
+  coverKey?: string;
+  activity?: ActivityCounts;
   projectPath: string;
   name: string;
 }
@@ -82,6 +85,19 @@ export const ProjectNavigation = ({
     projectPath: string;
     position: ProjectTabDropPosition;
   } | null>(null);
+  const [hint, setHint] = useState<{ path: string; top: number; left: number } | null>(null);
+  const hideHint = useCallback(() => setHint(null), []);
+  // The list clips overflow. A non-interactive popover can also cover the canvas.
+  const showHint = useCallback((node: HTMLDivElement | null) => {
+    if (!node) return;
+    node.showPopover?.();
+    const dismiss = (event: KeyboardEvent) => {
+      if (event.key === "Escape") hideHint();
+    };
+    const doc = node.ownerDocument;
+    doc.addEventListener("keydown", dismiss, true);
+    return () => doc.removeEventListener("keydown", dismiss, true);
+  }, [hideHint]);
   const canReorder = Boolean(onReorderProjects && tabs.length > 1);
 
   const finishDragging = () => {
@@ -90,7 +106,7 @@ export const ProjectNavigation = ({
   };
 
   const reorderByKeyboard = (
-    event: KeyboardEvent<HTMLButtonElement>,
+    event: ReactKeyboardEvent<HTMLButtonElement>,
     projectPath: string,
   ) => {
     const previous = event.key === "ArrowUp" || event.key === "ArrowLeft";
@@ -106,6 +122,7 @@ export const ProjectNavigation = ({
       return;
     }
     event.preventDefault();
+    hideHint();
     const projectPaths = tabs.map((tab) => tab.projectPath);
     [projectPaths[currentIndex], projectPaths[nextIndex]] = [
       projectPaths[nextIndex],
@@ -188,6 +205,7 @@ export const ProjectNavigation = ({
       aria-label={copy.projectNavigation.label}
       aria-hidden={collapsed || undefined}
       inert={collapsed || undefined}
+      onDragStartCapture={hideHint}
     >
       <div className="project-nav__cap">
         <NavigationToggle collapsed={false} onClick={onCollapse} />
@@ -198,9 +216,15 @@ export const ProjectNavigation = ({
         role="tablist"
         aria-label={copy.projectNavigation.openProjects}
         aria-orientation="vertical"
+        onScroll={hideHint}
       >
         {tabs.map((tab) => {
           const active = tab.projectPath === activeProjectPath;
+          const status = tabActivity(tab.activity);
+          const revealHint = (button: HTMLButtonElement) => {
+            const rect = button.getBoundingClientRect();
+            setHint({ path: tab.projectPath, top: rect.top + rect.height / 2, left: rect.right + 9 });
+          };
           const dragging = tab.projectPath === draggingProjectPath;
           const dropPosition =
             dropTarget?.projectPath === tab.projectPath
@@ -232,24 +256,33 @@ export const ProjectNavigation = ({
                 }
                 className="project-nav__tab"
                 draggable={canReorder}
-                title={`${tab.name}\n${tab.projectPath}`}
-                onClick={() => onActivateProject(tab.projectPath)}
+                aria-description={[status?.text, tab.projectPath].filter(Boolean).join(" · ")}
+                onMouseEnter={(event) => revealHint(event.currentTarget)}
+                onMouseLeave={hideHint}
+                onFocus={(event) => revealHint(event.currentTarget)}
+                onBlur={hideHint}
+                onClick={() => { hideHint(); onActivateProject(tab.projectPath); }}
                 onDragStart={(event) => startDragging(event, tab.projectPath)}
                 onDragEnd={finishDragging}
                 onKeyDown={(event) => reorderByKeyboard(event, tab.projectPath)}
               >
                 {loadingPath === tab.projectPath ? (
                   <span className="project-spinner" aria-hidden="true" />
-                ) : tab.projectId ? (
-                  <ProjectCover compact cacheKey={coverKey(tab.projectPath, tab.projectId)} fallback={projectBoardIcon("project-nav__board-icon")} />
+                ) : tab.coverKey ? (
+                  <ProjectCover compact cacheKey={tab.coverKey} fallback={projectBoardIcon("project-nav__board-icon")} />
                 ) : projectBoardIcon("project-nav__board-icon")}
                 <span className="project-nav__label">{tab.name}</span>
               </button>
+              {status && (
+                <span className="project-nav__activity" data-state={status.state} aria-hidden="true">
+                  <ProjectActivity key={status.state} state={status.state} />
+                </span>
+              )}
               <button
                 type="button"
                 className="project-nav__close"
                 aria-label={copy.projectNavigation.close(tab.name)}
-                title={copy.projectNavigation.close(tab.name)}
+                title={[copy.projectNavigation.close(tab.name), status?.text].filter(Boolean).join("\n")}
                 onClick={(event) => {
                   event.stopPropagation();
                   onCloseProject(tab.projectPath);
@@ -257,6 +290,21 @@ export const ProjectNavigation = ({
               >
                 {closeIcon}
               </button>
+              {!collapsed && !draggingProjectPath && hint?.path === tab.projectPath && (
+                <div
+                  ref={showHint}
+                  role="tooltip"
+                  popover="manual"
+                  className="project-nav__hint"
+                  style={{ left: hint.left, top: hint.top }}
+                >
+                  {status && <ProjectActivity state={status.state} />}
+                  <div>
+                    <strong>{tab.name}</strong>
+                    <span>{status?.text ?? tab.projectPath}</span>
+                  </div>
+                </div>
+              )}
             </div>
           );
         })}

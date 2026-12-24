@@ -197,7 +197,11 @@ export class DeliveryEngine {
   }
 
   /** Copy only the entry files and explicitly permitted dependencies. */
-  public async deliverFiles(
+  public deliverFiles(...args: Parameters<DeliveryEngine["deliverBatch"]>) {
+    return args[0].activity.deliver(() => this.deliverBatch(...args), result => result.delivered);
+  }
+
+  private async deliverBatch(
     room: ProjectRoom,
     input: {
       files: string[];
@@ -357,7 +361,11 @@ export class DeliveryEngine {
     };
   }
 
-  public async writeHtmlCard(
+  public writeHtmlCard(...args: Parameters<DeliveryEngine["saveHtmlCard"]>) {
+    return args[0].activity.deliver(() => this.saveHtmlCard(...args));
+  }
+
+  private async saveHtmlCard(
     room: ProjectRoom,
     input: {
       file?: string;
@@ -431,7 +439,11 @@ export class DeliveryEngine {
     }
   }
 
-  public async writeMarkdownCard(
+  public writeMarkdownCard(...args: Parameters<DeliveryEngine["saveMarkdownCard"]>) {
+    return args[0].activity.deliver(() => this.saveMarkdownCard(...args));
+  }
+
+  private async saveMarkdownCard(
     room: ProjectRoom,
     input: { file?: string; source?: string; title?: string },
     beforeAppend?: WriteGuard,
@@ -454,7 +466,11 @@ export class DeliveryEngine {
     return { elementId: card.id };
   }
 
-  public async writeImages(
+  public writeImages(...args: Parameters<DeliveryEngine["saveImages"]>) {
+    return args[0].activity.deliver(() => this.saveImages(...args), result => result.elementIds.length);
+  }
+
+  private async saveImages(
     room: ProjectRoom,
     input: { files: string[]; prompt?: string; referenceFileIds?: string[] },
     beforeAppend?: WriteGuard,
@@ -492,7 +508,11 @@ export class DeliveryEngine {
     return { elementIds: elements.map((e) => e.id), fileIds };
   }
 
-  public async writeDiagram(
+  public writeDiagram(...args: Parameters<DeliveryEngine["saveDiagram"]>) {
+    return args[0].activity.deliver(() => this.saveDiagram(...args));
+  }
+
+  private async saveDiagram(
     room: ProjectRoom,
     input: DiagramSource & { diagramId?: string; replace?: boolean },
     beforeAppend?: WriteGuard,

@@ -844,7 +844,8 @@
   justify-content: space-between;
   gap: var(--ui-space-md);
   padding: 0 var(--corestudio-chrome-edge-gap, 12px);
-  background: var(--workspace-desk);
+  /* Let the panel shadow fade onto the desk behind the top bar. */
+  background: transparent;
   user-select: none;
   z-index: 2;
   transition: padding-left var(--nav-motion);
@@ -853,6 +854,11 @@
 /* 仅当首页处于前台（未被项目 WebContentsView 覆盖）时声明窗口拖拽区，避免底壳吞掉项目顶栏点击 */
 .desktop-shell:not(.desktop-shell--project-active) .welcome-topbar {
   -webkit-app-region: drag;
+}
+
+/* Keep the entire toggle inside the home panel's overflow clip. */
+.desktop-shell .welcome-topbar {
+  padding-left: calc(var(--corestudio-topbar-control-height) + var(--ui-space-sm));
 }
 
 .image-board-app--nav-collapsed .welcome-topbar {
@@ -910,7 +916,7 @@
   scrollbar-width: thin;
   border-radius: var(--workspace-pane-radius);
   background: var(--island-bg-color);
-  box-shadow: var(--workspace-tile-shadow);
+  box-shadow: 0 1px 5px rgb(0 0 0 / 6%);
 }
 
 .welcome-workspace__inner {

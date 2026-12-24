@@ -13,13 +13,21 @@
 }
 .project-nav {
   --corestudio-chrome-edge-gap: 8px;
+  --nav-selected: #fcfcfd;
+  --nav-shadow: inset 0 1px 1px #ffffffb0, inset 0 -1px 1px #ffffff6b,
+    0 0 0 .5px #2023331b, 0 1px 2px #2023330a, 0 3px 9px #20233312;
+  --nav-agent: #6958df;
+  --nav-glint: #9780ff;
+  --nav-running: #657193;
+  --nav-done: #148876;
+  --nav-failed: #cf5646;
   box-sizing: border-box;
   position: fixed;
   inset: 0 auto 0 0;
   width: var(--project-navigation-expanded-width, var(--project-navigation-width));
   display: flex;
   flex-direction: column;
-  padding: 0 4px 10px 10px;
+  padding-bottom: var(--ui-space-md);
   background: var(--workspace-desk);
   color: var(--text-primary-color);
   transform: translate3d(0, 0, 0);
@@ -39,7 +47,7 @@
   box-sizing: border-box;
   height: var(--corestudio-topbar-height, 48px);
   min-height: var(--corestudio-topbar-height, 48px);
-  margin: 0 calc(var(--corestudio-chrome-edge-gap, 12px) * -1) 0;
+  margin-right: var(--ui-space-xs);
   padding: 0 var(--corestudio-chrome-edge-gap, 12px);
   display: flex;
   align-items: center;
@@ -69,69 +77,79 @@
   padding: 0;
   border-radius: var(--border-radius-md);
 }
-.project-nav-toggle svg,
-.project-nav__actions svg,
-.project-nav__board-icon,
-.project-nav__settings svg {
-  width: 16px;
-  height: 16px;
-  flex: none;
+.project-nav[data-theme="dark"] {
+  --nav-selected: #383a40;
+  --nav-shadow: inset 0 1px 1px #ffffff18, 0 0 0 .5px #ffffff16, 0 2px 5px #0003;
+  --nav-agent: #b1a4ff;
+  --nav-glint: #dbcaff;
+  --nav-running: #b3bcd5;
+  --nav-done: #65d9bb;
+  --nav-failed: #ff9485;
 }
-.project-nav__actions {
-  flex: none;
-  margin: 0 2px 14px;
+.project-nav-toggle svg {
+  width: var(--ui-icon-size-md);
+  height: var(--ui-icon-size-md);
 }
-.project-nav__actions button {
-  width: 100%;
-  color: var(--corestudio-secondary-text-color);
+.project-nav__actions,
+.project-nav__footer {
+  flex: none;
+  margin-inline: var(--ui-space-md) var(--ui-space-xs);
+}
+.project-nav .project-nav__list {
+  scrollbar-gutter: auto;
+  display: flex;
+  flex: 1 1 auto;
+  flex-direction: column;
+  gap: var(--ui-space-xxs);
+  padding: 7px var(--ui-space-xs) var(--ui-space-lg) var(--ui-space-md);
+  overflow-y: auto;
+  min-height: 0;
+}
+.project-nav__actions button,
+.project-nav__tab-shell,
+.project-nav__settings {
+  color: color-mix(in srgb, var(--text-primary-color) 74%, var(--workspace-desk));
 }
 .project-nav__actions button,
 .project-nav__tab,
 .project-nav__settings {
   display: flex;
   align-items: center;
-  gap: 8px;
-  min-height: 34px;
-  padding: 0 10px;
-  font-size: var(--ui-text-size-md);
-  text-align: left;
-  border-radius: 9px;
-}
-.project-nav__tab svg,
-.project-nav__settings svg {
-  width: 16px;
-  height: 16px;
-}
-.project-nav button:hover,
-.project-nav-toggle:hover,
-.project-nav__tab-shell:hover {
-  background: color-mix(in srgb, var(--text-primary-color) 5%, transparent);
-}
-.project-nav__actions [aria-current="page"],
-.project-nav .project-nav__tab-shell--active {
-  background: var(--island-bg-color);
-  box-shadow: var(--workspace-tile-shadow);
-  color: var(--text-primary-color);
-  font-weight: 500;
-}
-.project-nav__list {
-  display: flex;
-  flex: 1 1 auto;
-  flex-direction: column;
-  gap: 4px;
-  padding: 4px 2px;
-  overflow-y: auto;
-  scrollbar-width: thin;
-  min-height: 0;
-}
-.project-nav__footer {
-  flex: none;
-  margin-top: auto;
-  padding: 8px 2px 0;
-  color: var(--corestudio-secondary-text-color);
-}
-.project-nav__settings {
   width: 100%;
+  gap: var(--ui-space-sm);
+  min-height: var(--ui-control-size-md);
+  padding: 0 var(--ui-space-sm) 0 var(--ui-space-md);
+  font-size: var(--ui-text-size-md);
+  line-height: 18px;
+  text-align: left;
+  border-radius: var(--ui-radius-pill);
+}
+.project-nav__actions svg,
+.project-nav__board-icon,
+.project-nav__settings svg {
+  width: 19px;
+  height: var(--ui-icon-size-lg);
+  flex: none;
+}
+.project-nav .project-spinner {
+  margin-inline: 1.5px;
+}
+.project-nav__actions button:hover,
+.project-nav__settings:hover,
+.project-nav-toggle:hover,
+.project-nav__tab-shell:hover,
+.project-nav__close:hover {
+  background: var(--workspace-hover);
+  color: var(--text-primary-color);
+}
+.project-nav__actions button[aria-current="page"],
+.project-nav .project-nav__tab-shell--active {
+  background: linear-gradient(var(--nav-selected),
+    color-mix(in srgb, var(--nav-selected) 45%, var(--workspace-desk)) 58%,
+    var(--nav-selected));
+  box-shadow: var(--nav-shadow);
+  color: var(--text-primary-color);
+  font-weight: var(--font-weight-medium);
 }
 .project-nav__update-indicator {
   width: 7px;
@@ -144,55 +162,152 @@
   display: flex;
   align-items: center;
   position: relative;
-  padding-right: 4px;
-  border-radius: 9px;
+  flex: none;
+  border-radius: var(--ui-radius-pill);
 }
 .project-nav__tab {
-  flex: 1;
   min-width: 0;
-}
-.project-nav__board-icon {
-  color: var(--corestudio-secondary-text-color);
-}
-.project-nav__tab-shell--active .project-nav__board-icon {
-  color: var(--color-primary);
-}
-.project-nav .project-nav__tab:hover {
-  background: transparent;
+  transition: padding-right 120ms ease;
 }
 .project-nav__cover {
-  width: 16px;
+  position: relative;
+  width: 19px;
   height: 16px;
   flex: none;
-  border-radius: 4px;
+}
+.project-nav__cover img {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  border-radius: 5px;
   object-fit: cover;
-  box-shadow: 0 0 0 1px var(--workspace-pane-edge);
+  outline: .5px solid #fff6;
+  outline-offset: -.5px;
+  box-shadow: 0 0 0 .5px #14151b35, 0 1px 2px #0001;
+}
+.project-nav__cover img:first-child:not(:only-child) {
+  inset: -3px 1.5px auto;
+  width: 16px;
+  height: 13px;
+}
+.project-nav__cover img + img {
+  top: 1.5px;
 }
 .project-nav__label {
+  flex: 1;
   overflow: hidden;
-  text-overflow: ellipsis;
   white-space: nowrap;
+  mask-image: linear-gradient(to left, transparent, #000 13px);
+}
+/* Reuse the same space for status and close. Idle titles get the full row. */
+.project-nav__tab-shell:is(:hover, :has(:focus-visible), :has(.project-nav__activity)) .project-nav__tab {
+  padding-right: 30px;
+}
+.project-nav__close,
+.project-nav__activity {
+  position: absolute;
+  right: 6px;
+  width: 23px;
+  height: 23px;
+  display: grid;
+  place-items: center;
+  pointer-events: none;
+  border-radius: 50%;
+  transition: opacity 130ms ease;
 }
 .project-nav__close {
-  width: 28px;
-  height: 28px;
   opacity: 0;
 }
 .project-nav__close svg {
-  width: 16px;
-  height: 16px;
+  width: 14px;
+  height: 14px;
 }
-.project-nav__tab-shell:hover .project-nav__close,
-.project-nav__tab-shell:focus-within .project-nav__close {
+.project-nav__tab-shell:is(:hover, :has(:focus-visible)) .project-nav__close {
   opacity: 1;
+  pointer-events: auto;
+}
+.project-nav__tab-shell:is(:hover, :has(:focus-visible)) .project-nav__activity {
+  opacity: 0;
+}
+.project-activity {
+  flex: none;
+  width: 15px;
+  height: 15px;
+  color: var(--nav-agent);
+  overflow: visible;
+}
+.project-activity[data-state="generating"] { color: var(--nav-running); }
+.project-activity[data-state="completed"] { color: var(--nav-done); }
+.project-activity[data-state="failed"] { color: var(--nav-failed); }
+.project-activity__glint {
+  color: var(--nav-glint);
+  transform-origin: 18px 5px;
+}
+.project-activity__orbit,
+.project-activity__wheel {
+  transform-origin: 12px 12px;
+}
+@media (prefers-reduced-motion: no-preference) {
+  .project-nav:not(.project-nav--collapsed) .project-activity__orbit {
+    animation: project-loading-turn 2.65s linear infinite;
+  }
+  .project-nav:not(.project-nav--collapsed) .project-activity__wheel {
+    animation: project-loading-turn 1.25s steps(10) infinite;
+  }
+  .project-nav__activity .project-activity {
+    animation: nav-activity-in 320ms ease-out;
+  }
+  .project-nav__activity .project-activity__glint {
+    animation: nav-glint 3.5s ease-in-out;
+  }
+}
+@keyframes nav-activity-in {
+  from { opacity: 0; transform: scale(.72); }
+  70% { transform: scale(1.07); }
+}
+@keyframes nav-glint {
+  15% { transform: scale(.32); }
+  35% { transform: scale(1.18); }
+}
+.project-nav__hint:popover-open {
+  position: fixed;
+  inset: auto;
+  margin: 0;
+  transform: translateY(-50%);
+  display: flex;
+  align-items: center;
+  gap: var(--ui-space-sm);
+  max-width: min(340px, 60vw);
+  padding: var(--ui-space-sm) var(--ui-space-lg);
+  color: var(--text-primary-color);
+  background: var(--island-bg-color);
+  border: 0;
+  border-radius: 10px;
+  box-shadow: var(--workspace-float-shadow);
+  font-size: var(--ui-text-size-sm);
+  font-weight: var(--font-weight-regular);
+  pointer-events: none;
+  opacity: 1;
+  transition: opacity 120ms ease 320ms;
+  @starting-style { opacity: 0; }
+}
+.project-nav__hint > div { min-width: 0; overflow-wrap: anywhere; }
+.project-nav__hint strong {
+  font-weight: var(--font-weight-medium);
+}
+.project-nav__hint span {
+  display: block;
+  margin-top: 2px;
+  color: var(--corestudio-secondary-text-color);
 }
 .project-nav__tab-shell--dragging {
   opacity: 0.5;
 }
-.project-nav__tab-shell--drop-before {
+.project-nav .project-nav__tab-shell--drop-before {
   box-shadow: inset 0 2px var(--color-primary);
 }
-.project-nav__tab-shell--drop-after {
+.project-nav .project-nav__tab-shell--drop-after {
   box-shadow: inset 0 -2px var(--color-primary);
 }
 
@@ -238,6 +353,7 @@
 }
 
 @media (prefers-reduced-motion: reduce) {
+  .project-nav__activity,
   .desktop-shell,
   .project-nav,
   .welcome-topbar,

@@ -27,6 +27,7 @@ async function workspace() {
   vi.spyOn(api, "getGenerationProviders").mockResolvedValue({ defaultProvider: null, providers: [] });
   vi.spyOn(api, "listGenerationJobs").mockResolvedValue({ jobs: [] });
   vi.spyOn(api, "getLinkedDirectories").mockResolvedValue({ roots: [], files: [] });
+  vi.spyOn(api, "connectActivity").mockReturnValue({ watch:vi.fn(), close:vi.fn() });
   vi.spyOn(api, "connectRoomWs").mockImplementation(() => ({ close: vi.fn(), sendViewport: vi.fn() }));
   vi.spyOn(api, "closeProject").mockResolvedValue({ closed: true });
   const open = vi.spyOn(api, "openProject").mockImplementation(async id => snapshot(id));
@@ -247,5 +248,57 @@ it("并发关联期间的其他窗口通知不能让最后一次刷新停在旧�
     await result.current.linkDirectories(["/a"]);
   });
   expect(result.current.linked.roots.map((r) => r.id)).toEqual(["a", "b"]);
+  unmount();
+});
+
+it("后台按画布累计未读，重复推送不累加，切回成功才清除，运行中仍保留", async () => {
+  const { result, finish, unmount } = await workspace();
+  await act(finish);
+  const sub = vi.mocked(result.current.client!.connectActivity);
+  expect(sub).toHaveBeenCalledTimes(1);
+  const notify = sub.mock.calls[0][0];
+  const counts = { version: 1, agent: 0, generating: 1, delivered: 2, completed: 1, failed: 0 };
+  const send = (roomId: string, activity: typeof counts) => act(() => notify({ roomId, activity }));
+  const a = () => result.current.tabs.find((t) => t.projectId === "A")!.activity;
+  send("room-A", counts);
+  send("room-A", counts);
+  expect(a()).toMatchObject({ delivered: 2, completed: 1, generating: 1 });
+  send("room-B", counts);
+  expect(result.current.tabs[1].activity).toMatchObject({ delivered: 0, completed: 0, generating: 1 });
+  vi.mocked(result.current.client!.openProject).mockRejectedValueOnce(new Error("无法打开"));
+  await act(async () => {
+    await result.current.selectTab("A");
+  });
+  expect(a()?.delivered).toBe(2);
+  await act(async () => {
+    await result.current.selectTab("A");
+  });
+  expect(a()).toMatchObject({ delivered: 0, completed: 0, generating: 1 });
+  await act(async () => {
+    await result.current.selectTab(null);
+  });
+  send("room-A", { ...counts, version: 2, failed: 1, generating: 0 });
+  send("room-A", counts);
+  expect(a()).toMatchObject({ failed: 1, delivered: 0, generating: 0 });
+  await act(async () => {
+    await result.current.closeTab("A");
+  });
+  send("room-A", counts);
+  expect(result.current.tabs.map((t) => t.projectId)).toEqual(["B"]);
+  unmount();
+  expect(sub.mock.results[0].value.close).toHaveBeenCalled();
+});
+
+it("侧栏保留工作空间封面标识，切换仍使用画布本身的路径和 ID", async () => {
+  const { result, finish, unmount } = await workspace();
+  await act(finish);
+  const board = snapshot("C");
+  board.workspacePath = "/design";
+  board.meta.workspaceId = "design";
+  vi.mocked(result.current.client!.openProject).mockResolvedValueOnce(board);
+  await act(async () => { await result.current.openProjectPath("C"); });
+  expect(result.current.tabs.at(-1)).toMatchObject({
+    projectPath: "C", projectId: "C", workspacePath: "/design", workspaceId: "design",
+  });
   unmount();
 });

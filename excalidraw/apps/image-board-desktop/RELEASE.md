@@ -1522,3 +1522,10 @@ sha256: c9f4565fee75fb87de2c5672ff6efb7c5fa22585b4ffaf59ac2f145f3e4fc673
 网页存储用于当前工作台会话。请在刷新或退出工作台前自行保存重要内容。网页预览默认使用内联和项目内配套资源，依赖在线脚本、图片或字体的页面可能显示不完整。
 
 适用于 Apple Silicon Mac，macOS 13 或更高版本。无需迁移项目，建议升级前备份重要项目。
+
+### 1.1.80 发布验收
+
+- 标签 [v1.1.80](https://github.com/walnut-a/CoreStudio/releases/tag/v1.1.80) 对应主线 `b5a3dac0`（#224）。[桌面检查](https://github.com/walnut-a/CoreStudio/actions/runs/51624574242)通过，17 个接入文件与主线一致，中英文官网核对通过。
+- Apple 公证 `4bbc7a29-d3e2-4a6d-931b-5ca74163ebaa` 已批准。签名、票据、Gatekeeper、磁盘映像、路径、密钥扫描和包体积检查通过。
+- 从 DMG 复制的应用通过正式和 QA 模式隔离启动、Skill 迁移、CLI 和 stdio MCP 握手检查。核对了包内 HTML 独立来源逻辑，完整交互在后台 Chrome 验证。
+- [公开 DMG](https://github.com/walnut-a/CoreStudio/releases/download/v1.1.80/CoreStudio-1.1.80-arm64.dmg) 重新下载后与本地公证包逐字节一致，共 137504768 字节，SHA-256 为 `b19d9eaaff97d07a4c36db98a53684e64847e03b86609dd2c7c4cb8242a6192d`。

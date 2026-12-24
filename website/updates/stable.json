@@ -1,26 +1,26 @@
 {
   "schemaVersion": 1,
   "channel": "stable",
-  "version": "1.1.79",
-  "publishedAt": "2026-12-24T15:23:05Z",
+  "version": "1.1.80",
+  "publishedAt": "2026-12-24T16:31:59Z",
   "minimumSystemVersion": "13.0",
   "downloadPageURL": "https://getcorestudio.com/",
-  "releaseNotesURL": "https://github.com/walnut-a/CoreStudio/releases/tag/v1.1.79",
+  "releaseNotesURL": "https://github.com/walnut-a/CoreStudio/releases/tag/v1.1.80",
   "asset": {
-    "url": "https://github.com/walnut-a/CoreStudio/releases/download/v1.1.79/CoreStudio-1.1.79-arm64.dmg",
-    "size": 137235353,
-    "sha256": "47499c8faa0b7a8f627ca9f97b922fd43ac2d9bbba60ffca91d9f55510118085"
+    "url": "https://github.com/walnut-a/CoreStudio/releases/download/v1.1.80/CoreStudio-1.1.80-arm64.dmg",
+    "size": 137504768,
+    "sha256": "b19d9eaaff97d07a4c36db98a53684e64847e03b86609dd2c7c4cb8242a6192d"
   },
   "summary": {
     "zh-CN": [
-      "把多个 HTML 页面铺在画布上，直接缩放、对比和交互。",
-      "一个项目可包含多张画布，共用素材库。支持拖入文件夹或粘贴路径添加素材目录。",
-      "侧栏显示后台任务和 Agent 投递。请在设置中将 Agent 集成更新至 3.5.0 并重新连接 MCP。"
+      "修复部分交互网页和 3D 演示打开后白屏的问题。",
+      "同一份 HTML 可以在画布上独立操作和对比。网页存储仅用于当前工作台会话，依赖在线资源的页面可能显示不完整。",
+      "修复网页标题遮挡画布工具面板的问题，移除重复的链接图标。"
     ],
     "en": [
-      "View HTML pages side by side on the canvas. Zoom in and interact with each page directly.",
-      "Organize multiple boards in one project with a shared library. Drag a folder or paste its path to add a source.",
-      "Track background jobs and Agent deliveries in the sidebar. Update the Agent integration to 3.5.0 in Settings and reconnect MCP."
+      "Fixed blank pages in interactive HTML and 3D demos.",
+      "Compare independent copies of the same page. Browser storage lasts for the current session. Pages that rely on online resources may display incompletely.",
+      "Fixed page titles overlapping canvas tools and removed redundant link icons."
     ]
   }
 }

@@ -1187,7 +1187,7 @@ body,
   max-height: none !important;
   box-shadow: none !important;
   background: transparent !important;
-  padding: 4px 16px 16px !important;
+  padding: 4px var(--side-dock-content-padding-inline, 16px) 4px !important;
 }
 
 .image-board-canvas .v2-shape-inspector-portal .Island {

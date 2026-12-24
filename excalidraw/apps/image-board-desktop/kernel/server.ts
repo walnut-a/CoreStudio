@@ -16,6 +16,7 @@ import {
   writeJsonAtomic,
 } from "./fsSafe";
 import { workspaceRequest } from "./workspaceRoutes";
+import { readLinkedMetadata } from "./linkedMetadata";
 import { BoardRoom } from "./workspace";
 import { cardOf } from "./cards";
 import { presentationOrigin, previewOrigin, presentationHeaders } from "./presentationOrigin";
@@ -900,6 +901,28 @@ export async function startKernelServer(
             if (typeof body.folder !== "string") throw kernelError("BAD_REQUEST", "请选择文档目录。");
             const element = await kernel.delivery.prepareDocumentFolder(room, body.folder);
             sendJson(res, 200, { ok: true, data: { element } });
+            return;
+          }
+
+          if (method === "POST" && sub === "/linked/metadata") {
+            const body = await readJsonBody<{ ids?: string[] }>(req, 16384);
+            if (!Array.isArray(body?.ids) || body.ids.length > 48 ||
+                body.ids.some(id => typeof id !== "string" || !id || id.length > 256)) {
+              throw kernelError("BAD_REQUEST", "无效的关联素材列表。");
+            }
+            const data = [];
+            for (const id of new Set(body.ids)) {
+              if (res.destroyed) return;
+              if (room.closed) throw kernelError("NOT_FOUND", "项目已关闭。");
+              try {
+                const { entry, fullPath } = await kernel.linkedDirs.resolveLinkedFile(room.projectPath, id);
+                const metadata = await readLinkedMetadata(entry, fullPath);
+                if (metadata) data.push(metadata);
+              } catch {
+                // A removed or unreadable file must not hide the other visible rows.
+              }
+            }
+            sendJson(res, 200, { ok: true, data });
             return;
           }
 

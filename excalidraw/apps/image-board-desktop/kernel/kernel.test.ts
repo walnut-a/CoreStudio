@@ -348,6 +348,38 @@ describe("CoreStudio v2 Kernel (M1)", () => {
     expect(files.map(file => file.relative).sort()).toEqual(visible.sort());
   });
 
+  it("关联素材信息只读已授权的文件头，识别真实标题、原图尺寸，跳过失效文件", async () => {
+    const { kernel, server, projectsDir, deliverablesDir } = await setupEnv();
+    const room = await kernel.rooms.createAndOpen(path.join(projectsDir, "素材"));
+    const client = new KernelHttpClient(server.baseUrl, server.kernelToken);
+    const files = {
+      "a.html": '<!--<title>注释</title>--><script>"<title>代码</title>"</script><TITLE> 车床 &amp;\n 控制 </TITLE>',
+      "b.md": "---\ntitle: 示例\n---\n\n```\n# 示例\n```\n\n# **设计** [评审](./a.html)",
+      "c.png": TINY_PNG,
+      "d.html": "<title>Untitled</title>",
+      "e.html": " ".repeat(70000) + "<title>不读到这里</title>",
+      "f.md": "# 已过期",
+    };
+    for (const [name, data] of Object.entries(files)) await fs.writeFile(path.join(deliverablesDir, name), data);
+    await client.linkDirectory(room.projectId, deliverablesDir);
+    const snapshot = await client.getLinkedDirectories(room.projectId);
+    await fs.writeFile(path.join(deliverablesDir, "f.md"), "# 另一个版本");
+    const ids = snapshot.files.map(f => f.id);
+    const result = await client.getLinkedMetadata(room.projectId, [...ids, "unknown"]);
+    const info = (name: string) => result.find(item => item.id === snapshot.files.find(f => f.name === name)!.id);
+    expect(info("a.html")?.title).toBe("车床 & 控制");
+    expect(info("b.md")?.title).toBe("设计 评审");
+    expect(info("c.png")).toMatchObject({ width: 1, height: 1 });
+    expect(info("d.html")?.title).toBeUndefined();
+    expect(info("e.html")?.title).toBeUndefined();
+    expect(info("f.md")).toBeUndefined();
+    expect(JSON.stringify(result)).not.toContain(deliverablesDir);
+    await expect(client.getLinkedMetadata(room.projectId, Array(80).fill("x"))).rejects.toThrow();
+    await client.unlinkDirectory(room.projectId, snapshot.roots[0].id);
+    expect(await client.getLinkedMetadata(room.projectId, ids)).toEqual([]);
+    expect(room.data.scene.elements).toEqual([]);
+  });
+
   it("路径关联支持本地文件 URL、去重和无效目录反馈，不改变画布", async () => {
     const { kernel, server, projectsDir, deliverablesDir } = await setupEnv();
     const room = await kernel.rooms.createAndOpen(path.join(projectsDir, "参考"));

@@ -59,7 +59,7 @@
 | 当前源码或实验已有的能力 | 建议先补的差距 |
 | --- | --- |
 | [目录与画布副本规则](2026-12-21-corestudio-directory-reference-canvas-copy.md)和[投递实现](../../excalidraw/apps/image-board-desktop/kernel/deliveryEngine.ts)支持目录发现、复制入项目和成组投递 | 沿用项目副本规则。Agent 只交付获准的产物和依赖，不顺带接入父目录 |
-| [工作台画布](../../excalidraw/apps/image-board-desktop/src/canvas/CanvasAdapter.tsx)已有网页预览和双击交互。[Lab](../../excalidraw/apps/image-board-desktop/src/html-lab/Stage.tsx)验证了真实网页同屏缩放和直接操作 | 先处理网页操作与选取、拖拽、批注之间的手势冲突。临时比较不能打乱用户的长期排布。实验参数和性能开关留在 Lab |
+| [工作台画布](../../excalidraw/apps/image-board-desktop/src/canvas/CanvasAdapter.tsx)支持直接操作网页。双击标题可聚焦或返回。[Lab](../../excalidraw/apps/image-board-desktop/src/html-lab/Stage.tsx)验证了真实网页同屏缩放和直接操作 | 先处理网页操作与选取、拖拽、批注之间的手势冲突。临时比较不能打乱用户的长期排布。实验参数和性能开关留在 Lab |
 | [MCP](../../excalidraw/apps/image-board-desktop/kernel/mcp/server.ts)支持绑定项目、读取选区 ID 与选中图片、交付文件。[内核](2026-12-21-corestudio-sync-kernel.md)支持共享项目 | 补齐「这两个 HTML 和这条批注」的可用引用，以及相对选区放置。先验证同一任务内的交付，再验证换 Agent 后重新接手 |
 
 **第一版建议只打通上面的首页评审。** 从两个能在授权范围内独立运行的本地 HTML 开始，图片和说明沿用现有展示能力。先验证 HTML 在画布上的直接操作和比较，再验证用户选中后让 Agent 继续工作。依赖开发服务器的应用、新格式、完整版本历史、内置 Agent 对话和更多性能实验都不作为首版前提。
@@ -74,6 +74,20 @@
 - [x] 使用批次号的投递在两个连接并发、断线重连和项目重开后都能核对已有卡片，不重复放置。
 - [x] 实测用户拒绝投递后，Claude Code 仍交付本地 HTML，未向画布写入。
 - [x] 关闭对话后重新打开项目，用户能从原布局继续。另一个 Agent 在获得授权后能读取选中的两份项目副本，理解左右关系并把结果放到指定区域。
+
+### HTML Frame 的交互边界
+
+HTML Frame 沿用画布已有的嵌入元素和项目副本。标题、选框和页面使用同一份画布坐标。标题只告诉画布用户点中了哪个元素，选择、编组、移动、缩放、吸附和撤销都走画布原有逻辑。浮动工具栏不再自行移动元素。
+
+新增嵌入格式时，内容继续由 `renderEmbeddable` 渲染。外框通过 `UIOptions.getEmbeddableInteraction(element)` 配置，当前只有 [HTML](../../excalidraw/apps/image-board-desktop/src/canvas/HtmlWorkspace.tsx) 使用。可独立提供标题 `renderLabel`、收起绘图控件 `controls: "layout"`、关闭内部地址的链接操作 `link: false`。返回 `undefined` 沿用默认行为。画布只接收目标元素和这些选项，无需识别文件格式。配置仅在运行时使用，不写入项目文件。
+
+| 用户操作 | 响应 |
+| --- | --- |
+| 点击网页内部 | 第一次点击直接交给网页。输入框中的退格只编辑文字。进入网页后收起外层属性面板，保留网页焦点 |
+| 点标题或选框边缘 | 回到画布操作。选中后退格可移除元素。标题盖在其他图形上时，选中标题对应的网页 |
+| 按住 Shift 点标题，再拖动其中一个标题 | 原选区一起移动，编组遵循画布规则。拖动和调整尺寸时暂时隐藏浮动栏，选框跟随元素，松手后恢复网页交互 |
+| 双击标题或使用并排看 | 保留页面实例和输入内容。再次双击标题返回原视野。退出并排看恢复各自宽度 |
+| 操作浮动栏 | 属性面板自行滚动。内部文件地址不出现在链接浮层或链接编辑器里 |
 
 ### 首版实现与实测
 

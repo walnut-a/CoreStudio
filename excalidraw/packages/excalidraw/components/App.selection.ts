@@ -665,6 +665,13 @@ export class AppSelection {
     }
   }
 
+  canShowLinkInfo(element: NonDeletedExcalidrawElement) {
+    return (
+      (!!element.link || isEmbeddableElement(element)) &&
+      this.app.props.UIOptions.isElementLinkEnabled?.(element) !== false
+    );
+  }
+
   /**
    * The next selection state with what follows it: the link popup — shown for
    * a lone selected element with a link (or an embeddable), the link editor
@@ -686,7 +693,7 @@ export class AppSelection {
       ids.length === 1
         ? this.app.scene.getNonDeletedElementsMap().get(ids[0])
         : undefined;
-    if (!element || !(element.link || isEmbeddableElement(element))) {
+    if (!element || !this.canShowLinkInfo(element)) {
       return { ...nextState, activeEmbeddable, showHyperlinkPopup: false };
     }
     const prevIds = Object.keys(prevState.selectedElementIds);

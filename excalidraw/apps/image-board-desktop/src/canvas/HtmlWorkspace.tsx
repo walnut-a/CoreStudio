@@ -1,11 +1,12 @@
 import React, { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { CaptureUpdateAction } from "@excalidraw/excalidraw";
-import type { AppState, ExcalidrawImperativeAPI } from "@excalidraw/excalidraw/types";
+import type { AppState, ExcalidrawImperativeAPI, UIOptions } from "@excalidraw/excalidraw/types";
 import { cardOf } from "../../kernel/cards";
 import { describeSelection } from "../../artifactReference";
 import type { KernelHttpClient } from "../client/kernelClient";
 import type { ProjectSnapshotPayload } from "../client/types";
 import { PresentationFrame } from "../workspace/PresentationFrame";
+import { closeIcon, fitImageIcon, LineIcon } from "../ui/CoreStudioIcons";
 import { copy } from "../ui/copy";
 import "./HtmlWorkspace.css";
 
@@ -53,20 +54,54 @@ export function HtmlSurface({ client, projectId, title, asset, placement, width,
   );
 }
 
-function widthPicker(value: Width, change: (width: Width) => void) {
-  return <select className="html-width" aria-label="网页宽度" value={value}
-    onChange={e => change(e.target.value as Width)}>
-    {(Object.keys(widths) as Width[]).map(key =>
-      <option key={key} value={key}>{copy.htmlPresentation.viewports[key]}{widths[key] ? " " + widths[key] : ""}</option>)}
-  </select>;
+const widthIcons = {
+  auto: fitImageIcon,
+  desktop: <LineIcon><rect x="3" y="4" width="18" height="13" rx="2" /><path d="M12 17v3M8 20h8" /></LineIcon>,
+  slides: <LineIcon><path d="M3 4h18M5 4v11h14V4M12 15v3m-4 3 4-3 4 3" /></LineIcon>,
+  phone: <LineIcon><rect x="6.5" y="2.5" width="11" height="19" rx="2" /><path d="M11 18.5h2" /></LineIcon>,
+};
+
+function widthLabel(key: Width) {
+  return copy.htmlPresentation.viewports[key] + (widths[key] ? " " + widths[key] : "");
+}
+
+function WidthPicker({ value, change, onDismiss }: {
+  value: Width;
+  change: (width: Width) => void;
+  onDismiss?: () => void;
+}) {
+  const menuId = React.useId();
+  const trigger = useRef<HTMLButtonElement>(null);
+  return <>
+    <button ref={trigger} type="button" className="html-width" popoverTarget={menuId}
+      aria-label="网页宽度" title={`网页宽度 · ${widthLabel(value)}`}>
+      {widthIcons[value]}
+    </button>
+    <div id={menuId} popover="auto" className="html-width-menu" role="group" aria-label="网页宽度"
+      onToggle={event => {
+        // Light dismissal can focus a new input. Only reclaim focus returned to the trigger.
+        if (event.newState === "closed" && event.currentTarget.ownerDocument.activeElement === trigger.current) {
+          onDismiss?.();
+        }
+      }}>
+      {(Object.keys(widths) as Width[]).map(key =>
+        <button key={key} type="button" title={widthLabel(key)} aria-label={widthLabel(key)}
+          aria-pressed={key === value} popoverTarget={menuId} popoverTargetAction="hide"
+          onClick={() => change(key)}>{widthIcons[key]}</button>)}
+    </div>
+  </>;
 }
 
 export function useHtmlWorkspace(
   apiRef: React.RefObject<ExcalidrawImperativeAPI | null>,
-  snapshot: ProjectSnapshotPayload, selected: readonly string[], readOnly: boolean,
-  onEditEnd: () => void, onCopy: (text: string) => void, onNotice?: (message: string) => void,
+  snapshot: ProjectSnapshotPayload, selected: readonly string[],
+  onCopy: (text: string) => void, onNotice?: (message: string) => void,
 ) {
   const host = useRef<HTMLDivElement>(null);
+  // Toolbar buttons live outside the editor and return focus after use.
+  const focusCanvas = React.useCallback(() => {
+    host.current?.querySelector<HTMLElement>(".excalidraw")?.focus({ preventScroll: true });
+  }, []);
   const [widthsById, setWidths] = useState<Record<string, Width>>({});
   const [pair, setPair] = useState<string[]>([]);
   const [compareWidth, setCompareWidth] = useState<Width>("auto");
@@ -74,7 +109,11 @@ export function useHtmlWorkspace(
   const [hand, setHand] = useState(false);
   const [space, setSpace] = useState(false);
   const saved = useRef<Pick<AppState, "scrollX" | "scrollY" | "zoom"> & { id: string } | null>(null);
-  const exit = React.useCallback(() => { setPair([]); setHand(false); }, []);
+  const exit = React.useCallback(() => {
+    if (host.current?.querySelector(".html-compare-bar:focus-within")) focusCanvas();
+    setPair([]);
+    setHand(false);
+  }, [focusCanvas]);
   const startHand = React.useCallback(() => setHand(true), []);
 
   useEffect(() => {
@@ -88,6 +127,10 @@ export function useHtmlWorkspace(
     const up = (e: KeyboardEvent) => { if (e.code === "Space") release(); };
     const down = (e: KeyboardEvent) => {
       if (e.isComposing || (e.target as Element)?.closest?.("input,textarea,select,[contenteditable]")) return;
+      if (e.key === "Escape" && host.current?.querySelector(".html-width-menu:popover-open")) {
+        e.stopPropagation();
+        return;
+      }
       if (comparing) {
         if (e.key === "Escape") { exit(); e.preventDefault(); }
         if (e.key !== "Tab" && !e.metaKey && !e.ctrlKey) e.stopPropagation();
@@ -105,6 +148,7 @@ export function useHtmlWorkspace(
   }, [comparing, exit]);
 
   function copySelection() {
+    focusCanvas();
     const ids = new Set(selected);
     const items = describeSelection(snapshot.scene.elements.filter(el => !el.isDeleted && ids.has(el.id)));
     if (!items.length || items.length !== ids.size || items.length > 256) {
@@ -114,7 +158,7 @@ export function useHtmlWorkspace(
     onCopy(JSON.stringify({ project: snapshot.meta.name, reference: { projectId: snapshot.projectId, items } }));
   }
 
-  function focus(id: string) {
+  const focus = React.useCallback((id: string) => {
     const api = apiRef.current;
     if (!api) return;
     if (saved.current?.id === id) {
@@ -130,60 +174,39 @@ export function useHtmlWorkspace(
         target: [el.x - 88, el.y - 88, el.x + el.width + 88, el.y + el.height + 88], fit: "contain", animation: { duration: 160 },
       });
     }
-  }
+  }, [apiRef]);
 
-  function titleDown(e: React.PointerEvent<HTMLDivElement>, id: string) {
-    const api = apiRef.current;
-    if (!api || e.button !== 0) return;
-    e.preventDefault();
-    const state = api.getAppState();
-    const ids: Record<string, true> = e.shiftKey ? { ...state.selectedElementIds } : {};
-    if (ids[id]) delete ids[id];
-    else ids[id] = true;
-    api.updateScene({ appState: { selectedElementIds: ids, selectedGroupIds: {} }, captureUpdate: CaptureUpdateAction.NEVER });
-    const el = api.getSceneElements().find(el => el.id === id);
-    if (!el || readOnly || el.locked || e.shiftKey) return;
-    const node = e.currentTarget;
-    const { x, y } = el;
-    const startX = e.clientX, startY = e.clientY;
-    let moved = false;
-    const move = (event: PointerEvent) => {
-      const dx = event.clientX - startX, dy = event.clientY - startY;
-      if (!moved && Math.hypot(dx, dy) < 3) return;
-      moved = true;
-      node.style.translate = `${dx}px ${dy}px`;
-      api.setElementRenderOverrides(new Map([[id, { offset: { x: dx / state.zoom.value, y: dy / state.zoom.value } }]]));
-    };
-    const finish = (event: PointerEvent) => {
-      node.removeEventListener("pointermove", move);
-      node.removeEventListener("pointerup", finish);
-      node.removeEventListener("lostpointercapture", finish);
-      if (!moved) return;
-      node.style.removeProperty("translate");
-      api.setElementRenderOverrides(null);
-      if (event.type !== "pointerup") return;
-      const all = api.getSceneElementsIncludingDeleted();
-      const current = all.find(item => item.id === id);
-      if (!current || current.isDeleted || current.locked || current.x !== x || current.y !== y) return;
-      const nextX = x + (event.clientX - startX) / state.zoom.value;
-      const nextY = y + (event.clientY - startY) / state.zoom.value;
-      const frame = current.frameId && all.find(item => item.id === current.frameId && !item.isDeleted);
-      const inside = frame && nextX < frame.x + frame.width && nextX + current.width > frame.x &&
-        nextY < frame.y + frame.height && nextY + current.height > frame.y;
-      api.updateScene({
-        elements: all.map(item => item !== current ? item : {
-          ...current, x: nextX, y: nextY, frameId: inside ? current.frameId : null,
-          version: current.version + 1, versionNonce: Math.floor(Math.random() * 2_000_000_000), updated: Date.now(),
-        }),
-        captureUpdate: CaptureUpdateAction.IMMEDIATELY,
-      });
-      onEditEnd();
-    };
-    node.setPointerCapture(e.pointerId);
-    node.addEventListener("pointermove", move);
-    node.addEventListener("pointerup", finish);
-    node.addEventListener("lostpointercapture", finish);
-  }
+  const getEmbeddableInteraction = React.useCallback<NonNullable<UIOptions["getEmbeddableInteraction"]>>(
+    (element) => {
+      const card = cardOf(element);
+      if (card?.kind !== "html") return undefined;
+      return {
+        controls: "layout",
+        link: false,
+        renderLabel(position) {
+          const left = Math.max(8, Math.min(position.viewportWidth - 140, position.left));
+          const top = Math.max(6, position.top - 24);
+          return (
+            <div
+              className="canvas-file-hud__label"
+              data-kind="html"
+              data-selected={position.selected}
+              title="拖动移动，Shift 多选，双击聚焦或返回"
+              onDoubleClick={() => focus(element.id)}
+              style={{
+                transform: `translate(${left}px, ${top}px)`,
+                maxWidth: Math.max(110, Math.min(280, position.width + 80)),
+              }}
+            >
+              <span className="canvas-file-hud__kind">HTML</span>
+              <span className="canvas-file-hud__name" title={card.title}>{card.title}</span>
+            </div>
+          );
+        },
+      };
+    },
+    [focus],
+  );
 
   const names = pair.map(id => {
     const el = snapshot.scene.elements.find(el => el.id === id);
@@ -191,17 +214,21 @@ export function useHtmlWorkspace(
   });
   const id = selected[0];
   return {
-    host, pair, comparing, space, exit, startHand,
+    host, pair, comparing, space, exit, startHand, getEmbeddableInteraction,
     mode: React.useCallback((id: string) => pair.includes(id) ? compareWidth : widthsById[id] ?? "auto", [pair, compareWidth, widthsById]),
     hud: {
-      onTitleDown: titleDown, onFocusHtml: focus, onCompare: setPair, onCopySelection: copySelection,
-      viewportControl: widthPicker(widthsById[id] ?? "auto", width => setWidths(prev => ({ ...prev, [id]: width }))),
+      onCopySelection: copySelection, onFocusCanvas: focusCanvas,
+      onCompare: (ids: string[]) => { focusCanvas(); setPair(ids); },
+      viewportControl: <WidthPicker key={id} value={widthsById[id] ?? "auto"} onDismiss={focusCanvas} change={width => {
+        focusCanvas();
+        setWidths(prev => ({ ...prev, [id]: width }));
+      }} />,
     },
     controls: comparing ? (
       <div className="html-compare-bar" role="toolbar" aria-label="并排看">
         <span>{names[0]}</span>
-        {widthPicker(compareWidth, setCompareWidth)}
-        <button type="button" onClick={exit}>退出并排看 (Esc)</button>
+        <WidthPicker value={compareWidth} change={setCompareWidth} />
+        <button type="button" title="退出并排看 (Esc)" aria-label="退出并排看" onClick={exit}>{closeIcon}</button>
         <span>{names[1]}</span>
       </div>
     ) : hand ? (

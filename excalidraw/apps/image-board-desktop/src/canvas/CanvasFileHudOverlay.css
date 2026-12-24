@@ -196,7 +196,7 @@
   }
 }
 
-.canvas-file-hud__bar button {
+:is(.canvas-file-hud__bar, .html-compare-bar) button {
   display: grid;
   place-items: center;
   flex: none;
@@ -210,18 +210,18 @@
   cursor: pointer;
 }
 
-.canvas-file-hud__bar button svg {
+:is(.canvas-file-hud__bar, .html-compare-bar) button svg {
   width: var(--toolbar-icon, 18px);
   height: var(--toolbar-icon, 18px);
   pointer-events: none;
 }
 
-.canvas-file-hud__bar button:hover:not(:disabled) {
+:is(.canvas-file-hud__bar, .html-compare-bar) button:hover:not(:disabled) {
   background: var(--toolbar-hover);
   color: var(--text-primary-color);
 }
 
-.canvas-file-hud__bar button:focus-visible {
+:is(.canvas-file-hud__bar, .html-compare-bar) button:focus-visible {
   outline: 2px solid var(--color-primary);
   outline-offset: -2px;
 }
@@ -229,14 +229,6 @@
 .canvas-file-hud__bar button[data-active="true"] {
   background: var(--toolbar-selection);
   color: var(--color-primary);
-}
-
-.canvas-file-hud__bar button.canvas-file-hud__text-btn {
-  width: auto;
-  padding: 0 9px;
-  font-size: 12px;
-  font-weight: 500;
-  white-space: nowrap;
 }
 
 .canvas-file-hud__bar button[data-snapshot-state="saved"] {
@@ -249,11 +241,11 @@
 }
 
 @media (prefers-reduced-motion: no-preference) {
-  .canvas-file-hud__bar button {
+  :is(.canvas-file-hud__bar, .html-compare-bar) button {
     transition: background-color 100ms ease, color 100ms ease;
   }
 
-  .canvas-file-hud__bar button:active:not(:disabled) svg {
+  :is(.canvas-file-hud__bar, .html-compare-bar) button:active:not(:disabled) svg {
     transform: scale(0.9);
   }
 

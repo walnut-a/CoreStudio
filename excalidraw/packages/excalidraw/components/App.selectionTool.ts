@@ -31,7 +31,6 @@ import {
   isElbowArrow,
   isElementInFrame,
   isElementInGroup,
-  isEmbeddableElement,
   isFrameLikeElement,
   isImageElement,
   isInitializedImageElement,
@@ -107,6 +106,13 @@ export class AppSelectionTool {
     pointerDownState: PointerDownState,
   ): boolean => {
     if (isSelectionLikeTool(this.app.state.activeTool.type)) {
+      if (pointerDownState.hit.viaHandle) {
+        // The DOM title identifies its owner. Do not hit-test the canvas
+        // underneath it (including links, resize handles and line points).
+        this.app.hitLinkElement = undefined;
+        this.app.setState({ activeLockedId: null });
+        return this.selectHit(event, pointerDownState);
+      }
       if (this.app.duplicate.hitEditedElement(pointerDownState)) {
         return false;
       }
@@ -320,115 +326,122 @@ export class AppSelectionTool {
           return false;
         }
 
-        const hitElement = pointerDownState.hit.element;
-        const someHitElementIsSelected =
-          pointerDownState.hit.allHitElements.some((element) =>
-            this.app.selection.isASelectedElement(element),
-          ) ||
-          // the selected linear element's point handles, midpoint knob and
-          // label extend beyond its own hit area, so a hit reported by
-          // `LinearElementEditor.handlePointerDown` counts even when the
-          // position-based hit test above missed the element
-          (hitElement !== null &&
-            this.app.selection.isASelectedElement(hitElement));
-        if (
-          (hitElement === null || !someHitElementIsSelected) &&
-          !event.shiftKey &&
-          !pointerDownState.hit.hasHitCommonBoundingBoxOfSelectedElements &&
-          (!this.app.state.selectedLinearElement?.isEditing ||
-            (hitElement &&
-              hitElement?.id !==
-                this.app.state.selectedLinearElement?.elementId))
-        ) {
-          this.clearSelection(hitElement);
-        }
-
-        if (this.app.state.selectedLinearElement?.isEditing) {
-          this.app.setState((prevState) => ({
-            selectedLinearElement: prevState.selectedLinearElement
-              ? {
-                  ...prevState.selectedLinearElement,
-                  isEditing:
-                    !!hitElement &&
-                    hitElement.id ===
-                      this.app.state.selectedLinearElement?.elementId,
-                }
-              : null,
-            selectedElementIds: prevState.selectedLinearElement
-              ? makeNextSelectedElementIds(
-                  {
-                    [prevState.selectedLinearElement.elementId]: true,
-                  },
-                  this.app.state,
-                )
-              : makeNextSelectedElementIds({}, prevState),
-          }));
-          // If we click on something
-        } else if (hitElement != null) {
-          // == deep selection ==
-          // on CMD/CTRL, drill down to hit element regardless of groups etc.
-          if (event[KEYS.CTRL_OR_CMD]) {
-            if (event.altKey) {
-              // ctrl + alt means we're lasso selecting - start lasso trail and switch to lasso tool
-
-              // Close any open dialogs that might interfere with lasso selection
-              if (this.app.state.openDialog?.name === "elementLinkSelector") {
-                this.app.setOpenDialog(null);
-              }
-              this.app.lassoTrail.startPath(
-                pointerDownState.origin.x,
-                pointerDownState.origin.y,
-                event.shiftKey,
-              );
-              this.app.setActiveTool({ type: "lasso", fromSelection: true });
-              return false;
-            }
-            if (!this.app.state.selectedElementIds[hitElement.id]) {
-              pointerDownState.hit.wasAddedToSelection = true;
-            }
-            this.app.setState({
-              previousSelectedElementIds: this.app.state.selectedElementIds,
-            });
-            this.app.selection.select(hitElement, { deep: true });
-            // mark as not completely handled so as to allow dragging etc.
-            return false;
-          }
-
-          // deselect if item is selected
-          // if shift is not clicked, this will always return true
-          // otherwise, it will trigger selection based on current
-          // state of the box
-          if (!this.app.state.selectedElementIds[hitElement.id]) {
-            // if we are currently editing a group, exiting editing mode and deselect the group.
-            if (
-              this.app.state.editingGroupId &&
-              !isElementInGroup(hitElement, this.app.state.editingGroupId)
-            ) {
-              this.app.selection.clear();
-            }
-
-            // Add hit element to selection. At this point if we're not holding
-            // SHIFT the previously selected element(s) were deselected above
-            // (make sure you use setState updater to use latest state)
-            // With shift-selection, we want to make sure that frames and their containing
-            // elements are not selected at the same time.
-            if (
-              !someHitElementIsSelected &&
-              !pointerDownState.hit.hasHitCommonBoundingBoxOfSelectedElements
-            ) {
-              this.app.selection.add(hitElement);
-              pointerDownState.hit.wasAddedToSelection = true;
-            }
-          }
-        }
-
-        this.app.setState({
-          previousSelectedElementIds: this.app.state.selectedElementIds,
-        });
+        return this.selectHit(event, pointerDownState);
       }
     }
     return false;
   };
+
+  private selectHit(
+    event: React.PointerEvent<HTMLElement>,
+    pointerDownState: PointerDownState,
+  ): boolean {
+    const hitElement = pointerDownState.hit.element;
+    const someHitElementIsSelected =
+      pointerDownState.hit.allHitElements.some((element) =>
+        this.app.selection.isASelectedElement(element),
+      ) ||
+      // the selected linear element's point handles, midpoint knob and
+      // label extend beyond its own hit area, so a hit reported by
+      // `LinearElementEditor.handlePointerDown` counts even when the
+      // position-based hit test above missed the element
+      (hitElement !== null &&
+        this.app.selection.isASelectedElement(hitElement));
+    if (
+      (hitElement === null || !someHitElementIsSelected) &&
+      !event.shiftKey &&
+      !pointerDownState.hit.hasHitCommonBoundingBoxOfSelectedElements &&
+      (!this.app.state.selectedLinearElement?.isEditing ||
+        (hitElement &&
+          hitElement?.id !== this.app.state.selectedLinearElement?.elementId))
+    ) {
+      this.clearSelection(hitElement);
+    }
+
+    if (this.app.state.selectedLinearElement?.isEditing) {
+      this.app.setState((prevState) => ({
+        selectedLinearElement: prevState.selectedLinearElement
+          ? {
+              ...prevState.selectedLinearElement,
+              isEditing:
+                !!hitElement &&
+                hitElement.id ===
+                  this.app.state.selectedLinearElement?.elementId,
+            }
+          : null,
+        selectedElementIds: prevState.selectedLinearElement
+          ? makeNextSelectedElementIds(
+              {
+                [prevState.selectedLinearElement.elementId]: true,
+              },
+              this.app.state,
+            )
+          : makeNextSelectedElementIds({}, prevState),
+      }));
+      // If we click on something
+    } else if (hitElement != null) {
+      // == deep selection ==
+      // on CMD/CTRL, drill down to hit element regardless of groups etc.
+      if (event[KEYS.CTRL_OR_CMD]) {
+        if (event.altKey) {
+          // ctrl + alt means we're lasso selecting - start lasso trail and switch to lasso tool
+
+          // Close any open dialogs that might interfere with lasso selection
+          if (this.app.state.openDialog?.name === "elementLinkSelector") {
+            this.app.setOpenDialog(null);
+          }
+          this.app.lassoTrail.startPath(
+            pointerDownState.origin.x,
+            pointerDownState.origin.y,
+            event.shiftKey,
+          );
+          this.app.setActiveTool({ type: "lasso", fromSelection: true });
+          return false;
+        }
+        if (!this.app.state.selectedElementIds[hitElement.id]) {
+          pointerDownState.hit.wasAddedToSelection = true;
+        }
+        this.app.setState({
+          previousSelectedElementIds: this.app.state.selectedElementIds,
+        });
+        this.app.selection.select(hitElement, { deep: true });
+        // mark as not completely handled so as to allow dragging etc.
+        return false;
+      }
+
+      // deselect if item is selected
+      // if shift is not clicked, this will always return true
+      // otherwise, it will trigger selection based on current
+      // state of the box
+      if (!this.app.state.selectedElementIds[hitElement.id]) {
+        // if we are currently editing a group, exiting editing mode and deselect the group.
+        if (
+          this.app.state.editingGroupId &&
+          !isElementInGroup(hitElement, this.app.state.editingGroupId)
+        ) {
+          this.app.selection.clear();
+        }
+
+        // Add hit element to selection. At this point if we're not holding
+        // SHIFT the previously selected element(s) were deselected above
+        // (make sure you use setState updater to use latest state)
+        // With shift-selection, we want to make sure that frames and their containing
+        // elements are not selected at the same time.
+        if (
+          !someHitElementIsSelected &&
+          !pointerDownState.hit.hasHitCommonBoundingBoxOfSelectedElements
+        ) {
+          this.app.selection.add(hitElement);
+          pointerDownState.hit.wasAddedToSelection = true;
+        }
+      }
+    }
+
+    this.app.setState({
+      previousSelectedElementIds: this.app.state.selectedElementIds,
+    });
+    return false;
+  }
 
   maybeHandleCrop = (
     pointerDownState: PointerDownState,
@@ -775,17 +788,17 @@ export class AppSelectionTool {
         return true;
       }
 
-      // an alt-drag duplicates only once it's a deliberate drag, leaving
-      // alt-clicks to cycle the selection
+      // Allow small hand movements when clicking handles, including double
+      // clicks. Alt-drag retains the usual duplication threshold.
       if (
-        event.altKey &&
+        (event.altKey || pointerDownState.hit.viaHandle) &&
         !pointerDownState.drag.hasOccurred &&
         pointDistance(
           pointFrom(pointerDownState.origin.x, pointerDownState.origin.y),
           pointFrom(pointerCoords.x, pointerCoords.y),
         ) *
           this.app.state.zoom.value <
-          DRAGGING_THRESHOLD
+          (event.altKey ? DRAGGING_THRESHOLD : 3)
       ) {
         return true;
       }
@@ -1123,8 +1136,7 @@ export class AppSelectionTool {
                 : null,
             showHyperlinkPopup:
               elementsWithinSelection.length === 1 &&
-              (elementsWithinSelection[0].link ||
-                isEmbeddableElement(elementsWithinSelection[0]))
+              this.app.selection.canShowLinkInfo(elementsWithinSelection[0])
                 ? "info"
                 : false,
           };
@@ -1389,10 +1401,9 @@ export class AppSelectionTool {
                 prevState,
                 this.app,
               ),
-              showHyperlinkPopup:
-                hitElement.link || isEmbeddableElement(hitElement)
-                  ? "info"
-                  : false,
+              showHyperlinkPopup: this.app.selection.canShowLinkInfo(hitElement)
+                ? "info"
+                : false,
             };
           });
         } else {
@@ -1423,6 +1434,7 @@ export class AppSelectionTool {
       // not resized
       !this.app.state.isResizing &&
       // only hitting the bounding box of the previous hit element
+      !pointerDownState.hit.viaHandle &&
       ((hitElement &&
         hitElementBoundingBoxOnly(
           {

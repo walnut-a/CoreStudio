@@ -33,9 +33,10 @@ const listIcon = (
   </LineIcon>
 );
 
-export function MaterialSources({ sources, source, choose, manage, link, pick }: {
+export function MaterialSources({ sources, source, linkedSource, choose, manage, link, pick }: {
   sources: MaterialSource[];
   source: string;
+  linkedSource: string;
   choose: (source: string) => void;
   manage?: () => void;
   link?: LinkDirectories;
@@ -68,7 +69,7 @@ export function MaterialSources({ sources, source, choose, manage, link, pick }:
     <div className="material-sources" role="group" aria-label={copy.workspace.source}>
       <button type="button" aria-pressed={source === "project"} onClick={() => choose("project")}>{copy.workspace.project}</button>
       <button type="button" aria-pressed={source === "generated"} onClick={() => choose("generated")}>AI 生成</button>
-      <div ref={root} onKeyDown={e => {
+      <div className="materials-source" ref={root} onKeyDown={e => {
         if (e.key === "Escape" && open) { e.stopPropagation(); dismiss(); }
         if (open && ["ArrowUp", "ArrowDown", "Home", "End"].includes(e.key)) {
           e.preventDefault(); e.stopPropagation();
@@ -78,10 +79,15 @@ export function MaterialSources({ sources, source, choose, manage, link, pick }:
           choices[e.key === "Home" ? 0 : e.key === "End" || (index < 0 && step < 0) ? choices.length - 1 : (index + step + choices.length) % choices.length]?.focus();
         }
       }}>
-        <button ref={trigger} type="button" className="materials-source" aria-haspopup="menu"
-          aria-expanded={open} aria-pressed={!!directory} title={directory?.path || directory?.label || copy.linked.settings}
+        <button type="button" className="materials-source__label" aria-pressed={source === linkedSource}
+          title={directory?.path || directory?.label || copy.linked.settings}
+          onClick={() => { setOpen(false); choose(linkedSource); }}>
+          <span>{source === "all" ? copy.linked.settings : directory?.label || copy.linked.settings}</span>
+        </button>
+        <button ref={trigger} type="button" className="materials-source__menu" aria-haspopup="menu"
+          aria-expanded={open} aria-label={copy.linked.menu} title={copy.linked.menu}
           onClick={() => { setEnterPath(false); setOpen(!open); }}>
-          <span>{directory?.label || copy.linked.settings}</span>{chevronDownIcon()}
+          {chevronDownIcon()}
         </button>
         {open && enterPath && link && (
           <div className="materials-popup directory-popup">
@@ -272,7 +278,7 @@ export function MaterialInfo({name, meta, prefix, detail}: {
 }) {
   return (
     <div className="v2-mat-row__info">
-      <div className="v2-mat-row__title" title={name}>{prefix}{name}</div>
+      <div className="v2-mat-row__title" title={detail ?? name}>{prefix}{name}</div>
       {meta != null && <div className="v2-mat-row__meta" title={detail}>{meta}</div>}
     </div>
   );

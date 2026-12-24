@@ -7,6 +7,7 @@ import {
   hasBoundTextElement,
   isElbowArrow,
   isImageElement,
+  isNonDeletedElement,
   isLinearElement,
   isTextElement,
   hasStrokeColor,
@@ -92,16 +93,29 @@ export const getShapeActionPredicates = (
   app: AppClassProperties,
 ) => {
   const activeToolType = appState.activeTool.type;
+  const layoutOnly =
+    targetElements.length > 0 &&
+    targetElements.every(
+      (element) =>
+        element.type === "embeddable" &&
+        app.props.UIOptions.getEmbeddableInteraction?.(element)?.controls ===
+          "layout",
+    );
 
   // A property is relevant when it applies to the active tool (so it can be
   // preconfigured before drawing) or to any currently selected element.
   const forToolOrSelection = (
     predicate: (type: ElementOrToolType) => boolean,
   ) =>
-    predicate(activeToolType) ||
-    targetElements.some((element) => predicate(element.type));
+    !layoutOnly &&
+    (predicate(activeToolType) ||
+      targetElements.some((element) => predicate(element.type)));
 
   const singleSelected = targetElements.length === 1;
+  const canLinkSingle =
+    singleSelected &&
+    isNonDeletedElement(targetElements[0]) &&
+    app.props.UIOptions.isElementLinkEnabled?.(targetElements[0]) !== false;
 
   // a container + its bound text read as a single logical element (2 selected)
   const isSingleElementBoundContainer =
@@ -121,22 +135,22 @@ export const getShapeActionPredicates = (
     showExtraActions: hasSelection && !isEditingTextOrNewElement,
 
     // color
-    strokeColor: canChangeStrokeColor(appState, targetElements),
-    backgroundColor: canChangeBackgroundColor(
-      appState,
-      targetElements,
-      elementsMap,
-    ),
+    strokeColor: !layoutOnly && canChangeStrokeColor(appState, targetElements),
+    backgroundColor:
+      !layoutOnly &&
+      canChangeBackgroundColor(appState, targetElements, elementsMap),
     fill:
       // bucket fill never renders transparent (it falls back to a real
       // color), so its fill style stays relevant either way
-      activeToolType === "bucketfill" ||
-      (hasFillStyle(activeToolType) &&
-        !isTransparent(appState.currentItemBackgroundColor)) ||
-      targetElements.some(
-        (element) =>
-          hasFillStyle(element.type) && !isTransparent(element.backgroundColor),
-      ),
+      !layoutOnly &&
+      (activeToolType === "bucketfill" ||
+        (hasFillStyle(activeToolType) &&
+          !isTransparent(appState.currentItemBackgroundColor)) ||
+        targetElements.some(
+          (element) =>
+            hasFillStyle(element.type) &&
+            !isTransparent(element.backgroundColor),
+        )),
 
     // stroke / shape properties
     strokeWidth: forToolOrSelection(hasStrokeWidth),
@@ -174,8 +188,8 @@ export const getShapeActionPredicates = (
     // NOTE: the full panel treats a bound container as linkable; the compact /
     // mobile layouts only link a truly single selection. Both are preserved via
     // the two flags below.
-    link: singleSelected || isSingleElementBoundContainer,
-    linkSingleOnly: singleSelected,
+    link: canLinkSingle || isSingleElementBoundContainer,
+    linkSingleOnly: canLinkSingle,
     cropEditor:
       !appState.croppingElementId &&
       singleSelected &&

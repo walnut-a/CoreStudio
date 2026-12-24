@@ -2,7 +2,9 @@ import { useEffect, useRef, useState, type CSSProperties, type ReactNode } from 
 import "./SelectionPopover.css";
 import type { SceneElement } from "../client/types";
 import {
+  copyIcon,
   fileIcon,
+  LineIcon,
   quickLookIcon,
   refreshIcon,
   settingsSlidersIcon,
@@ -37,11 +39,14 @@ export interface CanvasFileOverlayItem {
 
 export function extractCanvasFileOverlayItems(
   elements: readonly SceneElement[],
+  selected?: Readonly<Record<string, boolean>>,
 ): CanvasFileOverlayItem[] {
   const result: CanvasFileOverlayItem[] = [];
   for (const el of elements) {
     if (el.isDeleted || el.type !== "embeddable") continue;
     const card = cardOf(el);
+    // The editor owns HTML labels. Only selected pages need a floating toolbar.
+    if (card?.kind === "html" && selected && !selected[el.id]) continue;
     if (card) {
       result.push({
         id: el.id,
@@ -90,8 +95,7 @@ export interface CanvasFileHudOverlayProps {
   selectedIds: readonly string[];
   selectionBounds: { x: number; y: number; width: number; height: number } | null;
   editingMarkdownId: string | null;
-  onTitleDown: (e: React.PointerEvent<HTMLDivElement>, id: string) => void;
-  onFocusHtml: (id: string) => void;
+  onFocusCanvas: () => void;
   onCopySelection: () => void;
   onCompare: (ids: string[]) => void;
   viewportControl?: ReactNode;
@@ -110,7 +114,7 @@ export function CanvasFileHudOverlay({
   selectedIds,
   selectionBounds,
   editingMarkdownId,
-  onTitleDown, onFocusHtml, onCopySelection, onCompare, viewportControl,
+  onFocusCanvas, onCopySelection, onCompare, viewportControl,
   onQuickLook,
   onOpenAlongside,
   onReloadHtml,
@@ -123,12 +127,17 @@ export function CanvasFileHudOverlay({
   const [panel, setPanel] = useState<"info" | "style" | null>(null);
   const content = panel === "info" ? imageInfo : stylePopover;
   const available = Boolean(selectionBounds && viewport && content);
+  const html = items.filter(item => item.kind === "html" && selectedIds.includes(item.id))
+    .sort((a, b) => a.x - b.x || a.y - b.y);
+  const restoreCanvas = html.length ? onFocusCanvas : undefined;
   useEffect(() => {
     if (!panel) return;
     if (!available) {
       setPanel(null);
       return;
     }
+    const doc = anchor.current?.ownerDocument;
+    if (!doc) return;
     const dismiss = (event: PointerEvent) => {
       const target = event.target as Element;
       if (anchor.current?.contains(target)) return;
@@ -141,16 +150,33 @@ export function CanvasFileHudOverlay({
       if (event.key !== "Escape" || event.isComposing || event.defaultPrevented) return;
       event.preventDefault();
       event.stopPropagation();
-      anchor.current?.querySelector<HTMLButtonElement>('[aria-expanded="true"]')?.focus();
+      if (restoreCanvas) restoreCanvas();
+      else anchor.current?.querySelector<HTMLButtonElement>('[aria-expanded="true"]')?.focus();
       setPanel(null);
     };
-    document.addEventListener("pointerdown", dismiss, true);
-    document.addEventListener("keydown", escape, true);
-    return () => {
-      document.removeEventListener("pointerdown", dismiss, true);
-      document.removeEventListener("keydown", escape, true);
+    // A click in a cross-origin iframe never bubbles to this document.
+    // Wait for the browser to update activeElement and leave focus there.
+    const win = doc.defaultView;
+    let pending = 0;
+    const dismissOnFrameFocus = () => {
+      if (!win) return;
+      win.cancelAnimationFrame(pending);
+      pending = win.requestAnimationFrame(() => {
+        const frame = doc.activeElement;
+        if (frame?.matches("iframe.v2-html-card__frame") &&
+            anchor.current?.closest(".v2-canvas-host")?.contains(frame)) setPanel(null);
+      });
     };
-  }, [panel, available]);
+    win?.addEventListener("blur", dismissOnFrameFocus);
+    doc.addEventListener("pointerdown", dismiss, true);
+    doc.addEventListener("keydown", escape, true);
+    return () => {
+      win?.removeEventListener("blur", dismissOnFrameFocus);
+      win?.cancelAnimationFrame(pending);
+      doc.removeEventListener("pointerdown", dismiss, true);
+      doc.removeEventListener("keydown", escape, true);
+    };
+  }, [panel, available, restoreCanvas]);
   if (!viewport || (!items.length && !selectionBounds)) return null;
 
   const { scrollX, scrollY, zoom, offsetLeft, offsetTop, width, height } =
@@ -184,20 +210,21 @@ export function CanvasFileHudOverlay({
       ? visibleEntries.find(({ item }) => item.id === selectedIds[0])
       : undefined;
 
-  const html = items.filter(item => item.kind === "html" && selectedIds.includes(item.id))
-    .sort((a, b) => a.x - b.x || a.y - b.y);
   const mixed = html.length > 0 && (selectedIds.length > 2 ||
     items.filter(item => selectedIds.includes(item.id)).length !== selectedIds.length);
   const barTarget = selectedCard ?? (selectionBounds ? project(selectionBounds) : null);
 
   const toolbarHeight = 40;
+  // Both the selection bar and its popover must clear the bottom canvas tools.
+  const toolsTop = viewBottom - 88;
+  const lastBarTop = Math.max(viewTop + 8, toolsTop - toolbarHeight);
   const barTop = barTarget
     ? (() => {
         const above = barTarget.top - 28 - toolbarHeight;
         const below = barTarget.top + barTarget.h + 12;
-        if (above >= viewTop + 8) return above;
-        if (below + toolbarHeight <= viewBottom - 8) return below;
-        return Math.max(viewTop, barTarget.top) + 28;
+        if (above >= viewTop + 8) return Math.min(above, lastBarTop);
+        if (below <= lastBarTop) return below;
+        return Math.min(Math.max(viewTop, barTarget.top) + 28, lastBarTop);
       })()
     : 0;
 
@@ -211,11 +238,11 @@ export function CanvasFileHudOverlay({
   const barBottom = barTop + toolbarHeight;
   const safeTop = side === null && barTarget ? Math.min(barTop, barTarget.top) : barTop;
   const safeBottom = side === null && barTarget ? Math.max(barBottom, barTarget.top + barTarget.h) : barBottom;
-  const fitsOutside = Math.max(safeTop - viewTop - 16, viewBottom - safeBottom - 88) >= (panel === "info" ? 240 : 340);
+  const fitsOutside = Math.max(safeTop - viewTop - 16, toolsTop - safeBottom) >= (panel === "info" ? 240 : 340);
   const upper = fitsOutside ? safeTop : barTop;
   const lower = fitsOutside ? safeBottom : barBottom;
   const above = upper - viewTop - 16;
-  const below = viewBottom - lower - 88;
+  const below = toolsTop - lower;
   const popoverStyle: CSSProperties = {
     width: cardWidth,
     left: side ?? Math.max(viewLeft + 8, Math.min(center - cardWidth / 2, viewRight - cardWidth - 8)),
@@ -235,8 +262,9 @@ export function CanvasFileHudOverlay({
         } as CSSProperties
       }
     >
-      {/* Figma-frame-style external constant-screen-size labels above HTML/Markdown cards */}
+      {/* HTML titles are rendered with the live page by the editor. */}
       {visibleEntries.map(({ item, left, top, w }) => {
+        if (item.kind === "html") return null;
         const isSelected = selectedIds.includes(item.id);
         const labelTop = Math.max(viewTop + 6, top - 24);
         const labelLeft = Math.max(
@@ -245,17 +273,14 @@ export function CanvasFileHudOverlay({
         );
         const maxLabelWidth = Math.max(110, Math.min(280, w + 80));
         const hideLabelForBar =
-          selectedCard?.item.id === item.id && top - viewTop < 72 && item.kind !== "html";
+          selectedCard?.item.id === item.id && top - viewTop < 72;
         if (hideLabelForBar) return null;
         return (
           <div
             key={item.id}
             className="canvas-file-hud__label"
-            data-kind={item.kind === "html" ? "html" : "document"}
+            data-kind="document"
             data-selected={isSelected}
-            title={item.kind === "html" ? "拖动移动，Shift 多选，双击聚焦或返回" : undefined}
-            onPointerDown={item.kind === "html" ? e => onTitleDown(e, item.id) : undefined}
-            onDoubleClick={item.kind === "html" ? () => onFocusHtml(item.id) : undefined}
             style={{
               transform: `translate3d(${Math.round(labelLeft)}px, ${Math.round(
                 labelTop,
@@ -264,7 +289,7 @@ export function CanvasFileHudOverlay({
             }}
           >
             <span className="canvas-file-hud__kind">
-              {item.kind === "html" ? "HTML" : fileIcon}
+              {fileIcon}
             </span>
             <span className="canvas-file-hud__name" title={item.name}>
               {item.name}
@@ -293,12 +318,16 @@ export function CanvasFileHudOverlay({
             onPointerDown={(e) => e.stopPropagation()}
           >
             {html.length === 2 && selectedIds.length === 2 && (
-              <button className="canvas-file-hud__text-btn" type="button"
-                onClick={() => onCompare(html.map(item => item.id))}>并排看</button>
+              <button type="button" title="并排看" aria-label="并排看"
+                onClick={() => onCompare(html.map(item => item.id))}>
+                <LineIcon>
+                  <path d="M12 3v18M3 12h5m-3-3 3 3-3 3m16-3h-5m3-3-3 3 3 3" />
+                </LineIcon>
+              </button>
             )}
             {html.length > 0 && (
-              <button className="canvas-file-hud__text-btn" type="button"
-                onClick={onCopySelection}>复制引用给 Agent</button>
+              <button type="button" title="复制引用给 Agent" aria-label="复制引用给 Agent"
+                onClick={onCopySelection}>{copyIcon}</button>
             )}
             {referenceHandle}
             {!mixed && <><OpenAlongside
@@ -309,7 +338,11 @@ export function CanvasFileHudOverlay({
               type="button"
               title="全屏预览 (Space)"
               aria-label="全屏预览"
-              onClick={() => onQuickLook([...selectedIds])}
+              onClick={() => {
+                // Quick Look restores the previously focused element on close.
+                restoreCanvas?.();
+                onQuickLook([...selectedIds]);
+              }}
             >
               {quickLookIcon}
             </button></>}
@@ -320,7 +353,10 @@ export function CanvasFileHudOverlay({
                   type="button"
                   title={copy.htmlPresentation.restart}
                   aria-label={copy.htmlPresentation.restart}
-                  onClick={() => onReloadHtml(selectedCard.item.id)}
+                  onClick={() => {
+                    onFocusCanvas();
+                    onReloadHtml(selectedCard.item.id);
+                  }}
                 >
                   {refreshIcon}
                 </button>
@@ -354,7 +390,10 @@ export function CanvasFileHudOverlay({
             {stylePopover && (
               <button type="button" title="元素样式" aria-label="元素样式"
                 aria-expanded={panel === "style"} data-active={panel === "style"}
-                onClick={() => setPanel(panel === "style" ? null : "style")}>
+                onClick={() => {
+                  if (panel === "style") restoreCanvas?.();
+                  setPanel(panel === "style" ? null : "style");
+                }}>
                 {settingsSlidersIcon}
               </button>
             )}

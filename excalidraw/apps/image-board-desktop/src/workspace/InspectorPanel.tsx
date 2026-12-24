@@ -13,7 +13,7 @@ import {
   revealProjectIcon,
 } from "../ui/CoreStudioIcons";
 import { DesktopButton } from "../ui/DesktopButton";
-import { copy, DESKTOP_LANG_CODE } from "../ui/copy";
+import { copy, DESKTOP_LANG_CODE, formatFileSize } from "../ui/copy";
 import { readImagePalette } from "./imageColors";
 import { AssetThumb } from "./AssetThumb";
 import { generationLineage, referenceIds } from "./generationHistory";
@@ -572,33 +572,13 @@ export function InspectorPanel({ element, shapeSlotRef }: {
   return (
     <div className="inspector-sidebar" aria-label={copy.workbench.inspect}>
       {card?.kind === "html" && (
-        <section className="image-inspector">
-          <div className="image-inspector__scroll">
-            <section className="image-inspector__group">
-              <h3 className="image-inspector__group-title">
-                {card.title}
-              </h3>
-              <dl className="image-inspector__detail-grid">
-                <div className="image-inspector__detail-item">
-                  <dt>类型</dt>
-                  <dd>沙箱 HTML 演示卡</dd>
-                </div>
-                <div className="image-inspector__detail-item">
-                  <dt>尺寸</dt>
-                  <dd>
-                    {Math.round(element.width)} × {Math.round(element.height)}
-                  </dd>
-                </div>
-                {typeof element.customData?.size === "number" && (
-                  <div className="image-inspector__detail-item">
-                    <dt>体积</dt>
-                    <dd>{(element.customData.size / 1024).toFixed(1)} KB</dd>
-                  </div>
-                )}
-              </dl>
-            </section>
-          </div>
-        </section>
+        <header className="inspector-sidebar__html">
+          <h3 className="image-inspector__group-title" title={card.title}>{card.title}</h3>
+          <span>
+            HTML · {Math.round(element.width)} × {Math.round(element.height)}
+            {typeof element.customData?.size === "number" && ` · ${formatFileSize(element.customData.size)}`}
+          </span>
+        </header>
       )}
 
       {(card?.kind === "markdown" || card?.kind === "text") && (

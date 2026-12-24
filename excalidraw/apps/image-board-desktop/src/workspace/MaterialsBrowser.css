@@ -45,11 +45,31 @@
   color: var(--text-primary-color);
   background: var(--workspace-hover);
 }
-.material-sources button[aria-pressed="true"] {
+.materials-source {
+  display: flex;
+  min-width: 0;
+  border-radius: var(--workspace-control-radius);
+}
+.material-sources .materials-source__label {
+  min-width: 0;
+  padding: 0 0 0 6px;
+}
+.material-sources .materials-source__menu {
+  flex: 0 0 24px;
+  width: 24px;
+  padding: 0;
+}
+.material-sources .materials-source__menu[aria-expanded="true"] {
+  background: var(--workspace-hover);
+  color: var(--text-primary-color);
+}
+.material-sources > button[aria-pressed="true"],
+.materials-source:has(> button[aria-pressed="true"]) {
   color: var(--text-primary-color);
   background: var(--island-bg-color);
   box-shadow: var(--workspace-tile-shadow);
 }
+.materials-source > button[aria-pressed="true"] { color: var(--text-primary-color); }
 .material-sources .materials-popup {
   left: auto;
   right: 0;
@@ -80,11 +100,18 @@
   background: var(--toolbar-hover);
 }
 .workspace-panel[data-kind="grid"] { container: materials-pane / size; }
+/* Hidden actions stay in the tab order without reserving space in the row. */
+.v2-materials-content--list .v2-mat-row:not(:hover, :focus-within, .is-selected) > .v2-mat-row__actions {
+  position: absolute;
+  right: 8px;
+  transition: none;
+}
 @container materials-pane (max-width: 335px) {
   .materials-count { display: none; }
   .workspace-heading button:not([role="menuitem"], .materials-popup *) { width: 24px; }
 }
-.materials-source svg, .material-conditions svg {
+.materials-source__menu svg { flex: none; width: 18px; height: 18px; }
+.material-conditions svg {
   flex: none;
   width: 12px;
   height: 12px;

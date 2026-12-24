@@ -246,6 +246,7 @@ export function isTempSystemDirectory(dirPath: string): boolean {
 export function parseImageDimensions(
   buffer: Buffer,
   mimeType: string,
+  allowSvgFallback = true,
 ): { width: number; height: number } | null {
   if (buffer.length < 12) return null;
 
@@ -354,7 +355,7 @@ export function parseImageDimensions(
         if (w > 0 && h > 0) return { width: w, height: h };
       }
     }
-    return { width: 800, height: 600 };
+    return allowSvgFallback ? { width: 800, height: 600 } : null;
   }
 
   return null;

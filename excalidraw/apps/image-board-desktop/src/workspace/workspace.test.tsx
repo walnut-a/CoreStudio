@@ -4,13 +4,13 @@ import { describe, expect, it, vi } from "vitest";
 import { KernelHttpClient } from "../client/kernelClient";
 import { markdownExcerpt, renderSafeMarkdown } from "./markdownRender";
 import { MarkdownBody } from "./MarkdownBody";
-import { cardOf, noteCard } from "../../kernel/cards";
+import { cardOf, htmlCard, noteCard } from "../../kernel/cards";
 import { WorkspaceProvider } from "../ui/Workspace";
 import { paneTitles } from "../ui/paneTitles";
 import { createWorkspace, type GridPane } from "../ui/workspaceState";
 import { MaterialsBrowser, type CanvasMaterialItem } from "./MaterialsBrowser";
 import { QuickLookModal } from "./QuickLookModal";
-import { ImageInfoCard } from "./InspectorPanel";
+import { ImageInfoCard, InspectorPanel } from "./InspectorPanel";
 import { Comparison, fittedSize } from "./comparison";
 import { buildBrowseLayout } from "./browseLayout";
 import * as historyModule from "./generationHistory";
@@ -18,6 +18,19 @@ import { generationHistory, generationLineage } from "./generationHistory";
 import { SplitPaneViewer, type PreviewTarget } from "./SplitPaneViewer";
 
 describe("CoreStudio v2 Workspace (M3)", () => {
+  it("keeps HTML file details compact above the collapsible controls", () => {
+    const name = "给接粉环做个支架.html";
+    const element = htmlCard({ name, assetRef: "page.html", size: 3350000, sha256: "abc" });
+    const slot = vi.fn();
+    render(<InspectorPanel element={element} shapeSlotRef={slot} />);
+    expect(screen.getByTitle(name).textContent).toBe(name);
+    expect(screen.getByText("HTML · 720 × 480 · 3.2 MB")).toBeTruthy();
+    expect(slot).toHaveBeenCalledWith(expect.any(HTMLDivElement));
+    const summary = screen.getByText("元素编辑");
+    fireEvent.click(summary);
+    expect(summary.closest("details")?.open).toBe(false);
+  });
+
   it("uses image-relative coordinates and releases comparison listeners", () => {
     expect(fittedSize(600, 300, 1)).toEqual({ w: 300, h: 300 });
     expect(fittedSize(300, 600, 2)).toEqual({ w: 300, h: 150 });
@@ -161,6 +174,65 @@ describe("CoreStudio v2 Workspace (M3)", () => {
     view.unmount();
   });
 
+  it.each([false, true])("目录标签直接切换并记住子目录，只有箭头展开菜单（网格 %s）", gallery => {
+    const state = createWorkspace();
+    const refresh = vi.fn();
+    const split = vi.fn(), preview = vi.fn();
+    const board = (linked: boolean) => (
+      <WorkspaceProvider workspace={{ state, dispatch: vi.fn() }}>
+        <MaterialsBrowser pane={{ ...state.panes[1] as GridPane, gallery }} projectId="demo" isDesktop
+          client={new KernelHttpClient("http://localhost", "test")} selectedIds={[]} canvasItems={[]}
+          linked={linked ? {
+            roots: [{ id: "r1", name: "草图", status: "ready", linked: true, fileCount: 1 }],
+            files: [{ id: "f1", rootId: "r1", relative: "探索/设计.md", name: "设计.md", kind: "markdown",
+              mimeType: "text/markdown", size: 12, modifiedAt: 1000, revision: "1", listed: true, status: "ready" }],
+          } : { roots: [], files: [] }}
+          onLinkDirectory={vi.fn()} onManageLinked={vi.fn()} onUnlinkDirectory={vi.fn()} onNotice={vi.fn()}
+          onRefreshLinked={refresh} onPlaceLinkedFiles={vi.fn()} onLocateCanvasItem={vi.fn()}
+          onSplitCanvasItems={vi.fn()} onSplitLinkedFiles={split} onQuickLookCanvasItem={vi.fn()}
+          onQuickLookLinkedFile={preview} />
+      </WorkspaceProvider>
+    );
+    const view = render(board(true));
+    const tab = screen.getByRole("button", { name: "关联目录" });
+    fireEvent.click(tab);
+    expect(screen.queryByRole("menu")).toBeNull();
+    expect(screen.getByText("设计.md")).toBeTruthy();
+    const place = screen.getByTitle("复制副本放上画布");
+    fireEvent.keyDown(place, { key: "Enter" });
+    fireEvent.keyDown(place, { key: " " });
+    fireEvent.doubleClick(place);
+    expect(split).not.toHaveBeenCalled();
+    expect(preview).not.toHaveBeenCalled();
+    const arrow = screen.getByRole("button", { name: "关联目录菜单" });
+    fireEvent.click(arrow);
+    fireEvent.keyDown(arrow, { key: "ArrowDown" });
+    expect(document.activeElement).toBe(screen.getByRole("menuitemradio", { name: /全部目录/ }));
+    fireEvent.keyDown(document.activeElement!, { key: "Escape" });
+    expect(document.activeElement).toBe(arrow);
+    fireEvent.click(arrow);
+    fireEvent.click(screen.getByRole("menuitemradio", { name: /草图/ }));
+    if (!gallery) expect(screen.getByText(/1 个文件 ·/)).toBeTruthy();
+    fireEvent.keyDown(screen.getByText("探索").closest('[role="button"]')!, { key: "Enter" });
+    expect(screen.getByText("根目录")).toBeTruthy();
+    fireEvent.click(tab);
+    expect(refresh).toHaveBeenCalledTimes(2);
+    for (const name of ["AI 生成", "项目素材"]) {
+      fireEvent.click(screen.getByRole("button", { name }));
+      fireEvent.click(arrow);
+      expect(tab.getAttribute("aria-pressed")).toBe("false");
+      fireEvent.click(tab);
+      expect(screen.queryByRole("menu")).toBeNull();
+      expect(tab.textContent).toBe("草图");
+      expect(screen.getByText("根目录")).toBeTruthy();
+    }
+    fireEvent.click(screen.getByRole("button", { name: "项目素材" }));
+    view.rerender(board(false));
+    fireEvent.click(tab);
+    expect(screen.queryByText("根目录")).toBeNull();
+    expect(screen.getByRole("button", { name: "添加文件夹" })).toBeTruthy();
+  });
+
   it("关联文件夹支持拖放、路径重试和取消，普通文件不建立关联", async () => {
     const state = createWorkspace();
     const link = vi.fn(async (_paths?: string[]) => ["r1"]);
@@ -192,7 +264,7 @@ describe("CoreStudio v2 Workspace (M3)", () => {
     } finally {
       vi.unstubAllGlobals();
     }
-    const menu = container.querySelector(".materials-source")!;
+    const menu = screen.getByRole("button", { name: "关联目录菜单" });
     const openPath = () => {
       fireEvent.click(menu);
       fireEvent.click(screen.getByText("通过路径添加…"));
@@ -208,7 +280,7 @@ describe("CoreStudio v2 Workspace (M3)", () => {
     expect(link).toHaveBeenLastCalledWith(["/设计/草 图"]);
     fireEvent.click(screen.getByRole("button", { name: "添加" }));
     await waitFor(() => expect(screen.queryByRole("textbox")).toBeNull());
-    expect(menu.textContent).toContain("草图");
+    expect(screen.getByRole("button", { name: "草图", pressed: true })).toBeTruthy();
   });
 
   it("windows the material list and acts on the visible project or linked item", () => {
@@ -309,7 +381,12 @@ describe("CoreStudio v2 Workspace (M3)", () => {
     const first = screen.getByText("Note 0");
     fireEvent.click(first);
     expect(onLocate).toHaveBeenCalledWith(items[0]);
-    fireEvent.click(container.querySelector(".v2-row-icon-btn")!);
+    const add = container.querySelector(".v2-row-icon-btn")!;
+    fireEvent.keyDown(add, { key: "Enter" });
+    fireEvent.doubleClick(add);
+    expect(onLocate).toHaveBeenCalledTimes(1);
+    expect(onQuickLook).not.toHaveBeenCalled();
+    fireEvent.click(add);
     expect(onSplit).toHaveBeenCalledWith([items[0]]);
     fireEvent.scroll(container.querySelector(".v2-materials-content--list")!, {
       target: { scrollTop: 61800 },
@@ -318,16 +395,61 @@ describe("CoreStudio v2 Workspace (M3)", () => {
     fireEvent.doubleClick(screen.getByText("Note 999"));
     expect(onQuickLook).toHaveBeenCalledWith(items[999]);
 
-    fireEvent.click(container.querySelector(".materials-source")!);
+    fireEvent.click(screen.getByRole("button", { name: "关联目录菜单" }));
     fireEvent.click(
       screen.getByRole("menuitemradio", { name: /Deliverables/ }),
     );
     expect(historyBuild).toHaveBeenCalledTimes(1);
     historyBuild.mockRestore();
+    expect(screen.getAllByText("spec.md")).toHaveLength(1);
+    const metadata = container.querySelector(".v2-mat-row__meta")!;
+    expect(metadata.textContent).toContain("120 B");
+    expect(metadata.getAttribute("title")).toContain("Deliverables/spec.md");
     fireEvent.click(screen.getByTitle("复制副本放上画布"));
     expect(onPlaceLinked).toHaveBeenCalledWith([
       expect.objectContaining({ id: "lf-1", name: "spec.md" }),
     ]);
+  });
+
+  it("关联列表只读取窗口内的标题，回到列表复用结果，文件更新后重新获取", async () => {
+    const state = createWorkspace();
+    const client = new KernelHttpClient("http://localhost", "test");
+    const fetchInfo = vi.fn(async (_project: string, ids: string[]) => ids.map(id => ({
+      id, revision: version, title: "新标题 " + version + " " + id,
+    })));
+    let version = "v1";
+    client.getLinkedMetadata = fetchInfo;
+    const board = () => (
+      <WorkspaceProvider workspace={{ state, dispatch: vi.fn() }}>
+        <MaterialsBrowser pane={state.panes[1] as GridPane} projectId="demo" isDesktop
+          client={client} selectedIds={[]} canvasItems={[]}
+          linked={{
+            roots: [{ id: "r1", name: "设计", status: "ready", linked: true, fileCount: 500 }],
+            files: Array.from({length: 500}, (_, i) => ({ id: String(i), rootId: "r1", relative: i + ".html",
+              name: i + ".html", kind: "html", mimeType: "text/html", size: 1024, modifiedAt: 1000,
+              revision: i === 0 ? version : "v1", listed: true, status: "ready" })),
+          }}
+          onLinkDirectory={vi.fn()} onManageLinked={vi.fn()} onUnlinkDirectory={vi.fn()} onNotice={vi.fn()}
+          onRefreshLinked={vi.fn()} onPlaceLinkedFiles={vi.fn()} onLocateCanvasItem={vi.fn()}
+          onSplitCanvasItems={vi.fn()} onSplitLinkedFiles={vi.fn()} onQuickLookCanvasItem={vi.fn()}
+          onQuickLookLinkedFile={vi.fn()} />
+      </WorkspaceProvider>
+    );
+    const view = render(board());
+    const tab = screen.getByRole("button", { name: "关联目录" });
+    expect(fetchInfo).not.toHaveBeenCalled();
+    fireEvent.click(tab);
+    expect((await screen.findByText("新标题 v1 0")).title).toContain("0.html");
+    expect(fetchInfo.mock.calls[0][1].length).toBeLessThan(25);
+    fireEvent.click(screen.getByRole("button", { name: "项目素材" }));
+    fireEvent.click(tab);
+    expect(screen.getByText("新标题 v1 0")).toBeTruthy();
+    version = "v2";
+    view.rerender(board());
+    expect(screen.queryByText("新标题 v1 0")).toBeNull();
+    expect(await screen.findByText("新标题 v2 0")).toBeTruthy();
+    expect(fetchInfo).toHaveBeenCalledTimes(2);
+    expect(fetchInfo).toHaveBeenLastCalledWith("demo", ["0"]);
   });
 
   it("shares repeated linked image reads and releases URLs on mode changes, including late responses", async () => {

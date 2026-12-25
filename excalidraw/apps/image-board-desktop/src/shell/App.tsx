@@ -12,6 +12,7 @@ import React, {
 import type { ImageCrop, ImageRecord, LinkedFileEntry } from "../client/types";
 import { tabLabel, useWorkspace as useKernelWorkspace } from "../client/useWorkspace";
 import type { ComposerDraft, GenerationReuseDraft } from "../generation/GenerationComposer";
+import type { PlaceOnCanvas } from "../canvas/CanvasAdapter";
 import type { BrowseMemory, CanvasMaterialItem } from "../workspace/MaterialsBrowser";
 import { Comparison } from "../workspace/comparison";
 import type { PreviewTarget } from "../workspace/SplitPaneViewer";
@@ -344,7 +345,7 @@ const ProjectShell: React.FC<{
   const [gridToggleSignal, setGridToggleSignal] = useState(0);
   const [helpSignal, setHelpSignal] = useState(0);
   const [isImageCropping, setIsImageCropping] = useState(false);
-  const placeLinked = useRef<((ids: string[]) => void) | null>(null);
+  const placeOnCanvas = useRef<PlaceOnCanvas | null>(null);
   const appRootRef = useRef<HTMLDivElement | null>(null);
   const { hasPendingSave, flushPendingSave, host } = ws;
   useEffect(() => {
@@ -958,7 +959,7 @@ const ProjectShell: React.FC<{
                             }
                           }}
                           onPlaceLinked={(fileId) =>
-                            placeLinked.current?.([fileId])
+                            placeOnCanvas.current?.([fileId])
                           }
                           onCopyText={copyText}
                           onRevealPath={
@@ -977,7 +978,7 @@ const ProjectShell: React.FC<{
                 <Suspense fallback={null}>
                   {materialsPane && <LazyMaterialsBrowser
                     library={isDesktop && !!ws.snapshot.meta.workspaceId ?
-                      {ws, onPlace: id => placeLinked.current?.(["asset:" + id])} : undefined}
+                      {ws, onPlace: id => placeOnCanvas.current?.(["asset:" + id])} : undefined}
                     memory={tab.browser}
                     linkedReady={ws.linkedReady}
                     pane={materialsPane}
@@ -1023,12 +1024,15 @@ const ProjectShell: React.FC<{
                       openSlides(slides, materialsId, placement);
                     }}
                     onQuickLookCanvasItem={openQuickLookForCanvasItem}
+                    onAddFiles={isDesktop && !ws.roomClosed && !ws.snapshot.readOnlyReason
+                      ? action => placeOnCanvas.current?.(action) ?? Promise.resolve(false)
+                      : undefined}
                     onLinkDirectory={handleLinkDirectory}
                     onNotice={ws.showNotice}
                     onUnlinkDirectory={(id) => void ws.unlinkDirectory(id)}
                     onRefreshLinked={() => void ws.refreshLinked()}
                     onPlaceLinkedFiles={(files) => {
-                      placeLinked.current?.(files.map((file) => file.id));
+                      placeOnCanvas.current?.(files.map((file) => file.id));
                     }}
                     onSplitLinkedFiles={(files, placement) => {
                       const slides = files
@@ -1063,7 +1067,7 @@ const ProjectShell: React.FC<{
               >
                 <LazyCanvasAdapter
                   key={ws.session}
-                  placeLinkedRef={placeLinked}
+                  placeOnCanvasRef={placeOnCanvas}
                   linked={ws.linked}
                   readOnly={ws.roomClosed}
                   client={ws.client}
@@ -1176,7 +1180,7 @@ const ProjectShell: React.FC<{
             }
             onClose={() => setQuickLookState(null)}
             onOpenInSplit={openSplit}
-            onPlaceLinked={(fileId) => placeLinked.current?.([fileId])}
+            onPlaceLinked={(fileId) => placeOnCanvas.current?.([fileId])}
             onLocate={locateCanvasElement}
             onLocateFileId={(fileId) => {
               const canvasPane = workspaceState.panes[0];

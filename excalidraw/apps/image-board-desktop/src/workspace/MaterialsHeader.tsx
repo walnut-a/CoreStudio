@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import { DirectoryPathForm, type LinkDirectories } from "../ui/DirectoryLink";
+import { DesktopButton } from "../ui/DesktopButton";
 import { copy } from "../ui/copy";
 import {
   LineIcon,
@@ -7,6 +8,8 @@ import {
   closeIcon,
   chevronDownIcon,
   gridViewIcon,
+  fileIcon,
+  plusIcon,
   projectFolderIcon,
   recentProjectIcon,
   sourceLinkIcon,
@@ -33,20 +36,10 @@ const listIcon = (
   </LineIcon>
 );
 
-export function MaterialSources({ sources, source, linkedSource, choose, manage, link, pick }: {
-  sources: MaterialSource[];
-  source: string;
-  linkedSource: string;
-  choose: (source: string) => void;
-  manage?: () => void;
-  link?: LinkDirectories;
-  pick?: () => void;
-}) {
+function useMaterialsMenu() {
   const [open, setOpen] = useState(false);
-  const [enterPath, setEnterPath] = useState(false);
   const root = useRef<HTMLDivElement>(null);
-  const trigger = useRef<HTMLButtonElement>(null);
-  const directory = sources.find(item => item.id === source);
+  const trigger = useRef<HTMLButtonElement | null>(null);
   const dismiss = () => {
     setOpen(false);
     trigger.current?.focus({ preventScroll: true });
@@ -65,20 +58,72 @@ export function MaterialSources({ sources, source, linkedSource, choose, manage,
       doc.removeEventListener("focusin", outside);
     };
   }, [open]);
+  const onKeyDown = (e: React.KeyboardEvent<HTMLDivElement>) => {
+    if (!open || e.nativeEvent.isComposing) return;
+    if (e.key === "Escape") {
+      e.stopPropagation();
+      dismiss();
+      return;
+    }
+    if (!["ArrowUp", "ArrowDown", "Home", "End"].includes(e.key)) return;
+    const choices = Array.from(e.currentTarget.querySelectorAll<HTMLButtonElement>('[role="menu"] button:enabled'));
+    if (!choices.length) return;
+    e.preventDefault();
+    e.stopPropagation();
+    const index = choices.indexOf(e.target as HTMLButtonElement);
+    const step = e.key === "ArrowUp" ? -1 : 1;
+    const next = e.key === "Home" ? 0 : e.key === "End" || (index < 0 && step < 0)
+      ? choices.length - 1 : (index + step + choices.length) % choices.length;
+    choices[next]?.focus();
+  };
+  return { root, trigger, open, setOpen, dismiss, onKeyDown };
+}
+
+export function AddMaterialsButton({ add }: { add: (action: "pick" | "paste") => void }) {
+  const { root, trigger, open, setOpen, dismiss, onKeyDown } = useMaterialsMenu();
+  const run = (action: "pick" | "paste") => {
+    dismiss();
+    add(action);
+  };
+  return (
+    <div className="materials-add" ref={root} onKeyDown={onKeyDown} onPaste={e => {
+      e.preventDefault();
+      e.stopPropagation();
+      run("paste");
+    }}>
+      <DesktopButton size="small" aria-haspopup="menu" aria-expanded={open}
+        onClick={e => { trigger.current = e.currentTarget; setOpen(!open); }}>
+        {plusIcon}{copy.workspace.addProjectFiles}
+      </DesktopButton>
+      {open && <div role="menu" className="materials-popup" aria-label={copy.workspace.addProjectFiles}>
+        <button type="button" role="menuitem" onClick={() => run("pick")}>
+          {fileIcon}<span>{copy.workspace.pickProjectFiles}</span>
+        </button>
+        <button type="button" role="menuitem" onClick={() => run("paste")}>
+          {sourceLinkIcon}<span>{copy.workspace.pasteProjectFiles}</span><small aria-hidden="true">⌘V</small>
+        </button>
+      </div>}
+    </div>
+  );
+}
+
+export function MaterialSources({ sources, source, linkedSource, choose, manage, link, pick }: {
+  sources: MaterialSource[];
+  source: string;
+  linkedSource: string;
+  choose: (source: string) => void;
+  manage?: () => void;
+  link?: LinkDirectories;
+  pick?: () => void;
+}) {
+  const { root, trigger, open, setOpen, dismiss, onKeyDown } = useMaterialsMenu();
+  const [enterPath, setEnterPath] = useState(false);
+  const directory = sources.find(item => item.id === source);
   return (
     <div className="material-sources" role="group" aria-label={copy.workspace.source}>
       <button type="button" aria-pressed={source === "project"} onClick={() => choose("project")}>{copy.workspace.project}</button>
       <button type="button" aria-pressed={source === "generated"} onClick={() => choose("generated")}>AI 生成</button>
-      <div className="materials-source" ref={root} onKeyDown={e => {
-        if (e.key === "Escape" && open) { e.stopPropagation(); dismiss(); }
-        if (open && ["ArrowUp", "ArrowDown", "Home", "End"].includes(e.key)) {
-          e.preventDefault(); e.stopPropagation();
-          const choices = Array.from(e.currentTarget.querySelectorAll<HTMLButtonElement>('[role="menu"] button:enabled'));
-          const index = choices.indexOf(e.target as HTMLButtonElement);
-          const step = e.key === "ArrowUp" ? -1 : 1;
-          choices[e.key === "Home" ? 0 : e.key === "End" || (index < 0 && step < 0) ? choices.length - 1 : (index + step + choices.length) % choices.length]?.focus();
-        }
-      }}>
+      <div className="materials-source" ref={root} onKeyDown={onKeyDown}>
         <button type="button" className="materials-source__label" aria-pressed={source === linkedSource}
           title={directory?.path || directory?.label || copy.linked.settings}
           onClick={() => { setOpen(false); choose(linkedSource); }}>

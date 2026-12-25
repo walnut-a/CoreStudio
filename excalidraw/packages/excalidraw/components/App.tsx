@@ -3276,6 +3276,7 @@ class App extends React.Component<AppProps, AppState> {
   // Lifecycle
 
   private onBlur = withBatchedUpdates(() => {
+    this.finishNudge();
     this.pan.setSpaceHeld(false);
     this.modifiers.reset();
     this.setState({
@@ -3366,6 +3367,7 @@ class App extends React.Component<AppProps, AppState> {
     // relies on. Among other things this tears down window-level listeners.
     this.maybeCleanupAfterMissingPointerUp(null);
 
+    this.finishNudge();
     this.pan.setSpaceHeld(false);
     this.modifiers.reset();
     isDraggingScrollBar = false;
@@ -5211,6 +5213,25 @@ class App extends React.Component<AppProps, AppState> {
   );
 
   // Input handling
+  // Repeats and overlapping arrows form one move until the last key is up.
+  private readonly nudgeKeys = new Set<string>();
+
+  private finishNudge(releasedKey?: string) {
+    if (!this.nudgeKeys.size) {
+      return;
+    }
+    if (releasedKey) {
+      this.nudgeKeys.delete(releasedKey);
+      if (this.nudgeKeys.size) {
+        return;
+      }
+    } else {
+      // Blur and disabling interaction can both swallow keyup.
+      this.nudgeKeys.clear();
+    }
+    this.store.scheduleCapture();
+  }
+
   private onKeyDown = withBatchedUpdates(
     (event: React.KeyboardEvent | KeyboardEvent) => {
       if (!this.isInteractionEnabled()) {
@@ -5551,6 +5572,9 @@ class App extends React.Component<AppProps, AppState> {
           offsetY = step;
         }
 
+        if (movedElements.length) {
+          this.nudgeKeys.add(event.key);
+        }
         movedElements.forEach((element) => {
           if (frameArrowIds.has(element.id)) {
             // moved with their frame once the rest has (below)
@@ -5847,6 +5871,7 @@ class App extends React.Component<AppProps, AppState> {
           }
         });
 
+      this.finishNudge(event.key);
       this.setState({ suggestedBinding: null });
     }
 

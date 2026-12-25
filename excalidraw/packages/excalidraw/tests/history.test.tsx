@@ -1393,42 +1393,46 @@ describe("history", () => {
       Keyboard.withModifierKeys({ ctrl: true }, () => {
         Keyboard.keyPress("d");
       });
-      assertSelectedElements([h.elements[2], h.elements[3]]);
+      // ORIG_ID is a non-enumerable test marker on fresh copies. History
+      // reconstructs elements, so track the copies by their actual IDs.
+      const copy1 = getCloneByOrigId(rect1.id);
+      const copy2 = getCloneByOrigId(rect2.id);
+      const [copyGroup] = copy1.groupIds;
+      expect(copyGroup).toBeTruthy();
+      expect(copyGroup).not.toBe("A");
+      expect(copy2.groupIds).toEqual([copyGroup]);
+      assertSelectedElements([copy1, copy2]);
       expect(API.getUndoStack().length).toBe(2);
       expect(API.getRedoStack().length).toBe(0);
       expect(h.elements.length).toBe(4);
       expect(h.state.editingGroupId).toBeNull();
-      expect(h.state.selectedGroupIds).not.toEqual(
-        expect.objectContaining({ A: true }),
-      );
+      expect(h.state.selectedGroupIds).toEqual({ [copyGroup]: true });
 
       Keyboard.undo();
       expect(API.getUndoStack().length).toBe(1);
       expect(API.getRedoStack().length).toBe(1);
-      expect(h.elements.length).toBe(4);
-      expect(h.elements).toEqual([
-        expect.objectContaining({ id: rect1.id, isDeleted: false }),
-        expect.objectContaining({ id: rect2.id, isDeleted: false }),
-        expect.objectContaining({ [ORIG_ID]: rect1.id, isDeleted: true }),
-        expect.objectContaining({ [ORIG_ID]: rect2.id, isDeleted: true }),
+      expect(h.elements).toMatchObject([
+        { id: rect1.id, groupIds: ["A"], isDeleted: false },
+        { id: rect2.id, groupIds: ["A"], isDeleted: false },
+        { id: copy1.id, isDeleted: true },
+        { id: copy2.id, isDeleted: true },
       ]);
+      assertSelectedElements([rect1, rect2]);
       expect(h.state.editingGroupId).toBeNull();
       expect(h.state.selectedGroupIds).toEqual({ A: true });
 
       Keyboard.redo();
       expect(API.getUndoStack().length).toBe(2);
       expect(API.getRedoStack().length).toBe(0);
-      expect(h.elements.length).toBe(4);
-      expect(h.elements).toEqual([
-        expect.objectContaining({ id: rect1.id, isDeleted: false }),
-        expect.objectContaining({ id: rect2.id, isDeleted: false }),
-        expect.objectContaining({ [ORIG_ID]: rect1.id, isDeleted: false }),
-        expect.objectContaining({ [ORIG_ID]: rect2.id, isDeleted: false }),
+      expect(h.elements).toMatchObject([
+        { id: rect1.id, groupIds: ["A"], isDeleted: false },
+        { id: rect2.id, groupIds: ["A"], isDeleted: false },
+        { id: copy1.id, groupIds: [copyGroup], isDeleted: false },
+        { id: copy2.id, groupIds: [copyGroup], isDeleted: false },
       ]);
+      assertSelectedElements([copy1, copy2]);
       expect(h.state.editingGroupId).toBeNull();
-      expect(h.state.selectedGroupIds).not.toEqual(
-        expect.objectContaining({ A: true }),
-      );
+      expect(h.state.selectedGroupIds).toEqual({ [copyGroup]: true });
 
       // undo again, and duplicate once more
       Keyboard.withModifierKeys({ ctrl: true }, () => {
@@ -1438,26 +1442,29 @@ describe("history", () => {
       expect(API.getUndoStack().length).toBe(2);
       expect(API.getRedoStack().length).toBe(0);
       expect(h.elements.length).toBe(6);
+      const fresh = h.elements.filter(
+        (el) => !el.isDeleted && el.id !== rect1.id && el.id !== rect2.id,
+      );
+      expect(fresh).toEqual([
+        expect.objectContaining({ [ORIG_ID]: rect1.id }),
+        expect.objectContaining({ [ORIG_ID]: rect2.id }),
+      ]);
+      const [freshGroup] = fresh[0].groupIds;
+      expect(freshGroup).toBeTruthy();
+      expect(["A", copyGroup]).not.toContain(freshGroup);
+      expect(fresh[1].groupIds).toEqual([freshGroup]);
+      expect(new Set(h.elements.map((el) => el.id)).size).toBe(6);
       expect(h.elements).toEqual(
         expect.arrayContaining([
           expect.objectContaining({ id: rect1.id, isDeleted: false }),
           expect.objectContaining({ id: rect2.id, isDeleted: false }),
-          expect.objectContaining({ [ORIG_ID]: rect1.id, isDeleted: true }),
-          expect.objectContaining({ [ORIG_ID]: rect2.id, isDeleted: true }),
-          expect.objectContaining({
-            [ORIG_ID]: getCloneByOrigId(rect1.id)?.id,
-            isDeleted: false,
-          }),
-          expect.objectContaining({
-            [ORIG_ID]: getCloneByOrigId(rect2.id)?.id,
-            isDeleted: false,
-          }),
+          expect.objectContaining({ id: copy1.id, isDeleted: true }),
+          expect.objectContaining({ id: copy2.id, isDeleted: true }),
         ]),
       );
+      assertSelectedElements(fresh);
       expect(h.state.editingGroupId).toBeNull();
-      expect(h.state.selectedGroupIds).not.toEqual(
-        expect.objectContaining({ A: true }),
-      );
+      expect(h.state.selectedGroupIds).toEqual({ [freshGroup]: true });
     });
 
     it("should support changes in elements' order", async () => {

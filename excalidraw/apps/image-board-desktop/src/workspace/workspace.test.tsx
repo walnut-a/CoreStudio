@@ -174,6 +174,49 @@ describe("CoreStudio v2 Workspace (M3)", () => {
     view.unmount();
   });
 
+  it.each([false, true])("添加素材在项目列表顶部独立显示，切换到其他来源后隐藏（网格 %s）", gallery => {
+    const state = createWorkspace();
+    const add = vi.fn(async () => false);
+    const { container } = render(
+      <WorkspaceProvider workspace={{ state, dispatch: vi.fn() }}>
+        <MaterialsBrowser pane={{ ...state.panes[1] as GridPane, gallery }} projectId="demo" isDesktop
+          client={new KernelHttpClient("http://localhost", "test")} selectedIds={[]} canvasItems={[]}
+          linked={{ roots: [], files: [] }} onAddFiles={add} onLinkDirectory={vi.fn()}
+          onManageLinked={vi.fn()} onUnlinkDirectory={vi.fn()} onNotice={vi.fn()}
+          onRefreshLinked={vi.fn()} onPlaceLinkedFiles={vi.fn()} onLocateCanvasItem={vi.fn()}
+          onSplitCanvasItems={vi.fn()} onSplitLinkedFiles={vi.fn()} onQuickLookCanvasItem={vi.fn()}
+          onQuickLookLinkedFile={vi.fn()} />
+      </WorkspaceProvider>
+    );
+    const plus = screen.getByRole("button", { name: "添加素材" });
+    const tabs = screen.getByRole("group", { name: "选择来源" });
+    expect(tabs.contains(plus)).toBe(false);
+    expect(tabs.querySelector('[aria-pressed="true"]')?.parentElement).toBe(tabs);
+    const list = container.querySelector(gallery ? ".v2-gallery-wall" : ".v2-materials-content")!;
+    expect(plus.compareDocumentPosition(list) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    fireEvent.click(plus);
+    expect(add).not.toHaveBeenCalled();
+    fireEvent.keyDown(plus, { key: "ArrowDown" });
+    expect(document.activeElement).toBe(screen.getByRole("menuitem", { name: "选择文件…" }));
+    fireEvent.keyDown(document.activeElement!, { key: "Escape" });
+    expect(document.activeElement).toBe(plus);
+    expect(screen.queryByRole("menu")).toBeNull();
+    for (const [label, action] of [["选择文件…", "pick"], ["粘贴文件地址", "paste"]]) {
+      fireEvent.click(plus);
+      fireEvent.click(screen.getByRole("menuitem", { name: label }));
+      expect(add).toHaveBeenLastCalledWith(action);
+      expect(screen.queryByRole("menu")).toBeNull();
+    }
+    expect(add).toHaveBeenCalledTimes(2);
+    for (const name of ["AI 生成", "关联目录"]) {
+      fireEvent.click(screen.getByRole("button", { name }));
+      expect(screen.queryByRole("button", { name: "添加素材" })).toBeNull();
+    }
+    fireEvent.click(screen.getByRole("button", { name: "项目素材" }));
+    expect(screen.queryByRole("menu")).toBeNull();
+    expect(screen.getByRole("button", { name: "添加素材" })).toBeTruthy();
+  });
+
   it.each([false, true])("目录标签直接切换并记住子目录，只有箭头展开菜单（网格 %s）", gallery => {
     const state = createWorkspace();
     const refresh = vi.fn();

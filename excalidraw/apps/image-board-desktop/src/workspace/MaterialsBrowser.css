@@ -26,7 +26,7 @@
   border-radius: 9px;
   background: var(--workspace-hover);
 }
-.material-sources button, .material-conditions button {
+.material-sources button, .materials-add .materials-popup button, .material-conditions button {
   display: flex;
   align-items: center;
   justify-content: center;
@@ -41,7 +41,7 @@
   color: var(--corestudio-secondary-text-color);
   cursor: pointer;
 }
-.material-sources button:is(:hover, :focus-visible), .material-conditions button:hover {
+:is(.material-sources, .materials-add .materials-popup) button:is(:hover, :focus-visible), .material-conditions button:hover {
   color: var(--text-primary-color);
   background: var(--workspace-hover);
 }
@@ -75,12 +75,20 @@
   right: 0;
   max-height: min(360px, calc(100cqh - 94px));
 }
+.materials-add {
+  flex: none;
+  position: relative;
+  margin: 4px 10px 0;
+}
+.materials-add > .image-board-button { width: 100%; }
+.materials-add > .image-board-button[aria-expanded="true"] { background: var(--workspace-hover); }
+.materials-add .materials-popup { width: 100%; top: calc(100% + 5px); }
 .material-sources .directory-popup {
   width: 100%;
   scrollbar-gutter: auto;
 }
-.material-sources .materials-popup svg { width: 16px; height: 16px; flex: none; }
-.material-sources .materials-popup small { color: var(--corestudio-secondary-text-color); }
+:is(.material-sources, .materials-add) .materials-popup svg { width: 16px; height: 16px; flex: none; }
+:is(.material-sources, .materials-add) .materials-popup small { color: var(--corestudio-secondary-text-color); }
 .material-conditions { display: flex; gap: 6px; padding: 3px 12px; }
 .material-conditions button { width: auto; min-width: 0; height: 23px; background: var(--workspace-selected); color: var(--text-primary-color); }
 .material-origin { font-size: 10px; font-weight: 600; border: 1px solid var(--workspace-pane-edge-active); padding: 0 3px; border-radius: 4px; margin-right: 5px; }
@@ -188,7 +196,7 @@
   border-top: 1px solid var(--corestudio-chrome-border);
   margin: 4px;
 }
-.material-sources .materials-popup > button,
+:is(.material-sources, .materials-add) .materials-popup > button,
 .workspace-heading .materials-popup button,
 .materials-popup label {
   box-sizing: border-box;

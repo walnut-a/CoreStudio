@@ -40,9 +40,6 @@
   flex: none;
   height: 100%;
 }
-.v2-canvas-host .v2-html-card__stage--slides .v2-html-card__frame {
-  height: auto;
-}
 
 .html-width { position: relative; }
 .html-width::before {

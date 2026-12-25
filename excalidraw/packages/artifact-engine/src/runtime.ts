@@ -1,17 +1,24 @@
+import { directMode, exit, gestures } from "./bridge";
+
+export const exitScript = `<script>window.addEventListener("keydown", e => {
+      if (e.isTrusted && !e.isComposing && !e.defaultPrevented && e.key === "Escape")
+        parent.postMessage("${exit}", "*")
+    })</script>`;
+
 // Appended only to the response for an inline canvas frame. The project file
 // stays intact. Never forward field values, arbitrary keys or DOM fragments.
-export const canvasGestures = `<script>
+export const embeddedScript = `<script>
 (() => {
-  let active = false, compare = false;
-  const send = (kind, fields) => parent.postMessage({ channel: 'corestudio:canvas', kind, ...fields }, '*');
+  let active = false, direct = false;
+  const send = (kind, fields) => parent.postMessage({ channel: '${gestures}', kind, ...fields }, '*');
   addEventListener('message', e => {
-    if (e.source === parent && e.data?.channel === 'corestudio:compare') compare = e.data.enabled === true;
+    if (e.source === parent && e.data?.channel === '${directMode}') direct = e.data.enabled === true;
   });
   addEventListener('pointerdown', e => { if (e.isTrusted) active = true }, true);
   addEventListener('focusin', () => active = true);
   addEventListener('blur', () => active = false);
   addEventListener('wheel', e => {
-    if (!e.isTrusted || compare) return;
+    if (!e.isTrusted || direct) return;
     const zoom = e.ctrlKey || e.metaKey;
     if (active && !zoom) {
       const horizontal = Math.abs(e.deltaX) > Math.abs(e.deltaY);
@@ -32,7 +39,7 @@ export const canvasGestures = `<script>
   addEventListener('keydown', e => {
     if (!e.isTrusted || e.isComposing || e.defaultPrevented) return;
     if (e.key === 'Escape') { active = false; send('escape'); }
-    if (!compare && e.code === 'Space' && !e.repeat &&
+    if (!direct && e.code === 'Space' && !e.repeat &&
         !e.target.closest?.('input,textarea,select,button,[contenteditable],[role="textbox"]')) {
       e.preventDefault();
       send('hand');

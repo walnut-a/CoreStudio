@@ -22,6 +22,7 @@
 ## 重要文档
 
 - [CoreStudio 产品定位](doc/corestudio-product-positioning.md)说明本地优先的可视化项目工作空间面向谁、解决哪些问题，以及怎样判断功能优先级。
+- [Artifact Engine 架构与实施计划](plan/2026-12-25-artifact-engine.md)说明产物引擎、画布和宿主的职责，以及现有 HTML 能力的迁移与验收顺序。
 - [工作台需求 v2](spec/2026-12-20-corestudio-workbench-interaction.md)说明项目导航、画布、素材浏览器和文件分栏如何协作，附桌面端首轮验收结果。
 - [画廊与分屏体验优化](spec/2026-12-20-corestudio-gallery-and-splits.md)说明如何挑选项目素材和外部文件、并排查看或拖到画布，并记录桌面端源码验收结果。
 - [工作区分屏](spec/2026-12-20-corestudio-workspace-splits.md)说明画布、画廊和文件如何在同一项目中并排使用。

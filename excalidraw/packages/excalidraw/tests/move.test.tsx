@@ -36,6 +36,63 @@ beforeEach(() => {
 const { h } = window;
 
 describe("move element", () => {
+  it("undoes each nudge separately from insertion and redoes it", async () => {
+    await render(<Excalidraw handleKeyboardGlobally />);
+    const rect = UI.createElement("rectangle", { x: 30, y: 20, size: 100 });
+    Keyboard.keyPress(KEYS.ARROW_RIGHT);
+    Keyboard.withModifierKeys({ shift: true }, () => {
+      Keyboard.keyPress(KEYS.ARROW_DOWN);
+    });
+    expect(rect.get()).toMatchObject({ x: 31, y: 25 });
+    Keyboard.undo();
+    expect(rect.get()).toMatchObject({ x: 31, y: 20, isDeleted: false });
+    Keyboard.undo();
+    expect(rect.get()).toMatchObject({ x: 30, y: 20, isDeleted: false });
+    Keyboard.redo();
+    expect(rect.get()).toMatchObject({ x: 31, y: 20, isDeleted: false });
+  });
+
+  it("groups held arrow keys and their repeats into one move", async () => {
+    await render(<Excalidraw handleKeyboardGlobally />);
+    const rect = UI.createElement("rectangle", { x: 30, y: 20, size: 100 });
+    Keyboard.keyDown(KEYS.ARROW_RIGHT);
+    Keyboard.keyDown(KEYS.ARROW_DOWN);
+    Keyboard.keyUp(KEYS.ARROW_DOWN);
+    fireEvent.keyDown(document, { key: KEYS.ARROW_RIGHT, repeat: true });
+    Keyboard.keyUp(KEYS.ARROW_RIGHT);
+    expect(rect.get()).toMatchObject({ x: 32, y: 21 });
+    Keyboard.undo();
+    expect(rect.get()).toMatchObject({ x: 30, y: 20, isDeleted: false });
+    Keyboard.redo();
+    expect(rect.get()).toMatchObject({ x: 32, y: 21, isDeleted: false });
+  });
+
+  it("finishes a nudge if the window loses focus before keyup", async () => {
+    await render(<Excalidraw handleKeyboardGlobally />);
+    const rect = UI.createElement("rectangle", { x: 30, y: 20, size: 100 });
+    Keyboard.keyDown(KEYS.ARROW_LEFT);
+    fireEvent.blur(window);
+    expect(rect.get()).toMatchObject({ x: 29, y: 20 });
+    Keyboard.undo();
+    expect(rect.get()).toMatchObject({ x: 30, y: 20, isDeleted: false });
+  });
+
+  it("finishes a nudge when editing is disabled before keyup", async () => {
+    const { rerender } = await render(<Excalidraw handleKeyboardGlobally />);
+    const rect = UI.createElement("rectangle", { x: 30, y: 20, size: 100 });
+    Keyboard.keyDown(KEYS.ARROW_RIGHT);
+    rerender(<Excalidraw handleKeyboardGlobally interaction={false} />);
+    Keyboard.keyUp(KEYS.ARROW_RIGHT);
+    rerender(<Excalidraw handleKeyboardGlobally />);
+    API.setAppState({ selectedElementIds: { [rect.id]: true } });
+    Keyboard.keyPress(KEYS.ARROW_DOWN);
+    expect(rect.get()).toMatchObject({ x: 31, y: 21 });
+    Keyboard.undo();
+    expect(rect.get()).toMatchObject({ x: 31, y: 20, isDeleted: false });
+    Keyboard.undo();
+    expect(rect.get()).toMatchObject({ x: 30, y: 20, isDeleted: false });
+  });
+
   it("rectangle", async () => {
     const { getByToolName, container } = await render(<Excalidraw />);
     const canvas = container.querySelector("canvas.interactive")!;

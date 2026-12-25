@@ -1,4 +1,5 @@
-import { KernelHttpClient } from "../client/kernelClient";
+import type { ArtifactHost, Source, Preview } from "@corestudio/artifact-engine";
+import { embeddedScript } from "@corestudio/artifact-engine/runtime";
 import radio from "./examples/radio.html?raw";
 import ridge from "./examples/ridge.html?raw";
 import orbit from "./examples/orbit.html?raw";
@@ -17,36 +18,21 @@ export const examples: Page[] = [
 const bridge = `<meta charset="utf-8">
 <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline' blob:; style-src 'unsafe-inline'; img-src data: blob:; media-src data: blob:; font-src data: blob:; base-uri 'none'; form-action 'none'">
 <style>html{overscroll-behavior:none}</style>
+${embeddedScript}
 <script>
-(()=>{
- const emit=(type,data={})=>parent.postMessage({lab:1,type,...data},'*')
- let focused=false
- addEventListener('pointerdown',()=>{focused=true;emit('touch')},true)
- addEventListener('focusin',()=>{focused=true;emit('touch')})
- addEventListener('blur',()=>focused=false)
- addEventListener('wheel',e=>{
-   const pinch=e.ctrlKey||e.metaKey
-   if(focused&&!pinch&&(document.scrollingElement.scrollHeight>innerHeight+1||
-      e.composedPath().some(n=>n instanceof Element&&n.scrollHeight>n.clientHeight+1&&/auto|scroll/.test(getComputedStyle(n).overflowY))))return
-   e.preventDefault()
-   emit('wheel',{x:e.clientX,y:e.clientY,dx:e.deltaX,dy:e.deltaY,pinch})
- },{passive:false,capture:true})
- addEventListener('keydown',e=>{
-   if(e.key==='Escape'){focused=false;emit('escape')}
-   if(e.code==='Space'&&!e.repeat&&!e.target.closest('input,textarea,select,button,[contenteditable]')){
-     e.preventDefault();emit('hand')
-   }
- },true)
- addEventListener('load',()=>emit('ready'))
-})()
+(() => {
+  const emit = type => parent.postMessage({lab:1,type}, '*');
+  addEventListener('pointerdown', () => emit('touch'), true);
+  addEventListener('focusin', () => emit('touch'));
+  addEventListener('load', () => emit('ready'));
+})();
 </script>`;
 
-export class LabClient extends KernelHttpClient {
+export class LabClient implements ArtifactHost {
   private readonly urls = new Map<string, string>();
   private readonly html: string[] = [];
   readonly origins: string[];
   constructor(pages: Page[], count: number, port?: number) {
-    super("", "");
     this.origins = port
       ? Array.from(
           { length: count },
@@ -76,8 +62,14 @@ export class LabClient extends KernelHttpClient {
         origin,
       );
   }
-  async presentationUrl(_project: string, ref: string) {
-    return this.urls.get(ref) ?? "";
+  async open(source: Source, placement: string): Promise<Preview> {
+    const origin = this.origins[Number(placement)];
+    return {
+      url: origin || this.urls.get(source.id) || "",
+      isolation: origin ? { kind: "dedicated", origin } : { kind: "opaque" },
+      // Shared blob URLs belong to this fixture set, not to individual pages.
+      release() {},
+    };
   }
   dispose() {
     this.urls.forEach((url) => URL.revokeObjectURL(url));

@@ -47,6 +47,7 @@
     "yjs": "13.6.33"
   },
   "devDependencies": {
+    "@corestudio/artifact-engine": "0.1.0",
     "@excalidraw/common": "0.18.0",
     "@excalidraw/element": "0.18.0",
     "@excalidraw/excalidraw": "0.18.0",

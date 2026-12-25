@@ -1,4 +1,6 @@
-import React, { useEffect, useRef, useState } from "react";
+import React, { useMemo, useState } from "react";
+import { ArtifactViewer } from "@corestudio/artifact-engine/react";
+import type { ArtifactHost, ViewerEvent, Viewport } from "@corestudio/artifact-engine";
 import type { KernelHttpClient } from "../client/kernelClient";
 
 interface Props {
@@ -8,7 +10,7 @@ interface Props {
   placement?: string;
   title: string;
   className: string;
-  style?: React.CSSProperties;
+  viewport?: Viewport;
   onExit?: () => void;
   canvas?: { compare: boolean; onHand: () => void };
 }
@@ -28,74 +30,65 @@ function isolatedOrigin(src: string | undefined, base: string) {
   }
 }
 
-export function PresentationFrame({ client, projectId, asset, placement, onExit, canvas, ...props }: Props) {
+function previewHost(client: KernelHttpClient, projectId: string, embedded: boolean): ArtifactHost {
+  return {
+    async open({ id }, placement, signal) {
+      const url = await client.presentationUrl(projectId, id, placement, signal);
+      const origin = isolatedOrigin(url, client.baseUrl);
+      return {
+        url: embedded ? url + "&canvas=1" : url,
+        isolation: origin ? { kind: "dedicated", origin } : { kind: "opaque" },
+        // Signed URLs live only for this room. The kernel revokes them on close.
+        release() {},
+      };
+    },
+  };
+}
+
+function handleInput({ canvas, onExit }: Props, event: ViewerEvent, frame: HTMLIFrameElement) {
+  if (!canvas) {
+    if (event.kind === "escape") onExit?.();
+    return;
+  }
+  const doc = frame.ownerDocument;
+  if (event.kind === "escape" || event.kind === "panStart") {
+    if (doc.activeElement !== frame) return;
+    frame.closest<HTMLElement>(".excalidraw")?.focus({ preventScroll: true });
+    if (event.kind === "escape") onExit?.();
+    else if (!canvas.compare) canvas.onHand();
+    return;
+  }
+  if (event.kind !== "wheel" || canvas.compare || !doc.defaultView) return;
+  const rect = frame.getBoundingClientRect();
+  const clientX = rect.left + rect.width * event.x, clientY = rect.top + rect.height * event.y;
+  if (doc.elementFromPoint(clientX, clientY) !== frame) return;
+  frame.dispatchEvent(new doc.defaultView.WheelEvent("wheel", {
+    bubbles: true, cancelable: true, ctrlKey: event.zoom, shiftKey: event.shift,
+    clientX, clientY, deltaX: event.dx, deltaY: event.dy,
+  }));
+}
+
+export function PresentationFrame(props: Props) {
+  const { client, projectId, asset, placement, canvas, title, className, viewport } = props;
   const viewId = React.useId();
   const instance = placement ? "canvas:" + placement : "preview:" + viewId;
-  const ref = useRef<HTMLIFrameElement>(null);
-  const [url, setUrl] = useState<string>();
-  useEffect(() => {
-    let active = true;
-    void client.presentationUrl(projectId, asset, instance).then(
-      (src) => { if (active) setUrl(src); },
-      () => { if (active) setUrl(""); },
-    );
-    return () => { active = false; };
-  }, [client, projectId, asset, instance]);
-  const origin = isolatedOrigin(url, client.baseUrl);
-  const compare = canvas?.compare;
-  const onHand = canvas?.onHand;
-  const mode = React.useCallback(() => {
-    if (compare !== undefined) ref.current?.contentWindow?.postMessage({
-      channel: "corestudio:compare", enabled: compare,
-    }, origin ?? "*");
-  }, [compare, origin]);
-  useEffect(mode, [mode, url]);
-  useEffect(() => {
-    const frame = ref.current;
-    const view = frame?.ownerDocument.defaultView;
-    if (!view || !frame || (!onHand && !onExit)) return;
-    const receive = (e: MessageEvent) => {
-      if (!frame.contentWindow || e.source !== frame.contentWindow || e.origin !== (origin ?? "null")) return;
-      const data = e.data;
-      if (!onHand) {
-        if (data === "corestudio:exit-presentation-fullscreen") onExit?.();
-        return;
-      }
-      if (data?.channel !== "corestudio:canvas") return;
-      if (data.kind === "escape" || data.kind === "hand") {
-        if (frame.ownerDocument.activeElement !== frame) return;
-        frame.closest<HTMLElement>(".excalidraw")?.focus({ preventScroll: true });
-        if (data.kind === "escape") onExit?.();
-        else if (!compare) onHand();
-        return;
-      }
-      if (compare || data.kind !== "wheel" ||
-          ![data.x, data.y, data.dx, data.dy].every(Number.isFinite) ||
-          data.x < 0 || data.x > 1 || data.y < 0 || data.y > 1 ||
-          Math.abs(data.dx) > 10000 || Math.abs(data.dy) > 10000) return;
-      const rect = frame.getBoundingClientRect();
-      const clientX = rect.left + rect.width * data.x, clientY = rect.top + rect.height * data.y;
-      if (frame.ownerDocument.elementFromPoint(clientX, clientY) !== frame) return;
-      frame.dispatchEvent(new view.WheelEvent("wheel", {
-        bubbles: true, cancelable: true, ctrlKey: data.zoom === true, shiftKey: data.shift === true,
-        clientX, clientY,
-        deltaX: data.dx, deltaY: data.dy,
-      }));
-    };
-    view.addEventListener("message", receive);
-    return () => view.removeEventListener("message", receive);
-  }, [onExit, compare, onHand, url, origin]);
-  if (!url) return url === "" ? <span>无法加载演示</span> : null;
-  return (
-    <iframe
-      {...props}
-      key={url}
-      ref={ref}
-      onLoad={canvas ? mode : undefined}
-      referrerPolicy="no-referrer"
-      sandbox={origin ? "allow-scripts allow-same-origin" : "allow-scripts allow-forms allow-popups"}
-      {...(origin ? { credentialless: "" } : {})}
-      src={canvas ? url + "&canvas=1" : url}
+  const embedded = !!canvas;
+  const host = useMemo(() => previewHost(client, projectId, embedded), [client, projectId, embedded]);
+  const [failed, setFailed] = useState<{ host: ArtifactHost; asset: string; instance: string }>();
+  return <>
+    <ArtifactViewer
+      host={host}
+      source={{ id: asset, format: "html", title }}
+      placement={instance}
+      viewport={viewport ?? { mode: "auto" }}
+      input={canvas && !canvas.compare ? "embedded" : "direct"}
+      className={className}
+      onEvent={(event, frame) => {
+        if (event.kind === "error") setFailed({ host, asset, instance });
+        else if (event.kind === "loaded") setFailed(undefined);
+        else if (frame) handleInput(props, event, frame);
+      }}
     />
-  );
+    {failed?.host === host && failed.asset === asset && failed.instance === instance && <span>无法加载演示</span>}
+  </>;
 }

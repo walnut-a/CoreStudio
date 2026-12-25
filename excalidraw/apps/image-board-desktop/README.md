@@ -13,6 +13,14 @@ CoreStudio 是基于 Excalidraw 的本地优先图像画板。本目录包含 El
 - 支持 WebMCP 的浏览器 Agent 可从本地 Agent Board 读取脱敏画布上下文，并执行定位、选择等可逆操作。
 - CLI / Local Bridge 负责受控读取和写回，不直接修改项目文件。
 
+## 从本机地址添加文件
+
+在桌面端右侧切换到「项目素材」，点击列表顶部的「添加素材」，可选择本地文件或从剪贴板粘贴文件地址。
+
+也可以点击画布空白处，按 `⌘V` 粘贴 `file:///…` 地址或 Finder 复制的绝对路径。也可以把本地文件链接拖到画布上的目标位置。支持 HTML、Markdown、TXT 和图片。一次可粘贴最多 32 个文件，每行一个，整批可以一次撤销。
+
+画布只导入指定的文件，不会关联所在目录或跟随原件更新。网页依赖同目录的图片、样式等资源时，请拖入完整的文档文件夹。文字编辑和网页内的粘贴保持原有行为。
+
 ## 外部图片自动接纳
 
 项目加载后，把 PNG、JPEG/JFIF、WebP、AVIF、GIF、BMP、ICO 或静态 SVG 放进项目根目录或普通子目录，CoreStudio 会就地登记原图，补齐画布图片和显示缓存。只有根目录 `inbox/` 子树会复制到 `assets/`，并保留 inbox 来源文件。公开整理入口为 `project.json` 的 `layout.order` 与 `layout.elements`，可在外部编辑顺序和坐标；原生场景继续完整保存，应用负责核对与同步。出现冲突时通过“处理文件变化”查看并选择保留版本。原图仍在但两份业务文件都不可用时，重新打开项目可预览并从原图重建。字段、恢复边界与容量证据见[开放项目数据协议](../../../docs/doc/corestudio-open-project-contract.md)。
@@ -74,6 +82,19 @@ corepack yarn test:typecheck
 | Agent 纵向集成 | `corepack yarn --cwd apps/image-board-desktop test:agent-integration` | 纯 Node，真实 CLI/HTTP/房间/磁盘，无 DOM 或桌面 renderer；CI 独立执行 |
 
 全量入口由统一 Node runner 管理。`CORESTUDIO_TEST_MAX_WORKERS=<正整数>` 可显式覆盖 worker 上限，`CORESTUDIO_TEST_TIMEOUT_MS=<毫秒>` 可覆盖默认 30 分钟超时；watch 默认不设置超时。同一 Git 仓库默认只允许一套全量桌面测试，活跃锁会报告已有 runner 的 PID、启动时间和退出命令。只有经过明确判断的特殊场景才可使用 `CORESTUDIO_TEST_ALLOW_CONCURRENT=1` 绕过互斥。
+
+### Artifact Engine
+
+单页的视口、输入和隔离策略在[独立 Playground](../../packages/artifact-engine/README.md)验证。画布缩放、聚焦和多页性能在 HTML Canvas Lab 验证，两者使用同一个 Viewer。
+
+从本目录运行以下命令，用后台 Chrome 验证素材导入、网页内输入与滚动、画布删除、切换宽度、快速预览、分栏和两种对比入口。
+
+```sh
+corepack yarn build
+node scripts/check-artifact-workbench.mjs
+```
+
+脚本使用临时项目、构建后的渲染层与 preload、源码内核。原生 IPC 由测试宿主提供，系统文件选择和窗口焦点仍需 L3 验收。
 
 ### Composer Lab
 

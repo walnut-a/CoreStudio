@@ -121,6 +121,22 @@ export const MarkdownEmbedCard: React.FC<{
 };
 
 type CanvasDrop = string | File | { folder: string };
+export type PlaceOnCanvas = (input: string[] | "pick" | "paste") => Promise<boolean>;
+type CanvasPoint = { x: number; y: number };
+
+function acceptsFileTransfer(e: React.SyntheticEvent<HTMLDivElement>) {
+  const win = e.currentTarget.ownerDocument.defaultView;
+  return win && e.target instanceof win.Element &&
+    e.currentTarget.contains(e.target) &&
+    !e.target.closest('input, textarea, select, [contenteditable]:not([contenteditable="false"]), [role="textbox"]');
+}
+
+function dropPoint(e: React.DragEvent, state: AppState): CanvasPoint {
+  return {
+    x: (e.clientX - state.offsetLeft) / state.zoom.value - state.scrollX,
+    y: (e.clientY - state.offsetTop) / state.zoom.value - state.scrollY,
+  };
+}
 
 export interface CanvasAdapterProps {
   client: KernelHttpClient;
@@ -131,7 +147,7 @@ export interface CanvasAdapterProps {
   wheelZoomSensitivity?: number;
   remoteSceneVersion: number;
   readOnly?: boolean;
-  placeLinkedRef: RefObject<((ids: string[]) => void) | null>;
+  placeOnCanvasRef: RefObject<PlaceOnCanvas | null>;
   locateSignal: {
     seq: number;
     elementId?: string;
@@ -178,7 +194,7 @@ export const CanvasAdapter: React.FC<CanvasAdapterProps> = ({
   wheelZoomSensitivity = 0.0065,
   remoteSceneVersion,
   readOnly,
-  placeLinkedRef,
+  placeOnCanvasRef,
   locateSignal,
   fitSignal = 0,
   exportSignal = 0,
@@ -696,12 +712,36 @@ export const CanvasAdapter: React.FC<CanvasAdapterProps> = ({
     setEditingMarkdownId(null);
   }, [editingMarkdownId, updateMarkdownElement]);
 
+  const placeElements = useCallback((created: SceneElement[], point?: CanvasPoint) => {
+    const api = apiRef.current;
+    if (!api || !created.length) return;
+    const state = api.getAppState();
+    let x = Math.round((point?.x ?? (state.width / 2 / state.zoom.value - state.scrollX)) - created[0].width / 2);
+    const y = Math.round((point?.y ?? (state.height / 2 / state.zoom.value - state.scrollY)) - created[0].height / 2);
+    if (!point) {
+      for (const el of api.getSceneElements()) x = Math.max(x, el.x + el.width + 32);
+    }
+    for (const el of created) {
+      el.x = x;
+      el.y = y;
+      x += el.width + 32;
+    }
+    const added = created as unknown as ExcalidrawElement[];
+    api.updateScene({
+      elements: canvasOrder([...api.getSceneElementsIncludingDeleted(), ...added]),
+      appState: { selectedElementIds: Object.fromEntries(added.map((c) => [c.id, true])) },
+      captureUpdate: CaptureUpdateAction.IMMEDIATELY,
+    });
+    if (!point) api.setViewport({ target: added, fit: "scale-down", animation: { duration: 180 } });
+  }, []);
+
   const placeFiles = useCallback(async (
     files: CanvasDrop[],
-    point?: { x: number; y: number },
+    point?: CanvasPoint,
   ) => {
     const api = apiRef.current;
-    if (!api || readOnly) return;
+    const loader = loaderRef.current;
+    if (!api || !loader || readOnly) return;
     const texts = files.filter((file): file is File =>
       typeof file !== "string" && !("folder" in file) && /\.(md|markdown|txt)$/i.test(file.name));
     if (texts.some(file => file.size > MAX_TEXT_BYTES) ||
@@ -711,7 +751,7 @@ export const CanvasAdapter: React.FC<CanvasAdapterProps> = ({
     }
     const created: SceneElement[] = [];
     for (const file of files) {
-      if (!loaderRef.current) return;
+      if (loaderRef.current !== loader) return;
       try {
         if (typeof file === "string") {
           const { element, record } = file.startsWith("asset:")
@@ -738,33 +778,46 @@ export const CanvasAdapter: React.FC<CanvasAdapterProps> = ({
         onNotice?.(err instanceof Error ? err.message : String(err));
       }
     }
-    if (!loaderRef.current) return;
-    if (!created.length) return;
-    const state = api.getAppState();
-    let x = Math.round((point?.x ?? (state.width / 2 / state.zoom.value - state.scrollX)) - created[0].width / 2);
-    const y = Math.round((point?.y ?? (state.height / 2 / state.zoom.value - state.scrollY)) - created[0].height / 2);
-    if (!point) {
-      for (const el of api.getSceneElements()) x = Math.max(x, el.x + el.width + 32);
-    }
-    for (const el of created) {
-      el.x = x;
-      el.y = y;
-      x += el.width + 32;
-    }
-    const added = created as unknown as ExcalidrawElement[];
-    api.updateScene({
-      elements: canvasOrder([...api.getSceneElementsIncludingDeleted(), ...added]),
-      appState: { selectedElementIds: Object.fromEntries(added.map((c) => [c.id, true])) },
-      captureUpdate: CaptureUpdateAction.IMMEDIATELY,
-    });
-    if (!point) api.setViewport({ target: added, fit: "scale-down", animation: { duration: 180 } });
-  }, [client, onImageRecordAdded, onNotice, readOnly, snapshot.projectId, snapshot.roomId]);
+    if (loaderRef.current !== loader) return;
+    placeElements(created, point);
+  }, [client, onImageRecordAdded, onNotice, placeElements, readOnly, snapshot.projectId, snapshot.roomId]);
 
-  useImperativeHandle(placeLinkedRef, () => (ids) => void placeFiles(ids), [placeFiles]);
+  const requestFiles = useCallback((
+    source: "pick" | "paste" | React.ClipboardEvent<HTMLDivElement> | React.DragEvent<HTMLDivElement>,
+  ) => {
+    const loader = loaderRef.current;
+    const api = apiRef.current;
+    const event = typeof source === "string" ? undefined : source;
+    if (!api || !loader || readOnly || (event && !acceptsFileTransfer(event))) return;
+    const host = html.host.current?.ownerDocument.defaultView?.corestudioHost;
+    const pending = host?.takeCanvasFiles?.(snapshot.projectId, snapshot.roomId,
+      typeof source === "string" ? source : undefined);
+    if (!pending) return;
+    event?.preventDefault();
+    event?.stopPropagation();
+    const point = event && "dataTransfer" in event ? dropPoint(event, api.getAppState()) : undefined;
+    return pending.then(({ items, error }) => {
+      if (loaderRef.current !== loader) return false;
+      if (error) onNotice?.(error);
+      for (const { record } of items) if (record) onImageRecordAdded?.(record);
+      placeElements(items.map(item => item.element), point);
+      return items.length > 0;
+    }).catch((error) => {
+      if (loaderRef.current === loader) onNotice?.(error instanceof Error ? error.message : String(error));
+      return false;
+    });
+  }, [html.host, onImageRecordAdded, onNotice, placeElements, readOnly, snapshot.projectId, snapshot.roomId]);
+
+  useImperativeHandle(placeOnCanvasRef, () => async input => {
+    if (!Array.isArray(input)) return requestFiles(input) ?? false;
+    await placeFiles(input);
+    return true;
+  }, [placeFiles, requestFiles]);
 
   const handleCanvasDropCapture = (e: React.DragEvent<HTMLDivElement>) => {
     const linked = e.dataTransfer.getData("application/x-corestudio-linked-file");
     const files = Array.from(e.dataTransfer.files);
+    if (!linked && !files.length && requestFiles(e)) return;
     const items = Array.from(e.dataTransfer.items).filter(item => item.kind === "file");
     const folders = items.map(item => item.webkitGetAsEntry?.()?.isDirectory === true);
     if (!linked && !folders.includes(true) && !files.some(f => isDocumentFile(f.name))) return;
@@ -790,10 +843,7 @@ export const CanvasAdapter: React.FC<CanvasAdapterProps> = ({
       }
     }
     if (!incoming.length) return;
-    void placeFiles(incoming, {
-      x: (e.clientX - state.offsetLeft) / state.zoom.value - state.scrollX,
-      y: (e.clientY - state.offsetTop) / state.zoom.value - state.scrollY,
-    });
+    void placeFiles(incoming, dropPoint(e, state));
   };
 
   const renderEmbeddable = useCallback(
@@ -917,8 +967,13 @@ export const CanvasAdapter: React.FC<CanvasAdapterProps> = ({
       data-html-live={html.comparing || (!drawing && !transforming && !html.space)}
       data-transforming={transforming}
       data-compare={html.comparing}
+      onPasteCapture={e => void requestFiles(e)}
       onDragOverCapture={(e) => {
-        if (e.dataTransfer.types.includes("application/x-corestudio-linked-file")) {
+        const { types } = e.dataTransfer;
+        if (types.includes("application/x-corestudio-linked-file") ||
+            (!readOnly && e.currentTarget.ownerDocument.defaultView?.corestudioHost &&
+              !types.includes("Files") && acceptsFileTransfer(e) &&
+              (types.includes("text/uri-list") || types.includes("text/plain")))) {
           e.preventDefault();
           e.dataTransfer.dropEffect = "copy";
         }

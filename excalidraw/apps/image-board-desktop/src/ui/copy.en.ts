@@ -16,6 +16,9 @@ const formatFileSize = (bytes: number) => {
 
 export const enCopy: DesktopCopy = {
   workspace: {
+    addProjectFiles: "Add assets",
+    pickProjectFiles: "Choose files…",
+    pasteProjectFiles: "Paste file path",
     project: "Project assets",
     source: "Choose source",
     list: "Switch to list",

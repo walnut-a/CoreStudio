@@ -23,6 +23,9 @@ import {
   writeDesktopStartupIdentity,
   type DesktopStartupIdentity,
 } from "./desktopStartupIdentity";
+import { pathsFromText } from "./canvasTransfer";
+import { ALLOWED_HTML_EXTS, ALLOWED_MARKDOWN_EXTS, IMAGE_MIME_BY_EXT } from "../kernel/fsSafe";
+import { prepareCanvasFiles } from "./prepareCanvasFiles";
 import { decodeExternalImage } from "./externalImageDecoder";
 import { createElectronRenditionGenerator } from "./intakeDecoder";
 
@@ -225,6 +228,32 @@ function registerNativeIpc() {
     });
     if (result.canceled || !result.filePaths[0]) return null;
     return kernel.saveRecoveryCopy(id, roomId, scene, result.filePaths[0]);
+  });
+
+  ipcMain.handle("corestudio:prepare-canvas-files", async (event, projectId: string, roomId: string, files: string[] | "pick" | "paste") => {
+    const frame = event.senderFrame;
+    const renderer = new URL(rendererDevUrl || pathToFileURL(packagedIndexPath).href);
+    if (!kernel || !frame || frame !== event.sender.mainFrame || frame.url !== renderer.href) {
+      throw new Error("请在桌面端画布中添加文件。");
+    }
+    if (files === "pick" || files === "paste") {
+      const win = BrowserWindow.fromWebContents(event.sender);
+      if (!win?.isFocused()) return { items: [] };
+      if (files === "pick") {
+        const extensions = [...ALLOWED_HTML_EXTS, ...ALLOWED_MARKDOWN_EXTS, ...Object.keys(IMAGE_MIME_BY_EXT)];
+        const result = await dialog.showOpenDialog(win, {
+          properties: ["openFile", "multiSelections"],
+          filters: [{ name: "CoreStudio", extensions: extensions.map(ext => ext.slice(1)) }],
+        });
+        if (result.canceled || !result.filePaths.length) return { items: [] };
+        files = result.filePaths;
+      } else {
+        const paths = pathsFromText(await clipboard.readText());
+        if (!paths) return { items: [], error: "请先复制本地文件地址或完整路径。" };
+        files = paths;
+      }
+    }
+    return prepareCanvasFiles(kernel, projectId, roomId, files);
   });
 
   ipcMain.handle("corestudio:pick-directory", async (event, title?: string) => {

@@ -1,5 +1,7 @@
 import { contextBridge, ipcRenderer, webUtils } from "electron";
 
+import { captureCanvasTransfer } from "./canvasTransfer";
+import type { CanvasFileResult } from "./prepareCanvasFiles";
 import type { DiagramSource, PreviewRequest, SceneDocument, SceneElement } from "../kernel/types";
 
 export type RenderRequest =
@@ -19,6 +21,7 @@ export interface DesktopHostBootstrap {
 
 export interface CoreStudioNativeHost {
   getBootstrap: () => Promise<DesktopHostBootstrap>;
+  takeCanvasFiles: (projectId: string, roomId: string, action?: "pick" | "paste") => Promise<CanvasFileResult> | null;
   getPathForFile: (file: File) => string;
   saveRecoveryCopy: (id: string, roomId: string, scene: SceneDocument) => Promise<string | null>;
   pickDirectory: (title?: string) => Promise<string | null>;
@@ -41,7 +44,19 @@ export interface CoreStudioNativeHost {
   onMenuAction: (listener: (action: string) => void) => () => void;
 }
 
+const transfer = captureCanvasTransfer();
+window.addEventListener("paste", transfer.capture, true);
+window.addEventListener("drop", transfer.capture, true);
+
 const nativeHost: CoreStudioNativeHost = {
+  takeCanvasFiles: (projectId, roomId, action) => {
+    const files = transfer.take();
+    if (files) return ipcRenderer.invoke("corestudio:prepare-canvas-files", projectId, roomId, files);
+    if ((action === "pick" || action === "paste") && navigator.userActivation.isActive) {
+      return ipcRenderer.invoke("corestudio:prepare-canvas-files", projectId, roomId, action);
+    }
+    return null;
+  },
   getBootstrap: () => ipcRenderer.invoke("corestudio:get-bootstrap"),
   getPathForFile: (file) => webUtils.getPathForFile(file),
   saveRecoveryCopy: (id, roomId, scene) => ipcRenderer.invoke("corestudio:save-recovery", id, roomId, scene),

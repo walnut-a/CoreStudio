@@ -27,6 +27,9 @@ export const formatFileSize = (bytes: number) => {
 
 const zhCnCopy = {
   workspace: {
+    addProjectFiles: "添加素材",
+    pickProjectFiles: "选择文件…",
+    pasteProjectFiles: "粘贴文件地址",
     project: "项目素材",
     source: "选择来源",
     list: "切换到列表",

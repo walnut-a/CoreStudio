@@ -46,7 +46,7 @@ import {
   buildBrowseLayout,
   getBrowseWindow,
 } from "./browseLayout";
-import { MaterialInfo, MaterialConditions, MaterialsHeader, MaterialSources, type MaterialSource } from "./MaterialsHeader";
+import { AddMaterialsButton, MaterialInfo, MaterialConditions, MaterialsHeader, MaterialSources, type MaterialSource } from "./MaterialsHeader";
 import "./MaterialsBrowser.css";
 import "./ImageBrowseView.css";
 
@@ -95,6 +95,7 @@ export interface MaterialsBrowserProps {
   onLocateFileId?: (fileId: string) => void;
   onSplitCanvasItems: (items: CanvasMaterialItem[], placement?: Placement) => void;
   onQuickLookCanvasItem: (item: CanvasMaterialItem, sequence?: CanvasMaterialItem[]) => void;
+  onAddFiles?: (action: "pick" | "paste") => Promise<boolean>;
   onLinkDirectory: LinkDirectories;
   onNotice: (message: string) => void;
   onUnlinkDirectory: (rootId: string) => void;
@@ -144,6 +145,7 @@ export const MaterialsBrowser: React.FC<MaterialsBrowserProps> = ({
   onLocateFileId,
   onSplitCanvasItems,
   onQuickLookCanvasItem: openPreview,
+  onAddFiles,
   onLinkDirectory,
   onNotice,
   onRefreshLinked,
@@ -700,6 +702,14 @@ export const MaterialsBrowser: React.FC<MaterialsBrowserProps> = ({
           manage={isDesktop ? onManageLinked : undefined} />
         <MaterialConditions query={query} clearSearch={() => setQuery("")}
           filter={filteredActive ? filterSummary : ""} clearFilter={clearFilters} />
+        {source === "project" && isDesktop && onAddFiles && (
+          <AddMaterialsButton add={async action => {
+            if (!await onAddFiles(action)) return;
+            setQuery("");
+            setKindFilter("all");
+            setImageOrigin("all");
+          }} />
+        )}
         {!isLocal && breadcrumbs.length > 0 && (
           <div className="v2-breadcrumbs">
             <button type="button" onClick={() => setSubDir("")}>

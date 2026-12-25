@@ -512,7 +512,7 @@ test("the generated image uses the native canvas placeholder and selection state
   const main = await readFile(new URL("main.js", import.meta.url), "utf8");
   const placeholderSource = await readFile(
     new URL(
-      "../excalidraw/apps/image-board-desktop/kernel/generation/engine.ts",
+      "../excalidraw/apps/image-board-desktop/kernel/sceneOperations.ts",
       import.meta.url
     ),
     "utf8"

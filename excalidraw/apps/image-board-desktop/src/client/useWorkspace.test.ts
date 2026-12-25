@@ -55,7 +55,7 @@ it("releases a superseded open without closing the active project", async () => 
 it("reloads only after the original room closes and keeps edits if shared", async () => {
   const { result, save, finish, unmount } = await workspace();
   save.mockRejectedValue(Object.assign(new Error("changed"), { status: 409 }));
-  act(() => result.current.scheduleSceneSave([box]));
+  act(() => result.current.scheduleSceneSave({ kind: "complete", elements: [box] }));
   await act(finish);
   vi.mocked(result.current.client!.closeProject).mockResolvedValueOnce({ closed: false });
   await act(async () => { await result.current.discardAndLeave(true); });
@@ -71,7 +71,7 @@ it("reloads only after the original room closes and keeps edits if shared", asyn
 it("keeps failed edits until explicit discard, then allows leaving the project", async () => {
   const { result, save, finish, unmount } = await workspace();
   save.mockRejectedValue(Object.assign(new Error("moved"), { status: 409 }));
-  act(() => result.current.scheduleSceneSave([box]));
+  act(() => result.current.scheduleSceneSave({ kind: "complete", elements: [box] }));
   await act(finish);
   expect(result.current.hasPendingSave()).toBe(true);
   await act(async () => { await result.current.discardAndLeave(false); });
@@ -84,11 +84,11 @@ it("keeps failed edits until explicit discard, then allows leaving the project",
 it("saves edits made while opening B to A and rejects late canvas callbacks from A", async () => {
   const { result, save, finish, unmount } = await workspace();
   const editA = result.current.scheduleSceneSave;
-  act(() => editA([box]));
+  act(() => editA({ kind: "complete", elements: [box] }));
   await act(finish);
   expect(save).toHaveBeenCalledWith("A", expect.objectContaining({ roomId: "room-A", upsert: [box] }));
   expect(result.current.activeProjectId).toBe("B");
-  act(() => editA([{ ...box, version: 2 }]));
+  act(() => editA({ kind: "complete", elements: [{ ...box, version: 2 }] }));
   expect(result.current.hasPendingSave()).toBe(false);
   unmount();
 });
@@ -96,7 +96,7 @@ it("saves edits made while opening B to A and rejects late canvas callbacks from
 it("keeps the source project editable when its second save guard fails", async () => {
   const { result, save, finish, unmount } = await workspace();
   save.mockRejectedValueOnce(Object.assign(new Error("save blocked"), { status: 409 }));
-  act(() => result.current.scheduleSceneSave([box]));
+  act(() => result.current.scheduleSceneSave({ kind: "complete", elements: [box] }));
   await act(finish);
   expect(result.current.activeProjectId).toBe("A");
   expect(result.current.saveError).toBe("save blocked");

@@ -1,7 +1,11 @@
+import { readItems } from "../../kernel/sceneModel";
 import { expect, it } from "vitest";
 import { NOTE_LINK } from "../../kernel/cards";
 import type { ImageRecordMap, SceneElement } from "../client/types";
-import { collectCanvasMaterials } from "./canvasMaterials";
+import { collectCanvasMaterials as collect, type MaterialList } from "./canvasMaterials";
+
+const collectCanvasMaterials = (elements: SceneElement[], records: ImageRecordMap, previous?: MaterialList) =>
+  collect(readItems(elements), records, previous);
 
 const image = (id: string, fileId = id): SceneElement => ({
   type: "image", id, fileId, x: 0, y: 0, width: 40, height: 20,

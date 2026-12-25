@@ -1,6 +1,7 @@
 import React, { useMemo, useState } from "react";
 import { ArtifactViewer } from "@corestudio/artifact-engine/react";
 import type { ArtifactHost, ViewerEvent, Viewport } from "@corestudio/artifact-engine";
+import { previewHost } from "../client/artifactHost";
 import type { KernelHttpClient } from "../client/kernelClient";
 
 interface Props {
@@ -12,37 +13,7 @@ interface Props {
   className: string;
   viewport?: Viewport;
   onExit?: () => void;
-  canvas?: { compare: boolean; onHand: () => void };
-}
-
-// Legacy kernels and the Lab can still return loopback or blob URLs. Never
-// give those frames the same origin as the application.
-function isolatedOrigin(src: string | undefined, base: string) {
-  if (!src || !base) return null;
-  try {
-    const url = new URL(src);
-    const kernel = new URL(base);
-    return url.protocol === "http:" && url.port && url.port === kernel.port &&
-      !url.username && !url.password && url.origin !== kernel.origin &&
-      /^cs-[0-9a-f]{32}\.localhost$/.test(url.hostname) ? url.origin : null;
-  } catch {
-    return null;
-  }
-}
-
-function previewHost(client: KernelHttpClient, projectId: string, embedded: boolean): ArtifactHost {
-  return {
-    async open({ id }, placement, signal) {
-      const url = await client.presentationUrl(projectId, id, placement, signal);
-      const origin = isolatedOrigin(url, client.baseUrl);
-      return {
-        url: embedded ? url + "&canvas=1" : url,
-        isolation: origin ? { kind: "dedicated", origin } : { kind: "opaque" },
-        // Signed URLs live only for this room. The kernel revokes them on close.
-        release() {},
-      };
-    },
-  };
+  canvas?: { compare: boolean; focus: () => void; onHand: () => void };
 }
 
 function handleInput({ canvas, onExit }: Props, event: ViewerEvent, frame: HTMLIFrameElement) {
@@ -53,7 +24,7 @@ function handleInput({ canvas, onExit }: Props, event: ViewerEvent, frame: HTMLI
   const doc = frame.ownerDocument;
   if (event.kind === "escape" || event.kind === "panStart") {
     if (doc.activeElement !== frame) return;
-    frame.closest<HTMLElement>(".excalidraw")?.focus({ preventScroll: true });
+    canvas.focus();
     if (event.kind === "escape") onExit?.();
     else if (!canvas.compare) canvas.onHand();
     return;

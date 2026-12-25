@@ -13,7 +13,7 @@ import "./HtmlWorkspace.css";
 type Width = "auto" | "desktop" | "slides" | "phone";
 const widths = { auto: 0, desktop: 1280, slides: 0, phone: 390 };
 
-export function HtmlSurface({ client, projectId, title, asset, placement, width, slot, onExit, onHand }: {
+export function HtmlSurface({ client, projectId, title, asset, placement, width, slot, onExit, onHand, focus }: {
   client: KernelHttpClient;
   projectId: string;
   title: string;
@@ -23,6 +23,7 @@ export function HtmlSurface({ client, projectId, title, asset, placement, width,
   slot: number;
   onExit: () => void;
   onHand: () => void;
+  focus: () => void;
 }) {
   const fixed = widths[width];
   return (
@@ -30,7 +31,7 @@ export function HtmlSurface({ client, projectId, title, asset, placement, width,
       <div className={`v2-html-card__stage v2-html-card__stage--${width}`}>
         <PresentationFrame
           title={title} client={client} projectId={projectId} asset={asset} placement={placement} onExit={onExit}
-          className="v2-html-card__frame" canvas={{ compare: slot >= 0, onHand }}
+          className="v2-html-card__frame" canvas={{ compare: slot >= 0, onHand, focus }}
           viewport={fixed ? { mode: "fixed", width: fixed } : { mode: width === "slides" ? "slides" : "auto" }}
         />
       </div>
@@ -198,7 +199,7 @@ export function useHtmlWorkspace(
   });
   const id = selected[0];
   return {
-    host, pair, comparing, space, exit, startHand, getEmbeddableInteraction,
+    host, pair, comparing, space, exit, startHand, focusCanvas, getEmbeddableInteraction,
     mode: React.useCallback((id: string) => pair.includes(id) ? compareWidth : widthsById[id] ?? "auto", [pair, compareWidth, widthsById]),
     hud: {
       onCopySelection: copySelection, onFocusCanvas: focusCanvas,

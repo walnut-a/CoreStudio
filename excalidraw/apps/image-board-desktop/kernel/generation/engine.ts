@@ -1,3 +1,4 @@
+import { makeGeneratedImageElement, makePlaceholderElement } from "../sceneOperations";
 import { randomUUID } from "node:crypto";
 import type { AssetPipeline } from "../assetPipeline";
 import type { ProjectRoom } from "../roomHub";
@@ -57,94 +58,6 @@ export type GenerationRunner = (input: {
 }) => Promise<GenerationResponse>;
 
 const ZENMUX_API_KEY_PATTERN = /^sk-(ai|ss)-v1-/i;
-
-function makePlaceholderElement(
-  jobId: string,
-  x: number,
-  y: number,
-  width: number,
-  height: number,
-  prompt: string,
-  status: GenerationJobStatus,
-): SceneElement {
-  return {
-    id: `gen-placeholder-${jobId}`,
-    type: "rectangle",
-    x: Math.round(x),
-    y: Math.round(y),
-    width: Math.round(width),
-    height: Math.round(height),
-    angle: 0,
-    strokeColor: status === "error" ? "#dc2626" : "#6d5efc",
-    backgroundColor: status === "error" ? "#fef2f2" : "#f4f2ff",
-    fillStyle: "solid",
-    strokeWidth: 2,
-    strokeStyle: "dashed",
-    roughness: 0,
-    opacity: 90,
-    groupIds: [],
-    frameId: null,
-    roundness: { type: 3 },
-    seed: Math.floor(Math.random() * 2_000_000_000),
-    version: 1,
-    versionNonce: Math.floor(Math.random() * 2_000_000_000),
-    isDeleted: false,
-    boundElements: null,
-    updated: Date.now(),
-    link: null,
-    locked: false,
-    customData: {
-      corestudioGeneration: {
-        jobId,
-        status,
-        prompt: prompt.slice(0, 200),
-      },
-    },
-  };
-}
-
-function makeGeneratedImageElement(
-  fileId: string,
-  x: number,
-  y: number,
-  rawWidth: number,
-  rawHeight: number,
-): SceneElement {
-  const maxEdge = 512;
-  const scale = Math.min(1, maxEdge / Math.max(rawWidth || 512, rawHeight || 512));
-  const width = Math.max(1, Math.round((rawWidth || 512) * scale));
-  const height = Math.max(1, Math.round((rawHeight || 512) * scale));
-  return {
-    id: randomUUID(),
-    type: "image",
-    x: Math.round(x),
-    y: Math.round(y),
-    width,
-    height,
-    angle: 0,
-    strokeColor: "transparent",
-    backgroundColor: "transparent",
-    fillStyle: "solid",
-    strokeWidth: 1,
-    strokeStyle: "solid",
-    roughness: 0,
-    opacity: 100,
-    groupIds: [],
-    frameId: null,
-    roundness: null,
-    seed: Math.floor(Math.random() * 2_000_000_000),
-    version: 1,
-    versionNonce: Math.floor(Math.random() * 2_000_000_000),
-    isDeleted: false,
-    boundElements: null,
-    updated: Date.now(),
-    link: null,
-    locked: false,
-    fileId,
-    status: "saved",
-    scale: [1, 1],
-  };
-}
 
 function pickGenerationPlacement(room: ProjectRoom): { x: number; y: number } {
   const vp = room.getPrimaryViewport();

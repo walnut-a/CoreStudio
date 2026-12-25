@@ -4,8 +4,9 @@ import type { Plugin } from "vite";
 
 // A separate listener serves only this empty shell. The selected files never
 // travel through Vite, an HTTP upload, the file system or a project session.
-const parentOrigin = "http://127.0.0.1:5198";
-const shell = `<!doctype html><meta charset="utf-8"><script>
+export function originLab(parentPort: 5198 | 5200 = 5198): Plugin {
+  const parentOrigin = "http://127.0.0.1:" + parentPort;
+  const shell = `<!doctype html><meta charset="utf-8"><script>
 function receive(event) {
   if (event.source !== parent || event.origin !== "${parentOrigin}" ||
       typeof event.data?.labHtml !== "string") return;
@@ -18,7 +19,6 @@ addEventListener("message",receive);
 parent.postMessage({lab:1,type:"shell"},"${parentOrigin}");
 </script>`;
 
-export function originLab(): Plugin {
   let port: number;
   return {
     name: "html-lab-origin",

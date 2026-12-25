@@ -1,3 +1,4 @@
+import { readItems } from "../../kernel/sceneModel";
 import React from "react";
 import { act, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { describe, expect, it, vi } from "vitest";
@@ -22,7 +23,9 @@ describe("CoreStudio v2 Workspace (M3)", () => {
     const name = "给接粉环做个支架.html";
     const element = htmlCard({ name, assetRef: "page.html", size: 3350000, sha256: "abc" });
     const slot = vi.fn();
-    render(<InspectorPanel element={element} shapeSlotRef={slot} />);
+    const [item] = readItems([element]);
+    if (item.kind !== "html") throw new Error("缺少 HTML");
+    render(<InspectorPanel element={item} shapeSlotRef={slot} />);
     expect(screen.getByTitle(name).textContent).toBe(name);
     expect(screen.getByText("HTML · 720 × 480 · 3.2 MB")).toBeTruthy();
     expect(slot).toHaveBeenCalledWith(expect.any(HTMLDivElement));

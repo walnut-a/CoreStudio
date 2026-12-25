@@ -1,3 +1,4 @@
+import type { CanvasSurfaceProps, LocateTarget } from "./host";
 import React, {
   useCallback,
   useEffect,
@@ -6,7 +7,6 @@ import React, {
   useMemo,
   useRef,
   useState,
-  type RefObject,
 } from "react";
 import { createPortal } from "react-dom";
 import { CaptureUpdateAction, Excalidraw } from "@excalidraw/excalidraw";
@@ -22,11 +22,8 @@ import type {
 } from "@excalidraw/excalidraw/types";
 import type { KernelHttpClient } from "../client/kernelClient";
 import type {
-  ClientViewportState,
-  LinkedDirectorySnapshot,
   ImageRecord,
   ImageRecordMap,
-  ProjectSnapshotPayload,
   SceneElement,
 } from "../client/types";
 import { CoreStudioHelpHeader } from "../ui/CoreStudioHelp";
@@ -121,7 +118,6 @@ export const MarkdownEmbedCard: React.FC<{
 };
 
 type CanvasDrop = string | File | { folder: string };
-export type PlaceOnCanvas = (input: string[] | "pick" | "paste") => Promise<boolean>;
 type CanvasPoint = { x: number; y: number };
 
 function acceptsFileTransfer(e: React.SyntheticEvent<HTMLDivElement>) {
@@ -138,54 +134,12 @@ function dropPoint(e: React.DragEvent, state: AppState): CanvasPoint {
   };
 }
 
-export interface CanvasAdapterProps {
-  client: KernelHttpClient;
-  snapshot: ProjectSnapshotPayload;
-  linked: LinkedDirectorySnapshot;
-  theme: "light" | "dark";
-  appRootRef: RefObject<HTMLElement | null>;
-  wheelZoomSensitivity?: number;
-  remoteSceneVersion: number;
-  readOnly?: boolean;
-  placeOnCanvasRef: RefObject<PlaceOnCanvas | null>;
-  locateSignal: {
-    seq: number;
-    elementId?: string;
-    fileId?: string;
-    force?: boolean;
-  } | null;
-  fitSignal?: number;
-  exportSignal?: number;
-  gridToggleSignal?: number;
-  helpSignal?: number;
-  composerOpen?: boolean;
-  shapeInspectorHost: HTMLDivElement | null;
-  onImageRecordAdded?: (record: ImageRecord) => void;
-  onCroppingChange?: (cropping: boolean) => void;
-  onToggleComposer?: () => void;
-  referenceHandle?: React.ReactNode;
-  imageInfo: React.ReactNode;
-  stylePopover: React.ReactNode;
-  onSceneChange: (
-    elements: SceneElement[],
-    appState?: Record<string, unknown>,
-  ) => void;
-  onEditEnd: () => void;
-  onRestoreFailure: () => void;
-  onViewportChange: (viewport: ClientViewportState) => void;
-  onSelectionChange?: (selectedIds: string[]) => void;
-  onQuickLookElements?: (elementIds: string[]) => void;
-  onCopyReference: (text: string) => void;
-  onSplitElements?: (elementIds: string[], below?: boolean) => void;
-  onNotice?: (message: string) => void;
-}
-
 /**
  * The ONLY directory in CoreStudio v2 allowed to import from `@excalidraw/*`.
  * Hosts native ProjectCanvasToolbar (ZoomMenu/UndoRedo/Minimap), ExcalidrawThemeTokenBridge,
  * ProjectImageExportDialog, CanvasFileHudOverlay, and pure binary 3-tier image streaming.
  */
-export const CanvasAdapter: React.FC<CanvasAdapterProps> = ({
+export const CanvasAdapter: React.FC<CanvasSurfaceProps> = ({
   client,
   snapshot,
   linked: linkedSnapshot,
@@ -194,12 +148,7 @@ export const CanvasAdapter: React.FC<CanvasAdapterProps> = ({
   wheelZoomSensitivity = 0.0065,
   remoteSceneVersion,
   readOnly,
-  placeOnCanvasRef,
-  locateSignal,
-  fitSignal = 0,
-  exportSignal = 0,
-  gridToggleSignal = 0,
-  helpSignal = 0,
+  hostRef,
   composerOpen = false,
   shapeInspectorHost,
   onImageRecordAdded,
@@ -253,7 +202,7 @@ export const CanvasAdapter: React.FC<CanvasAdapterProps> = ({
   });
 
   const html = useHtmlWorkspace(apiRef, snapshot, hudState.selectedIds, onCopyReference, onNotice);
-  const { mode, pair, exit, startHand } = html;
+  const { mode, pair, exit, startHand, focusCanvas } = html;
 
   recordsRef.current = snapshot.imageRecords;
 
@@ -314,8 +263,7 @@ export const CanvasAdapter: React.FC<CanvasAdapterProps> = ({
   }, [remoteSceneVersion]);
 
   // Fit-to-content trigger from WorkbenchTopbar menu
-  useEffect(() => {
-    if (fitSignal <= 0) return;
+  const fit = useCallback(() => {
     const api = apiRef.current;
     if (!api) return;
     const live = api.getSceneElements().filter((el) => !el.isDeleted);
@@ -336,22 +284,20 @@ export const CanvasAdapter: React.FC<CanvasAdapterProps> = ({
       fit: "scale-down",
       animation: { duration: 220 },
     });
-  }, [fitSignal]);
+  }, []);
 
   // Image export dialog trigger from WorkbenchTopbar menu
-  useEffect(() => {
-    if (exportSignal <= 0) return;
+  const exportImage = useCallback(() => {
     const api = apiRef.current;
     if (!api) return;
     api.updateScene({
       appState: { openDialog: { name: "imageExport" } },
       captureUpdate: CaptureUpdateAction.NEVER,
     });
-  }, [exportSignal]);
+  }, []);
 
   // Grid mode toggle trigger from WorkbenchTopbar menu
-  useEffect(() => {
-    if (gridToggleSignal <= 0) return;
+  const toggleGrid = useCallback(() => {
     const api = apiRef.current;
     if (!api) return;
     const cur = Boolean(api.getAppState().gridModeEnabled);
@@ -359,18 +305,17 @@ export const CanvasAdapter: React.FC<CanvasAdapterProps> = ({
       appState: { gridModeEnabled: !cur },
       captureUpdate: CaptureUpdateAction.NEVER,
     });
-  }, [gridToggleSignal]);
+  }, []);
 
   // Help / Shortcuts dialog trigger from WorkbenchTopbar menu
-  useEffect(() => {
-    if (helpSignal <= 0) return;
+  const showHelp = useCallback(() => {
     const api = apiRef.current;
     if (!api) return;
     api.updateScene({
       appState: { openDialog: { name: "help" } },
       captureUpdate: CaptureUpdateAction.NEVER,
     });
-  }, [helpSignal]);
+  }, []);
 
   const finishImageCropping = useCallback(() => {
     const api = apiRef.current;
@@ -383,8 +328,7 @@ export const CanvasAdapter: React.FC<CanvasAdapterProps> = ({
   }, []);
 
   // Smart anti-shake locate: avoid jittering viewport if target is already comfortably in view
-  useEffect(() => {
-    if (!locateSignal) return;
+  const locate = useCallback((locateSignal: LocateTarget) => {
     const api = apiRef.current;
     if (!api) return;
     const live = (api.getSceneElements() as readonly SceneElement[]).filter(
@@ -429,7 +373,7 @@ export const CanvasAdapter: React.FC<CanvasAdapterProps> = ({
       appState: { selectedElementIds: { [target.id]: true } },
       captureUpdate: CaptureUpdateAction.NEVER,
     });
-  }, [locateSignal]);
+  }, []);
 
   const handleChange = useCallback(
     (elements: readonly ExcalidrawElement[], appState: AppState) => {
@@ -543,7 +487,7 @@ export const CanvasAdapter: React.FC<CanvasAdapterProps> = ({
           const native = restored.current.get(el.id);
           return native && native.version === el.version && native.nonce === el.versionNonce ? native.original : el;
         }) : sceneEls;
-        onSceneChange(changed, { viewBackgroundColor: background, gridModeEnabled: grid });
+        onSceneChange({ kind: "complete", elements: changed, appState: { viewBackgroundColor: background, gridModeEnabled: grid } });
         loaderRef.current?.schedule(40);
       }
     },
@@ -808,11 +752,14 @@ export const CanvasAdapter: React.FC<CanvasAdapterProps> = ({
     });
   }, [html.host, onImageRecordAdded, onNotice, placeElements, readOnly, snapshot.projectId, snapshot.roomId]);
 
-  useImperativeHandle(placeOnCanvasRef, () => async input => {
-    if (!Array.isArray(input)) return requestFiles(input) ?? false;
-    await placeFiles(input);
-    return true;
-  }, [placeFiles, requestFiles]);
+  useImperativeHandle(hostRef, () => ({
+    focus: focusCanvas, locate, fit, exportImage, toggleGrid, showHelp,
+    async place(input) {
+      if (!Array.isArray(input)) return requestFiles(input) ?? false;
+      await placeFiles(input);
+      return true;
+    },
+  }), [focusCanvas, locate, fit, exportImage, toggleGrid, showHelp, placeFiles, requestFiles]);
 
   const handleCanvasDropCapture = (e: React.DragEvent<HTMLDivElement>) => {
     const linked = e.dataTransfer.getData("application/x-corestudio-linked-file");
@@ -860,7 +807,7 @@ export const CanvasAdapter: React.FC<CanvasAdapterProps> = ({
             key={reloadNonces[element.id] ?? 0}
             placement={element.id}
             title={title} client={client} projectId={snapshot.projectId} asset={assetRef}
-            width={mode(element.id)} slot={pair.indexOf(element.id)} onExit={exit} onHand={startHand}
+            width={mode(element.id)} slot={pair.indexOf(element.id)} onExit={exit} onHand={startHand} focus={focusCanvas}
           />
         );
       }
@@ -901,7 +848,7 @@ export const CanvasAdapter: React.FC<CanvasAdapterProps> = ({
       editingMarkdownId,
       onNotice,
       readOnly,
-      mode, pair, exit, startHand,
+      mode, pair, exit, startHand, focusCanvas,
       reloadNonces,
       snapshot.projectId,
       updateMarkdownElement,

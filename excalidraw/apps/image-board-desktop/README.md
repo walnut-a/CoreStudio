@@ -83,6 +83,19 @@ corepack yarn test:typecheck
 
 全量入口由统一 Node runner 管理。`CORESTUDIO_TEST_MAX_WORKERS=<正整数>` 可显式覆盖 worker 上限，`CORESTUDIO_TEST_TIMEOUT_MS=<毫秒>` 可覆盖默认 30 分钟超时；watch 默认不设置超时。同一 Git 仓库默认只允许一套全量桌面测试，活跃锁会报告已有 runner 的 PID、启动时间和退出命令。只有经过明确判断的特殊场景才可使用 `CORESTUDIO_TEST_ALLOW_CONCURRENT=1` 绕过互斥。
 
+### Artifact Engine
+
+单页的视口、输入和隔离策略在[独立 Playground](../../packages/artifact-engine/README.md)验证。画布缩放、聚焦和多页性能在 HTML Canvas Lab 验证，两者使用同一个 Viewer。
+
+从本目录运行以下命令，用后台 Chrome 验证素材导入、网页内输入与滚动、画布删除、切换宽度、快速预览、分栏和两种对比入口。
+
+```sh
+corepack yarn build
+node scripts/check-artifact-workbench.mjs
+```
+
+脚本使用临时项目、构建后的渲染层与 preload、源码内核。原生 IPC 由测试宿主提供，系统文件选择和窗口焦点仍需 L3 验收。
+
 ### Composer Lab
 
 生成输入框的结构、样式或编辑行为优先在 Composer Lab 中调试：

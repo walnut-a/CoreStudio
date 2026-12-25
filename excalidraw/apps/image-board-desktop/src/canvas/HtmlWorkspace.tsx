@@ -1,4 +1,4 @@
-import React, { useEffect, useLayoutEffect, useRef, useState } from "react";
+import React, { useEffect, useRef, useState } from "react";
 import { CaptureUpdateAction } from "@excalidraw/excalidraw";
 import type { AppState, ExcalidrawImperativeAPI, UIOptions } from "@excalidraw/excalidraw/types";
 import { cardOf } from "../../kernel/cards";
@@ -24,30 +24,14 @@ export function HtmlSurface({ client, projectId, title, asset, placement, width,
   onExit: () => void;
   onHand: () => void;
 }) {
-  const stage = useRef<HTMLDivElement>(null);
   const fixed = widths[width];
-  useLayoutEffect(() => {
-    const node = stage.current;
-    const view = node?.ownerDocument.defaultView;
-    if (!node || !view || !fixed) return;
-    const observer = new view.ResizeObserver(([{ contentRect }]) => {
-      if (contentRect.width <= 0) return;
-      const scale = Math.min(1, contentRect.width / fixed);
-      node.style.setProperty("--page-scale", String(scale));
-    });
-    observer.observe(node);
-    return () => observer.disconnect();
-  }, [fixed]);
   return (
     <div className="v2-html-card v2-html-card--frameless" data-slot={slot >= 0 ? slot : undefined}>
-      <div ref={stage} className={`v2-html-card__stage v2-html-card__stage--${width}`}>
+      <div className={`v2-html-card__stage v2-html-card__stage--${width}`}>
         <PresentationFrame
           title={title} client={client} projectId={projectId} asset={asset} placement={placement} onExit={onExit}
           className="v2-html-card__frame" canvas={{ compare: slot >= 0, onHand }}
-          style={fixed ? {
-            width: fixed, height: "calc(100% / var(--page-scale, 1))",
-            transform: "scale(var(--page-scale, 1))", transformOrigin: "top center",
-          } : undefined}
+          viewport={fixed ? { mode: "fixed", width: fixed } : { mode: width === "slides" ? "slides" : "auto" }}
         />
       </div>
     </div>

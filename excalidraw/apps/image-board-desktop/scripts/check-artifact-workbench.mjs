@@ -1,0 +1,257 @@
+// Browser integration check after yarn build. Real renderer, preload and kernel.
+// Only the native IPC boundary is simulated, with a private temporary project.
+import assert from "node:assert/strict";
+import fs from "node:fs/promises";
+import os from "node:os";
+import path from "node:path";
+import { createRequire } from "node:module";
+import { fileURLToPath } from "node:url";
+import { build } from "esbuild";
+import { chromium } from "playwright";
+
+const app = fileURLToPath(new URL("../", import.meta.url));
+const dir = await fs.mkdtemp(path.join(os.tmpdir(), "artifact-workbench-"));
+let browser, server, kernel;
+try {
+  const bundle = path.join(dir, "kernel.cjs");
+  await build({
+    stdin: {
+      contents:
+        'export * from "./kernel/kernel";export * from "./kernel/server";export * from "./electron/prepareCanvasFiles"',
+      resolveDir: app,
+    },
+    platform: "node",
+    format: "cjs",
+    bundle: true,
+    outfile: bundle,
+  });
+  const { CoreStudioKernel, startKernelServer, prepareCanvasFiles } =
+    createRequire(import.meta.url)(bundle);
+  kernel = new CoreStudioKernel({
+    settingsDir: path.join(dir, "settings"),
+    persistDebounceMs: 20,
+  });
+  server = await startKernelServer({
+    kernel,
+    sessionFilePath: path.join(dir, "session.json"),
+    webDistDir: path.join(app, "dist"),
+  });
+  const first = path.join(dir, "交互验证.html"),
+    second = path.join(dir, "布局验证.html");
+  await fs.writeFile(
+    first,
+    `<!doctype html><meta charset="utf-8"><input value="ABC">
+    <main style="height:120px;overflow:auto"><div style="height:600px">滚动</div></main>
+    <script>window.identity=Math.random();localStorage.setItem('probe','ok')</script>`,
+  );
+  await fs.writeFile(
+    second,
+    '<!doctype html><meta charset="utf-8"><h1>布局验证</h1>',
+  );
+  const files = [first, second];
+  let room;
+  browser = await chromium.launch({ headless: true, channel: "chrome" });
+  const page = await browser.newPage({
+    viewport: { width: 1420, height: 940 },
+  });
+  page.setDefaultTimeout(8000);
+  const errors = [];
+  page.on("pageerror", (error) => errors.push(error.message));
+  await page.exposeBinding(
+    "nativeInvoke",
+    async ({ frame }, method, ...args) => {
+      assert.equal(frame, page.mainFrame());
+      assert.equal(new URL(frame.url()).origin, new URL(server.baseUrl).origin);
+      switch (method) {
+        case "corestudio:get-bootstrap":
+          return {
+            kernelBaseUrl: server.baseUrl,
+            kernelToken: server.kernelToken,
+            platform: "darwin",
+            runtimeLabel: "",
+            appVersion: "test",
+            buildId: "test",
+          };
+        case "corestudio:pick-directory":
+          return path.join(dir, "project");
+        case "corestudio:prepare-canvas-files": {
+          const [project, roomId, command] = args;
+          assert.equal(command, "pick");
+          room = kernel.room(project);
+          return prepareCanvasFiles(kernel, project, roomId, [files.shift()]);
+        }
+        default:
+          throw Error(method);
+      }
+    },
+  );
+  const preload = await fs.readFile(
+    path.join(app, "dist-electron/preload.js"),
+    "utf8",
+  );
+  await page.addInitScript({
+    content: `if(window===window.top){
+    const module={}; const require=()=>({
+      ipcRenderer:{on(){},removeListener(){},send(){},invoke:window.nativeInvoke},
+      contextBridge:{exposeInMainWorld:(name,v)=>window[name]=v}
+    });
+    ${preload}
+  }`,
+  });
+  await page.goto(server.baseUrl + "/index.html");
+  const button = (name) => page.getByRole("button", { name, exact: true });
+  const pick = async () => {
+    await button("添加素材").click();
+    await page.getByRole("menuitem", { name: "选择文件…" }).click();
+  };
+  await button("新建项目").first().click();
+  const canvas = page.locator("canvas.interactive").first();
+  await canvas.waitFor();
+  await pick();
+  const inside = page.frameLocator("iframe.v2-html-card__frame[title*=交互]");
+  const note = inside.locator("input");
+  const identity = () => note.evaluate(() => window.identity);
+  const before = await identity();
+  assert.equal(typeof before, "number");
+  // Wait for the host's fit animation as well as the field inside the page.
+  await page
+    .locator("iframe.v2-html-card__frame[title*=交互]")
+    .click({ trial: true });
+  await note.click();
+  assert.ok(await note.evaluate((el) => el === document.activeElement));
+  await page.keyboard.press("Backspace");
+  assert.equal(await note.inputValue(), "AB");
+  const scroll = inside.locator("main");
+  await scroll.hover();
+  await page.mouse.wheel(0, 170);
+  await scroll.evaluate(
+    (node) =>
+      new Promise((resolve, reject) => {
+        if (node.scrollTop > 0) return resolve();
+        node.addEventListener("scroll", resolve, { once: true });
+        setTimeout(reject, 1500);
+      }),
+  );
+  await page.keyboard.press("Escape");
+  const label = page.locator(".canvas-file-hud__name[title*=交互]").first();
+  await label.click();
+  // Check the persisted scene as well as the live iframe. Undoing the first
+  // nudge must leave the imported HTML and its in-page edits intact.
+  const remaining = () =>
+    room.data.scene.elements.filter((item) => !item.isDeleted);
+  const { id, x: initialX } = remaining()[0];
+  const checkPosition = async (expected) => {
+    for (let i = 0; i < 40 && remaining()[0]?.x !== expected; i++)
+      await page.waitForTimeout(50);
+    assert.equal(remaining()[0]?.id, id);
+    assert.equal(remaining()[0].x, expected);
+    assert.equal(await identity(), before);
+    assert.equal(await note.inputValue(), "AB");
+  };
+  await page.keyboard.press("ArrowRight");
+  await checkPosition(initialX + 1);
+  await page.keyboard.press("ControlOrMeta+z");
+  await checkPosition(initialX);
+  await page.getByTestId("button-redo").click();
+  await checkPosition(initialX + 1);
+  await page.getByTestId("button-undo").click();
+  await checkPosition(initialX);
+  await label.click();
+  await button("网页宽度").click();
+  await button("手机 390").click();
+  await page.waitForFunction(
+    () =>
+      document.querySelector("iframe.v2-html-card__frame")?.offsetWidth === 390,
+  );
+  assert.equal(await identity(), before);
+  assert.equal(await note.inputValue(), "AB");
+  await button("全屏预览").click();
+  const quick = page.frameLocator("iframe.v2-ql-iframe").locator("input");
+  await quick.click();
+  await page.keyboard.press("Escape");
+  await quick.waitFor({ state: "detached" });
+  assert.equal(await identity(), before);
+  await label.click();
+  await page.locator(".canvas-file-hud__bar .workspace-open").click();
+  await page.frameLocator("iframe.v2-split-iframe").locator("input").waitFor();
+  await page
+    .getByRole("button", { name: /关闭.*交互验证/ })
+    .last()
+    .click();
+  await pick();
+  await page
+    .frameLocator("iframe.v2-html-card__frame[title*=布局]")
+    .locator("h1")
+    .waitFor();
+  await button("全部素材").click();
+  for (const item of [first, second]) {
+    await page
+      .getByLabel("比较 " + path.basename(item))
+      .evaluate((el) => el.click());
+  }
+  await button("并排比较").click();
+  await page
+    .frameLocator("iframe.cs-frame[title*=交互]")
+    .locator("input")
+    .waitFor();
+  await page
+    .frameLocator("iframe.cs-frame[title*=布局]")
+    .locator("h1")
+    .waitFor();
+  await page.keyboard.press("Escape");
+  await canvas.click({ position: { x: 24, y: 36 } });
+  await page.keyboard.press("ControlOrMeta+a");
+  await button("并排看").click();
+  await button("退出并排看").click();
+  assert.equal(await identity(), before);
+  await label.click();
+  await page.keyboard.press("Backspace");
+  await note.waitFor({ state: "detached" });
+  for (let i = 0; i < 40 && remaining().length !== 1; i++)
+    await page.waitForTimeout(50);
+  assert.equal(remaining().length, 1);
+  // A failed preview must not affect editing or saving the canvas object.
+  const address = "**/presentations/**";
+  const moveLabel = page.locator(".canvas-file-hud__name[title*=布局]").first();
+  const x = remaining()[0].x;
+  await page.route(address, (route) =>
+    route.fulfill({
+      status: 403,
+      json: { ok: false, error: { message: "denied" } },
+    }),
+  );
+  await moveLabel.click();
+  await button("重新运行").click();
+  await page.getByText("无法加载演示", { exact: true }).waitFor();
+  const box = await moveLabel.boundingBox();
+  assert.ok(box);
+  await page.mouse.move(box.x + 12, box.y + box.height / 2);
+  await page.mouse.down();
+  await page.mouse.move(box.x + 100, box.y + box.height / 2 + 34, { steps: 9 });
+  await page.mouse.up();
+  for (let i = 0; i < 40 && remaining()[0].x < x + 80; i++)
+    await page.waitForTimeout(50);
+  assert.ok(remaining()[0].x >= x + 80);
+  await room.flush();
+  await page.getByTestId("button-undo").click();
+  for (let i = 0; i < 40 && remaining()[0].x !== x; i++)
+    await page.waitForTimeout(50);
+  assert.equal(remaining()[0].x, x);
+  await room.flush();
+  await page.unroute(address);
+  await moveLabel.click();
+  await button("重新运行").click();
+  await page
+    .frameLocator("iframe.v2-html-card__frame[title*=布局]")
+    .locator("h1")
+    .waitFor();
+  assert.deepEqual(errors, []);
+  console.log(
+    "PASS canvas, nudge, undo, redo, viewport, input, scroll, preview, split, library, compare, delete, fallback, retry",
+  );
+} finally {
+  await browser?.close();
+  await server?.stop();
+  await kernel?.close();
+  await fs.rm(dir, { recursive: true, force: true });
+}

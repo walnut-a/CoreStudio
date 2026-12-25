@@ -16,7 +16,8 @@ import type {
 } from "@excalidraw/excalidraw/types";
 import type { ExcalidrawElement } from "@excalidraw/element/types";
 import { htmlCard } from "../../kernel/cards";
-import { PresentationFrame } from "../workspace/PresentationFrame";
+import { ArtifactViewer } from "@corestudio/artifact-engine/react";
+import type { Options } from "@corestudio/artifact-engine";
 import { canRelease, fit, layout, tour, zoomAt, type Camera } from "./model";
 import { createPlan, type Scheduler } from "./scheduler";
 import {
@@ -73,7 +74,9 @@ function Surface({
   pick,
   move,
   focus,
+  onInput,
 }: {
+  onInput: Options["onEvent"];
   client: LabClient;
   index: number;
   title: string;
@@ -165,24 +168,17 @@ function Surface({
           ⤢
         </button>
       </div>
-      {!released &&
-        (client.origins[index] ? (
-          <iframe
-            src={client.origins[index]}
-            sandbox="allow-scripts allow-same-origin"
-            referrerPolicy="no-referrer"
-            title={title + " " + (index + 1)}
-            className="lab-web"
-          />
-        ) : (
-          <PresentationFrame
-            client={client}
-            projectId="lab"
-            asset={asset}
-            title={title + " " + (index + 1)}
-            className="lab-web"
-          />
-        ))}
+      {!released && (
+        <ArtifactViewer
+          host={client}
+          source={{ id: asset, format: "html", title: title + " " + (index + 1) }}
+          placement={String(index)}
+          viewport={{ mode: "auto" }}
+          input="embedded"
+          className="lab-web"
+          onEvent={onInput}
+        />
+      )}
     </div>
   );
 }
@@ -586,19 +582,6 @@ export const Stage = memo(function Stage({
       }
       if (data.type === "ready") surface.dataset.ready = "1";
       if (data.type === "touch") surface.dataset.touched = "1";
-      if (data.type === "escape" || data.type === "hand") {
-        el.focus({ preventScroll: true });
-        setSpace(data.type === "hand");
-      }
-      if (data.type === "wheel") {
-        const r = frame.getBoundingClientRect(),
-          base = el.getBoundingClientRect();
-        wheel({
-          ...data,
-          x: r.left - base.left + data.x * camera.current.z,
-          y: r.top - base.top + data.y * camera.current.z,
-        });
-      }
     };
     const down = (e: KeyboardEvent) => {
       if (
@@ -639,6 +622,21 @@ export const Stage = memo(function Stage({
     };
   }, [apply, overview, testing, endDrag, client]);
 
+  const onInput = useCallback<Options["onEvent"]>((event, frame) => {
+    const el = root.current;
+    if (!el || !frame) return;
+    if (event.kind === "escape" || event.kind === "panStart") {
+      el.focus({ preventScroll: true });
+      setSpace(event.kind === "panStart");
+    } else if (event.kind === "wheel") {
+      const rect = frame.getBoundingClientRect();
+      frame.dispatchEvent(new frame.ownerDocument.defaultView!.WheelEvent("wheel", {
+        bubbles: true, cancelable: true, ctrlKey: event.zoom,
+        clientX: rect.left + event.x * rect.width, clientY: rect.top + event.y * rect.height,
+        deltaX: event.dx, deltaY: event.dy,
+      }));
+    }
+  }, []);
   const render = useCallback<NonNullable<ExcalidrawProps["renderEmbeddable"]>>(
     (el, state) => {
       const index = Number(el.id.slice(4)),
@@ -660,6 +658,7 @@ export const Stage = memo(function Stage({
           title={pages[asset].name}
           index={index}
           client={client}
+          onInput={onInput}
           asset={String(asset)}
           visible={visible}
           visibility={grouped ? visibility.pages[index] : undefined}
@@ -677,6 +676,7 @@ export const Stage = memo(function Stage({
     },
     [
       pages,
+      onInput,
       client,
       policy,
       waiting,

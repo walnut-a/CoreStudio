@@ -29,7 +29,8 @@ export const PREVIEW_PREFIX_BYTES = 16 * 1024;
 export function withPreviewStorage(chunk: Buffer): Buffer {
   // latin1 maps one byte to one character, including multibyte UTF-8 in comments.
   const prefix = chunk.toString("latin1", 0, PREVIEW_PREFIX_BYTES);
-  const opening = /^(?:\xef\xbb\xbf)?(?:[\t\n\f\r ]+|<!--[\s\S]*?-->|<!doctype\s+[^>]*>|<(?:html|head)\b(?:[^"'>]|"[^"]*"|'[^']*')*>)*/i;
+  const opening =
+    /^(?:\xef\xbb\xbf)?(?:[\t\n\f\r ]+|<!--[\s\S]*?-->|<!doctype\s+[^>]*>|<(?:html|head)\b(?:[^"'>]|"[^"]*"|'[^']*')*>)*/i;
   const offset = opening.exec(prefix)![0].length;
   return Buffer.concat([chunk.subarray(0, offset), storageScript, chunk.subarray(offset)]);
 }

@@ -47,6 +47,7 @@ export class KernelHttpClient {
     method: string,
     path: string,
     body?: unknown,
+    signal?: AbortSignal,
   ): Promise<T> {
     const payload = body instanceof ArrayBuffer ? body : body === undefined ? undefined : JSON.stringify(body);
     const res = await fetch(`${this.baseUrl}${path}`, {
@@ -55,6 +56,7 @@ export class KernelHttpClient {
         body !== undefined ? { "Content-Type": body instanceof ArrayBuffer ? DOCUMENT_PATCH : "application/json" } : {},
       ),
       body: payload,
+      signal,
       keepalive: path.endsWith("/scene") && typeof payload === "string" && payload.length <= 20000,
     });
     const json = (await res.json()) as {
@@ -398,13 +400,13 @@ export class KernelHttpClient {
     return this.requestJson("POST", `/api/projects/${encodeURIComponent(projectId)}/agent-access`, { enabled, roomId });
   }
 
-  public async presentationUrl(projectId: string, ref: string, instance?: string): Promise<string> {
+  public async presentationUrl(projectId: string, ref: string, instance?: string, signal?: AbortSignal): Promise<string> {
     const path = ref.startsWith("linked_")
       ? `linked/${encodeURIComponent(ref.slice(7))}/raw`
       : `presentations/${encodeURIComponent(ref)}`;
     const query = instance ? "frame=isolated&instance=" + encodeURIComponent(instance) : "frame=1";
     const result = await this.requestJson<{ url: string }>("GET",
-      `/api/projects/${encodeURIComponent(projectId)}/${path}?${query}`);
+      `/api/projects/${encodeURIComponent(projectId)}/${path}?${query}`, undefined, signal);
     return result.url;
   }
 

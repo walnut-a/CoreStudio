@@ -2349,12 +2349,6 @@ body,
   background: #111318;
 }
 
-.v2-html-card__stage--slides .v2-html-card__frame {
-  aspect-ratio: 16 / 9;
-  max-height: 100%;
-  height: auto;
-}
-
 .v2-html-card__stage--phone {
   background: color-mix(in srgb, var(--text-primary-color) 6%, var(--bg-app));
 }

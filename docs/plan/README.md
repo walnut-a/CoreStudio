@@ -6,6 +6,7 @@
 
 ## 当前计划文档
 
+- [Artifact Engine 架构与实施计划](2026-12-25-artifact-engine.md)，说明如何抽离 HTML 运行能力、接回画布与预览，并分阶段评估 Rust 和 Blood。
 - [本地 HTML 演示迭代计划](2026-12-06-corestudio-html-presentation-roadmap.md)，以 1.1.72 为基线，分批改善画布操作、权限恢复、封面、评审截图和 Agent 协作。
 - [富媒体工作台改版建议](2026-12-04-corestudio-rich-media-workbench-roadmap.md)，基于可折叠项目导航给出工作台布局、首期交付顺序和实机验收场景。
 

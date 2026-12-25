@@ -19,9 +19,8 @@ import { workspaceRequest } from "./workspaceRoutes";
 import { readLinkedMetadata } from "./linkedMetadata";
 import { BoardRoom } from "./workspace";
 import { cardOf } from "./cards";
-import { presentationOrigin, previewOrigin, presentationHeaders } from "./presentationOrigin";
-import { canvasGestures } from "./canvasGestures";
-import { PREVIEW_PREFIX_BYTES, withPreviewStorage } from "./previewStorage";
+import { presentationOrigin, previewOrigin } from "./presentationOrigin";
+import { PREVIEW_PREFIX_BYTES, withPreviewStorage, presentationHeaders, embeddedScript, exitScript } from "@corestudio/artifact-engine/server";
 import type { StartGenerationInput } from "./generation/engine";
 import { PROVIDER_IDS } from "./generation/providerCatalog";
 import type { CustomProviderModel, ProviderId } from "./generation/providerTypes";
@@ -184,10 +183,7 @@ async function serveHtml(res: ServerResponse, handle: fs.FileHandle, preview: bo
       }
       await pipeline(handle.createReadStream(), res, { end: false });
     }
-    res.end(preview && canvas ? canvasGestures : preview ? `<script>window.addEventListener("keydown", e => {
-      if (e.isTrusted && !e.isComposing && !e.defaultPrevented && e.key === "Escape")
-        parent.postMessage("corestudio:exit-presentation-fullscreen", "*")
-    })</script>` : "");
+    res.end(preview && canvas ? embeddedScript : preview ? exitScript : "");
   } finally {
     await handle.close().catch(() => {});
   }

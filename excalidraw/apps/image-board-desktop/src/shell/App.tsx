@@ -12,7 +12,8 @@ import React, {
 import type { ImageCrop, ImageRecord, LinkedFileEntry } from "../client/types";
 import { tabLabel, useWorkspace as useKernelWorkspace } from "../client/useWorkspace";
 import type { ComposerDraft, GenerationReuseDraft } from "../generation/GenerationComposer";
-import type { PlaceOnCanvas } from "../canvas/CanvasAdapter";
+import { WorkbenchCanvas, type CanvasHost } from "../canvas/host";
+import { readItems } from "../../kernel/sceneModel";
 import type { BrowseMemory, CanvasMaterialItem } from "../workspace/MaterialsBrowser";
 import { Comparison } from "../workspace/comparison";
 import type { PreviewTarget } from "../workspace/SplitPaneViewer";
@@ -68,11 +69,6 @@ const LazyWorkspaceManager = lazy(async () => {
 const LazyMaterialsBrowser = lazy(async () => {
   const mod = await import("../workspace/MaterialsBrowser");
   return { default: mod.MaterialsBrowser };
-});
-
-const LazyCanvasAdapter = lazy(async () => {
-  const mod = await import("../canvas/CanvasAdapter");
-  return { default: mod.CanvasAdapter };
 });
 
 const LazySplitPaneViewer = lazy(async () => {
@@ -340,12 +336,8 @@ const ProjectShell: React.FC<{
   const [settingsTab, setSettingsTab] = useState<SettingsTab | null>(null);
   const [managing, setManaging] = useState<HTMLElement | null>(null);
   const [selectedIds, setSelectedIds] = useState<string[]>([]);
-  const [fitSignal, setFitSignal] = useState(0);
-  const [exportSignal, setExportSignal] = useState(0);
-  const [gridToggleSignal, setGridToggleSignal] = useState(0);
-  const [helpSignal, setHelpSignal] = useState(0);
   const [isImageCropping, setIsImageCropping] = useState(false);
-  const placeOnCanvas = useRef<PlaceOnCanvas | null>(null);
+  const canvasHost = useRef<CanvasHost | null>(null);
   const appRootRef = useRef<HTMLDivElement | null>(null);
   const { hasPendingSave, flushPendingSave, host } = ws;
   useEffect(() => {
@@ -503,9 +495,10 @@ const ProjectShell: React.FC<{
   const committedMaterials = useRef<MaterialList | undefined>(undefined);
   const scene = ws.snapshot?.scene;
   const imageRecords = ws.snapshot?.imageRecords;
+  const placements = useMemo(() => readItems(scene?.elements ?? []), [scene]);
   const materials = useMemo(() => collectCanvasMaterials(
-    scene?.elements ?? [], imageRecords ?? {}, committedMaterials.current,
-  ), [scene, imageRecords]);
+    placements, imageRecords ?? {}, committedMaterials.current,
+  ), [placements, imageRecords]);
   useLayoutEffect(() => { committedMaterials.current = materials; }, [materials]);
   const canvasItems = materials.items;
 
@@ -651,29 +644,23 @@ const ProjectShell: React.FC<{
     // Undefined is an uncropped selection. Null marks competing crops of one file.
     const files = new Map<string, ImageCrop | null | undefined>();
     if (!ids.size) return files;
-    for (const el of ws.snapshot?.scene.elements ?? []) {
-      if (el.isDeleted || !ids.has(el.id) || el.type !== "image" || !el.fileId) continue;
+    for (const el of placements) {
+      if (!ids.has(el.id) || el.kind !== "image" || !el.fileId) continue;
       const crop = el.crop ?? undefined;
       const ambiguous = files.has(el.fileId) && JSON.stringify(files.get(el.fileId)) !== JSON.stringify(crop);
       files.set(el.fileId, ambiguous ? null : crop);
     }
     return files;
-  }, [selectedIds, ws.snapshot?.scene.elements]);
+  }, [selectedIds, placements]);
 
-  const selectedElement = useMemo(() => {
-    if (!ws.snapshot || selectedIds.length !== 1) return null;
-    return (
-      ws.snapshot.scene.elements.find(
-        (el) => !el.isDeleted && el.id === selectedIds[0],
-      ) ?? null
-    );
-  }, [selectedIds, ws.snapshot]);
+  const selectedElement = selectedIds.length === 1
+    ? placements.find(item => item.id === selectedIds[0]) : undefined;
 
   const selectedImageRecord = useMemo(() => {
     if (
       !ws.snapshot ||
       !selectedElement ||
-      selectedElement.type !== "image" ||
+      selectedElement.kind !== "image" ||
       typeof selectedElement.fileId !== "string"
     ) {
       return null;
@@ -881,15 +868,15 @@ const ProjectShell: React.FC<{
               onWorkspace={isDesktop ? setManaging : undefined}
               projectName={orderedNavTabs.find(t => t.projectPath === activeProjectPath)?.name ?? ws.snapshot.meta.name}
               navigationToggle={navToggle}
-              onFit={() => setFitSignal((s) => s + 1)}
-              onToggleGrid={() => setGridToggleSignal((s) => s + 1)}
-              onExport={() => setExportSignal((s) => s + 1)}
+              onFit={() => canvasHost.current?.fit()}
+              onToggleGrid={WorkbenchCanvas.supports("toggleGrid") ? () => canvasHost.current?.toggleGrid?.() : undefined}
+              onExport={WorkbenchCanvas.supports("exportImage") ? () => canvasHost.current?.exportImage?.() : undefined}
               onRevealProject={
                 ws.host.native && ws.snapshot.projectPath
                   ? () => void ws.host!.native!.revealInFinder(ws.snapshot!.workspacePath ?? ws.snapshot!.projectPath!)
                   : undefined
               }
-              onShowHelp={() => setHelpSignal((s) => s + 1)}
+              onShowHelp={WorkbenchCanvas.supports("showHelp") ? () => canvasHost.current?.showHelp?.() : undefined}
               receiving={ws.snapshot.meta.agentAccess?.enabled !== false}
               onToggleReceiving={isDesktop && !ws.snapshot.readOnlyReason ? () => {
                 const { projectId, roomId, meta } = ws.snapshot!;
@@ -959,7 +946,7 @@ const ProjectShell: React.FC<{
                             }
                           }}
                           onPlaceLinked={(fileId) =>
-                            placeOnCanvas.current?.([fileId])
+                            canvasHost.current?.place([fileId])
                           }
                           onCopyText={copyText}
                           onRevealPath={
@@ -978,7 +965,7 @@ const ProjectShell: React.FC<{
                 <Suspense fallback={null}>
                   {materialsPane && <LazyMaterialsBrowser
                     library={isDesktop && !!ws.snapshot.meta.workspaceId ?
-                      {ws, onPlace: id => placeOnCanvas.current?.(["asset:" + id])} : undefined}
+                      {ws, onPlace: id => canvasHost.current?.place(["asset:" + id])} : undefined}
                     memory={tab.browser}
                     linkedReady={ws.linkedReady}
                     pane={materialsPane}
@@ -1025,14 +1012,14 @@ const ProjectShell: React.FC<{
                     }}
                     onQuickLookCanvasItem={openQuickLookForCanvasItem}
                     onAddFiles={isDesktop && !ws.roomClosed && !ws.snapshot.readOnlyReason
-                      ? action => placeOnCanvas.current?.(action) ?? Promise.resolve(false)
+                      ? action => canvasHost.current?.place(action) ?? Promise.resolve(false)
                       : undefined}
                     onLinkDirectory={handleLinkDirectory}
                     onNotice={ws.showNotice}
                     onUnlinkDirectory={(id) => void ws.unlinkDirectory(id)}
                     onRefreshLinked={() => void ws.refreshLinked()}
                     onPlaceLinkedFiles={(files) => {
-                      placeOnCanvas.current?.(files.map((file) => file.id));
+                      canvasHost.current?.place(files.map((file) => file.id));
                     }}
                     onSplitLinkedFiles={(files, placement) => {
                       const slides = files
@@ -1065,9 +1052,9 @@ const ProjectShell: React.FC<{
                   </div>
                 }
               >
-                <LazyCanvasAdapter
+                <WorkbenchCanvas
                   key={ws.session}
-                  placeOnCanvasRef={placeOnCanvas}
+                  hostRef={canvasHost}
                   linked={ws.linked}
                   readOnly={ws.roomClosed}
                   client={ws.client}
@@ -1077,10 +1064,6 @@ const ProjectShell: React.FC<{
                   wheelZoomSensitivity={ZOOM_SENSITIVITY[trackpadZoomSpeed]}
                   remoteSceneVersion={ws.remoteSceneVersion}
                   locateSignal={ws.locateSignal}
-                  fitSignal={fitSignal}
-                  exportSignal={exportSignal}
-                  gridToggleSignal={gridToggleSignal}
-                  helpSignal={helpSignal}
                   composerOpen={composerOpen}
                   referenceHandle={composerOpen && selectedImageRecord && !isImageCropping && (
                     <span className="canvas-reference-handle" draggable title="拖到生成框作为参考图"
@@ -1112,7 +1095,7 @@ const ProjectShell: React.FC<{
                     </Suspense>
                   )}
                   stylePopover={!composerOpen && !isImageCropping && !quickLookState && (
-                    selectedElement?.type === "embeddable" ? (
+                    selectedElement && selectedElement.kind !== "image" ? (
                       <Suspense fallback={null}>
                         <LazyInspectorPanel
                           element={selectedElement}
@@ -1180,7 +1163,7 @@ const ProjectShell: React.FC<{
             }
             onClose={() => setQuickLookState(null)}
             onOpenInSplit={openSplit}
-            onPlaceLinked={(fileId) => placeOnCanvas.current?.([fileId])}
+            onPlaceLinked={(fileId) => canvasHost.current?.place([fileId])}
             onLocate={locateCanvasElement}
             onLocateFileId={(fileId) => {
               const canvasPane = workspaceState.panes[0];

@@ -1,3 +1,5 @@
+import { copySelection } from "./sceneOperations";
+import { validBoardScene } from "./sceneCodec";
 import type { ImportedBoard, ObjectFile } from "./workspaceMigration";
 import { createHash, randomUUID } from "node:crypto";
 import fs from "node:fs/promises";
@@ -151,16 +153,7 @@ export class BoardRoom extends ProjectRoom {
     const file = path.join(dir, DEFAULT_SCENE_FILE);
     const { text, revision } = await readStable(file);
     const scene = parseJson(text);
-    if (
-      scene?.type !== "excalidraw" ||
-      !validElements(scene.elements) ||
-      !scene.appState ||
-      typeof scene.appState !== "object" ||
-      Array.isArray(scene.appState) ||
-      !scene.files ||
-      typeof scene.files !== "object" ||
-      Array.isArray(scene.files)
-    ) {
+    if (!validBoardScene(scene)) {
       throw kernelError("BAD_REQUEST", "画布文件损坏，已保留原件。");
     }
     const checkOwner = async () => {
@@ -527,51 +520,9 @@ export class Workspace {
       b = await this.openBoard(to, undefined, true);
     await a.flush();
     await b.flush();
-    const selection = new Set(ids);
-    const live = a.data.scene.elements.filter((el) => !el.isDeleted);
-    const children = new Map<string, string[]>();
-    for (const e of live)
-      for (const parent of [e.frameId, e.containerId]) {
-        if (typeof parent !== "string") continue;
-        const list = children.get(parent) ?? [];
-        list.push(e.id);
-        children.set(parent, list);
-      }
-    for (const id of selection) for (const child of children.get(id) ?? []) selection.add(child);
-    const items = live.filter((el) => selection.has(el.id));
-    if (items.length !== selection.size) throw kernelError("CONFLICT", "选区已变化。");
-    const mapped = new Map(items.map((e) => [e.id, randomUUID()]));
-    const groups = new Map<string, string>();
-    const remap = (id: unknown) => (typeof id === "string" ? mapped.get(id) ?? null : null);
-    const images: ImageRecordMap = {};
-    const x =
-      Math.max(0, ...b.data.scene.elements.filter((e) => !e.isDeleted).map((e) => e.x + e.width + 48)) -
-      Math.min(...items.map((e) => e.x));
-    const copies = items.map((item) => {
-      const el = structuredClone(item);
-      el.id = mapped.get(item.id)!;
-      el.x += x;
-      delete el.index;
-      if (el.customData?.corestudio) delete el.customData.corestudio;
-      el.frameId = remap(el.frameId);
-      el.containerId = remap(el.containerId);
-      if (Array.isArray(el.groupIds))
-        el.groupIds = el.groupIds.map((id) => {
-          if (!groups.has(id)) groups.set(id, randomUUID());
-          return groups.get(id);
-        });
-      if (Array.isArray(el.boundElements))
-        el.boundElements = el.boundElements
-          .filter((link) => mapped.has(link.id))
-          .map((link) => ({ ...link, id: remap(link.id) }));
-      for (const key of ["startBinding", "endBinding"]) {
-        const binding = el[key] as { elementId: string } | null;
-        if (binding)
-          el[key] = mapped.has(binding.elementId) ? { ...binding, elementId: remap(binding.elementId) } : null;
-      }
-      if (el.fileId) images[el.fileId] = a.data.imageRecords[el.fileId];
-      return el;
-    });
+    const { items, selection, copies, images } = copySelection(
+      a.data.scene.elements, b.data.scene.elements, ids, a.data.imageRecords,
+    );
     const seq = a.seq;
     const journalId = randomUUID();
     const db = this.catalog.db;

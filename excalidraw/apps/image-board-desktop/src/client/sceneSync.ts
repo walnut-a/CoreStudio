@@ -1,34 +1,12 @@
+import { sameRevision, diffScene } from "../../kernel/sceneCodec";
+import { applyLayout, type SceneChange } from "../../kernel/sceneModel";
 import { applyPatch, type ScenePatch } from "../../kernel/scenePatch";
 import type { SceneDocument, SceneElement } from "./types";
 
+export { diffScene };
+
 type Revision = { seq: number; scene: SceneDocument };
 type Save = (change: ScenePatch & { baseSeq: number }) => Promise<{ seq: number }>;
-
-function same(a?: SceneElement, b?: SceneElement) {
-  return a === b || (!!a && !!b && a.version === b.version &&
-    a.versionNonce === b.versionNonce && !!a.isDeleted === !!b.isDeleted);
-}
-
-export function diffScene(before: SceneDocument, after: SceneDocument): ScenePatch {
-  const prev = new Map(before.elements.map(el => [el.id, el]));
-  const upsert: SceneElement[] = [];
-  let cursor = 0, reordered = false;
-  for (const el of after.elements) {
-    if (!same(prev.get(el.id), el)) upsert.push(el);
-    if (before.elements[cursor]?.id === el.id) cursor++;
-    else if (cursor < before.elements.length) reordered = true;
-    prev.delete(el.id);
-  }
-  const patch: ScenePatch = { upsert, remove: [...prev.keys()] };
-  if (reordered) {
-    const order = after.elements.map(el => el.id);
-    if (applyPatch(before.elements, patch).some((el, i) => el.id !== order[i])) patch.order = order;
-  }
-  for (const key of ["viewBackgroundColor", "gridModeEnabled"]) {
-    if (before.appState[key] !== after.appState[key]) (patch.appState ??= {})[key] = after.appState[key];
-  }
-  return patch;
-}
 
 const merge = (scene: SceneDocument, patch: ScenePatch): SceneDocument => ({
   ...scene, elements: applyPatch(scene.elements, patch),
@@ -55,10 +33,19 @@ export class SceneSync {
   get seq() { return this.base.seq; }
   get conflicted() { return this.conflicts.size > 0; }
 
-  edit(elements: SceneElement[], appState?: Record<string, unknown>) {
+  apply(change: SceneChange) {
+    if (change.kind === "complete") return this.edit(change.elements, change.appState);
+    const elements = applyLayout(this.scene.elements, change.items);
+    if (elements === this.scene.elements) return;
+    // Layout-only hosts commit at gesture end. Return fresh revision tokens even
+    // if the previous gesture is still waiting for the debounce timer.
+    this.edit(elements, undefined, true);
+  }
+
+  edit(elements: SceneElement[], appState?: Record<string, unknown>, final = false) {
     // Keep intermediate pointer moves inside the canvas. The shell needs the
     // first change, structural edits and the final position.
-    const publish = !this.dirty || this.scene.elements.length !== elements.length;
+    const publish = final || !this.dirty || this.scene.elements.length !== elements.length;
     this.scene = { ...this.scene, elements, appState: { ...this.scene.appState, ...appState } };
     this.edits++;
     this.dirty = true;
@@ -86,7 +73,7 @@ export class SceneSync {
       const touched = new Set([...changes.remove, ...changes.upsert.map(el => el.id)]);
       const disk = new Map(next.scene.elements.map(el => [el.id, el]));
       for (const el of local.upsert) {
-        if (touched.has(el.id) && !same(disk.get(el.id), el)) this.conflicts.add(el.id);
+        if (touched.has(el.id) && !sameRevision(disk.get(el.id), el)) this.conflicts.add(el.id);
       }
       for (const id of local.remove) {
         if (touched.has(id) && disk.has(id)) this.conflicts.add(id);

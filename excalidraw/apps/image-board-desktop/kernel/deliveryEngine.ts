@@ -1,3 +1,7 @@
+import {
+  cardContent, deliveryReceipt, frameForDelivery, htmlVersion, inDeliveryFrame,
+  matchesRevision, replaceContent, replacePage, sameCardType,
+} from "./sceneOperations";
 import type { ArtifactReference } from "../artifactReference";
 import { createHash, randomUUID } from "node:crypto";
 import path from "node:path";
@@ -21,7 +25,7 @@ import type { ProjectRoom } from "./roomHub";
 import { validElements } from "./scenePatch";
 import { kernelError, type DiagramSource, type ImageRecordMap, type SceneElement } from "./types";
 
-import { baseElement, cardOf, htmlCard, imageCard, noteCard, textFileKind, PRESENTATION_LINK_PREFIX } from "./cards";
+import { baseElement, cardOf, htmlCard, imageCard, noteCard, textFileKind } from "./cards";
 
 const FRAME_PADDING = 40;
 const ITEM_GAP = 32;
@@ -58,7 +62,7 @@ export function resolveReference(room: ProjectRoom, ref: ArtifactReference) {
   const current = new Map(room.data.scene.elements.map(el => [el.id, el]));
   return ref.items.map(item => {
     const el = current.get(item.id);
-    if (!el || el.isDeleted || (el.version ?? 0) !== item.version || (el.versionNonce ?? 0) !== item.versionNonce) {
+    if (!el || el.isDeleted || !matchesRevision(el, item)) {
       throw kernelError("CONFLICT", "引用的内容已改变或删除，请重新复制选区。", { elementId: item.id });
     }
     return el;
@@ -81,13 +85,6 @@ function belowSelection(room: ProjectRoom, ref: ArtifactReference, width: number
 // Kept only by the originating MCP session. Never infer ownership from a visible artifactId.
 export type DeliveryHistory = Map<string, { frameId: string; id: string; content: string }>;
 
-function cardContent(el: SceneElement) {
-  const data = el.customData;
-  return createHash("sha256").update(JSON.stringify([
-    el.type, el.link, el.fileId, el.crop, data?.markdown, data?.documentBundle, data?.textFormat, data?.title, data?.version, data?.presentationName,
-  ])).digest("hex");
-}
-
 export interface DeliverResult {
   frameId: string;
   elementIds: string[];
@@ -104,17 +101,7 @@ function deliveryKeyOf(id: string) {
 
 export function findDelivery(room: ProjectRoom, deliveryId: string) {
   const key = deliveryKeyOf(deliveryId);
-  const previous = room.data.scene.elements.filter(el =>
-    (el.customData?.corestudio as { deliveryKey?: string })?.deliveryKey === key);
-  const positions = previous
-    .filter(el => el.type !== "frame" && !el.isDeleted)
-    .map(({ id, x, y }) => ({ id, x, y }));
-  return {
-    found: previous.length > 0,
-    frameId: previous.find(el => el.type === "frame" && !el.isDeleted)?.id,
-    elementIds: positions.map(item => item.id),
-    positions,
-  };
+  return deliveryReceipt(room.data.scene.elements, key);
 }
 
 function rejectReplay(room: ProjectRoom, deliveryId?: string) {
@@ -274,12 +261,9 @@ export class DeliveryEngine {
 
         const card = cardOf(el);
         if (card?.kind === "html") batch.trackPage(card.assetRef);
-        el.frameId = frameId;
-        el.customData = {
-          ...el.customData,
-          corestudio: { task: input.task, artifactId: input.artifactId, deliveryKey },
-        };
-        createdElements.push(el);
+        createdElements.push(inDeliveryFrame(el, frameId, {
+          task: input.task, artifactId: input.artifactId, deliveryKey,
+        }));
 
         if (input.onProgress) {
           await Promise.resolve(input.onProgress(i + 1, input.files.length, filePath)).catch(
@@ -296,22 +280,12 @@ export class DeliveryEngine {
         const next = createdElements[0];
         if (!previous || previous !== history?.get(key) || !card || card.isDeleted || card.locked ||
             !frame || frame.isDeleted || frame.locked || cardContent(card) !== previous.content ||
-            card.type !== next.type || cardOf(card)?.kind !== cardOf(next)?.kind) {
+            !sameCardType(card, next)) {
           throw kernelError("CONFLICT", "成品已修改、锁定或删除，请保留现有内容或换一个成品标识。", {
             code: "WRITEBACK_CONFLICT", elementId: previous?.id,
           });
         }
-        const customData = { ...card.customData, ...next.customData };
-        if (!next.customData?.documentBundle) delete customData.documentBundle;
-        createdElements[0] = {
-          ...card,
-          fileId: next.fileId,
-          link: next.link,
-          customData,
-          updated: next.updated,
-          version: (card.version ?? 1) + 1,
-          versionNonce: next.versionNonce,
-        };
+        createdElements[0] = replaceContent(card, next);
         batch.append(createdElements, "agent:deliver");
       } else {
         const width = Math.max(320, createdElements.reduce((w, el) => w + el.width + ITEM_GAP, FRAME_PADDING * 2 - ITEM_GAP));
@@ -323,10 +297,7 @@ export class DeliveryEngine {
           el.y = origin.y + FRAME_PADDING;
           x += el.width + ITEM_GAP;
         }
-        const frame = baseElement("frame", origin.x, origin.y, width, height, {
-          id: frameId, name: input.task, strokeColor: "#b8bec8",
-          ...(deliveryKey && { customData: { corestudio: { deliveryKey } } }),
-        });
+        const frame = frameForDelivery(frameId, input.task, origin, width, height, deliveryKey);
         batch.append([frame, ...createdElements], "agent:deliver");
       }
     } catch (error) {
@@ -403,26 +374,14 @@ export class DeliveryEngine {
         if (existing.locked) {
           throw kernelError("CONFLICT", "HTML card is locked by the designer.");
         }
-        const currentVer = existing.customData?.version;
-        if (existing.type !== "embeddable" || cardOf(existing)?.kind !== "html" || currentVer !== input.expectedVersion) {
+        const currentVer = htmlVersion(existing);
+        if (currentVer !== input.expectedVersion) {
           throw kernelError(
             "CONFLICT",
             `Version mismatch (expected ${input.expectedVersion}, actual ${currentVer}).`,
           );
         }
-        const updated: SceneElement = {
-          ...existing,
-          link: PRESENTATION_LINK_PREFIX + encodeURIComponent(html.assetRef),
-          version: (existing.version ?? 1) + 1,
-          versionNonce: Math.floor(Math.random() * 2_000_000_000),
-          updated: Date.now(),
-          customData: {
-            ...(existing.customData ?? {}),
-            presentationName: html.name,
-            size: html.size,
-            version,
-          },
-        };
+        const updated = replacePage(existing, html);
         batch.append([updated], "agent:write_html", new Set([existing.id]));
         await room.flush();
         return { elementId: updated.id, assetRef: html.assetRef, version };

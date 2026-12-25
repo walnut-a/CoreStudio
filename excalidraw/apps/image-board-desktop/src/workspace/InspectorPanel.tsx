@@ -1,4 +1,4 @@
-import { cardOf } from "../../kernel/cards";
+import type { SceneItem } from "../../kernel/sceneModel";
 import { coverKey, saveCover } from "../ui/ProjectCover";
 import React, { useEffect, useMemo, useState, type ReactNode } from "react";
 import {
@@ -6,7 +6,7 @@ import {
   getOptionalProviderDefinition,
 } from "../../kernel/generation/providerCatalog";
 import type { KernelHttpClient } from "../client/kernelClient";
-import type { ImageRecord, ImageRecordMap, SceneElement } from "../client/types";
+import type { ImageRecord, ImageRecordMap } from "../client/types";
 import {
   copyIcon,
   generateImageIcon,
@@ -565,10 +565,10 @@ function Lineage({ client, projectId, imageRecord, ancestors, descendants, onLoc
 }
 
 export function InspectorPanel({ element, shapeSlotRef }: {
-  element: SceneElement;
+  element: Exclude<SceneItem, { kind: "image" }>;
   shapeSlotRef: (node: HTMLDivElement | null) => void;
 }) {
-  const card = cardOf(element);
+  const card = element;
   return (
     <div className="inspector-sidebar" aria-label={copy.workbench.inspect}>
       {card?.kind === "html" && (
@@ -576,7 +576,7 @@ export function InspectorPanel({ element, shapeSlotRef }: {
           <h3 className="image-inspector__group-title" title={card.title}>{card.title}</h3>
           <span>
             HTML · {Math.round(element.width)} × {Math.round(element.height)}
-            {typeof element.customData?.size === "number" && ` · ${formatFileSize(element.customData.size)}`}
+            {typeof element.size === "number" && ` · ${formatFileSize(element.size)}`}
           </span>
         </header>
       )}

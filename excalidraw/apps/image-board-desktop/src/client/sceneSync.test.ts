@@ -1,3 +1,5 @@
+import { readItems } from "../../kernel/sceneModel";
+import { noteCard } from "../../kernel/cards";
 import { describe, expect, it, vi } from "vitest";
 import { createEmptyScene } from "../../kernel/projectStore";
 import type { SceneElement } from "./types";
@@ -78,4 +80,23 @@ describe("scene sync", () => {
     expect(sync.scene.elements).toEqual([rect("a", 3), rect("agent"), rect("local")]);
     expect(sync.dirty).toBe(false);
   });
+});
+
+it("publishes a new revision per layout gesture and protects concurrent edits of the same placement", async () => {
+  const card = noteCard("one");
+  let items = readItems([card]);
+  const save = vi.fn();
+  const sync = new SceneSync({ seq: 0, scene: doc(card) }, save, vi.fn(), next => {
+    items = readItems(next.scene.elements);
+  });
+  for (const x of [12, 24, 36]) {
+    sync.apply({ kind: "layout", items: [{ ...items[0], x }] });
+    expect(items[0].x).toBe(x);
+  }
+  sync.receive({ seq: 1, scene: doc({ ...card, x: 72, version: 2 }) });
+  expect(sync.conflicted).toBe(true);
+  await expect(sync.flush()).rejects.toThrow();
+  expect(save).not.toHaveBeenCalled();
+  sync.resolve(false);
+  expect(items[0].x).toBe(72);
 });

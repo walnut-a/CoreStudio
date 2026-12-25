@@ -1,5 +1,5 @@
-import { cardOf } from "../../kernel/cards";
-import type { ImageRecordMap, SceneElement } from "../client/types";
+import type { SceneItem } from "../../kernel/sceneModel";
+import type { ImageRecordMap } from "../client/types";
 import type { CanvasMaterialItem } from "./MaterialsBrowser";
 
 export interface MaterialList {
@@ -10,14 +10,13 @@ export interface MaterialList {
 // Canvas elements can mutate in place. Compare their material fields with the
 // committed rows, not with old element objects or the scene revision number.
 export function collectCanvasMaterials(
-  elements: readonly SceneElement[], records: ImageRecordMap, previous?: MaterialList,
+  elements: readonly SceneItem[], records: ImageRecordMap, previous?: MaterialList,
 ): MaterialList {
   const items: CanvasMaterialItem[] = [];
   const seen = new Set<string>();
   for (const el of elements) {
-    if (el.isDeleted) continue;
     const old = previous?.items[items.length];
-    if (el.type === "image" && typeof el.fileId === "string") {
+    if (el.kind === "image") {
       const id = el.fileId;
       if (seen.has(id)) continue;
       seen.add(id);
@@ -41,11 +40,12 @@ export function collectCanvasMaterials(
         meta: rec ? `${Math.round(rec.width)} × ${Math.round(rec.height)} px` : "Image",
         revision: rec?.contentHash ?? rec?.assetPath, aspectRatio,
       });
-    } else if (el.type === "embeddable") {
-      const card = cardOf(el);
-      if (!card) continue;
+    } else {
+      const card = el;
       const row = {
-        ...card, id: `${card.kind}:${el.id}`, elementId: el.id,
+        kind: card.kind, title: card.title, assetRef: card.assetRef,
+        markdown: card.markdown, documentBundle: card.documentBundle, attachment: card.attachment,
+        id: `${card.kind}:${el.id}`, elementId: el.id,
         meta: card.kind === "html" ? "HTML 演示" : card.attachment ? "项目附件" : "文档",
       };
       items.push(old?.id === row.id && old.title === row.title && old.meta === row.meta &&

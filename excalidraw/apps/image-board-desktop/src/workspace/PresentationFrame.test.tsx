@@ -39,7 +39,7 @@ it.each([client.baseUrl, "http://" + host + ".invalid:5333", "http://" + host + 
 it("keeps the same live document across compare, focus callbacks and title changes", async () => {
   const open = vi.spyOn(client, "presentationUrl").mockResolvedValue(origin + "/page?view=test");
   const page = (compare: boolean, title: string) => (
-    <PresentationFrame {...props} placement="left" title={title} canvas={{ compare, onHand: vi.fn() }} />
+    <PresentationFrame {...props} placement="left" title={title} canvas={{ compare, focus: vi.fn(), onHand: vi.fn() }} />
   );
   const view = render(page(false, "左"));
   const frame = await view.findByTitle("左") as HTMLIFrameElement;
@@ -73,4 +73,19 @@ it("reports a failed load without navigating the frame to an executable URL", as
   const view = render(<PresentationFrame {...props} />);
   await view.findByText("无法加载演示", {}, { timeout: 350 });
   expect(view.container.querySelector("iframe")).toBeNull();
+});
+
+it("returns keyboard focus to the active host without assuming its DOM", async () => {
+  vi.spyOn(client, "presentationUrl").mockResolvedValue(origin + "/page?view=test");
+  const focus = vi.fn();
+  const view = render(<PresentationFrame {...props} canvas={{ compare: false, onHand: vi.fn(), focus }} />);
+  const frame = await view.findByTitle("文档") as HTMLIFrameElement;
+  const exit = () => fireEvent(window, new MessageEvent("message", {
+    source: frame.contentWindow, origin, data: { channel: "corestudio:canvas", kind: "escape" },
+  }));
+  exit();
+  expect(focus).not.toHaveBeenCalled();
+  frame.focus();
+  exit();
+  expect(focus).toHaveBeenCalledOnce();
 });

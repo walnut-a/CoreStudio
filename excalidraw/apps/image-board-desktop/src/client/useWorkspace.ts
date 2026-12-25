@@ -1,3 +1,5 @@
+import { withViewport } from "../../kernel/sceneCodec";
+import type { SceneChange } from "../../kernel/sceneModel";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useProjectLoading, type ProjectLoad } from "./useProjectLoading";
 import type {
@@ -20,7 +22,6 @@ import {
   type LinkedDirectorySnapshot,
   type ProjectSnapshotPayload,
   type RoomEvent,
-  type SceneElement,
 } from "./types";
 
 export interface OpenTab {
@@ -255,13 +256,7 @@ export function useWorkspace() {
       boardKey.current = snap?.meta.workspaceId ? snap.projectId : null;
       const view = boardKey.current && views.current.get(boardKey.current);
       if (snap && view) {
-        const selected = new Set(view.selectedElementIds);
-        const selectedElementIds = Object.fromEntries(snap.scene.elements
-          .filter(el => !el.isDeleted && selected.has(el.id)).map(el => [el.id, true]));
-        setSnapshot({ ...snap, scene: { ...snap.scene, appState: {
-          ...snap.scene.appState, zoom: { value: view.zoom },
-          scrollX: view.scrollX, scrollY: view.scrollY, selectedElementIds,
-        } } });
+        setSnapshot({ ...snap, scene: withViewport(snap.scene, view) });
       } else setSnapshot(snap);
       setActiveProjectId(current.current);
       setNavigationError(null);
@@ -529,9 +524,9 @@ export function useWorkspace() {
   }, [activeProjectId, client, session, refreshLinked, refreshGenerationJobs, refreshProviders, flushPendingSave]);
 
   const scheduleSceneSave = useCallback(
-    (elements: SceneElement[], appState?: Record<string, unknown>) => {
+    (change: SceneChange) => {
       if (!activeProjectId || current.current !== activeProjectId || roomClosed || discarding.current) return;
-      syncRef.current?.edit(elements, appState);
+      syncRef.current?.apply(change);
       if (saveTimerRef.current) clearTimeout(saveTimerRef.current);
       saveTimerRef.current = setTimeout(() => void flushPendingSave(), 300);
     },

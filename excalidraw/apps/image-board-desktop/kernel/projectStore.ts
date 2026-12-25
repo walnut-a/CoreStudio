@@ -13,23 +13,10 @@ import {
   type SceneDocument,
 } from "./types";
 
-export const DEFAULT_SCENE_FILE = "scene.excalidraw.json";
+import { createEmptyScene, DEFAULT_SCENE_FILE, decodeProjectScene } from "./sceneCodec";
+export { createEmptyScene, DEFAULT_SCENE_FILE };
 const RECENT_PROJECTS_FILE = "recent-projects.json";
 const MAX_RECENT_PROJECTS = 30;
-
-export function createEmptyScene(): SceneDocument {
-  return {
-    type: "excalidraw",
-    version: 2,
-    source: "corestudio",
-    elements: [],
-    appState: {
-      viewBackgroundColor: "#ffffff",
-      gridSize: null,
-    },
-    files: {},
-  };
-}
 
 // Same public layout fingerprint as v1. It identifies a scene revision, not a project.
 function sceneHash(text: string) {
@@ -305,10 +292,7 @@ export class ProjectStore {
       try {
         if (full === path.join(projectPath, "project.json") || await fs.realpath(path.dirname(full)) !== path.dirname(full)) throw divergence();
         const { text, revision } = await readStable(full);
-        const raw = JSON.parse(text);
-        if (!validElements(raw?.elements) || (raw.appState != null && !isObject(raw.appState)) ||
-            (raw.files != null && !isObject(raw.files))) throw new Error("无效的画布元素。");
-        const scene: SceneDocument = { ...createEmptyScene(), ...raw, appState: raw.appState ?? {} };
+        const scene = decodeProjectScene(JSON.parse(text));
         return { scene, file, hash: sceneHash(text), revision };
       } catch (error) {
         if ((error as NodeJS.ErrnoException).code === "ENOENT") continue;

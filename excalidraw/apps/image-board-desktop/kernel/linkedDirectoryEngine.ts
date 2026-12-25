@@ -1,8 +1,6 @@
 import { createHash, randomUUID } from "node:crypto";
 import fs from "node:fs/promises";
 import path from "node:path";
-import { homedir } from "node:os";
-import { fileURLToPath } from "node:url";
 import { STYLE_MIME_BY_EXT } from "./documentResources";
 import {
   ALLOWED_HTML_EXTS,
@@ -13,6 +11,7 @@ import {
   isTempSystemDirectory,
   openRegularFileNoFollow,
   readHandleBounded,
+  resolveDirectoryPath,
   resolveInsideRoot,
   writeJsonAtomic,
 } from "./fsSafe";
@@ -209,20 +208,7 @@ export class LinkedDirectoryEngine {
     rawDirPath: string,
     options: { skipIfTempOrProject?: boolean } = {},
   ): Promise<{ root: LinkedRoot; added: boolean } | null> {
-    if (/^file:\/\//i.test(rawDirPath)) {
-      try {
-        const url = new URL(rawDirPath);
-        if (url.hostname || url.search || url.hash) throw new Error();
-        rawDirPath = fileURLToPath(url);
-      } catch {
-        throw kernelError("BAD_REQUEST", "请输入本地文件夹的完整路径。");
-      }
-    }
-    if (rawDirPath.startsWith("~/")) rawDirPath = path.join(homedir(), rawDirPath.slice(2));
-    if (!path.isAbsolute(rawDirPath)) {
-      throw kernelError("BAD_REQUEST", "请输入文件夹的绝对路径。");
-    }
-    const realDir = await fs.realpath(rawDirPath).catch(() => path.resolve(rawDirPath));
+    const realDir = await resolveDirectoryPath(rawDirPath);
     const realProject = await fs.realpath(projectPath).catch(() => path.resolve(projectPath));
 
     if (await isSensitivePath(realDir)) {

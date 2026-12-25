@@ -1,3 +1,4 @@
+import type { FavoriteDirectory, FavoriteChange } from "../../kernel/favoriteDirectories";
 import type { ActivityTarget, ActivityUpdate } from "../../kernel/roomActivity";
 import type { LinkedMetadata } from "../../kernel/types";
 import { DOCUMENT_PATCH, encodeDocumentPatch } from "../../sceneDocuments";
@@ -128,6 +129,10 @@ export class KernelHttpClient {
       `/api/projects/${encodeURIComponent(projectId)}/locate`,
       target,
     );
+  }
+
+  public favoriteDirectories(change?: FavoriteChange) {
+    return this.requestJson<FavoriteDirectory[]>(change ? "POST" : "GET", "/api/favorite-directories", change);
   }
 
   public getLinkedDirectories(

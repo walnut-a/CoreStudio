@@ -1,3 +1,5 @@
+import type { KernelHttpClient } from "../client/kernelClient";
+import { useFavoriteDirectories } from "../ui/useFavoriteDirectories";
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import { DirectoryPathForm, type LinkDirectories } from "../ui/DirectoryLink";
 import { DesktopButton } from "../ui/DesktopButton";
@@ -107,17 +109,25 @@ export function AddMaterialsButton({ add }: { add: (action: "pick" | "paste") =>
   );
 }
 
-export function MaterialSources({ sources, source, linkedSource, choose, manage, link, pick }: {
+export function MaterialSources({ client, sources, source, linkedSource, choose, manage, link, pick }: {
   sources: MaterialSource[];
   source: string;
   linkedSource: string;
   choose: (source: string) => void;
-  manage?: () => void;
+  client?: KernelHttpClient;
+  manage?: (favorites?: boolean) => void;
   link?: LinkDirectories;
   pick?: () => void;
 }) {
   const { root, trigger, open, setOpen, dismiss, onKeyDown } = useMaterialsMenu();
-  const [enterPath, setEnterPath] = useState(false);
+  const [enterPath, setEnterPath] = useState<string | null>(null);
+  const { items } = useFavoriteDirectories(open ? client : undefined);
+  const paths = new Set(sources.map(item => item.path));
+  const favorites = items.filter((item): item is typeof item & { path: string } => {
+    if (!item.path || !item.available || item.hidden || paths.has(item.path)) return false;
+    paths.add(item.path);
+    return true;
+  });
   const directory = sources.find(item => item.id === source);
   return (
     <div className="material-sources" role="group" aria-label={copy.workspace.source}>
@@ -131,15 +141,15 @@ export function MaterialSources({ sources, source, linkedSource, choose, manage,
         </button>
         <button ref={trigger} type="button" className="materials-source__menu" aria-haspopup="menu"
           aria-expanded={open} aria-label={copy.linked.menu} title={copy.linked.menu}
-          onClick={() => { setEnterPath(false); setOpen(!open); }}>
+          onClick={() => { setEnterPath(null); setOpen(!open); }}>
           {chevronDownIcon()}
         </button>
-        {open && enterPath && link && (
+        {open && enterPath !== null && link && (
           <div className="materials-popup directory-popup">
-            <DirectoryPathForm link={link} close={dismiss} />
+            <DirectoryPathForm initialPath={enterPath} link={link} close={dismiss} />
           </div>
         )}
-        {open && !enterPath && <div role="menu" className="materials-popup" aria-label={copy.linked.settings}>
+        {open && enterPath === null && <div role="menu" className="materials-popup" aria-label={copy.linked.settings}>
           {sources.map(({ id, label, path, count }) => (
             <button type="button" key={id} title={path || label} role="menuitemradio"
               aria-checked={id === source} onClick={() => { choose(id); dismiss(); }}>
@@ -153,12 +163,32 @@ export function MaterialSources({ sources, source, linkedSource, choose, manage,
           {pick && <button type="button" role="menuitem" onClick={() => { dismiss(); pick(); }}>
             {projectFolderIcon}{copy.linked.addDirectory}…
           </button>}
-          {link && <button type="button" role="menuitem" onClick={() => setEnterPath(true)}>
+          {link && <button type="button" role="menuitem" onClick={() => setEnterPath("")}>
             {sourceLinkIcon}{copy.linked.addByPath}…
           </button>}
           {manage && <button type="button" role="menuitem" onClick={() => { dismiss(); manage(); }}>
             {settingsGearIcon}{copy.linked.controls}
           </button>}
+          {client && link && <>
+            <hr />
+            {!favorites.length && manage ? (
+              <button type="button" role="menuitem" onClick={() => { dismiss(); manage(true); }}>
+                {settingsSlidersIcon}{copy.linked.manageFavorites}…
+              </button>
+            ) : <div className="materials-favorites-heading">
+              {copy.linked.favorites}
+              {manage && <button type="button" role="menuitem" title={copy.linked.manageFavorites}
+                aria-label={copy.linked.manageFavorites} onClick={() => { dismiss(); manage(true); }}>
+                {settingsSlidersIcon}
+              </button>}
+            </div>}
+            {favorites.map(item => (
+              <button type="button" key={item.id} role="menuitem" title={item.path}
+                onClick={() => setEnterPath(item.path)}>
+                {projectFolderIcon}<span>{item.name}</span>{plusIcon}
+              </button>
+            ))}
+          </>}
         </div>}
       </div>
     </div>

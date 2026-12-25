@@ -49,8 +49,8 @@ export function directoryDrop(link: LinkDirectories, report: (text: string) => v
   };
 }
 
-export function DirectoryPathForm({ link, close }: { link: LinkDirectories; close: () => void }) {
-  const [text, setText] = useState("");
+export function DirectoryPathForm({ link, close, initialPath = "" }: { initialPath?: string; link: LinkDirectories; close: () => void }) {
+  const [text, setText] = useState(initialPath);
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
   const path = text.trim().replace(/^(["'])(.*)\1$/, "$2");
@@ -75,7 +75,7 @@ export function DirectoryPathForm({ link, close }: { link: LinkDirectories; clos
     }}>
       <div className="directory-path__row">
         {projectFolderIcon}
-        <input autoFocus aria-label={copy.linked.folderPath} placeholder={copy.linked.pastePath}
+        <input autoFocus title={initialPath ? text : undefined} aria-label={copy.linked.folderPath} placeholder={copy.linked.pastePath}
           spellCheck={false} autoComplete="off" value={text} readOnly={busy}
           onChange={e => { setText(e.currentTarget.value); setError(""); }} />
         <button type="submit" disabled={!path || busy}>{copy.linked.add}</button>

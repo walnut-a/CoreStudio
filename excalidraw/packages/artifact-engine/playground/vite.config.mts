@@ -1,4 +1,6 @@
 import { createServer } from "node:http";
+import { oxcTransform } from "./oxc.mjs";
+import { createSamples } from "./samples";
 import { once } from "node:events";
 import { defineConfig } from "vite";
 import { presentationHeaders, embeddedScript, createResourceMapper } from "../src/server";
@@ -26,22 +28,30 @@ const radio = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 480 265">
 const bundle = mapper.mapHtmlResources(
   `<link rel="stylesheet" href="style.css"><small>01 / MATERIAL STUDY</small><h1>松石绿 · 桌面收音机</h1>
 <img src="radio.svg" alt="收音机"><p>细砂表面与暖白旋钮，搭配橙色滑块。</p><input placeholder="输入试用备注"><footer>页面底部</footer>`,
-  (path) => "/" + path,
+  (path) => path
 );
-const fixtures = new Map([
-  ["/bundle", bundle],
-  [
-    "/single",
-    `<style>${style}</style><button onclick="this.textContent='计数 '+ ++window.n">计数 0</button><script>window.n=0</script>`,
-  ],
-  ["/missing", `<img src="/missing.svg" onerror="this.replaceWith('缺少资源')">`],
-]);
+const sample = createSamples(
+  bundle,
+  `<style>${style}</style><button onclick="this.textContent='计数 '+ ++window.n">计数 0</button><script>window.n=0</script>`,
+  process.env.ARTIFACT_TRANSFORM === "oxc" ? oxcTransform() : undefined
+);
 let port: number;
 export default defineConfig({
   plugins: [
     {
       name: "artifact-fixtures",
       async configureServer(vite) {
+        vite.middlewares.use("/__samples", (req, res) => {
+          const page = sample(req.url?.slice(1) ?? "");
+          if (!page || req.method !== "GET") return res.writeHead(404).end();
+          void page
+            .then(({ diagnostics }) => {
+              res
+                .writeHead(200, { "Content-Type": "application/json", "Cache-Control": "no-store" })
+                .end(JSON.stringify(diagnostics));
+            })
+            .catch(() => res.writeHead(500).end());
+        });
         const server = createServer((req, res) => {
           if (
             req.method !== "GET" ||
@@ -49,15 +59,24 @@ export default defineConfig({
             !req.headers.host?.endsWith(":" + port)
           )
             return res.writeHead(404).end();
-          const page = fixtures.get(req.url ?? "");
-          if (page)
-            return res
-              .writeHead(200, {
-                ...presentationHeaders,
-                "Content-Type": "text/html; charset=utf-8",
-                "Cache-Control": "no-store",
+          const pending = sample(req.url?.slice(1) ?? "");
+          if (pending)
+            return void pending
+              .then(({ html: page }) => {
+                if (!page) return res.writeHead(404).end();
+                return res
+                  .writeHead(200, {
+                    ...presentationHeaders,
+                    "Content-Type": "text/html; charset=utf-8",
+                    "Cache-Control": "no-store",
+                  })
+                  .end(
+                    (page.startsWith("<!doctype") ? "" : "<!doctype html><meta charset=utf-8>") +
+                      page +
+                      embeddedScript
+                  );
               })
-              .end("<!doctype html><meta charset=utf-8>" + page + embeddedScript);
+              .catch(() => res.writeHead(500).end());
           if (req.url === "/style.css")
             return res.writeHead(200, { "Content-Type": "text/css" }).end(style);
           if (req.url === "/radio.svg")

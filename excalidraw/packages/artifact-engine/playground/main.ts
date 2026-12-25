@@ -1,15 +1,19 @@
-import { mount, type ArtifactHost, type Viewer, type Viewport } from "../src/viewer";
+import type { Diagnostic } from "../src/compiler";
+import { mount, type Viewer, type Viewport } from "../src/viewer";
 
 const port = document.querySelector<HTMLMetaElement>('meta[name="preview-port"]')!.content;
-const host: ArtifactHost = {
-  async open(source) {
-    const origin = "http://" + crypto.randomUUID() + ".localhost:" + port;
-    return {
-      url: origin + "/" + source.id,
-      isolation: { kind: "dedicated", origin },
-      release() {},
-    };
-  },
+
+const messages: Record<Diagnostic["code"], string> = {
+  "missing-default": "组件缺少默认导出",
+  missing: "缺少文件",
+  denied: "不允许读取此依赖",
+  package: "未提供这个包",
+  unsupported: "暂不支持此引用",
+  syntax: "脚本语法错误",
+  "invalid-json": "JSON 格式错误",
+  runtime: "缺少 React 运行环境",
+  limit: "超过文件限制",
+  compiler: "编译器不可用",
 };
 const select = document.querySelector("select")!;
 for (const id of ["A", "B"]) {
@@ -32,14 +36,32 @@ for (const id of ["A", "B"]) {
     close.textContent = "×";
     reload.disabled = false;
     status.textContent = "加载中";
+    let reason = "";
     viewer = mount(target, {
-      host,
+      host: {
+        async open(source, _placement, signal) {
+          reason = "";
+          const res = await fetch("/__samples/" + source.id, { signal });
+          if (!res.ok) throw Error();
+          const [issue]: Diagnostic[] = await res.json();
+          if (issue) {
+            reason = messages[issue.code] + (issue.name ? " · " + issue.name : "");
+            throw Error();
+          }
+          const origin = "http://" + crypto.randomUUID() + ".localhost:" + port;
+          return {
+            url: origin + "/" + source.id,
+            isolation: { kind: "dedicated", origin },
+            release() {},
+          };
+        },
+      },
       source: { id: select.value, format: "html", title: "示例 " + id },
       placement: id,
       viewport,
       input: "direct",
       onEvent(event) {
-        if (event.kind === "error") status.textContent = "加载失败";
+        if (event.kind === "error") status.textContent = reason || "加载失败";
         if (event.kind === "loaded") status.textContent = "已加载";
       },
     });

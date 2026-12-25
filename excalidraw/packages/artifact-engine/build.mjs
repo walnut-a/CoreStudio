@@ -7,9 +7,14 @@ import assert from "node:assert/strict";
 // External packages can only enter the bundles explicitly allowed to use them.
 const pkg = JSON.parse(await readFile("package.json", "utf8"));
 for (const [entry, source] of Object.entries(pkg.exports)) {
-  const server = entry === "./server";
+  const compiler = entry === "./compiler";
+  const server = entry === "./server" || compiler;
   const allowed = server
-    ? ["node:path", ...Object.keys(pkg.dependencies)]
+    ? [
+        "node:path",
+        ...Object.keys(pkg.dependencies).filter((name) => name !== "@babel/parser"),
+        ...(compiler ? ["esbuild", "@babel/parser"] : []),
+      ]
     : entry === "./react"
     ? ["react", "react/jsx-runtime"]
     : [];
@@ -29,6 +34,7 @@ for (const [entry, source] of Object.entries(pkg.exports)) {
     for (const dep of info.imports) {
       if (dep.external) assert(allowed.includes(dep.path), file + " imports " + dep.path);
     }
+    if (!compiler) assert(!["compiler.ts", "modules.ts"].includes(path.basename(file)));
     if (!server)
       assert(!["resources.ts", "previewStorage.ts", "server.ts"].includes(path.basename(file)));
     const contents = await readFile(file, "utf8");

@@ -1,0 +1,36 @@
+namespace probe
+
+// Normalize decoded UTF-8 paths. Empty output means the reference is invalid.
+@export("resolve")
+pub fn resolve(input: [u8], mut out: [u8]) -> i32 {
+    if input.len() > out.len() { return -1 }
+    let used: u64 = 0
+    let start: u64 = 0
+    for i in 0..=input.len() {
+        if i < input.len() && input[i] != '/' {
+            let ch = input[i]
+            if ch < 32 || ch == ':' || ch == '\\' { return 0 }
+            continue
+        }
+        if start == i { return 0 }
+        if input[start] == '.' {
+            if i - start == 2 && input[start + 1] == '.' {
+                if used == 0 { return 0 }
+                while used > 0 && out[used - 1] != '/' { used = used - 1 }
+                if used > 0 { used = used - 1 }
+            } else if i - start != 1 { return 0 }
+        } else {
+            if used > 0 {
+                out[used] = '/'
+                used = used + 1
+            }
+            for j in start..i {
+                out[used] = input[j]
+                used = used + 1
+            }
+        }
+        start = i + 1
+    }
+    used.to_i32()
+}
+pub fn main() {}

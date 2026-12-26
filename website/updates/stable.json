@@ -1,26 +1,26 @@
 {
   "schemaVersion": 1,
   "channel": "stable",
-  "version": "1.1.81",
-  "publishedAt": "2026-12-26T13:24:52Z",
+  "version": "1.1.82",
+  "publishedAt": "2026-12-26T15:07:43Z",
   "minimumSystemVersion": "13.0",
   "downloadPageURL": "https://getcorestudio.com/",
-  "releaseNotesURL": "https://github.com/walnut-a/CoreStudio/releases/tag/v1.1.81",
+  "releaseNotesURL": "https://github.com/walnut-a/CoreStudio/releases/tag/v1.1.82",
   "asset": {
-    "url": "https://github.com/walnut-a/CoreStudio/releases/download/v1.1.81/CoreStudio-1.1.81-arm64.dmg",
-    "size": 137544187,
-    "sha256": "3a41efdc2dbaa683e4d8ddffaae0f2c186b807c26d7f4516ede1426ab1ceec17"
+    "url": "https://github.com/walnut-a/CoreStudio/releases/download/v1.1.82/CoreStudio-1.1.82-arm64.dmg",
+    "size": 137542424,
+    "sha256": "e80673da75b7b82723998440cf0b087d9a69e29756ff62774d8434f3862284fd"
   },
   "summary": {
     "zh-CN": [
-      "项目默认用第一张非空画布做封面，也可以选一张图片设为封面。",
-      "支持粘贴本地文件路径、拖入文件链接和设置常用目录，素材浏览器可按网页或文档标题搜索。",
-      "批量排列网页并在画布上直接对比。修复右侧网页切换时的白闪，精简菜单和图片信息。"
+      "侧栏使用固定画布图标，切换项目时不再随封面刷新。",
+      "关联目录显示总数和当前浏览范围，点击加号可继续添加文件夹。",
+      "网页滚到边界后，再向外滑动可平移画布。连续滑动时减少网页与画布之间的意外切换。"
     ],
     "en": [
-      "Projects use the first nonempty canvas as their cover. You can also choose an image.",
-      "Paste local file paths, drop file links, save favorite folders, and search for pages and documents by title.",
-      "Arrange multiple pages and compare them on the canvas. Switching the right-hand page no longer flashes white. Menus and image details are simpler."
+      "Sidebar icons stay consistent when project covers change.",
+      "See how many folders are linked, filter the list, and use the plus button to add another folder.",
+      "At the edge of an HTML page, swipe again to pan the canvas. Continuous gestures are less likely to switch between the page and the canvas."
     ]
   }
 }

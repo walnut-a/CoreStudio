@@ -1,3 +1,4 @@
+import { getFavoriteDirectoryCopy } from "./favoriteDirectoryCopy";
 import { useState } from "react";
 import type { FavoriteDirectory } from "../../kernel/favoriteDirectories";
 import { copy } from "./copy";
@@ -12,7 +13,8 @@ type Draft = { id?: string; name: string; path: string };
 export function FavoriteStar({ path, name, favorites }: { path: string; name: string; favorites: Favorites }) {
   const item = favorites.items.find(entry => entry.path === path);
   const selected = !!item && !item.hidden;
-  const label = selected ? copy.linked.unfavorite : copy.linked.favorite;
+  const t = getFavoriteDirectoryCopy();
+  const label = selected ? t.unfavorite : t.favorite;
   return (
     <DesktopButton disabled={favorites.busy} className="favorite-star" aria-pressed={selected}
       aria-label={label} title={label} onClick={() => {
@@ -29,7 +31,7 @@ export function FavoriteStar({ path, name, favorites }: { path: string; name: st
 export function FavoriteSettings({ favorites, back }: { favorites: Favorites; back: () => void }) {
   const { items, busy, update, error, setError } = favorites;
   const [draft, setDraft] = useState<Draft | null>(null);
-  const t = copy.linked;
+  const t = getFavoriteDirectoryCopy();
   const edit = (next: Draft | null) => { setError(""); setDraft(next); };
   const save = async () => {
     if (!draft || busy) return;
@@ -89,10 +91,10 @@ export function FavoriteSettings({ favorites, back }: { favorites: Favorites; ba
             }
           }}>
           <label>
-            {t.folderPath}
+            {copy.linked.folderPath}
             <span className="directory-path__row">
               {projectFolderIcon}
-              <input autoFocus aria-label={t.folderPath} placeholder={t.pastePath} spellCheck={false}
+              <input autoFocus aria-label={copy.linked.folderPath} placeholder={copy.linked.pastePath} spellCheck={false}
                 value={draft.path} disabled={busy} onChange={event => edit({ ...draft, path: event.currentTarget.value })} />
               <button type="button" disabled={busy} onClick={async event => {
                 try {
@@ -110,7 +112,7 @@ export function FavoriteSettings({ favorites, back }: { favorites: Favorites; ba
             </span>
           </label>
           <div className="settings-folder-actions">
-            <DesktopButton disabled={busy} onClick={() => edit(null)}>{t.cancel}</DesktopButton>
+            <DesktopButton disabled={busy} onClick={() => edit(null)}>{copy.linked.cancel}</DesktopButton>
             <DesktopButton type="submit" variant="primary" disabled={busy || !draft.path.trim()}>{t.saveFavorite}</DesktopButton>
           </div>
         </form>

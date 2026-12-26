@@ -1,6 +1,7 @@
 import React from "react";
 import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { expect, it, vi } from "vitest";
+import { DESKTOP_LANG_CODE, setActiveDesktopLocale } from "../ui/copy";
 import { FavoriteSettings } from "../ui/FavoriteDirectories";
 import { MaterialSources } from "./MaterialsHeader";
 import { KernelHttpClient } from "../client/kernelClient";
@@ -57,4 +58,21 @@ it("offers a folder setup action instead of offline or hide controls for an unco
   await waitFor(() => expect(update).toHaveBeenCalledWith({
     action: "save", id: "claude", name: "Claude", path: "/design",
   }));
+});
+
+it("uses the active language when the favorite folder settings open", () => {
+  const before = DESKTOP_LANG_CODE;
+  try {
+    setActiveDesktopLocale("en");
+    render(<FavoriteSettings back={vi.fn()} favorites={{
+      items: [{ id: "cursor", name: "Cursor", path: null, available: false, preset: true, modified: false, hidden: false }],
+      update: vi.fn(), busy: false, error: "", setError: vi.fn(),
+    }} />);
+    fireEvent.click(screen.getByText("Set folder"));
+    expect(screen.getByLabelText("Folder name")).toHaveValue("Cursor");
+    expect(screen.getByLabelText("Folder path")).toHaveValue("");
+    expect(screen.getByText("Save")).toBeDisabled();
+  } finally {
+    setActiveDesktopLocale(before);
+  }
 });

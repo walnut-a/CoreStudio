@@ -1,3 +1,4 @@
+import { getFavoriteDirectoryCopy } from "./favoriteDirectoryCopy";
 import type { KernelHttpClient } from "../client/kernelClient";
 import { FavoriteSettings, FavoriteStar } from "./FavoriteDirectories";
 import { useFavoriteDirectories } from "./useFavoriteDirectories";
@@ -786,7 +787,7 @@ export const ApplicationSettingsDialog: React.FC<ApplicationSettingsDialogProps>
                   </div>
                 )}
                 {directoryClient && <div className="settings-folder-actions">
-                  <DesktopButton onClick={() => setTab("favorites")}>{copy.linked.manageFavorites}…</DesktopButton>
+                  <DesktopButton onClick={() => setTab("favorites")}>{getFavoriteDirectoryCopy().manageFavorites}…</DesktopButton>
                 </div>}
               </div>
             )}

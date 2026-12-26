@@ -1,4 +1,5 @@
 import type { KernelHttpClient } from "../client/kernelClient";
+import { getFavoriteDirectoryCopy } from "../ui/favoriteDirectoryCopy";
 import { useFavoriteDirectories } from "../ui/useFavoriteDirectories";
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import { DirectoryPathForm, type LinkDirectories } from "../ui/DirectoryLink";
@@ -121,6 +122,7 @@ export function MaterialSources({ client, sources, source, linkedSource, choose,
 }) {
   const { root, trigger, open, setOpen, dismiss, onKeyDown } = useMaterialsMenu();
   const [enterPath, setEnterPath] = useState<string | null>(null);
+  const labels = getFavoriteDirectoryCopy();
   const { items } = useFavoriteDirectories(open ? client : undefined);
   const paths = new Set(sources.map(item => item.path));
   const favorites = items.filter((item): item is typeof item & { path: string } => {
@@ -173,12 +175,12 @@ export function MaterialSources({ client, sources, source, linkedSource, choose,
             <hr />
             {!favorites.length && manage ? (
               <button type="button" role="menuitem" onClick={() => { dismiss(); manage(true); }}>
-                {settingsSlidersIcon}{copy.linked.manageFavorites}…
+                {settingsSlidersIcon}{labels.manageFavorites}…
               </button>
             ) : <div className="materials-favorites-heading">
-              {copy.linked.favorites}
-              {manage && <button type="button" role="menuitem" title={copy.linked.manageFavorites}
-                aria-label={copy.linked.manageFavorites} onClick={() => { dismiss(); manage(true); }}>
+              {labels.favorites}
+              {manage && <button type="button" role="menuitem" title={labels.manageFavorites}
+                aria-label={labels.manageFavorites} onClick={() => { dismiss(); manage(true); }}>
                 {settingsSlidersIcon}
               </button>}
             </div>}

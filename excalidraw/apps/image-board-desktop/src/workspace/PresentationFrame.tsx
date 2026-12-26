@@ -13,6 +13,7 @@ interface Props {
   className: string;
   viewport?: Viewport;
   onExit?: () => void;
+  onSettled?: () => void;
   canvas?: { compare: boolean; focus: () => void; onHand: () => void };
 }
 
@@ -63,6 +64,7 @@ export function PresentationFrame(props: Props) {
             : event.code === "missing" ? "找不到网页文件，请检查文件是否已移动。" : "无法加载演示";
           setIssue({ host, asset, instance, message });
         } else if (frame) handleInput(props, event, frame);
+        if (event.kind === "loaded" || event.kind === "error") props.onSettled?.();
       }}
     />
     {issue?.host === host && issue.asset === asset && issue.instance === instance &&

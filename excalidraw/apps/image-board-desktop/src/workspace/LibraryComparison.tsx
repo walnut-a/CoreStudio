@@ -8,7 +8,12 @@ import { PresentationFrame } from "./PresentationFrame";
 type State = ReturnType<typeof useWorkspace>;
 const message = (e: unknown) => (e instanceof Error ? e.message : String(e));
 
-function PreviewAsset({ ws, item, close }: { ws: State; item: LibraryAsset; close: () => void }) {
+function PreviewAsset({ ws, item, close, onSettled }: {
+  ws: State;
+  item: LibraryAsset;
+  close?: () => void;
+  onSettled?: () => void;
+}) {
   const client = ws.client!,
     projectId = ws.snapshot!.projectId;
   const [src, setSrc] = useState("");
@@ -43,6 +48,7 @@ function PreviewAsset({ ws, item, close }: { ws: State; item: LibraryAsset; clos
         title={item.name}
         className="cs-frame"
         onExit={close}
+        onSettled={onSettled}
       />
     );
   return <pre>{item.text}</pre>;
@@ -65,16 +71,29 @@ interface Props {
 export function LibraryComparison({ ws, left, right, items, page, more, query, favorite, onClose }: Props) {
   const ref = useRef<HTMLDialogElement>(null);
   const [cursor, setCursor] = useState({ item: right, items, page, more });
+  const [visible, setVisible] = useState({ item: right, page });
+  const [settledId, setSettledId] = useState<string>();
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState("");
+  const pending = cursor.item.id !== visible.item.id;
   const choices = cursor.items.filter((item) => item.id !== left.id);
   const at = choices.findIndex((item) => item.id === cursor.item.id);
-  const close = () => onClose(cursor.item.id, cursor.page);
+  const close = () => onClose(visible.item.id, visible.page);
   useLayoutEffect(() => {
     const el = ref.current!;
     el.showModal();
     return () => el.close();
   }, []);
+  // Loading an isolated iframe can finish before its first paint. Keep the
+  // current page live for a paint cycle and cancel the swap on further input.
+  useLayoutEffect(() => {
+    if (loading || !pending || settledId !== cursor.item.id) return;
+    const view = ref.current!.ownerDocument.defaultView!;
+    let frame = view.requestAnimationFrame(() => {
+      frame = view.requestAnimationFrame(() => setVisible({ item: cursor.item, page: cursor.page }));
+    });
+    return () => view.cancelAnimationFrame(frame);
+  }, [loading, pending, settledId, cursor.item, cursor.page]);
   const canMove = (step: number) =>
     step > 0 ? at + 1 < choices.length || cursor.more : at > 0 || cursor.page > 0;
   const move = async (step: number) => {
@@ -105,18 +124,30 @@ export function LibraryComparison({ ws, left, right, items, page, more, query, f
         }
       }
       if (!ref.current?.open) return;
-      const item = await client.workspace<LibraryAsset>({
-        workspaceId,
-        action: "asset",
-        assetId: destination.id,
-      });
+      const item = destination.id === visible.item.id
+        ? visible.item
+        : await client.workspace<LibraryAsset>({ workspaceId, action: "asset", assetId: destination.id });
       setCursor({ ...next, item });
+      setSettledId(undefined);
+      if (item.kind !== "html" || item.id === visible.item.id) setVisible({ item, page: next.page });
     } catch (e) {
       setError(message(e));
     } finally {
       setLoading(false);
     }
   };
+  // Keep the keyed node in the same parent when it becomes visible so the
+  // browser does not navigate the iframe a second time.
+  const preview = (item: LibraryAsset, staged = false) => (
+    <div className="cs-compare-preview" key={item.id} inert={staged} aria-hidden={staged || undefined}>
+      <PreviewAsset
+        ws={ws}
+        item={item}
+        close={staged ? undefined : close}
+        onSettled={staged ? () => setSettledId(item.id) : undefined}
+      />
+    </div>
+  );
   return (
     <dialog
       ref={ref}
@@ -148,7 +179,7 @@ export function LibraryComparison({ ws, left, right, items, page, more, query, f
         </DesktopButton>
       </header>
       <div className="cs-compare">
-        {[left, cursor.item].map((item, i) => (
+        {[left, visible.item].map((item, i) => (
           <section key={i} aria-label={i ? "对比素材" : "基准素材"}>
             <div className="cs-compare-heading">
               <span className="v2-mat-row__title" title={item.name}>
@@ -183,7 +214,10 @@ export function LibraryComparison({ ws, left, right, items, page, more, query, f
                 {error}
               </span>
             )}
-            <PreviewAsset key={item.id} ws={ws} item={item} close={close} />
+            <div className="cs-compare-stage" aria-busy={i === 1 && (loading || pending)}>
+              {preview(item)}
+              {i === 1 && pending && preview(cursor.item, true)}
+            </div>
           </section>
         ))}
       </div>

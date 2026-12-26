@@ -935,7 +935,7 @@ body,
   flex-shrink: 0;
 }
 
-:is(.v2-split-pane__body, .cs-compare section, .v2-html-card__stage):has(> .cs-preview-message) {
+:is(.v2-split-pane__body, .v2-html-card__stage):has(> .cs-preview-message) {
   position: relative;
 }
 .cs-preview-message {

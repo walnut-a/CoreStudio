@@ -44,6 +44,18 @@ async function workspace() {
   return { result, save, unmount, finish: async () => { finish(); await switching; } };
 }
 
+it("只在用户主动定位时请求展开画布，远端定位不会切走当前分屏", async () => {
+  const { result, finish, unmount } = await workspace();
+  await act(finish);
+  act(() => result.current.triggerLocate({ elementId: "target" }));
+  expect(result.current.locateSignal).toMatchObject({ elementId: "target", revealCanvas: true });
+  const notify = vi.mocked(KernelHttpClient.prototype.connectRoomWs).mock.calls.at(-1)![2];
+  act(() => notify({ type: "viewport.locate", projectId: "B", elementId: "other" }));
+  expect(result.current.locateSignal?.elementId).toBe("other");
+  expect(result.current.locateSignal?.revealCanvas).toBeFalsy();
+  unmount();
+});
+
 it("releases a superseded open without closing the active project", async () => {
   const { result, finish, unmount } = await workspace();
   await act(async () => { await result.current.selectTab("A"); await finish(); });

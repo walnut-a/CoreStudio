@@ -102,38 +102,19 @@ const LazyApplicationSettingsDialog = lazy(async () => {
 
 
 function canvasItemToTarget(item: CanvasMaterialItem): PreviewTarget | null {
+  const base = {
+    source: "canvas" as const, elementId: item.elementId, title: item.title,
+    key: item.elementId ? `canvas:${item.elementId}` : `generation:${item.fileId}`,
+  };
   if (item.kind === "image" && item.fileId) {
-    return {
-      key: item.elementId ? `canvas:${item.elementId}` : `generation:${item.fileId}`,
-      source: "canvas",
-      kind: "image",
-      elementId: item.elementId,
-      fileId: item.fileId,
-      title: item.title,
-      meta: item.meta,
-    };
+    return { ...base, kind: item.kind, fileId: item.fileId, meta: item.meta };
   }
   if (item.kind === "html" && item.assetRef) {
-    return {
-      key: `canvas:${item.elementId}`,
-      source: "canvas",
-      kind: "html",
-      elementId: item.elementId,
-      assetRef: item.assetRef,
-      title: item.title,
-    };
+    return { ...base, kind: item.kind, assetRef: item.assetRef };
   }
   if (item.kind === "markdown" || item.kind === "text") {
-    return {
-      key: `canvas:${item.elementId}`,
-      source: "canvas",
-      kind: item.kind,
-      elementId: item.elementId,
-      assetRef: item.assetRef,
-      markdown: item.markdown ?? "",
-      documentBundle: item.documentBundle,
-      title: item.title,
-    };
+    return { ...base, kind: item.kind, assetRef: item.assetRef,
+      markdown: item.markdown ?? "", documentBundle: item.documentBundle };
   }
   return null;
 }
@@ -150,49 +131,16 @@ function linkedFileToTarget(file: LinkedFileEntry): PreviewTarget {
 }
 
 function targetToSlide(target: PreviewTarget): Slide {
-  if (target.source === "canvas") {
-    if (target.kind === "image") {
-      return {
-        id: target.key,
-        sourceType: "canvas",
-        elementId: target.elementId,
-        fileId: target.fileId,
-        name: target.title,
-        kind: "image",
-        asset: target.fileId,
-        meta: target.meta,
-      };
-    }
-    if (target.kind === "html") {
-      return {
-        id: target.key,
-        sourceType: "canvas",
-        elementId: target.elementId,
-        name: target.title,
-        kind: "html",
-        asset: target.assetRef,
-      };
-    }
-    return {
-      id: target.key,
-      sourceType: "canvas",
-      elementId: target.elementId,
-      name: target.title,
-      kind: target.kind,
-      asset: target.assetRef ?? "",
-      inline: target.markdown,
-      documentBundle: target.documentBundle,
-    };
+  const base = { id: target.key, name: target.title, sourceType: target.source, kind: target.kind };
+  if (target.source === "linked") {
+    return { ...base, source: target.relative, fileId: target.fileId, asset: target.fileId };
   }
-  return {
-    id: target.key,
-    sourceType: "linked",
-    source: target.relative,
-    fileId: target.fileId,
-    name: target.title,
-    kind: target.kind,
-    asset: target.fileId,
-  };
+  const elementId = target.elementId;
+  if (target.kind === "image") {
+    return { ...base, elementId, fileId: target.fileId, asset: target.fileId, meta: target.meta };
+  }
+  if (target.kind === "html") return { ...base, elementId, asset: target.assetRef };
+  return { ...base, elementId, asset: target.assetRef ?? "", inline: target.markdown, documentBundle: target.documentBundle };
 }
 
 function slideToTarget(slide: Slide): PreviewTarget {
@@ -365,6 +313,7 @@ const ProjectShell: React.FC<{
   const [quickLookState, setQuickLookState] = useState<{
     items: PreviewTarget[];
     index: number;
+    onReturn?: (index: number) => void;
   } | null>(null);
   const [themePreference, setThemePreference] = useState<ThemePreference>(() => {
     const saved = window.localStorage.getItem("corestudio.v2.theme");
@@ -532,6 +481,13 @@ const ProjectShell: React.FC<{
     [canvasTargets],
   );
 
+  const activePreview = quickLookState?.items[quickLookState.index];
+  useEffect(() => {
+    // Another client can remove the card that hosts the live preview portal.
+    if (activePreview?.source === "canvas" && activePreview.kind === "html" &&
+        !liveTargets.has(activePreview.key)) setQuickLookState(null);
+  }, [activePreview, liveTargets]);
+
   const openSlides = useCallback((files: Slide[], source?: string, placement?: Placement) => {
     if (!files.length) return;
     workspaceDispatch({
@@ -549,14 +505,14 @@ const ProjectShell: React.FC<{
   );
 
   const openQuickLookForCanvasItem = useCallback(
-    (item: CanvasMaterialItem, sequence?: CanvasMaterialItem[]) => {
+    (item: CanvasMaterialItem, sequence?: CanvasMaterialItem[], onReturn?: (index: number) => void) => {
       const items = sequence
         ? sequence.map(canvasItemToTarget).filter((target): target is PreviewTarget => target !== null)
         : canvasTargets;
       const key = canvasItemToTarget(item)?.key;
       const idx = items.findIndex(target => target.key === key);
       if (idx >= 0) {
-        setQuickLookState({ items, index: idx });
+        setQuickLookState({ items, index: idx, onReturn });
       }
     },
     [canvasTargets],
@@ -583,20 +539,19 @@ const ProjectShell: React.FC<{
     [canvasItems, openQuickLookForCanvasItem],
   );
 
-  // Locate element; if canvas pane is minimized in Workspace rail, restore it smoothly first!
-  const locateCanvasElement = useCallback(
-    (elementId: string) => {
-      const canvasPane = workspaceState.panes[0];
-      if (canvasPane?.hidden) {
-        workspaceDispatch({ type: "restore", id: "canvas" });
-        setTimeout(() => ws.triggerLocate({ elementId }), 200);
-      } else {
-        workspaceDispatch({ type: "focus", id: "canvas" });
-        ws.triggerLocate({ elementId });
-      }
-    },
-    [workspaceState.panes, ws],
-  );
+  // Explicit user actions reveal the canvas. Remote viewport changes leave
+  // the current split layout alone.
+  useLayoutEffect(() => {
+    if (ws.locateSignal?.revealCanvas) workspaceDispatch({ type: "revealCanvas" });
+  }, [ws.locateSignal]);
+
+  const locateCanvasElement = (elementId: string) => ws.triggerLocate({ elementId });
+  const locateFile = (fileId: string) => ws.triggerLocate({ fileId });
+  const placeOnCanvas = useCallback(async (input: Parameters<CanvasHost["place"]>[0]) => {
+    if (!await canvasHost.current?.place(input)) return false;
+    workspaceDispatch({ type: "revealCanvas" });
+    return true;
+  }, []);
 
   // Global ⌘, shortcut opens Settings cleanly on desktop
   useEffect(() => {
@@ -621,7 +576,7 @@ const ProjectShell: React.FC<{
     const cancel = () => { start = null; };
     const down = (e: KeyboardEvent) => {
       if (e.code !== "Space" || e.repeat || e.isComposing || e.metaKey || e.ctrlKey || e.altKey || e.shiftKey) return;
-      if ((e.target as HTMLElement)?.closest?.("button,input,textarea,select,[contenteditable=true],[role=dialog],.v2-split-pane")) return;
+      if ((e.target as HTMLElement)?.closest?.("button,input,textarea,select,[contenteditable=true],[role=dialog],[data-source-row],.v2-split-pane")) return;
       start = e.timeStamp;
     };
     const up = (e: KeyboardEvent) => {
@@ -935,18 +890,9 @@ const ProjectShell: React.FC<{
                             }
                           }}
                           onLocate={locateCanvasElement}
-                          onLocateFileId={(fileId) => {
-                            const canvasPane = workspaceState.panes[0];
-                            if (canvasPane?.hidden) {
-                              workspaceDispatch({ type: "restore", id: "canvas" });
-                              setTimeout(() => ws.triggerLocate({ fileId }), 200);
-                            } else {
-                              workspaceDispatch({ type: "focus", id: "canvas" });
-                              ws.triggerLocate({ fileId });
-                            }
-                          }}
+                          onLocateFileId={locateFile}
                           onPlaceLinked={(fileId) =>
-                            canvasHost.current?.place([fileId])
+                            placeOnCanvas([fileId])
                           }
                           onCopyText={copyText}
                           onRevealPath={
@@ -965,7 +911,7 @@ const ProjectShell: React.FC<{
                 <Suspense fallback={null}>
                   {materialsPane && <LazyMaterialsBrowser
                     library={isDesktop && !!ws.snapshot.meta.workspaceId ?
-                      {ws, onPlace: id => canvasHost.current?.place(["asset:" + id])} : undefined}
+                      {ws, onPlace: id => placeOnCanvas(["asset:" + id])} : undefined}
                     memory={tab.browser}
                     linkedReady={ws.linkedReady}
                     pane={materialsPane}
@@ -985,16 +931,7 @@ const ProjectShell: React.FC<{
                     onLocateCanvasItem={(item) =>
                       locateCanvasElement(item.elementId)
                     }
-                    onLocateFileId={(fileId) => {
-                      const canvasPane = workspaceState.panes[0];
-                      if (canvasPane?.hidden) {
-                        workspaceDispatch({ type: "restore", id: "canvas" });
-                        setTimeout(() => ws.triggerLocate({ fileId }), 200);
-                      } else {
-                        workspaceDispatch({ type: "focus", id: "canvas" });
-                        ws.triggerLocate({ fileId });
-                      }
-                    }}
+                    onLocateFileId={locateFile}
                     onCopyText={copyText}
                     onRevealPath={
                       ws.host?.native
@@ -1012,14 +949,14 @@ const ProjectShell: React.FC<{
                     }}
                     onQuickLookCanvasItem={openQuickLookForCanvasItem}
                     onAddFiles={isDesktop && !ws.roomClosed && !ws.snapshot.readOnlyReason
-                      ? action => canvasHost.current?.place(action) ?? Promise.resolve(false)
+                      ? placeOnCanvas
                       : undefined}
                     onLinkDirectory={handleLinkDirectory}
                     onNotice={ws.showNotice}
                     onUnlinkDirectory={(id) => void ws.unlinkDirectory(id)}
                     onRefreshLinked={() => void ws.refreshLinked()}
                     onPlaceLinkedFiles={(files) => {
-                      canvasHost.current?.place(files.map((file) => file.id));
+                      void placeOnCanvas(files.map((file) => file.id));
                     }}
                     onSplitLinkedFiles={(files, placement) => {
                       const slides = files
@@ -1027,16 +964,13 @@ const ProjectShell: React.FC<{
                         .map(targetToSlide);
                       openSlides(slides, materialsId, placement);
                     }}
-                    onQuickLookLinkedFile={(file) => {
-                      const linkedTargets =
-                        ws.linked.files.map(linkedFileToTarget);
-                      const idx = linkedTargets.findIndex(
-                        (t) => t.source === "linked" && t.fileId === file.id,
-                      );
-                      setQuickLookState({
-                        items: linkedTargets,
-                        index: idx >= 0 ? idx : 0,
-                      });
+                    onBrowseLinkedFile={file => {
+                      const slide = targetToSlide(linkedFileToTarget(file));
+                      workspaceDispatch({ type: "open", files: [slide], ids: [slide.id], preview: true });
+                    }}
+                    onQuickLookLinkedFile={(file, files, onReturn) => {
+                      const index = files.findIndex(f => f.id === file.id);
+                      if (index >= 0) setQuickLookState({ items: files.map(linkedFileToTarget), index, onReturn });
                     }}
                     onManageLinked={(favorites) => setSettingsTab(favorites ? "favorites" : "linked")}
                   />}
@@ -1088,7 +1022,7 @@ const ProjectShell: React.FC<{
                         allImageRecords={ws.snapshot.imageRecords}
                         projectPath={ws.snapshot.projectPath}
                         isDesktop={isDesktop}
-                        onLocateFileId={(fileId) => ws.triggerLocate({ fileId })}
+                        onLocateFileId={locateFile}
                         onRevealPath={ws.host.native ? (path) => void ws.host?.native?.revealInFinder(path) : undefined}
                         onReuseGeneration={isDesktop && !ws.roomClosed ? reuseGeneration : undefined}
                       />
@@ -1151,6 +1085,7 @@ const ProjectShell: React.FC<{
       {quickLookState && ws.client && ws.snapshot && (
         <Suspense fallback={null}>
           <LazyQuickLookModal
+            canvasHost={canvasHost}
             client={ws.client}
             projectId={ws.snapshot.projectId}
             items={quickLookState.items.map((t) => liveTargets.get(t.key) ?? t)}
@@ -1161,20 +1096,14 @@ const ProjectShell: React.FC<{
             onIndexChange={(index) =>
               setQuickLookState((prev) => (prev ? { ...prev, index } : null))
             }
-            onClose={() => setQuickLookState(null)}
-            onOpenInSplit={openSplit}
-            onPlaceLinked={(fileId) => canvasHost.current?.place([fileId])}
-            onLocate={locateCanvasElement}
-            onLocateFileId={(fileId) => {
-              const canvasPane = workspaceState.panes[0];
-              if (canvasPane?.hidden) {
-                workspaceDispatch({ type: "restore", id: "canvas" });
-                setTimeout(() => ws.triggerLocate({ fileId }), 200);
-              } else {
-                workspaceDispatch({ type: "focus", id: "canvas" });
-                ws.triggerLocate({ fileId });
-              }
+            onClose={() => {
+              setQuickLookState(null);
+              quickLookState.onReturn?.(quickLookState.index);
             }}
+            onOpenInSplit={openSplit}
+            onPlaceLinked={(fileId) => placeOnCanvas([fileId])}
+            onLocate={locateCanvasElement}
+            onLocateFileId={locateFile}
             onCopyText={copyText}
             onRevealPath={
               ws.host.native

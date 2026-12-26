@@ -6,9 +6,10 @@ import { KernelHttpClient } from "../client/kernelClient";
 import { markdownExcerpt, renderSafeMarkdown } from "./markdownRender";
 import { MarkdownBody } from "./MarkdownBody";
 import { cardOf, htmlCard, noteCard } from "../../kernel/cards";
-import { WorkspaceProvider } from "../ui/Workspace";
+import { WorkspacePanel, WorkspaceProvider } from "../ui/Workspace";
 import { paneTitles } from "../ui/paneTitles";
-import { createWorkspace, type GridPane } from "../ui/workspaceState";
+import { copy } from "../ui/copy";
+import { createWorkspace, type GridPane, updateWorkspace } from "../ui/workspaceState";
 import { MaterialsBrowser, type CanvasMaterialItem } from "./MaterialsBrowser";
 import { QuickLookModal } from "./QuickLookModal";
 import { ImageInfoCard, InspectorPanel } from "./InspectorPanel";
@@ -19,6 +20,23 @@ import { generationHistory, generationLineage } from "./generationHistory";
 import { SplitPaneViewer, type PreviewTarget } from "./SplitPaneViewer";
 
 describe("CoreStudio v2 Workspace (M3)", () => {
+  it("固定临时预览后原位保留网页，不重新挂载", () => {
+    const file = { id: "a", name: "样机", asset: "a.html", kind: "html" as const };
+    const dispatch = vi.fn();
+    const state = updateWorkspace(createWorkspace(), { type: "open", files: [file], ids: ["a"], preview: true });
+    const pane = (layout: typeof state) => (
+      <WorkspaceProvider workspace={{state: layout, dispatch}}>
+        <WorkspacePanel pane={layout.panes.at(-1)}><iframe title="样机预览" /></WorkspacePanel>
+      </WorkspaceProvider>
+    );
+    const view = render(pane(state));
+    const frame = screen.getByTitle("样机预览");
+    fireEvent.click(screen.getByRole("button", { name: "固定预览" }));
+    view.rerender(pane(updateWorkspace(state, dispatch.mock.calls.at(-1)![0])));
+    expect(screen.queryByRole("button", { name: "固定预览" })).toBeNull();
+    expect(screen.getByTitle("样机预览")).toBe(frame);
+  });
+
   it("keeps HTML file details compact above the collapsible controls", () => {
     const name = "给接粉环做个支架.html";
     const element = htmlCard({ name, assetRef: "page.html", size: 3350000, sha256: "abc" });
@@ -329,7 +347,7 @@ describe("CoreStudio v2 Workspace (M3)", () => {
     expect(screen.getByRole("button", { name: "草图", pressed: true })).toBeTruthy();
   });
 
-  it("windows the material list and acts on the visible project or linked item", () => {
+  it("windows the material list and acts on the visible project or linked item", async () => {
     const client = new KernelHttpClient("http://127.0.0.1:60910", "tok");
     const state = createWorkspace();
     const items: CanvasMaterialItem[] = Array.from(
@@ -439,7 +457,10 @@ describe("CoreStudio v2 Workspace (M3)", () => {
     });
     expect(screen.queryByText("Note 0")).toBeNull();
     fireEvent.doubleClick(screen.getByText("Note 999"));
-    expect(onQuickLook).toHaveBeenCalledWith(items[999]);
+    expect(onQuickLook.mock.calls.at(-1)?.[0]).toEqual(items[999]);
+    expect(onQuickLook.mock.calls.at(-1)?.[1]?.length).toBe(1000);
+    act(() => onQuickLook.mock.calls.at(-1)![2](1));
+    await waitFor(() => expect(document.activeElement).toBe(screen.getByText("Note 1").closest("[data-source-row]")));
 
     fireEvent.click(screen.getByRole("button", { name: "关联目录菜单" }));
     fireEvent.click(
@@ -496,6 +517,68 @@ describe("CoreStudio v2 Workspace (M3)", () => {
     expect(await screen.findByText("新标题 v2 0")).toBeTruthy();
     expect(fetchInfo).toHaveBeenCalledTimes(2);
     expect(fetchInfo).toHaveBeenLastCalledWith("demo", ["0"]);
+  });
+
+  it("搜索包含未滚到的网页和文档标题，保留首批结果，不遍历图片，清除时回到窗口读取", async () => {
+    const state = createWorkspace();
+    const preview = vi.fn(), split = vi.fn(), browse = vi.fn();
+    const client = new KernelHttpClient("http://localhost", "test");
+    const fetchInfo = vi.fn(async (_project: string, ids: string[]) => ids.map(id => ({
+      id, revision: "v", title: ["0", "539"].includes(id) ? "工艺 " + id : "方案 " + id,
+    })));
+    client.getLinkedMetadata = fetchInfo;
+    const linked = {
+      roots: [{ id: "r", name: "方向", status: "ready" as const, linked: true, fileCount: 541, scanLimits: { depth: 4 } }],
+      files: Array.from({ length: 541 }, (_, i) => ({
+        id: String(i), rootId: "r", relative: i + ".html", name: i + ".html",
+        kind: i === 540 ? "image" as const : i === 539 ? "markdown" as const : "html" as const,
+        mimeType: "text/html", size: 50, modifiedAt: 1000, revision: "v", listed: true, status: "ready" as const,
+      })),
+    };
+    const board = (data: React.ComponentProps<typeof MaterialsBrowser>["linked"]) => (
+      <WorkspaceProvider workspace={{ state, dispatch: vi.fn() }}>
+        <MaterialsBrowser pane={state.panes[1] as GridPane} projectId="demo" isDesktop
+          client={client} selectedIds={[]} canvasItems={[]} linked={data}
+          onBrowseLinkedFile={browse}
+          onLinkDirectory={vi.fn()} onManageLinked={vi.fn()} onUnlinkDirectory={vi.fn()} onNotice={vi.fn()}
+          onRefreshLinked={vi.fn()} onPlaceLinkedFiles={vi.fn()} onLocateCanvasItem={vi.fn()}
+          onSplitCanvasItems={vi.fn()} onSplitLinkedFiles={split} onQuickLookCanvasItem={vi.fn()}
+          onQuickLookLinkedFile={preview} />
+      </WorkspaceProvider>
+    );
+    const view = render(board(linked));
+    fireEvent.click(screen.getByRole("button", { name: "关联目录" }));
+    expect(await screen.findByText("工艺 0")).toBeTruthy();
+    expect(screen.getByText(/只扫描到第 4 层/)).toBeTruthy();
+    const search = (value: string) => {
+      fireEvent.click(screen.getByRole("button", { name: "搜索素材" }));
+      fireEvent.change(screen.getByRole("searchbox"), { target: { value } });
+      fireEvent.keyDown(screen.getByRole("searchbox"), { key: "Enter" });
+    };
+    search("工艺");
+    expect(await screen.findByText("工艺 539")).toBeTruthy();
+    expect(screen.getByText("工艺 0")).toBeTruthy();
+    expect(fetchInfo.mock.calls.every(([, ids]) => ids.length <= 48)).toBe(true);
+    expect(fetchInfo.mock.calls.flatMap(([, ids]) => ids)).toHaveLength(540);
+    const row = screen.getByText("工艺 0").closest("[data-source-row]")!;
+    fireEvent.click(row, { detail: 1 });
+    fireEvent.click(row, { detail: 2 });
+    fireEvent.doubleClick(row);
+    expect(preview).toHaveBeenCalledWith(linked.files[0], [linked.files[0], linked.files[539]], expect.any(Function));
+    expect(split).not.toHaveBeenCalled();
+    act(() => preview.mock.calls[0][2](1));
+    await waitFor(() => expect(document.activeElement).toBe(screen.getByText("工艺 539").closest("[data-source-row]")));
+    fireEvent.click(screen.getByText("工艺 539"));
+    expect(browse).toHaveBeenCalledWith(linked.files[539]);
+    fireEvent.click(screen.getAllByTitle(copy.workspace.add)[0]);
+    expect(split).toHaveBeenCalledWith([linked.files[0]]);
+    expect(browse).toHaveBeenCalledTimes(1);
+    fireEvent.click(screen.getByRole("button", { name: "清除搜索" }));
+    expect(screen.queryByText("工艺 539")).toBeNull();
+    search("无此标题");
+    expect(await screen.findByText("没有匹配的素材")).toBeTruthy();
+    view.rerender(board({ roots: [{ ...linked.roots[0], scanLimits: undefined, status: "missing" }], files: [] }));
+    expect(screen.getByText(/找不到关联目录/)).toBeTruthy();
   });
 
   it("shares repeated linked image reads and releases URLs on mode changes, including late responses", async () => {

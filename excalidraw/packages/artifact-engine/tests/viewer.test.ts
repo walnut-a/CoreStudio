@@ -90,6 +90,33 @@ it("fails closed on a mismatched dedicated origin and releases the lease", async
   viewer.dispose();
 });
 
+it("reports a blank page only for its own dedicated frame, without carrying document content", async () => {
+  const a = setup(async () => preview());
+  const b = setup(async () => ({ ...preview(), isolation: { kind: "opaque" } }));
+  await Promise.resolve();
+  const send = (target: HTMLElement, from: string, resolved = false) => window.dispatchEvent(new MessageEvent("message", {
+    source: target.querySelector("iframe")!.contentWindow,
+    origin: from,
+    data: { channel: "corestudio:canvas", kind: "blank-script", resolved, url: "secret" },
+  }));
+  try {
+    send(a.target, "http://other.localhost:5000");
+    send(b.target, "null");
+    expect(a.events).toEqual([]);
+    expect(b.events).toEqual([]);
+    send(a.target, origin);
+    a.viewer.setInputMode("direct");
+    send(a.target, origin, true);
+    expect(a.events).toEqual([
+      { kind: "warning", code: "external-script", resolved: false },
+      { kind: "warning", code: "external-script", resolved: true },
+    ]);
+  } finally {
+    a.viewer.dispose();
+    b.viewer.dispose();
+  }
+});
+
 it("never grants same-origin access to the host itself", async () => {
   const p = preview();
   p.url = window.location.href;

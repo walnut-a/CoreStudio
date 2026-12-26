@@ -2,6 +2,10 @@
   position: relative;
 }
 
+.v2-canvas-host .excalidraw .floating-status-stack:has(.scroll-back-to-content) {
+  bottom: 76px;
+}
+
 .v2-canvas-host .excalidraw__embeddable-container:has(.v2-html-card) .excalidraw__embeddable-hint {
   display: none;
 }
@@ -39,6 +43,23 @@
 .v2-canvas-host .v2-html-card__frame {
   flex: none;
   height: 100%;
+}
+
+.v2-canvas-host .v2-html-card:popover-open {
+  position: fixed;
+  inset: 0;
+  display: flex;
+  width: 100vw;
+  height: 100vh;
+  margin: 0;
+  padding: 0;
+  border: 0;
+  border-radius: 0;
+  pointer-events: auto;
+  background: var(--island-bg-color);
+}
+.v2-canvas-host .v2-html-card:popover-open .v2-html-card__frame {
+  pointer-events: auto;
 }
 
 .html-width { position: relative; }
@@ -130,4 +151,10 @@
   align-items: center;
   justify-content: center;
   gap: 8px;
+}
+.cs-export-note {
+  margin-top: 10px;
+  color: var(--corestudio-secondary-text-color);
+  font-size: 12px;
+  text-align: center;
 }

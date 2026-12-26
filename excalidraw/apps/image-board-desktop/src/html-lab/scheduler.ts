@@ -1,6 +1,6 @@
 import type { Box } from "./model";
 
-type View = {
+export type View = {
   scrollX: number;
   scrollY: number;
   zoom: { value: number };

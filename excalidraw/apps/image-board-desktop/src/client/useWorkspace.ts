@@ -88,6 +88,7 @@ export function useWorkspace() {
   const [deliveryNotice, setDeliveryNotice] = useState<DeliveryNotice | null>(null);
   const [locateSignal, setLocateSignal] = useState<{
     seq: number;
+    revealCanvas?: boolean;
     elementId?: string;
     fileId?: string;
   } | null>(null);
@@ -539,7 +540,7 @@ export function useWorkspace() {
   }, []);
 
   const triggerLocate = useCallback((target: { elementId?: string; fileId?: string }) => {
-    setLocateSignal({ seq: Date.now(), ...target });
+    setLocateSignal({ seq: Date.now(), ...target, revealCanvas: true });
   }, []);
 
   const linkDirectories = useCallback(async (paths: string[]) => {

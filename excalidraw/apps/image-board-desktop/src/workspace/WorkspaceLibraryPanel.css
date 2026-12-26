@@ -194,11 +194,23 @@
   border: 1px solid var(--workspace-pane-edge);
   overflow: hidden;
 }
-.cs-compare .v2-mat-row__title {
-  padding: 9px 12px;
+.cs-compare-heading {
+  display: flex;
+  align-items: center;
+  height: 38px;
+  flex: none;
+  padding: 0 8px 0 12px;
   background: var(--workspace-desk);
 }
-.cs-compare svg {
+.cs-compare-heading .v2-mat-row__title {
+  min-width: 0;
+  flex: 1;
+}
+.cs-compare-heading .cs-pager {
+  flex: none;
+  padding: 0;
+}
+.cs-compare-heading .v2-mat-row__title svg {
   margin-right: 6px;
   vertical-align: -3px;
   color: var(--corestudio-secondary-text-color);

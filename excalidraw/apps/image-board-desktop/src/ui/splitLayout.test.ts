@@ -13,6 +13,38 @@ function layout(state: WorkspaceState, width = 1600, height = 800) {
 }
 
 describe("workspace docking", () => {
+  it("定位和放置恢复收起的画布，保留分屏布局和已在全屏的画布", () => {
+    const state = stack();
+    const minimized = updateWorkspace(state, { type: "hide", id: "canvas" });
+    const solo = updateWorkspace(minimized, { type: "solo", id: "file-1" });
+    const revealed = updateWorkspace(solo, { type: "revealCanvas" });
+    expect(revealed.focus).toBe("canvas");
+    expect(revealed.solo).toBeNull();
+    expect(revealed.layout).toBe(state.layout);
+    expect(revealed.panes).toEqual(state.panes);
+    const full = updateWorkspace(state, { type: "solo", id: "canvas" });
+    expect(updateWorkspace(full, { type: "revealCanvas" })).toBe(full);
+  });
+
+  it("单击浏览只更新一栏，显式分屏保留基准，再点已打开素材不会覆盖基准", () => {
+    const browse = (state: WorkspaceState, id: string) => updateWorkspace(state, {
+      type: "open", files: [file(id)], ids: [id], preview: true,
+    });
+    const names = (state: WorkspaceState) => state.panes.flatMap(p => p.kind === "file" ? [p.file.name] : []);
+    const first = browse(createWorkspace(), "a");
+    const next = browse(first, "b");
+    expect(names(first)).toEqual(["a"]);
+    expect(names(next)).toEqual(["b"]);
+    expect(next.order).toEqual(first.order);
+    expect(next.layout).toBe(first.layout);
+    const pair = browse(open(next, "b"), "c");
+    expect(names(pair)).toEqual(["b", "c"]);
+    const changed = browse(browse(pair, "b"), "d");
+    expect(names(changed)).toEqual(["b", "d"]);
+    const minimized = updateWorkspace(changed, { type: "hide", id: changed.focus });
+    expect(names(browse(minimized, "e"))).toEqual(["b", "d", "e"]);
+  });
+
   it("picks four edge zones and leaves the center alone", () => {
     const r = { left: 100, top: 50, width: 800, height: 200 };
     expect(dropEdge(r, 110, 120)).toBe("left");

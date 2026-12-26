@@ -10,6 +10,30 @@ const origin = "http://" + host + ":5333";
 const props = { projectId: "project", asset: "doc", client, title: "文档", className: "frame" };
 afterEach(() => vi.restoreAllMocks());
 
+it("只为当前隔离预览的空白脚本页提示原因，不展示网页传回的文本", async () => {
+  vi.spyOn(client, "presentationUrl").mockResolvedValue(origin + "/page?view=test");
+  const view = render(<PresentationFrame {...props} />);
+  const frame = await view.findByTitle("文档") as HTMLIFrameElement;
+  const send = (from: string, source: Window | null, resolved = false) => fireEvent(window, new MessageEvent("message", {
+    origin: from, source, data: { channel: "corestudio:canvas", kind: "blank-script", resolved, text: "页面传来的任意内容" },
+  }));
+  send("null", frame.contentWindow);
+  send(origin, window);
+  expect(view.queryByRole("status")).toBeNull();
+  send(origin, frame.contentWindow);
+  const message = view.getByRole("status");
+  expect(message.textContent).toContain("外部脚本");
+  expect(message.textContent).not.toContain("页面传来");
+  expect(view.getByTitle("文档")).toBe(frame);
+  send(origin, window, true);
+  expect(view.getByRole("status")).toBe(message);
+  send(origin, frame.contentWindow, true);
+  expect(view.queryByRole("status")).toBeNull();
+  send(origin, frame.contentWindow);
+  fireEvent.load(frame);
+  expect(view.queryByRole("status")).toBeNull();
+});
+
 it("enables native origin only for a dedicated preview and checks both sender and origin", async () => {
   vi.spyOn(client, "presentationUrl").mockResolvedValue(origin + "/page?view=test");
   const exit = vi.fn();

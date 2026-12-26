@@ -1,4 +1,6 @@
 import React, { useLayoutEffect, useRef, useState } from "react";
+import { createPortal } from "react-dom";
+import type { CanvasHost, LivePresentation } from "../canvas/host";
 import type { KernelHttpClient } from "../client/kernelClient";
 import type { ImageRecord, ImageRecordMap } from "../client/types";
 import {
@@ -17,7 +19,32 @@ import { usePreviewControlsIdle } from "./usePreviewControlsIdle";
 import "./FileToolbar.css";
 import "./PresentationDeck.css";
 
+// Tab inside a cross-origin iframe never sends a key event to the parent.
+// Bracket the live frame and the controls without moving either one.
+function keepPreviewFocus(surface: HTMLElement) {
+  const boundary = (index: number) => {
+    const edge = surface.ownerDocument.createElement("span");
+    edge.tabIndex = 0;
+    edge.style.position = "absolute";
+    edge.onfocus = () => {
+      const targets = surface.querySelectorAll<HTMLElement>(
+        'iframe, button:enabled, input:enabled, a[href]',
+      );
+      Array.from(targets).at(index)?.focus({ preventScroll: true });
+    };
+    return edge;
+  };
+  const first = boundary(-1), last = boundary(0);
+  surface.prepend(first);
+  surface.append(last);
+  return () => {
+    first.remove();
+    last.remove();
+  };
+}
+
 export interface QuickLookModalProps {
+  canvasHost?: React.RefObject<CanvasHost | null>;
   client: KernelHttpClient;
   projectId: string;
   items: PreviewTarget[];
@@ -43,6 +70,7 @@ export interface QuickLookModalProps {
  * - Reuses `ImageDetailStage` for smooth zero-flash image zoom/pan & inline image information
  */
 export const QuickLookModal: React.FC<QuickLookModalProps> = ({
+  canvasHost,
   client,
   projectId,
   items,
@@ -64,14 +92,33 @@ export const QuickLookModal: React.FC<QuickLookModalProps> = ({
   const documentView = useDocumentView(projectId, item);
   const [reloadNonce, setReloadNonce] = useState(0);
   const deckRef = useRef<HTMLDivElement | null>(null);
-  const idle = usePreviewControlsIdle(deckRef, Boolean(item));
-
+  const placement = item?.source === "canvas" && item.kind === "html" ? item.elementId : undefined;
+  const [active, setActive] = useState<{ id: string; live?: LivePresentation }>();
+  const close = useRef(onClose);
+  close.current = onClose;
   useLayoutEffect(() => {
-    const deck = deckRef.current;
-    const previous = deck?.ownerDocument.activeElement as HTMLElement | null;
-    deck?.focus({ preventScroll: true });
+    const previous = deckRef.current?.ownerDocument.activeElement as HTMLElement | null;
     return () => previous?.focus?.({ preventScroll: true });
   }, []);
+  useLayoutEffect(() => {
+    if (!placement || !canvasHost) {
+      setActive(undefined);
+      return;
+    }
+    const live = canvasHost.current?.present?.(placement, () => close.current());
+    setActive({ id: placement, live });
+    return () => live?.release();
+  }, [canvasHost, placement]);
+  const live = active?.id === placement ? active?.live : undefined;
+  // Don't start a second document while the surface is being resolved.
+  const pending = !!placement && !!canvasHost && active?.id !== placement;
+  const idle = usePreviewControlsIdle(deckRef, !!item && !pending, item?.key);
+  useLayoutEffect(() => {
+    const deck = deckRef.current;
+    if (!deck || pending) return;
+    deck.focus({ preventScroll: true });
+    return keepPreviewFocus(live?.surface ?? deck);
+  }, [live, pending, item?.key]);
 
   const onKeyDown = (e: React.KeyboardEvent) => {
     const target = e.target as HTMLElement;
@@ -97,8 +144,9 @@ export const QuickLookModal: React.FC<QuickLookModalProps> = ({
       ? `${item.title} (${activeIndex + 1} / ${items.length})`
       : item.title;
 
-  return (
+  const overlay = (
     <div
+      data-live={live ? "true" : undefined}
       ref={deckRef}
       tabIndex={-1}
       onKeyDown={onKeyDown}
@@ -134,6 +182,7 @@ export const QuickLookModal: React.FC<QuickLookModalProps> = ({
         </button>
       </div>
 
+      {item.kind === "html" && idle && <div className="preview-wake" aria-hidden="true" />}
       <div className="presentation-deck__stage">
         {items.length > 1 && (
           <button
@@ -195,7 +244,7 @@ export const QuickLookModal: React.FC<QuickLookModalProps> = ({
           />
         )}
 
-        {item.kind === "html" && (
+        {item.kind === "html" && !live && !pending && (
           <PresentationFrame
             key={`${documentView.key}:${reloadNonce}`}
             client={client}
@@ -253,7 +302,7 @@ export const QuickLookModal: React.FC<QuickLookModalProps> = ({
                 title="重新加载"
                 aria-label="重新加载"
                 data-label="重新加载"
-                onClick={() => setReloadNonce((n) => n + 1)}
+                onClick={() => live ? live.reload() : setReloadNonce((n) => n + 1)}
               >
                 {refreshIcon}
               </button>
@@ -277,4 +326,5 @@ export const QuickLookModal: React.FC<QuickLookModalProps> = ({
       )}
     </div>
   );
+  return live ? createPortal(overlay, live.surface) : overlay;
 };

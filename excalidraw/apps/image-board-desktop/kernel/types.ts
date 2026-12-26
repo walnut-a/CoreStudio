@@ -128,6 +128,8 @@ export interface LinkedRoot {
   linked: boolean;
   paused?: boolean;
   fileCount: number;
+  /** Only limits actually encountered in the current scan. */
+  scanLimits?: { depth?: number; files?: number; unreadable?: boolean };
 }
 
 export interface LinkedFileEntry {

@@ -10,6 +10,7 @@ interface Pane {
 export type FilePane = Pane & {
   kind: "file";
   file: Slide;
+  preview?: boolean;
   toolbarHidden?: boolean;
 };
 export type GridPane = Pane & {
@@ -29,10 +30,11 @@ export interface WorkspaceState {
 }
 
 export type WorkspaceAction =
-  | { type: "open"; files: readonly Slide[]; ids: string[]; replace?: string; placement?: Placement }
+  | { type: "open"; files: readonly Slide[]; ids: string[]; replace?: string; placement?: Placement; preview?: boolean }
   | { type: "toggleView" }
   | { type: "toolbar"; id: string; hidden: boolean }
   | { type: "focus"; id: string }
+  | { type: "revealCanvas" }
   | { type: "solo"; id: string | null }
   | { type: "restore"; id: string; replace?: string }
   | { type: "hide"; id: string }
@@ -127,26 +129,23 @@ export function updateWorkspace(
   switch (action.type) {
     case "open": {
       const { files, ids } = action;
+      const preview = action.preview && files.length === 1 && !action.placement;
       let next = state;
       let replace = action.replace;
       const opened = new Set<string>();
       for (const file of files) {
         if (!ids.includes(file.id)) continue;
         const existing = next.panes.find(
-          (p) => p.kind === "file" && slideKey(p.file) === slideKey(file),
+          (p): p is FilePane => p.kind === "file" && slideKey(p.file) === slideKey(file),
         );
-        next = reveal(
-          next,
-          existing ?? {
-            id: "file-" + next.nextFile,
-            kind: "file",
-            file,
-            hidden: false,
-          },
-          replace,
-        );
+        // Single clicks share a slot. An explicit open pins that file in place.
+        const slot = preview && !existing ? next.panes.find(p => p.kind === "file" && p.preview) : undefined;
+        const target: FilePane = existing
+          ? existing.preview && !preview ? { ...existing, preview: false } : existing
+          : { id: slot?.id ?? "file-" + next.nextFile, kind: "file", file, hidden: false, preview };
+        next = reveal(next, target, replace);
         opened.add(next.focus);
-        next.nextFile += existing ? 0 : 1;
+        if (!existing && !slot) next.nextFile++;
         replace = undefined;
       }
       if (opened.size === 2) {
@@ -172,6 +171,12 @@ export function updateWorkspace(
         layout: toggleSizes(state.layout),
         panes: panes.map(p => p.kind === "grid" ? { ...p, gallery: !p.gallery } : p),
       };
+    case "revealCanvas": {
+      const canvas = panes.find(p => p.kind === "canvas");
+      if (!canvas || state.solo === canvas.id || (!state.solo && !canvas.hidden && state.focus === canvas.id))
+        return state;
+      return reveal(state, canvas);
+    }
     case "focus":
       return state.focus === action.id ||
         !panes.some((p) => p.id === action.id && !p.hidden)
@@ -197,6 +202,7 @@ export function updateWorkspace(
             p.id === action.id
               ? {
                   ...p,
+                  ...(p.kind === "file" ? { preview: false } : {}),
                   hidden: true,
                 }
               : p,
@@ -218,7 +224,9 @@ export function updateWorkspace(
     case "dock": {
       if (state.solo || !order.includes(action.id) || action.id === action.placement.target) return state;
       const layout = dock(state.layout, action.id, action.placement);
-      return { ...state, layout, order: layoutIds(layout), focus: action.id };
+      const slot = panes.find(p => p.kind === "file" && p.id === action.id && p.preview);
+      return { ...state, layout, order: layoutIds(layout), focus: action.id,
+        panes: slot ? panes.map(p => p === slot ? { ...p, preview: false } : p) : panes };
     }
     case "size":
       return { ...state, layout: resize(state.layout, action.left, action.right, action.share, action.lengths) };

@@ -8,12 +8,13 @@ import type { ProjectSnapshotPayload } from "../client/types";
 import { PresentationFrame } from "../workspace/PresentationFrame";
 import { closeIcon, fitImageIcon, LineIcon } from "../ui/CoreStudioIcons";
 import { copy } from "../ui/copy";
+import { labelBounds } from "./materialLayout";
 import "./HtmlWorkspace.css";
 
 type Width = "auto" | "desktop" | "slides" | "phone";
 const widths = { auto: 0, desktop: 1280, slides: 0, phone: 390 };
 
-export function HtmlSurface({ client, projectId, title, asset, placement, width, slot, onExit, onHand, focus }: {
+export function HtmlSurface({ client, projectId, title, asset, placement, width, slot, onExit, onHand, focus, reload, presenting }: {
   client: KernelHttpClient;
   projectId: string;
   title: string;
@@ -21,17 +22,19 @@ export function HtmlSurface({ client, projectId, title, asset, placement, width,
   placement: string;
   width: Width;
   slot: number;
+  reload: number;
+  presenting: boolean;
   onExit: () => void;
   onHand: () => void;
   focus: () => void;
 }) {
   const fixed = widths[width];
   return (
-    <div className="v2-html-card v2-html-card--frameless" data-slot={slot >= 0 ? slot : undefined}>
+    <div className="v2-html-card v2-html-card--frameless" data-placement={placement} data-slot={slot >= 0 ? slot : undefined}>
       <div className={`v2-html-card__stage v2-html-card__stage--${width}`}>
-        <PresentationFrame
+        <PresentationFrame key={reload}
           title={title} client={client} projectId={projectId} asset={asset} placement={placement} onExit={onExit}
-          className="v2-html-card__frame" canvas={{ compare: slot >= 0, onHand, focus }}
+          className="v2-html-card__frame" canvas={{ compare: slot >= 0 || presenting, onHand, focus }}
           viewport={fixed ? { mode: "fixed", width: fixed } : { mode: width === "slides" ? "slides" : "auto" }}
         />
       </div>
@@ -169,7 +172,9 @@ export function useHtmlWorkspace(
         controls: "layout",
         link: false,
         renderLabel(position) {
-          const left = Math.max(8, Math.min(position.viewportWidth - 140, position.left));
+          const bounds = labelBounds(position.left, position.width, position.viewportWidth);
+          if (!bounds) return null;
+          const { left, maxWidth } = bounds;
           const top = Math.max(6, position.top - 24);
           return (
             <div
@@ -180,10 +185,10 @@ export function useHtmlWorkspace(
               onDoubleClick={() => focus(element.id)}
               style={{
                 transform: `translate(${left}px, ${top}px)`,
-                maxWidth: Math.max(110, Math.min(280, position.width + 80)),
+                maxWidth,
               }}
             >
-              <span className="canvas-file-hud__kind">HTML</span>
+              {maxWidth >= 120 && <span className="canvas-file-hud__kind">HTML</span>}
               <span className="canvas-file-hud__name" title={card.title}>{card.title}</span>
             </div>
           );

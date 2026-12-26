@@ -10,6 +10,10 @@
 
 HTML 通过 [ArtifactHost](../../excalidraw/apps/image-board-desktop/src/client/artifactHost.ts) 获取隔离预览。输入焦点由当前宿主收回。工作台不接管网页内部状态，不生成快照，也不跟踪源文件变化。
 
+编辑器的可选接口 `onCopyAsImage` 只处理复制 PNG 和 SVG。编辑器先按原生选区和画框规则生成副本，[CanvasAdapter](../../excalidraw/apps/image-board-desktop/src/canvas/CanvasAdapter.tsx) 再提供导出元素和原图。返回 `false` 会取消写入。未接入此接口时保留原有的 PNG 文件准备接口和 SVG 复制行为。普通拷贝、剪切与粘贴各自沿用原路径。
+
+[HTML Canvas Lab](../../excalidraw/apps/image-board-desktop/src/html-lab/Stage.tsx) 通过独立的 [HtmlLabCanvas](../../excalidraw/apps/image-board-desktop/src/canvas/HtmlLabCanvas.tsx) 读页面位置、更新视口、排布和移动页面。Lab 使用固定页面顺序，切换对比不重建网页。原生元素、版本字段与历史策略留在适配层。该入口只供 Lab 使用，工作台没有引入它。
+
 ## M2　工作台读取
 
 [readItems](../../excalidraw/apps/image-board-desktop/kernel/sceneModel.ts) 只投影可识别的素材实例。实例 ID 标识一次放置，素材 ID 标识文件。右侧列表沿用原有去重逻辑，选区和检查器基于具体实例。未显示的图形、删除标记和未知扩展仍在完整场景内。
@@ -36,3 +40,9 @@ corepack yarn vitest run --maxWorkers=1 src/canvas/host.test.tsx src/canvas/boun
 ```
 
 [依赖检查](../../excalidraw/apps/image-board-desktop/src/canvas/boundaries.test.ts) 约束桌面应用的直接包导入和工作台对原生字段的使用。既有原生工具栏、帮助和侧栏的部分 CSS 仍依赖原生 DOM。更换完整编辑器或项目文件格式时，需要单独验证这些界面、原生工具和文件兼容。
+
+## 2026-12-26 补充验收
+
+[上游基线](../../excalidraw/upstream-baseline.json) 将 Artifact Engine 和独立 Canvas Engine Lab 记作自有目录，两处在当前上游树中都不存在。链接、标题交互、控件和撤销所涉及的 8 个既有文件按用途登记。检查覆盖 73 个上游差异文件，无遗漏、过期或未说明的共享路径。HTML Canvas Lab 也纳入直接导入检查。
+
+在后台 Chrome 使用 Lab 内置样例，分别检查逐页渲染、整体变换和平滑模式。点击网页、缩放、平移、并排、重排和拖动第一页标题通过。切换 TypeScript、原有调度和 Rust 时，网页实例与已选配色保留。12 页内存压力与回收、独立来源存储隔离和重载测试通过。本次只验证行为，未重新测量性能上限。

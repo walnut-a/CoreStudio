@@ -3,8 +3,6 @@ import {
   LineIcon,
   openAlongsideIcon,
   checkIcon,
-  closeIcon,
-  fileIcon,
   gridViewIcon,
   imageAssetsIcon,
   trashProjectIcon,
@@ -18,7 +16,7 @@ import { DesktopButton } from "../ui/DesktopButton";
 import type { BrowseMemory } from "./MaterialsBrowser";
 import type { useWorkspace } from "../client/useWorkspace";
 import type { LibraryAsset } from "../../kernel/workspaceLibrary";
-import { PresentationFrame } from "./PresentationFrame";
+import { LibraryComparison } from "./LibraryComparison";
 import { AssetThumb, FileThumb } from "./AssetThumb";
 import { MaterialInfo, MaterialsHeader, MaterialConditions } from "./MaterialsHeader";
 import "./WorkspaceLibraryPanel.css";
@@ -49,74 +47,6 @@ const filters = [
   ["trash", "回收站", trashProjectIcon],
 ] as const;
 const kinds = { html: "HTML 演示", text: "文本", markdown: "Markdown 文档", image: "图片" };
-
-function Dialog({ title, onClose, children }: { title: string; onClose: () => void; children: React.ReactNode }) {
-  const ref = useRef<HTMLDialogElement>(null);
-  useLayoutEffect(() => {
-    const el = ref.current!;
-    el.showModal();
-    return () => el.close();
-  }, []);
-  return (
-    <dialog
-      ref={ref}
-      className="dialog-card cs-manager"
-      aria-label={title}
-      onCancel={(e) => {
-        e.preventDefault();
-        onClose();
-      }}
-      onKeyDown={(e) => e.stopPropagation()}
-    >
-      <header className="dialog-card__header">
-        <h2>{title}</h2>
-        <DesktopButton size="small" className="dialog-card__close" onClick={onClose} aria-label="关闭">
-          {closeIcon}
-        </DesktopButton>
-      </header>
-      {children}
-    </dialog>
-  );
-}
-
-function PreviewAsset({ ws, item }: { ws: State; item: LibraryAsset }) {
-  const client = ws.client!,
-    projectId = ws.snapshot!.projectId;
-  const [src, setSrc] = useState("");
-  const [error, setError] = useState("");
-  useEffect(() => {
-    if (item.kind !== "image") return;
-    let url: string | undefined;
-    const controller = new AbortController();
-    void client.fetchAssetBlob(projectId, item.id, "preview", controller.signal).then(
-      ({ blob }) => {
-        if (controller.signal.aborted) return;
-        url = URL.createObjectURL(blob);
-        setSrc(url);
-      },
-      (e) => {
-        if (!controller.signal.aborted) setError(message(e));
-      },
-    );
-    return () => {
-      controller.abort();
-      if (url) URL.revokeObjectURL(url);
-    };
-  }, [client, projectId, item.id, item.kind]);
-  if (error) return <span>{error}</span>;
-  if (item.kind === "image") return src ? <img src={src} alt={item.name} draggable={false} /> : null;
-  if (item.kind === "html")
-    return (
-      <PresentationFrame
-        client={client}
-        projectId={projectId}
-        asset={item.id}
-        title={item.name}
-        className="cs-frame"
-      />
-    );
-  return <pre>{item.text}</pre>;
-}
 
 export function WorkspaceLibraryPanel({
   ws,
@@ -487,19 +417,14 @@ export function WorkspaceLibraryPanel({
         )}
       </div>
       {compare.length === 2 && (
-        <Dialog title="并排比较" onClose={() => setCompare([])}>
-          <div className="cs-compare">
-            {compare.map((item) => (
-              <section key={item.id}>
-                <div className="v2-mat-row__title" title={item.name}>
-                  {fileIcon}
-                  {item.name}
-                </div>
-                <PreviewAsset ws={ws} item={item} />
-              </section>
-            ))}
-          </div>
-        </Dialog>
+        <LibraryComparison ws={ws} left={compare[0]} right={compare[1]}
+          items={items ?? []} page={page} more={more} query={query} favorite={favorite}
+          onClose={(id, lastPage) => {
+            setSelected([compare[0].id, id]);
+            setPage(lastPage);
+            setCompare([]);
+          }}
+        />
       )}
     </>,
   );

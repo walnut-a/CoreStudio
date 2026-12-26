@@ -23,6 +23,7 @@
 
 /* Figma Frame-style constant screen-size external label above each file card */
 .canvas-file-hud__label {
+  box-sizing: border-box;
   position: fixed;
   top: 0;
   left: 0;

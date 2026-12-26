@@ -10,6 +10,7 @@ import React, {
 } from "react";
 import { createPortal } from "react-dom";
 import { CaptureUpdateAction, Excalidraw } from "@excalidraw/excalidraw";
+import { HistoryDelta } from "@excalidraw/excalidraw/history";
 import { copyToClipboard, type ClipboardData } from "@excalidraw/excalidraw/clipboard";
 import { dataURLToFile } from "@excalidraw/excalidraw/data/blob";
 import { getNonDeletedElements } from "@excalidraw/element";
@@ -19,6 +20,7 @@ import type {
   BinaryFiles,
   ExcalidrawImperativeAPI,
   ExcalidrawInitialDataState,
+  ExcalidrawProps,
 } from "@excalidraw/excalidraw/types";
 import type { KernelHttpClient } from "../client/kernelClient";
 import type {
@@ -30,9 +32,13 @@ import { CoreStudioHelpHeader } from "../ui/CoreStudioHelp";
 import { copy, DESKTOP_LANG_CODE } from "../ui/copy";
 import { cardOf, htmlCard, imageCard, noteCard, textFileKind } from "../../kernel/cards";
 import { canvasOrder } from "./canvasOrder";
+import { arrangeMaterials, batchInsets, layoutBatch, type Arrangement } from "./materialLayout";
+import { readItems } from "../../kernel/sceneModel";
+import { PlacementViews } from "./placementView";
 import { HtmlSurface, useHtmlWorkspace } from "./HtmlWorkspace";
 import { MarkdownBody } from "../workspace/MarkdownBody";
 import { originalFiles } from "./originalFiles";
+import { exportMaterials } from "./exportMaterials";
 import { linkedDocumentDrop } from "./documentDrop";
 import { MAX_PATCH_TEXT_BYTES, MAX_TEXT_BYTES } from "../../sceneDocuments";
 import { isDocumentFile } from "../../documentEntry";
@@ -182,8 +188,13 @@ export const CanvasAdapter: React.FC<CanvasSurfaceProps> = ({
   const lastSelectionKeyRef = useRef<string>("");
   const lastViewport = useRef("");
   const lastHudSigRef = useRef<string>("");
+  const placementViews = useRef(new PlacementViews());
+  const historyChange = useRef(false);
 
+  const [presenting, setPresenting] = useState<{ id: string; close: () => void }>();
   const [reloadNonces, setReloadNonces] = useState<Record<string, number>>({});
+  const reloadPage = useCallback((id: string) =>
+    setReloadNonces(prev => ({ ...prev, [id]: (prev[id] ?? 0) + 1 })), []);
   const [editingMarkdownId, setEditingMarkdownId] = useState<string | null>(null);
   const [drawing, setDrawing] = useState(false);
   const [transforming, setTransforming] = useState(false);
@@ -192,11 +203,13 @@ export const CanvasAdapter: React.FC<CanvasSurfaceProps> = ({
   const [hudState, setHudState] = useState<{
     items: ReturnType<typeof extractCanvasFileOverlayItems>;
     viewport: CanvasViewportSnapshot | null;
+    canArrange: boolean;
     selectedIds: string[];
     selectionBounds: ReturnType<typeof getSelectionOverlayBounds>;
   }>({
     items: [],
     viewport: null,
+    canArrange: false,
     selectedIds: [],
     selectionBounds: null,
   });
@@ -247,6 +260,8 @@ export const CanvasAdapter: React.FC<CanvasSurfaceProps> = ({
     if (!api) return;
     // The next onChange establishes the native (normalized) revision, never echo it.
     observed.current = null;
+    placementViews.current = new PlacementViews();
+    historyChange.current = false;
     source.current = snapshot.scene.elements;
     const { viewBackgroundColor, gridModeEnabled } = snapshot.scene.appState;
     api.updateScene({
@@ -328,9 +343,7 @@ export const CanvasAdapter: React.FC<CanvasSurfaceProps> = ({
   }, []);
 
   // Smart anti-shake locate: avoid jittering viewport if target is already comfortably in view
-  const locate = useCallback((locateSignal: LocateTarget) => {
-    const api = apiRef.current;
-    if (!api) return;
+  const locateReady = useCallback((api: ExcalidrawImperativeAPI, locateSignal: LocateTarget) => {
     const live = (api.getSceneElements() as readonly SceneElement[]).filter(
       (el) => !el.isDeleted,
     );
@@ -354,7 +367,7 @@ export const CanvasAdapter: React.FC<CanvasSurfaceProps> = ({
       target.y >= viewTop + margin &&
       target.x + target.width <= viewRight - margin &&
       target.y + target.height <= viewBottom - margin &&
-      target.width * curZoom >= 64;
+      target.width * curZoom >= Math.min(target.width, 240);
 
     if (!alreadyVisible) {
       const pad = 80;
@@ -375,9 +388,22 @@ export const CanvasAdapter: React.FC<CanvasSurfaceProps> = ({
     });
   }, []);
 
+  // The host ref can be attached before the lazy editor even mounts. Don't
+  // lose the search hit or let a restored selection overwrite it.
+  const initialized = useRef(false);
+  const pendingLocate = useRef<LocateTarget | null>(null);
+  const locate = useCallback((target: LocateTarget) => {
+    const api = apiRef.current;
+    if (api && initialized.current) locateReady(api, target);
+    else pendingLocate.current = target;
+  }, [locateReady]);
+
   const handleChange = useCallback(
     (elements: readonly ExcalidrawElement[], appState: AppState) => {
       const sceneEls = elements as unknown as SceneElement[];
+      const replay = historyChange.current;
+      historyChange.current = false;
+      if (!replay && !appState.shouldCacheIgnoreZoom) placementViews.current.observe(appState);
       const nextZoom = appState.zoom?.value || 1;
       setDrawing(appState.activeTool.type !== "selection" || !!appState.croppingElementId);
       setTransforming(appState.selectedElementsAreBeingDragged || appState.isResizing || appState.isRotating);
@@ -414,6 +440,11 @@ export const CanvasAdapter: React.FC<CanvasSurfaceProps> = ({
 
       const items = extractCanvasFileOverlayItems(sceneEls, appState.selectedElementIds);
       const selectionBounds = getSelectionOverlayBounds(sceneEls, selectedIds);
+      const arrangeable = selectionBounds && selectedIds.length > 1
+        ? readItems(sceneEls.filter(el => appState.selectedElementIds[el.id]))
+        : [];
+      const canArrange = arrangeable.length > 1 && arrangeable.length === selectedIds.length &&
+        arrangeable.every(item => item.canEditLayout);
       const viewportSnap: CanvasViewportSnapshot = {
         scrollX: Math.round(appState.scrollX * 10) / 10,
         scrollY: Math.round(appState.scrollY * 10) / 10,
@@ -431,12 +462,13 @@ export const CanvasAdapter: React.FC<CanvasSurfaceProps> = ({
         : "";
       const camera = `${selKey}|${viewportSnap.scrollX},${viewportSnap.scrollY},${viewportSnap.zoom},${viewportSnap.width},${viewportSnap.height}`;
       const hudSig = items.length || selectionBounds
-        ? `${itemsSig}|${boundsSig}|${camera},${viewportSnap.offsetLeft},${viewportSnap.offsetTop}`
+        ? `${itemsSig}|${boundsSig}|${camera},${viewportSnap.offsetLeft},${viewportSnap.offsetTop},${canArrange}`
         : "";
       if (hudSig !== lastHudSigRef.current) {
         lastHudSigRef.current = hudSig;
         setHudState({
           items,
+          canArrange,
           viewport: viewportSnap,
           selectedIds,
           selectionBounds,
@@ -483,6 +515,14 @@ export const CanvasAdapter: React.FC<CanvasSurfaceProps> = ({
         // Never interpret that as a user deletion on the next edit.
         if ([...originals.values()].some(el => !el.isDeleted)) onRestoreFailure();
       } else {
+        const before = replay && placementViews.current.restore(sceneEls, appState);
+        if (before) {
+          apiRef.current?.setViewport(null);
+          apiRef.current?.updateScene({
+            appState: before as Pick<AppState, "scrollX" | "scrollY" | "zoom">,
+            captureUpdate: CaptureUpdateAction.NEVER,
+          });
+        }
         const changed = restored.current.size ? sceneEls.map(el => {
           const native = restored.current.get(el.id);
           return native && native.version === el.version && native.nonce === el.versionNonce ? native.original : el;
@@ -524,6 +564,20 @@ export const CanvasAdapter: React.FC<CanvasSurfaceProps> = ({
       return originalFiles(client, snapshot.projectId, elements, existingFiles, recordsRef.current);
     },
     [client, snapshot.projectId],
+  );
+
+  const prepareClipboardImage = useCallback<NonNullable<ExcalidrawProps["onCopyAsImage"]>>(
+    async ({ elements, files, renderEnvironment }) => {
+      const projected = exportMaterials(elements, renderEnvironment);
+      try {
+        return { elements: projected, files: await prepareImageExportFiles(elements, files) };
+      } catch (error) {
+        if (!onNotice) throw error;
+        if (!apiRef.current?.isDestroyed) onNotice(copy.clipboard.originalUnavailable);
+        return false;
+      }
+    },
+    [onNotice, prepareImageExportFiles],
   );
 
   // The clipboard can outlive the source tab and its short-lived object URLs.
@@ -656,6 +710,26 @@ export const CanvasAdapter: React.FC<CanvasSurfaceProps> = ({
     setEditingMarkdownId(null);
   }, [editingMarkdownId, updateMarkdownElement]);
 
+  const arrange = (mode: Arrangement) => {
+    const api = apiRef.current;
+    if (readOnly || !api) return;
+    focusCanvas();
+    const scene = api.getSceneElementsIncludingDeleted() as unknown as SceneElement[];
+    try {
+      const next = arrangeMaterials(scene, hudState.selectedIds, api.getAppState(), mode);
+      if (next === scene) return;
+      const elements = next as unknown as ExcalidrawElement[];
+      const ids = new Set(hudState.selectedIds);
+      const target = elements.filter(el => ids.has(el.id));
+      placementViews.current.remember(target, api.getAppState(), scene.filter(el => ids.has(el.id)));
+      api.updateScene({ elements, captureUpdate: CaptureUpdateAction.IMMEDIATELY });
+      api.setViewport({ target, offsets: batchInsets,
+        fit: "scale-down", animation: { duration: 180 } });
+    } catch (error) {
+      onNotice?.(error instanceof Error ? error.message : String(error));
+    }
+  };
+
   const placeElements = useCallback((created: SceneElement[], point?: CanvasPoint) => {
     const api = apiRef.current;
     if (!api || !created.length) return;
@@ -665,18 +739,20 @@ export const CanvasAdapter: React.FC<CanvasSurfaceProps> = ({
     if (!point) {
       for (const el of api.getSceneElements()) x = Math.max(x, el.x + el.width + 32);
     }
-    for (const el of created) {
-      el.x = x;
-      el.y = y;
-      x += el.width + 32;
-    }
+    const positions = layoutBatch(created, state);
+    created.forEach((el, i) => {
+      el.x = x + positions[i].x;
+      el.y = y + positions[i].y;
+    });
     const added = created as unknown as ExcalidrawElement[];
+    if (!point) placementViews.current.remember(created, state);
     api.updateScene({
       elements: canvasOrder([...api.getSceneElementsIncludingDeleted(), ...added]),
       appState: { selectedElementIds: Object.fromEntries(added.map((c) => [c.id, true])) },
       captureUpdate: CaptureUpdateAction.IMMEDIATELY,
     });
-    if (!point) api.setViewport({ target: added, fit: "scale-down", animation: { duration: 180 } });
+    if (!point) api.setViewport({ target: added, fit: "scale-down",
+      offsets: added.length > 3 ? batchInsets : undefined, animation: { duration: 180 } });
   }, []);
 
   const placeFiles = useCallback(async (
@@ -724,6 +800,7 @@ export const CanvasAdapter: React.FC<CanvasSurfaceProps> = ({
     }
     if (loaderRef.current !== loader) return;
     placeElements(created, point);
+    return created.length > 0;
   }, [client, onImageRecordAdded, onNotice, placeElements, readOnly, snapshot.projectId, snapshot.roomId]);
 
   const requestFiles = useCallback((
@@ -754,12 +831,28 @@ export const CanvasAdapter: React.FC<CanvasSurfaceProps> = ({
 
   useImperativeHandle(hostRef, () => ({
     focus: focusCanvas, locate, fit, exportImage, toggleGrid, showHelp,
+    present(id, close) {
+      const surface = Array.from(html.host.current?.querySelectorAll<HTMLElement>(".v2-html-card") ?? [])
+        .find(node => node.dataset.placement === id);
+      if (!surface?.showPopover || !surface.getClientRects().length) return;
+      // Top-layer promotion leaves the browsing context and its JS heap intact.
+      surface.popover = "manual";
+      surface.showPopover();
+      setPresenting({ id, close });
+      return {
+        surface, reload: () => reloadPage(id),
+        release() {
+          if (surface.matches(":popover-open")) surface.hidePopover();
+          surface.removeAttribute("popover");
+          setPresenting(prev => prev?.id === id ? undefined : prev);
+        },
+      };
+    },
     async place(input) {
       if (!Array.isArray(input)) return requestFiles(input) ?? false;
-      await placeFiles(input);
-      return true;
+      return !!(await placeFiles(input));
     },
-  }), [focusCanvas, locate, fit, exportImage, toggleGrid, showHelp, placeFiles, requestFiles]);
+  }), [focusCanvas, locate, fit, exportImage, toggleGrid, showHelp, placeFiles, requestFiles, html.host, reloadPage]);
 
   const handleCanvasDropCapture = (e: React.DragEvent<HTMLDivElement>) => {
     const linked = e.dataTransfer.getData("application/x-corestudio-linked-file");
@@ -804,10 +897,11 @@ export const CanvasAdapter: React.FC<CanvasSurfaceProps> = ({
         const { title, assetRef } = card;
         return (
           <HtmlSurface
-            key={reloadNonces[element.id] ?? 0}
+            reload={reloadNonces[element.id] ?? 0}
+            presenting={presenting?.id === element.id}
             placement={element.id}
             title={title} client={client} projectId={snapshot.projectId} asset={assetRef}
-            width={mode(element.id)} slot={pair.indexOf(element.id)} onExit={exit} onHand={startHand} focus={focusCanvas}
+            width={mode(element.id)} slot={pair.indexOf(element.id)} onExit={presenting?.id === element.id ? presenting.close : exit} onHand={startHand} focus={focusCanvas}
           />
         );
       }
@@ -849,7 +943,7 @@ export const CanvasAdapter: React.FC<CanvasSurfaceProps> = ({
       onNotice,
       readOnly,
       mode, pair, exit, startHand, focusCanvas,
-      reloadNonces,
+      reloadNonces, presenting,
       snapshot.projectId,
       updateMarkdownElement,
       finishMarkdown,
@@ -911,7 +1005,7 @@ export const CanvasAdapter: React.FC<CanvasSurfaceProps> = ({
     <div
       ref={html.host}
       className="v2-canvas-host"
-      data-html-live={html.comparing || (!drawing && !transforming && !html.space)}
+      data-html-live={!!presenting || html.comparing || (!drawing && !transforming && !html.space)}
       data-transforming={transforming}
       data-compare={html.comparing}
       onPasteCapture={e => void requestFiles(e)}
@@ -939,14 +1033,24 @@ export const CanvasAdapter: React.FC<CanvasSurfaceProps> = ({
         } : undefined}
         onExcalidrawAPI={(api) => {
           apiRef.current = api;
+          if (!api) initialized.current = false;
           loaderRef.current?.schedule(10);
         }}
+        onInitialize={api => {
+          initialized.current = true;
+          const target = pendingLocate.current;
+          pendingLocate.current = null;
+          if (target) locateReady(api, target);
+        }}
         onChange={handleChange}
+        onIncrement={event => {
+          if ("delta" in event && event.delta instanceof HistoryDelta) historyChange.current = true;
+        }}
         onPointerUp={() => setTimeout(onEditEnd, 0)}
         onScrollChange={handleScrollChange}
         onCopy={copyElements}
         onPaste={pasteElements}
-        onCopyAsPng={prepareImageExportFiles}
+        onCopyAsImage={prepareClipboardImage}
         generateIdForFile={handleGenerateIdForFile}
         renderEmbeddable={renderEmbeddable}
         renderSelectedShapeActions={
@@ -988,11 +1092,10 @@ export const CanvasAdapter: React.FC<CanvasSurfaceProps> = ({
         selectionBounds={hudState.selectionBounds}
         editingMarkdownId={editingMarkdownId}
         {...html.hud}
+        onArrange={!readOnly && hudState.canArrange ? arrange : undefined}
         onQuickLook={(ids) => onQuickLookElements?.(ids)}
         onOpenAlongside={(ids, below) => onSplitElements?.(ids, below)}
-        onReloadHtml={(id) =>
-          setReloadNonces((prev) => ({ ...prev, [id]: (prev[id] ?? 0) + 1 }))
-        }
+        onReloadHtml={reloadPage}
         onToggleEditMarkdown={readOnly ? undefined : (id) =>
           editingMarkdownId === id ? finishMarkdown() : setEditingMarkdownId(id)
         }

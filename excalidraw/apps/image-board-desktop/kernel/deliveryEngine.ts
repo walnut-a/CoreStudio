@@ -628,6 +628,10 @@ export class DeliveryEngine {
       } else {
         element = htmlCard(await this.assets.ingestHtmlFromFile(room, fullPath, entry.name));
       }
+      if (/^index\.html?$/i.test(entry.name)) {
+        const folder = entry.relative.split("/").at(-2);
+        if (folder) element.customData = { ...element.customData, presentationName: `${folder} · ${entry.name}` };
+      }
     } else {
       const { text } = await this.linkedDirs.readLinkedText(room.projectPath, fileId);
       element = await this.documentCard(room, entry.name, text, resolve);

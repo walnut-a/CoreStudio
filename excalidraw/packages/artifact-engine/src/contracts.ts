@@ -13,6 +13,7 @@ export interface ArtifactHost {
 
 export type ViewerEvent =
   | { kind: "loaded" }
+  | { kind: "warning"; code: "external-script"; resolved: boolean }
   | { kind: "escape" | "panStart" }
   | { kind: "wheel"; x: number; y: number; dx: number; dy: number; zoom: boolean; shift: boolean }
   | { kind: "error"; code: "invalid-preview" | "open-failed" | "forbidden" | "missing" };

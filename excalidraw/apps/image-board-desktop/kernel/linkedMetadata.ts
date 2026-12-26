@@ -29,7 +29,7 @@ function documentTitle(source: string, kind: LinkedFileEntry["kind"]) {
   return title;
 }
 
-// Only called for visible list rows after resolving the file against the current grant.
+// Rows and title searches share this bounded read after resolving the current grant.
 export async function readLinkedMetadata(entry: LinkedFileEntry, fullPath: string): Promise<LinkedMetadata | undefined> {
   const { handle, stat } = await openRegularFileNoFollow(fullPath);
   try {

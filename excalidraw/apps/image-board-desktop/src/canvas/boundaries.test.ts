@@ -8,7 +8,7 @@ it("keeps native editor imports in the adapter and raw element fields out of wor
   for (const section of ["src", "kernel", "electron"]) {
     for (const file of fs.readdirSync(path.join(app, section), { recursive: true, encoding: "utf8" })) {
       const name = path.posix.join(section, file.replaceAll("\\", "/"));
-      if (!/\.tsx?$/.test(name) || /\.test\.|^src\/(canvas|html-lab)\//.test(name)) continue;
+      if (!/\.tsx?$/.test(name) || /\.test\.|^src\/canvas\//.test(name)) continue;
       const source = fs.readFileSync(path.join(app, name), "utf8");
       if (/["']@excalidraw\/|["'][^"']*\/canvas\/CanvasAdapter["']/.test(source)) violations.push(name);
       if (

@@ -14,7 +14,14 @@ export type LocateTarget = { elementId?: string; fileId?: string; force?: boolea
 
 // Pointer moves and native history stay inside the surface. Selection and viewport
 // changes flow back as events, including changes initiated by the user.
+export interface LivePresentation {
+  surface: HTMLElement;
+  reload(): void;
+  release(): void;
+}
+
 export interface CanvasHost {
+  present?(elementId: string, onExit: () => void): LivePresentation | undefined;
   focus(): void;
   fit(): void;
   locate(target: LocateTarget): void;

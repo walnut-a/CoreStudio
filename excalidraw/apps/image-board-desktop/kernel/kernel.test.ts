@@ -361,8 +361,27 @@ describe("CoreStudio v2 Kernel (M1)", () => {
       await fs.writeFile(file, "示例");
     }
     await kernel.linkedDirs.linkDirectory(room.projectPath, deliverablesDir);
-    const { files } = await kernel.linkedDirs.getSnapshot(room.projectPath, { includeHostPaths: true });
+    const { files, roots } = await kernel.linkedDirs.getSnapshot(room.projectPath, { includeHostPaths: true });
     expect(files.map(file => file.relative).sort()).toEqual(visible.sort());
+    expect(roots[0].scanLimits).toEqual({ depth: 4 });
+  });
+
+  it("同名网页放上画布时以所在文件夹区分，保留原文件名，不保存来源路径", async () => {
+    const { kernel, projectsDir, deliverablesDir } = await setupEnv();
+    const room = await kernel.rooms.createAndOpen(path.join(projectsDir, "同名"));
+    for (const folder of ["第一轮", "第二轮"]) {
+      await fs.mkdir(path.join(deliverablesDir, folder));
+      await fs.writeFile(path.join(deliverablesDir, folder, "index.html"), "<title>支架评审</title>");
+    }
+    await kernel.linkedDirs.linkDirectory(room.projectPath, deliverablesDir);
+    const { files, roots } = await kernel.linkedDirs.getSnapshot(room.projectPath, { includeHostPaths: false });
+    expect(roots[0].scanLimits).toBeUndefined();
+    for (const file of files) {
+      const { element, name } = await kernel.delivery.prepareLinkedFile(room, file.id);
+      expect(name).toBe("index.html");
+      expect(cardOf(element)?.title).toBe(file.relative.replace("/", " · "));
+      expect(JSON.stringify(element)).not.toContain(deliverablesDir);
+    }
   });
 
   it("关联素材信息只读已授权的文件头，识别真实标题、原图尺寸，跳过失效文件", async () => {
@@ -378,8 +397,12 @@ describe("CoreStudio v2 Kernel (M1)", () => {
       "f.md": "# 已过期",
     };
     for (const [name, data] of Object.entries(files)) await fs.writeFile(path.join(deliverablesDir, name), data);
+    // Double precision can round a fractional mtime up to the next millisecond.
+    await fs.utimes(path.join(deliverablesDir, "a.html"), 1798264765.362, 1798264765.362);
     await client.linkDirectory(room.projectId, deliverablesDir);
     const snapshot = await client.getLinkedDirectories(room.projectId);
+    const stat = await fs.stat(path.join(deliverablesDir, "a.html"), { bigint: true });
+    expect(snapshot.files.find(f => f.name === "a.html")?.modifiedAt).toBe(Number(stat.mtimeMs));
     await fs.writeFile(path.join(deliverablesDir, "f.md"), "# 另一个版本");
     const ids = snapshot.files.map(f => f.id);
     const result = await client.getLinkedMetadata(room.projectId, [...ids, "unknown"]);

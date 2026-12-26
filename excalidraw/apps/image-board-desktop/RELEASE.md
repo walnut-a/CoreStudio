@@ -184,7 +184,7 @@ gh release create v1.1.0 \
 
 官网将仓库中的 `website/updates/stable.json` 发布到 [稳定版清单](https://getcorestudio.com/updates/stable.json)。已接入更新检查的客户端从该地址读取版本。官网首页的下载按钮直接指向 [GitHub 最新正式版](https://github.com/walnut-a/CoreStudio/releases/latest)。
 
-1.1.80 和 1.1.81 的桌面包均未接入应用内更新检查。使用这两个版本时，请通过官网或 GitHub 下载更新。
+1.1.80 至 1.1.82 的桌面包均未接入应用内更新检查。使用这些版本时，请通过官网或 GitHub 下载更新。
 
 清单只能在签名、公证、GitHub Release 和线上 DMG 都验证完成后更新。根据实际 Release 填写版本、发布时间、最低系统版本、下载与说明链接、DMG 大小、SHA-256 和中英文摘要，然后运行：
 
@@ -1551,3 +1551,11 @@ sha256: c9f4565fee75fb87de2c5672ff6efb7c5fa22585b4ffaf59ac2f145f3e4fc673
 - 改善画布上 HTML 页面的触控板滚动。网页滚到边界后，再向外滑动可平移画布，连续滑动时减少网页与画布之间的意外切换。
 
 适用于 Apple Silicon Mac，macOS 13 或更高版本。建议升级前备份重要项目。
+
+### 1.1.82 发布验收
+
+- [v1.1.82](https://github.com/walnut-a/CoreStudio/releases/tag/v1.1.82) 对应 [#233](https://github.com/walnut-a/CoreStudio/pull/233) 的主线合并提交 `276cf0887`。[主线检查](https://github.com/walnut-a/CoreStudio/actions/runs/51965302830)通过。本地桌面端 336 项测试、Artifact Engine 35 项测试通过，17 个接入文件及中英文官网接入页核对一致。
+- 后台 Chrome 验证网页内滚动、上下边界平移、同一手势内的轻微反向、全屏与并排比较。实际触控板手感待体验。
+- Apple 公证 `d356c15c-0910-4388-9402-1b402cbcb910` 已批准。DMG 已附票，包内 App 未单独附票。DMG、App 和主程序签名哈希均匹配公证记录，磁盘映像和复制出的应用通过 Gatekeeper。
+- 从 DMG 复制出的应用通过正式与 QA 隔离启动、Skill 迁移、CLI 和 stdio MCP 验证。核对 351 份构建输出和 7 份接入资源，路径、密钥和体积检查通过。
+- [公开 DMG](https://github.com/walnut-a/CoreStudio/releases/download/v1.1.82/CoreStudio-1.1.82-arm64.dmg) 回下载后与本地公证包逐字节一致，共 137542424 字节，SHA-256 为 `e80673da75b7b82723998440cf0b087d9a69e29756ff62774d8434f3862284fd`。

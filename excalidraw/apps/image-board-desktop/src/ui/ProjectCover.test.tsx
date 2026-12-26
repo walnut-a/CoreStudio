@@ -1,4 +1,5 @@
 import React from "react";
+import { ProjectNavigation } from "./ProjectNavigation";
 import { act, render, waitFor } from "@testing-library/react";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import type { KernelHttpClient } from "../client/kernelClient";
@@ -13,7 +14,7 @@ const source = { boardId: "first", signature: "v1", elements: [], background: "#
 const workspace = vi.fn();
 const fetchAssetBlob = vi.fn();
 const input = { client: { workspace, fetchAssetBlob } as unknown as KernelHttpClient, projectId: "other" };
-const cover = (compact = false) => <ProjectCover cacheKey={key} fallback="文件夹" compact={compact} />;
+const cover = () => <ProjectCover cacheKey={key} fallback="文件夹" />;
 
 beforeEach(() => {
   vi.stubGlobal("URL", class extends URL {
@@ -64,11 +65,16 @@ it("手动封面优先于在途和后续的自动更新，重新挂载或切换�
   await pending;
   await refreshCover(key, { ...input, projectId: "first" }, document);
   expect(workspace).toHaveBeenCalledTimes(1);
-  const nav = render(cover(true));
-  await waitFor(() => expect(nav.container.querySelector("img")?.src).toBe("blob:manual"));
-  nav.unmount();
+  const tabs = [{ projectPath: "/design", name: "设计", coverKey: key }];
+  const nav = render(
+    <ProjectNavigation tabs={tabs} activeProjectPath="/design" onCollapse={vi.fn()}
+      onActivateProject={vi.fn()} onCloseProject={vi.fn()} onShowHome={vi.fn()} />,
+  );
   const card = render(cover());
   await waitFor(() => expect(card.container.querySelector("img")?.src).toBe("blob:manual"));
+  expect(nav.container.querySelector(".project-nav__board-icon")).toBeTruthy();
+  expect(nav.container.querySelector("img")).toBeNull();
+  nav.unmount();
   card.unmount();
 });
 

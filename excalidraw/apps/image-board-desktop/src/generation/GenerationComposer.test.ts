@@ -33,7 +33,15 @@ it("生图参数跟随界面语言，自定义的服务名保持原样", async (
   }
 });
 
-it("满额后聚焦不报错，再拖入才提示，移除引用后提示消失", async () => {
+it("满额后聚焦不报错，再拖入才提示，移除引用后提示消失", async ({ onTestFinished }) => {
+  // Lexical 会在移除引用后测量光标位置，jsdom 不提供 Range 的布局信息。
+  if (!Range.prototype.getBoundingClientRect) {
+    Range.prototype.getBoundingClientRect = () => new DOMRect();
+    onTestFinished(() => {
+      Reflect.deleteProperty(Range.prototype, "getBoundingClientRect");
+    });
+  }
+
   const noop = vi.fn();
   const client = new KernelHttpClient("http://localhost", "test");
   vi.spyOn(client, "fetchAssetBlob").mockImplementation(() => new Promise(() => {}));
@@ -53,7 +61,10 @@ it("满额后聚焦不报错，再拖入才提示，移除引用后提示消失"
     onCancelJob: noop, onRetryJob: noop, onClose: noop,
   }));
   const count = await view.findByRole("button", { name: /参考图 1\/1/ });
-  fireEvent.click(view.getByRole("textbox", { name: "提示词" }));
+  const prompt = view.getByRole("textbox", { name: "提示词" });
+  prompt.focus();
+  expect(prompt.ownerDocument.activeElement).toBe(prompt);
+  fireEvent.click(prompt);
   expect(view.queryByText(/最多支持/)).toBeNull();
   fireEvent.drop(view.container.querySelector(".canvas-generation")!, { dataTransfer: {
     types: ["application/x-corestudio-reference"], getData: () => '["test","b","selection"]',
@@ -62,6 +73,8 @@ it("满额后聚焦不报错，再拖入才提示，移除引用后提示消失"
   fireEvent.click(count);
   fireEvent.click(view.getByRole("button", { name: "移除" }));
   await waitFor(() => expect(view.queryByText(/最多支持/)).toBeNull());
+  expect(view.queryByRole("button", { name: /参考图 1\/1/ })).toBeNull();
+  expect(prompt.textContent).toContain("测试");
 });
 
 it("only submits references and crops that are present in the edited prompt", () => {

@@ -14,11 +14,9 @@ import {
 
 import "./ProjectNavigation.css";
 
-import { ProjectCover } from "./ProjectCover";
 import { ProjectActivity, tabActivity } from "./ProjectActivity";
 
 export interface DesktopProjectTabItem {
-  coverKey?: string;
   activity?: ActivityCounts;
   projectPath: string;
   name: string;
@@ -268,8 +266,6 @@ export const ProjectNavigation = ({
               >
                 {loadingPath === tab.projectPath ? (
                   <span className="project-spinner" aria-hidden="true" />
-                ) : tab.coverKey ? (
-                  <ProjectCover compact cacheKey={tab.coverKey} fallback={projectBoardIcon("project-nav__board-icon")} />
                 ) : projectBoardIcon("project-nav__board-icon")}
                 <span className="project-nav__label">{tab.name}</span>
               </button>

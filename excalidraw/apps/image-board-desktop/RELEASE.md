@@ -182,11 +182,9 @@ gh release create v1.1.0 \
 
 ## 稳定版更新清单
 
-客户端从官网固定地址 `https://getcorestudio.com/updates/stable.json` 发现最新稳定版。仓库源文件是：
+官网将仓库中的 `website/updates/stable.json` 发布到 [稳定版清单](https://getcorestudio.com/updates/stable.json)。已接入更新检查的客户端从该地址读取版本。官网首页的下载按钮直接指向 [GitHub 最新正式版](https://github.com/walnut-a/CoreStudio/releases/latest)。
 
-```text
-website/updates/stable.json
-```
+1.1.80 和 1.1.81 的桌面包均未接入应用内更新检查。使用这两个版本时，请通过官网或 GitHub 下载更新。
 
 清单只能在签名、公证、GitHub Release 和线上 DMG 都验证完成后更新。根据实际 Release 填写版本、发布时间、最低系统版本、下载与说明链接、DMG 大小、SHA-256 和中英文摘要，然后运行：
 
@@ -194,7 +192,7 @@ website/updates/stable.json
 node --test website/update-manifest-contract.test.mjs
 ```
 
-官网部署工作流会再次执行同一合同测试。部署成功后，在线复核清单内容和 DMG 链接；低版本客户端只有在这一步完成后才应发现更新。开发中的 `package.json` 可以高于线上稳定版，不能为了让版本相等而提前发布清单。
+官网部署工作流会再次执行同一合同测试。部署成功后，在线复核清单内容和 DMG 链接。应用内更新提醒需另用支持此功能的客户端验证。开发中的 `package.json` 可以高于线上稳定版，不能为了让版本相等而提前发布清单。
 
 ## 1.1.60 发布说明
 

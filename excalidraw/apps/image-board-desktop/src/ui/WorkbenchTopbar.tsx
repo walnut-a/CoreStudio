@@ -5,9 +5,11 @@ import {
   chevronDownIcon,
   projectFolderIcon,
   agentBridgeIcon,
+  copyIcon,
   exportImageIcon,
   fitImageIcon,
   gridViewIcon,
+  helpIcon,
   revealProjectIcon,
   settingsGearIcon,
 } from "./CoreStudioIcons";
@@ -133,19 +135,19 @@ export function WorkbenchTopbar({
           </button>
           {open && (
             <div role="menu" aria-label={copy.workbench.menu}>
-              {onWorkspace && item(projectFolderIcon, workspaceLabel ?? "切换项目", () => onWorkspace(trigger.current!))}
+              {onWorkspace && item(projectFolderIcon, workspaceLabel ?? copy.projectMenu.switchProject, () => onWorkspace(trigger.current!))}
               {item(fitImageIcon, copy.workbench.fitCanvas, onFit)}
-              {item(gridViewIcon, "切换画布网格", onToggleGrid)}
+              {item(gridViewIcon, copy.projectMenu.toggleGrid, onToggleGrid)}
               {item(exportImageIcon, exportLabel, onExport)}
-              {item(revealProjectIcon, "在访达中显示项目", onRevealProject)}
+              {item(revealProjectIcon, copy.projectMenu.reveal, onRevealProject)}
               {item(
-                agentBridgeIcon,
+                copyIcon,
                 copy.applicationSettings.agentPage.copyToAgent,
                 onCopyForAgent,
               )}
-              {item(agentBridgeIcon, receiving ? "停止接收 Agent 投递" : "恢复接收 Agent 投递", onToggleReceiving)}
+              {item(agentBridgeIcon, receiving ? copy.projectMenu.pause : copy.projectMenu.resume, onToggleReceiving)}
               <hr />
-              {item(settingsGearIcon, "快捷键与帮助 (?)", onShowHelp)}
+              {item(helpIcon, copy.projectMenu.help, onShowHelp)}
               {item(
                 settingsGearIcon,
                 copy.workbench.projectSettings,

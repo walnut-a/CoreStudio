@@ -27,6 +27,8 @@ import { MAX_THUMBS, MAX_THUMB_BYTES, THUMB_BATCH_TYPE, THUMB_TYPES, type ThumbK
 export const isProjectInUse = (error: unknown): error is Error =>
   error instanceof Error && "reason" in error && error.reason === "PROJECT_IN_USE";
 
+export const COVER_IMAGE_LIMITS = { maxBytes: 1024 * 1024, maxOriginalEdge: 320 };
+
 export class KernelHttpClient {
   constructor(
     public readonly baseUrl: string,
@@ -40,8 +42,8 @@ export class KernelHttpClient {
     };
   }
 
-  public workspace<T>(body: Record<string, unknown>) {
-    return this.requestJson<T>("POST", "/api/workspaces", body);
+  public workspace<T>(body: Record<string, unknown>, signal?: AbortSignal) {
+    return this.requestJson<T>("POST", "/api/workspaces", body, signal);
   }
 
   private async requestJson<T>(
@@ -374,6 +376,7 @@ export class KernelHttpClient {
     fileId: string,
     rendition: AssetRendition,
     signal?: AbortSignal,
+    limits?: { maxBytes: number; maxOriginalEdge: number },
   ): Promise<{
     blob: Blob;
     mimeType: string;
@@ -388,8 +391,20 @@ export class KernelHttpClient {
     if (!res.ok) {
       throw new Error(`Asset fetch failed (${res.status})`);
     }
-    const blob = await res.blob();
     const rawR = res.headers.get("x-corestudio-rendition");
+    if (limits) {
+      // A thumbnail request may fall back to a full-size file when decoding fails.
+      const size = Number(res.headers.get("content-length"));
+      const width = Number(res.headers.get("x-corestudio-width"));
+      const height = Number(res.headers.get("x-corestudio-height"));
+      const small = rawR === "original" && width > 0 && height > 0 &&
+        Math.max(width, height) <= limits.maxOriginalEdge;
+      if (!(size > 0 && size <= limits.maxBytes && (rawR === rendition || small))) {
+        await res.body?.cancel();
+        throw new Error("无法读取封面缩略图");
+      }
+    }
+    const blob = await res.blob();
     const actualRendition: AssetRendition =
       rawR === "thumb" || rawR === "preview" || rawR === "original"
         ? rawR

@@ -27,7 +27,7 @@
 .composer-reference img { width: 100%; height: min(160px, 20vh); object-fit: contain; border-radius: 7px; background: var(--workspace-desk); }
 .composer-reference > div { display: flex; gap: 4px; flex-wrap: wrap; justify-content: center; }
 .composer-reference button, .canvas-generation .canvas-panel-title .reference-count {
-  border: none; padding: 4px 6px; width: auto; height: auto; min-width: 24px;
+  border: none; padding: 0 6px; width: auto; height: var(--ui-control-size-md); min-width: var(--ui-control-size-md);
   color: var(--text-primary-color); background: transparent; font: inherit; font-size: 12px;
   border-radius: 6px; cursor: pointer;
 }
@@ -50,7 +50,7 @@
   display: flex;
   align-items: center;
   gap: 8px;
-  min-height: 28px;
+  min-height: var(--ui-control-size-md);
   font-size: var(--ui-text-size-md);
 }
 .canvas-panel-title strong { font-weight: 500; }
@@ -63,8 +63,8 @@
   place-items: center;
   margin-left: auto;
   padding: 0;
-  width: 28px;
-  height: 28px;
+  width: var(--ui-control-size-md);
+  height: var(--ui-control-size-md);
   border: none;
   background: transparent;
   border-radius: 8px;

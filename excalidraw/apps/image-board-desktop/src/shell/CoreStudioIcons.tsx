@@ -212,6 +212,14 @@ export const settingsSlidersIcon = (
   </LineIcon>
 );
 
+export const helpIcon = (
+  <LineIcon>
+    <circle cx="12" cy="12" r="8.75" />
+    <path d="M9.4 9.2a2.63 2.63 0 0 1 5.2.52c0 2.19-2.6 2.25-2.6 4" />
+    <circle cx="12" cy="16.65" r="1" fill="currentColor" stroke="none" />
+  </LineIcon>
+);
+
 export const settingsGearIcon = (
   <LineIcon size={20}>
     <circle cx="12" cy="12" r="3" />

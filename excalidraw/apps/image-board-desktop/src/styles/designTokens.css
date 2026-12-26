@@ -126,6 +126,12 @@
   --agent-status-dock-z-index: 32;
   /* Above Excalidraw canvas chrome (up to 120), below application modals. */
   --side-dock-z-index: 130;
+  --workspace-menu-z-index: calc(var(--side-dock-z-index) + 20);
+  --workspace-pane-overlay-z-index: 20;
+  --workspace-modal-z-index: var(--zIndex-modal, 1000);
+  --workspace-preview-z-index: calc(var(--workspace-modal-z-index) - 1);
+  --workspace-notice-z-index: calc(var(--workspace-modal-z-index) + 1);
+  --runtime-badge-z-index: 2147483647;
   --canvas-footer-overlay-z-index: 45;
   --corestudio-dropdown-icon: url('data:image/svg+xml,<svg xmlns="http://www.w3.org/2000/svg" width="14" height="14" viewBox="0 0 14 14"><path d="M3.25 5.4 7 9.15l3.75-3.75" fill="none" stroke="%231b1b1f" stroke-width="1.45" stroke-linecap="round" stroke-linejoin="round"/></svg>');
   --corestudio-secondary-text-color: color-mix(

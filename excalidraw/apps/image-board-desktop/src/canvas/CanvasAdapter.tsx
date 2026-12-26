@@ -29,7 +29,7 @@ import type {
   SceneElement,
 } from "../client/types";
 import { CoreStudioHelpHeader } from "../ui/CoreStudioHelp";
-import { copy, DESKTOP_LANG_CODE } from "../ui/copy";
+import { copy, useDesktopLocale } from "../ui/copy";
 import { cardOf, htmlCard, imageCard, noteCard, textFileKind } from "../../kernel/cards";
 import { canvasOrder } from "./canvasOrder";
 import { arrangeMaterials, batchInsets, layoutBatch, type Arrangement } from "./materialLayout";
@@ -88,7 +88,7 @@ export const MarkdownEmbedCard: React.FC<{
           onChange={(e) => {
             const latest = e.target.value;
             if (latest.length > MAX_TEXT_BYTES / 3 && new TextEncoder().encode(latest).length > MAX_TEXT_BYTES) {
-              onNotice?.("文档正文最多 16 MiB，已保留修改前的内容。");
+              onNotice?.(copy.canvasTools.documentLimit);
               return;
             }
             edit.current = { original: edit.current?.original ?? markdown, latest };
@@ -173,6 +173,7 @@ export const CanvasAdapter: React.FC<CanvasSurfaceProps> = ({
   onSplitElements,
   onNotice,
 }) => {
+  const locale = useDesktopLocale();
   const apiRef = useRef<ExcalidrawImperativeAPI | null>(null);
   const loaderRef = useRef<BinaryImageLoader | null>(null);
   const recordsRef = useRef<ImageRecordMap>(snapshot.imageRecords);
@@ -613,19 +614,19 @@ export const CanvasAdapter: React.FC<CanvasSurfaceProps> = ({
             const bundle = card.documentBundle;
             if (!apiRef.current?.getSceneElementsIncludingDeleted().some(item => cardOf(item)?.documentBundle === bundle)) {
               const token = el.customData?.clipboardBundle;
-              if (typeof token !== "string") throw new Error("剪贴板缺少配图，请在桌面端重新复制。");
+              if (typeof token !== "string") throw new Error(copy.canvasTools.imageMissing);
               await client.pasteBundle(snapshot.projectId, snapshot.roomId, bundle, token);
               if (!loaderRef.current) return false;
             }
             bundles.add(bundle);
           }
           if (card?.assetRef && !apiRef.current?.getSceneElementsIncludingDeleted().some((item) => item.link === el.link)) {
-            throw new Error("此卡片引用了其他项目的文件，请拖入源文件。");
+            throw new Error(copy.canvasTools.outsideProject);
           }
         }
         if (el.type !== "image" || !el.fileId || imported.has(el.fileId) || recordsRef.current[el.fileId]) continue;
         const url = data.files?.[el.fileId]?.dataURL;
-        if (!url?.startsWith("data:image/")) throw new Error("剪贴板缺少图片原件，请重新复制。");
+        if (!url?.startsWith("data:image/")) throw new Error(copy.canvasTools.originalMissing);
         const blob = dataURLToFile(url);
         const record = await client.uploadImageBlob(snapshot.projectId, blob);
         if (!loaderRef.current) return false;
@@ -664,7 +665,7 @@ export const CanvasAdapter: React.FC<CanvasSurfaceProps> = ({
             },
           ],
         });
-        if (savedPath) onNotice?.(`已导出图片：${safeName}`);
+        if (savedPath) onNotice?.(copy.canvasTools.exported(safeName));
         return;
       }
       const url = URL.createObjectURL(
@@ -766,7 +767,7 @@ export const CanvasAdapter: React.FC<CanvasSurfaceProps> = ({
       typeof file !== "string" && !("folder" in file) && /\.(md|markdown|txt)$/i.test(file.name));
     if (texts.some(file => file.size > MAX_TEXT_BYTES) ||
         texts.reduce((sum, file) => sum + file.size, 0) > MAX_PATCH_TEXT_BYTES) {
-      onNotice?.("单份文档最多 16 MiB，每次最多 96 MiB，请拆分后再添加。");
+      onNotice?.(copy.canvasTools.importLimit);
       return;
     }
     const created: SceneElement[] = [];
@@ -875,7 +876,7 @@ export const CanvasAdapter: React.FC<CanvasSurfaceProps> = ({
           const id = path && linkedDocumentDrop(linkedSnapshot, path, folder);
           if (id) incoming.push(id);
           else if (folder && path) incoming.push({ folder: path });
-          else if (folder) onNotice?.("请在桌面端拖入文档目录。");
+          else if (folder) onNotice?.(copy.canvasTools.folderDrag);
           else incoming.push(file);
         } catch (error) {
           onNotice?.(error instanceof Error ? error.message : String(error));
@@ -989,7 +990,7 @@ export const CanvasAdapter: React.FC<CanvasSurfaceProps> = ({
       defaultToolbar: false,
       getEmbeddableInteraction: html.getEmbeddableInteraction,
       getFormFactor: () => "desktop" as const,
-      helpDialogHeader: <CoreStudioHelpHeader locale={DESKTOP_LANG_CODE} />,
+      helpDialogHeader: <CoreStudioHelpHeader />,
       canvasActions: {
         clearCanvas: false,
         loadScene: false,
@@ -1058,7 +1059,7 @@ export const CanvasAdapter: React.FC<CanvasSurfaceProps> = ({
         }
         validateEmbeddable={(link) => !!cardOf({ link })}
         UIOptions={uiOptions}
-        langCode="zh-CN"
+        langCode={locale}
         autoFocus
       >
         <ProjectCanvasToolbar onGenerate={onToggleComposer} />

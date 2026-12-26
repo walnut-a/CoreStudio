@@ -1,4 +1,5 @@
 import { useLayoutEffect, useMemo, useState } from "react";
+import { copy } from "../ui/copy";
 import { createPortal } from "react-dom";
 import {
   DEFAULT_EXPORT_PADDING,
@@ -36,7 +37,7 @@ function ExportScopeNote() {
     return () => win.cancelAnimationFrame(frame);
   }, [ownerDocument]);
   return anchor && createPortal(
-    <div className="cs-export-note" role="note">网页和文档仅导出标题与位置。</div>, anchor,
+    <div className="cs-export-note" role="note">{copy.canvasTools.exportHint}</div>, anchor,
   );
 }
 

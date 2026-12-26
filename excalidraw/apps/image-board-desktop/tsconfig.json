@@ -5,6 +5,7 @@
     "types": ["vitest/globals", "@testing-library/jest-dom", "node"],
     "noEmit": true
   },
+  "files": ["../../packages/common/global.d.ts"],
   "include": ["src", "electron", "kernel", "vite.config.mts"],
   "exclude": ["dist", "dist-electron", "release"]
 }

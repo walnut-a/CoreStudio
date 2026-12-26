@@ -1,6 +1,6 @@
 .workbench-menu-surface.cs-switch {
   position: fixed;
-  z-index: calc(var(--side-dock-z-index, 1000) + 20);
+  z-index: var(--workspace-menu-z-index);
   width: min(268px, calc(100vw - 24px));
   min-width: 0;
   color: var(--text-primary-color);

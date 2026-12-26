@@ -1,5 +1,5 @@
 import React from "react";
-import { act, fireEvent, render, renderHook } from "@testing-library/react";
+import { act, fireEvent, render, renderHook, within } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { useProjectLoading } from "../client/useProjectLoading";
 import { WelcomePane } from "./WelcomePane";
@@ -43,6 +43,86 @@ describe("project navigation feedback", () => {
     );
     const actions = container.querySelectorAll(".welcome-quick-actions button");
     expect(Array.from(actions, button => button.textContent)).toEqual(["打开项目", "新建项目"]);
+  });
+
+  it("首页网格和列表只显示项目名和时间，仍能按路径搜索、打开、复制和定位同名项目", () => {
+    const recentProjects = ["样机", "资料"].map(folder => ({
+      name: "工业设计", projectPath: "/Users/test/" + folder + "/工业设计", lastOpenedAt: "2026-12-01",
+    }));
+    const path = recentProjects[1].projectPath;
+    const open = vi.fn(), copy = vi.fn(), reveal = vi.fn();
+    const view = render(
+      <WelcomePane loading={false} recentProjects={recentProjects}
+        onCreateProject={vi.fn()} onOpenProject={vi.fn()} onOpenRecentProject={open}
+        onCopyPath={copy} onRevealProject={reveal} />,
+    );
+    const list = view.container.querySelector(".welcome-pane__recent-list")!;
+    const expectCompactEntries = () => {
+      expect(list.textContent).not.toMatch(/样机|资料|已打开/);
+      expect([...list.querySelectorAll(".welcome-pane__recent-heading")].map(el => el.textContent))
+        .toEqual(["工业设计", "工业设计"]);
+      expect(list.querySelectorAll("time")).toHaveLength(2);
+    };
+    expectCompactEntries();
+    fireEvent.click(view.getByRole("button", { name: "切换列表或网格" }));
+    expectCompactEntries();
+    fireEvent.change(view.getByPlaceholderText("搜索项目名称或路径"), { target: { value: "资料" } });
+    expect(list.querySelectorAll(".welcome-pane__recent-item")).toHaveLength(1);
+    expect(list.textContent).toContain("工业设计");
+    expect(list.querySelector("time")).toBeTruthy();
+    fireEvent.click(view.getByText("工业设计"));
+    fireEvent.click(view.getByRole("button", { name: "复制项目路径" }));
+    fireEvent.click(view.getByRole("button", { name: "显示项目文件夹：工业设计" }));
+    for (const action of [open, copy, reveal]) expect(action).toHaveBeenCalledWith(path);
+  });
+
+  it("移除确认显示项目名和文件保留说明，定位、取消和 Escape 都不会移除记录", () => {
+    const project = { name: "工业设计", projectPath: "/Users/test/作品/工业设计", lastOpenedAt: "" };
+    const remove = vi.fn(), reveal = vi.fn();
+    const view = render(
+      <WelcomePane loading={false} recentProjects={[project]}
+        onCreateProject={vi.fn()} onOpenProject={vi.fn()}
+        onRemoveRecentProject={remove} onRevealProject={reveal} />,
+    );
+    const trigger = view.getByRole("button", { name: "从最近项目中移除：工业设计" });
+    trigger.focus();
+    fireEvent.click(trigger);
+    const dialog = view.getByRole("dialog", {
+      name: "移除「工业设计」？",
+      description: /不会删除本地文件/,
+    });
+    const actions = within(dialog);
+    expect(dialog.textContent).not.toContain(project.projectPath);
+    const cancel = actions.getByRole("button", { name: "取消" });
+    expect(dialog.ownerDocument.activeElement).toBe(cancel);
+    expect(cancel.nextElementSibling).toBe(actions.getByRole("button", { name: "移除" }));
+    fireEvent.click(actions.getByRole("button", { name: "显示项目文件夹" }));
+    expect(reveal).toHaveBeenCalledWith(project.projectPath);
+    fireEvent.keyDown(dialog, { key: "Escape" });
+    expect(view.queryByRole("dialog")).toBeNull();
+    expect(trigger.ownerDocument.activeElement).toBe(trigger);
+    fireEvent.click(trigger);
+    fireEvent.click(view.getByRole("button", { name: "取消" }));
+    expect(view.queryByRole("dialog")).toBeNull();
+    expect(remove).not.toHaveBeenCalled();
+    fireEvent.click(trigger);
+    fireEvent.click(view.getByRole("button", { name: "移除" }));
+    expect(remove).toHaveBeenCalledTimes(1);
+    expect(remove).toHaveBeenCalledWith(project.projectPath);
+    expect(view.queryByRole("dialog")).toBeNull();
+  });
+
+  it("目录不可用时只提供取消和移除，默认聚焦取消", () => {
+    const project = { name: "草图", projectPath: "/missing", lastOpenedAt: "", selectionAvailability: "unavailable" as const };
+    const view = render(
+      <WelcomePane loading={false} recentProjects={[project]}
+        onCreateProject={vi.fn()} onOpenProject={vi.fn()}
+        onRemoveRecentProject={vi.fn()} onRevealProject={vi.fn()} />,
+    );
+    fireEvent.click(view.getByRole("button", { name: "从最近项目中移除：草图" }));
+    const buttons = within(view.getByRole("dialog")).getAllByRole("button");
+    expect(buttons.map(button => button.textContent)).toEqual(["取消", "移除"]);
+    expect(view.container.ownerDocument.activeElement).toBe(buttons[0]);
   });
 
   it("marks only the target control busy", () => {

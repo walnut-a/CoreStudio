@@ -186,14 +186,6 @@
   outline-offset: -.5px;
   box-shadow: 0 0 0 .5px #14151b35, 0 1px 2px #0001;
 }
-.project-nav__cover img:first-child:not(:only-child) {
-  inset: -3px 1.5px auto;
-  width: 16px;
-  height: 13px;
-}
-.project-nav__cover img + img {
-  top: 1.5px;
-}
 .project-nav__label {
   flex: 1;
   overflow: hidden;

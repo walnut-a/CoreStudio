@@ -17,6 +17,8 @@ import {
 } from "../ui/CoreStudioIcons";
 import React, { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { MaterialInfo, searchIcon } from "./MaterialsHeader";
+import { RemoveRecentProjectDialog } from "../ui/RemoveRecentProjectDialog";
+import { copy } from "../ui/copy";
 import { isProjectInUse } from "../client/kernelClient";
 import type { useWorkspace } from "../client/useWorkspace";
 import type { WorkspaceItem } from "../../kernel/workspaceCatalog";
@@ -55,16 +57,20 @@ export function WorkspaceManager({
   selectedIds,
   anchor,
   onPickProject,
+  onRemoveRecentProject,
 }: {
+  onRemoveRecentProject: (path: string, projectId: string) => Promise<void>;
   onPickProject: (action: "open" | "create") => Promise<void>;
   ws: State;
   onClose: () => void;
   selectedIds: string[];
   anchor: HTMLElement;
 }) {
+  const ui = copy.projectMenu;
   const client = ws.client!;
   const current = String(ws.snapshot?.meta.workspaceId ?? "");
   const [workspaceId, select] = useState(current);
+  const [removeTarget, setRemoveTarget] = useState<Space>();
   const [spaces, setSpaces] = useState<Space[]>([]);
   const [items, setItems] = useState<WorkspaceItem[]>([]);
   const [step, go] = useState<Step>(current ? "boards" : "spaces");
@@ -95,6 +101,7 @@ export function WorkspaceManager({
     } else home();
   };
   useLayoutEffect(() => {
+    if (removeTarget) return;
     const el = panel.current!;
     const doc = el.ownerDocument;
     const position = () => {
@@ -115,7 +122,7 @@ export function WorkspaceManager({
       doc.removeEventListener("pointerdown", dismiss, true);
       doc.defaultView?.removeEventListener("resize", position);
     };
-  }, [anchor, onClose, busy, step]);
+  }, [anchor, onClose, busy, step, removeTarget]);
   useEffect(() => {
     let live = true;
     const fail = (e: unknown) => live && setError(message(e));
@@ -156,7 +163,7 @@ export function WorkspaceManager({
     setError("");
     ws.clearError();
     try {
-      if (!(await ws.flushPendingSave())) throw Error("请先保存当前画布。");
+      if (!(await ws.flushPendingSave())) throw Error(ui.saveFirst);
       await fn();
     } catch (e) {
       if (isProjectInUse(e)) ws.showNotice(e.message);
@@ -185,10 +192,10 @@ export function WorkspaceManager({
     });
   const addProject = (toNew = false) =>
     run(async () => {
-      const dir = await ws.host?.native?.pickDirectory("选择要导入画布的项目文件夹");
+      const dir = await ws.host?.native?.pickDirectory(ui.importFolder);
       if (!dir) return;
       const path =
-        batch?.path ?? (toNew ? await ws.host?.native?.pickDirectory("为新项目选择空文件夹") : undefined);
+        batch?.path ?? (toNew ? await ws.host?.native?.pickDirectory(ui.emptyFolder) : undefined);
       if (toNew && !path) return;
       const paths = Array.from(new Set([...(batch?.paths ?? []), dir]));
       const preview = await client.workspace<Preview>({
@@ -242,8 +249,8 @@ export function WorkspaceManager({
               {!move && (
                 <button
                   className="cs-more"
-                  title={i.name + " 的更多操作"}
-                  aria-label={i.name + " 的更多操作"}
+                  title={ui.actions(i.name)}
+                  aria-label={ui.actions(i.name)}
                   onClick={() => {
                     setActive(i);
                     go("options");
@@ -261,25 +268,25 @@ export function WorkspaceManager({
     step === "options"
       ? active?.name
       : step === "move"
-      ? "移到分组"
+      ? ui.moveGroup
       : step === "search"
-      ? "搜索"
+      ? ui.search
       : step === "import"
-      ? "导入画布"
+      ? ui.importCanvas
       : step === "new"
-      ? "新建画布"
+      ? ui.newCanvas
       : step === "folder"
-      ? "新建分组"
+      ? ui.newGroup
       : step === "rename"
-      ? "重命名"
-      : "切换项目";
-  return (
+      ? ui.rename
+      : ui.switchProject;
+  const switcher = (
     <div
       ref={panel}
       tabIndex={-1}
       className="workbench-menu-surface cs-switch"
       role="dialog"
-      aria-label={step === "boards" ? "切换画布" : heading}
+      aria-label={step === "boards" ? ui.switchCanvas : heading}
       onKeyDown={(e) => {
         e.stopPropagation();
         if (e.nativeEvent.isComposing || busy) return;
@@ -310,24 +317,24 @@ export function WorkspaceManager({
         {step === "boards" ? (
           <>
             <header>
-              <button title="切换项目" onClick={() => go("spaces")}>
+              <button title={ui.switchProject} onClick={() => go("spaces")}>
                 {projectFolderIcon}
-                <span>{space?.name ?? "项目"}</span>
+                <span>{space?.name ?? ui.project}</span>
                 {chevronDownIcon()}
               </button>
-              <button title="搜索画布和内容" aria-label="搜索画布和内容" onClick={() => go("search")}>
+              <button title={ui.searchContent} aria-label={ui.searchContent} onClick={() => go("search")}>
                 {searchIcon}
               </button>
             </header>
             <div className="cs-scroll">{tree(null)}</div>
             <hr />
-            <button onClick={() => rename("new")}>{plusIcon}新建画布</button>
+            <button onClick={() => rename("new")}>{plusIcon}{ui.newCanvas}</button>
           </>
         ) : (
           <>
             <header>
               {(workspaceId || step !== "spaces") && (
-                <button title="返回" onClick={back}>
+                <button title={ui.back} onClick={back}>
                   {browsePreviousIcon}
                 </button>
               )}
@@ -353,15 +360,10 @@ export function WorkspaceManager({
                       </button>
                       {s.recent && (
                         <button
-                          title="从最近使用中移除"
-                          aria-label={"从最近使用中移除 " + s.name}
+                          title={copy.welcome.removeRecent}
+                          aria-label={copy.welcome.projectAction(copy.welcome.removeRecent, s.name)}
                           className="cs-more"
-                          onClick={() =>
-                            run(async () => {
-                              await client.workspace({ action: "forget", workspaceId: s.id });
-                              refresh((v) => v + 1);
-                            })
-                          }
+                          onClick={() => setRemoveTarget(s)}
                         >
                           {closeIcon}
                         </button>
@@ -370,22 +372,22 @@ export function WorkspaceManager({
                   ))}
                 </div>
                 {!!spaces.length && <hr />}
-                <button onClick={() => choose("create")}>{plusIcon}新建项目…</button>
-                <button onClick={() => choose("open")}>{projectFolderIcon}打开项目…</button>
-                {workspaceId && <button onClick={() => rename("folder")}>{projectFolderIcon}新建分组</button>}
+                <button onClick={() => choose("create")}>{plusIcon}{copy.welcome.newProject}…</button>
+                <button onClick={() => choose("open")}>{projectFolderIcon}{copy.welcome.openProject}…</button>
+                {workspaceId && <button onClick={() => rename("folder")}>{projectFolderIcon}{ui.newGroup}</button>}
                 <hr />
                 <button onClick={() => addProject(!workspaceId)}>
-                  {fileIcon}导入画布{space ? "到「" + space.name + "」" : ""}…
+                  {fileIcon}{ui.importTo(space?.name)}
                 </button>
-                {workspaceId && <button onClick={() => addProject(true)}>{fileIcon}从画布新建项目…</button>}
+                {workspaceId && <button onClick={() => addProject(true)}>{fileIcon}{ui.fromCanvas}</button>}
               </>
             )}
             {step === "options" && active && (
               <>
                 {active.kind === "folder" && (
                   <>
-                    <button onClick={() => rename("new", active)}>{plusIcon}在此新建画布</button>
-                    <button onClick={() => rename("folder", active)}>{projectFolderIcon}新建子分组</button>
+                    <button onClick={() => rename("new", active)}>{plusIcon}{ui.newHere}</button>
+                    <button onClick={() => rename("folder", active)}>{projectFolderIcon}{ui.subGroup}</button>
                   </>
                 )}
                 {current === workspaceId &&
@@ -410,30 +412,30 @@ export function WorkspaceManager({
                       }
                     >
                       {move ? openAlongsideIcon : copyIcon}
-                      {move ? "移动" : "复制"}选中内容至此
+                      {move ? ui.moveHere : ui.copyHere}
                     </button>
                   ))}
-                <button onClick={() => rename("rename", active)}>{toolTextIcon}重命名</button>
-                <button onClick={() => go("move")}>{projectFolderIcon}移到分组…</button>
+                <button onClick={() => rename("rename", active)}>{toolTextIcon}{ui.rename}</button>
+                <button onClick={() => go("move")}>{projectFolderIcon}{ui.moveGroup}…</button>
                 {active.position > 0 && (
                   <button
                     onClick={() => edit("move", { parentId: active.parentId, position: active.position - 1 })}
                   >
-                    {browseUpIcon}上移
+                    {browseUpIcon}{ui.up}
                   </button>
                 )}
                 {active.position < items.filter((i) => i.parentId === active.parentId).length - 1 && (
                   <button
                     onClick={() => edit("move", { parentId: active.parentId, position: active.position + 1 })}
                   >
-                    {browseDownIcon}下移
+                    {browseDownIcon}{ui.down}
                   </button>
                 )}
               </>
             )}
             {step === "move" && (
               <>
-                <button onClick={() => edit("move", { parentId: null })}>{projectFolderIcon}顶层</button>
+                <button onClick={() => edit("move", { parentId: null })}>{projectFolderIcon}{ui.root}</button>
                 {tree(null, 0, true)}
               </>
             )}
@@ -448,14 +450,14 @@ export function WorkspaceManager({
               >
                 <input
                   autoFocus
-                  aria-label="名称"
-                  placeholder="名称"
+                  aria-label={ui.name}
+                  placeholder={ui.name}
                   value={name}
                   onFocus={(e) => e.target.select()}
                   onChange={(e) => setName(e.target.value)}
                 />
                 <button disabled={!name.trim()} type="submit">
-                  {step === "rename" ? "保存" : "创建"}
+                  {step === "rename" ? copy.linked.save : ui.create}
                 </button>
               </form>
             )}
@@ -465,8 +467,8 @@ export function WorkspaceManager({
                   {searchIcon}
                   <input
                     autoFocus
-                    aria-label="搜索画布和内容"
-                    placeholder="搜索画布和内容"
+                    aria-label={ui.searchContent}
+                    placeholder={ui.searchContent}
                     value={query}
                     onChange={(e) => {
                       setQuery(e.target.value);
@@ -484,7 +486,7 @@ export function WorkspaceManager({
                     {h.elementId && <small>{h.name}</small>}
                   </button>
                 ))}
-                {hits && !hits.length && <p>没有找到匹配内容</p>}
+                {hits && !hits.length && <p>{ui.noResults}</p>}
               </>
             )}
             {step === "import" && batch && (
@@ -492,13 +494,13 @@ export function WorkspaceManager({
                 {batch.preview.boards.map((b, i) => (
                   <div className="cs-import-item" key={i}>
                     {projectBoardIcon()}
-                    <MaterialInfo name={b.name} meta={`${b.elements} 个元素 · ${b.assets} 份素材`} />
+                    <MaterialInfo name={b.name} meta={ui.counts(b.elements, b.assets)} />
                   </div>
                 ))}
                 <small>
-                  新增 {fileSize(batch.preview.uniqueBytes)} · 复用 {fileSize(batch.preview.reusedBytes)}
+                  {ui.sizes(fileSize(batch.preview.uniqueBytes), fileSize(batch.preview.reusedBytes))}
                 </small>
-                <button onClick={() => addProject()}>{plusIcon}再选一个项目…</button>
+                <button onClick={() => addProject()}>{plusIcon}{ui.addProject}</button>
                 <hr />
                 <button
                   className="cs-confirm"
@@ -511,7 +513,7 @@ export function WorkspaceManager({
                     })
                   }
                 >
-                  导入到「{batch.path?.split("/").pop() ?? space?.name}」
+                  {ui.confirmImport(batch.path?.split("/").pop() ?? space?.name)}
                 </button>
               </>
             )}
@@ -520,5 +522,26 @@ export function WorkspaceManager({
       </fieldset>
       {(error || ws.error) && <p role="alert">{error || ws.error}</p>}
     </div>
+  );
+  return (
+    <>
+      {switcher}
+      {removeTarget && (
+        <RemoveRecentProjectDialog
+          name={removeTarget.name}
+          path={removeTarget.path}
+          onReveal={ws.host?.native && ws.projects.find(p => p.projectPath === removeTarget.path)?.selectionAvailability !== "unavailable"
+            ? path => void ws.host!.native!.revealInFinder(path) : undefined}
+          onCancel={() => setRemoveTarget(undefined)}
+          onConfirm={() => {
+            setRemoveTarget(undefined);
+            void run(async () => {
+              await onRemoveRecentProject(removeTarget.path, removeTarget.id);
+              refresh(v => v + 1);
+            });
+          }}
+        />
+      )}
+    </>
   );
 }

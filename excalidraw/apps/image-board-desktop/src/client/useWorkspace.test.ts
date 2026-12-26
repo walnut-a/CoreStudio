@@ -314,3 +314,36 @@ it("侧栏保留工作空间封面标识，切换仍使用画布本身的路径�
   });
   unmount();
 });
+
+it("快速关标签先保存再更新封面，封面失败不阻止关闭项目", async () => {
+  const { result, finish, save, unmount } = await workspace();
+  await act(finish);
+  const close = vi.mocked(result.current.client!.closeProject);
+  act(() => result.current.scheduleSceneSave({ kind: "complete", elements: [box] }));
+  const prepare = vi.fn().mockRejectedValue(new Error("无法读取封面"));
+  await act(() => result.current.closeTab("B", prepare));
+  expect(prepare).toHaveBeenCalledWith(expect.objectContaining({ projectId: "B", roomId: "room-B" }));
+  expect(save.mock.invocationCallOrder[0]).toBeLessThan(prepare.mock.invocationCallOrder[0]);
+  expect(prepare.mock.invocationCallOrder[0]).toBeLessThan(close.mock.invocationCallOrder[0]);
+  expect(result.current.activeProjectId).toBe("A");
+  expect(result.current.tabs.map(t => t.projectId)).toEqual(["A"]);
+  unmount();
+});
+
+it("关闭中的标签不再参与首页刷新，关闭失败后仍可重试", async () => {
+  const { result, finish, unmount } = await workspace();
+  await act(finish);
+  const close = vi.mocked(result.current.client!.closeProject);
+  close.mockRejectedValueOnce(new Error("保存失败"));
+  let resolve!: () => void;
+  let closing!: Promise<void>;
+  const wait = new Promise<void>(done => { resolve = done; });
+  await act(async () => { closing = result.current.closeTab("B", () => wait); });
+  expect(result.current.tabs.find(t => t.projectId === "B")?.closing).toBe(true);
+  await act(async () => { resolve(); await closing; });
+  expect(result.current.tabs.find(t => t.projectId === "B")?.closing).toBeFalsy();
+  expect(result.current.tabs).toHaveLength(2);
+  await act(() => result.current.closeTab("B"));
+  expect(result.current.tabs).toHaveLength(1);
+  unmount();
+});

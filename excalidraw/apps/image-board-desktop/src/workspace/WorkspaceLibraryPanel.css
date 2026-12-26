@@ -215,6 +215,25 @@
   vertical-align: -3px;
   color: var(--corestudio-secondary-text-color);
 }
+.cs-compare-stage {
+  position: relative;
+  isolation: isolate;
+  flex: 1;
+  min-height: 0;
+}
+.cs-compare-preview {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+  background: var(--island-bg-color);
+}
+/* Let Chromium paint the incoming iframe at its final size behind the current page. */
+.cs-compare-preview[inert] {
+  z-index: -1;
+  pointer-events: none;
+}
 .cs-compare :is(img, iframe, pre) {
   width: 100%;
   min-height: 0;

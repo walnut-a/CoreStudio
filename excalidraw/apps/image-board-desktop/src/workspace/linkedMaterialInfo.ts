@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useMemo, useReducer, useState, type RefObject } from "react";
 import type { LinkedFileEntry, LinkedMetadata, LinkedRoot } from "../../kernel/types";
 import type { KernelHttpClient } from "../client/kernelClient";
-import { DESKTOP_LANG_CODE, formatFileSize } from "../ui/copy";
+import { copy, DESKTOP_LANG_CODE, formatFileSize } from "../ui/copy";
 
 // Browsing only reads visible rows. A search also reads document headings in
 // the current scope, in cancellable batches, without opening a web page.
@@ -60,19 +60,19 @@ export function linkedScanHint(roots: LinkedRoot[]) {
   const depth = roots.find(r => r.scanLimits?.depth)?.scanLimits?.depth;
   const files = roots.find(r => r.scanLimits?.files)?.scanLimits?.files;
   const limits = [
-    depth && `只扫描到第 ${depth} 层`,
-    files && `每个目录最多显示 ${files.toLocaleString(DESKTOP_LANG_CODE)} 份素材`,
-  ].filter(Boolean);
-  if (limits.length) return limits.join("，") + "。可单独添加子目录。";
-  if (roots.some(r => r.scanLimits?.unreadable)) return "部分内容无法读取，请检查文件夹权限。";
+    depth && copy.assetLibrary.scanDepth(depth),
+    files && copy.assetLibrary.scanFiles(files.toLocaleString(DESKTOP_LANG_CODE)),
+  ].filter((limit): limit is string => typeof limit === "string");
+  if (limits.length) return copy.assetLibrary.scanHint(limits);
+  if (roots.some(r => r.scanLimits?.unreadable)) return copy.assetLibrary.unreadable;
   return "";
 }
 
 export function linkedUnavailable(roots: LinkedRoot[]) {
   if (!roots.length || roots.some(r => !r.paused && r.status === "ready")) return "";
-  if (roots.some(r => r.status === "missing")) return "找不到关联目录，请检查文件夹是否已移动。";
-  if (roots.some(r => r.status === "unbound")) return "此设备尚未授权访问该目录。";
-  return "目录已暂停扫描，可在关联目录设置中恢复。";
+  if (roots.some(r => r.status === "missing")) return copy.assetLibrary.missingFolder;
+  if (roots.some(r => r.status === "unbound")) return copy.assetLibrary.unboundFolder;
+  return copy.assetLibrary.pausedFolder;
 }
 
 const dateFormats = new Map<string, Intl.DateTimeFormat>();

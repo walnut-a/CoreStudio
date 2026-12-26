@@ -24,6 +24,12 @@
   overscroll-behavior: auto;
 }
 
+/* Balance the reserved scrollbar while details expand and collapse. */
+.image-board-app .selection-popover:has(> .hud-image-info) {
+  scrollbar-gutter: stable both-edges;
+  padding-inline: 10px;
+}
+
 .selection-popover.viewer-image-info {
   position: absolute;
   z-index: 5;
@@ -108,7 +114,12 @@
 .hud-image-info .image-palette h3 { display: none; }
 .hud-image-info .image-palette { padding: 0; border: 0; }
 .hud-image-info .image-palette__swatches { margin: 0; gap: 6px; }
-.hud-image-info .image-palette__swatch { flex: 1; min-width: 0; max-width: 36px; height: 28px; }
+.hud-image-info .image-palette__swatch {
+  flex: 0 1 var(--ui-control-size-md);
+  min-width: 0;
+  height: auto;
+  aspect-ratio: 1;
+}
 .hud-image-info__prompt { align-items: flex-start; }
 .hud-image-info__prompt strong,
 .hud-image-info__references strong {
@@ -163,7 +174,12 @@
 }
 .hud-lineage-reuse { grid-column: 2; justify-self: end; font-size: 12px; padding: 0 8px 4px; }
 .hud-lineage-reuse:hover { text-decoration: underline; }
-.hud-image-info__prompt svg { width: 15px; height: 15px; }
+.hud-image-info__prompt > button {
+  width: var(--ui-control-size-md);
+  height: var(--ui-control-size-md);
+  justify-content: center;
+}
+.hud-image-info__prompt > button svg { width: var(--ui-icon-size-md); height: var(--ui-icon-size-md); }
 .hud-image-info__prompt > span {
   display: -webkit-box;
   -webkit-line-clamp: 4;
@@ -217,7 +233,20 @@
   gap: 8px;
   margin-bottom: 10px;
 }
-.hud-image-info__details .hud-image-info__file { order: 1; margin-bottom: 0; }
+.hud-image-info__details .hud-image-info__file {
+  grid-template-columns: minmax(0, 1fr);
+  order: 1;
+  margin-bottom: 0;
+}
+.hud-image-info__file .image-inspector__detail-item { align-items: center; }
+.hud-image-info__file .image-inspector__id-value { justify-content: space-between; }
+.hud-file-value {
+  min-width: 0;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+  user-select: text;
+}
 @media (prefers-reduced-motion: reduce) {
   .hud-image-info__expand, .hud-image-info header svg { transition: none; }
 }

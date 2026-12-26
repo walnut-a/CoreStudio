@@ -5,20 +5,17 @@ import {
   imageAssetsIcon,
 } from "./CoreStudioIcons";
 import "./CoreStudioHelp.css";
-import type { DesktopLocale } from "./uiTypes";
-import { getDesktopCopy, DESKTOP_LANG_CODE } from "./copy";
+import { copy, DESKTOP_LANG_CODE } from "./copy";
 
 export const CoreStudioWebsiteLink = ({
   className,
-  locale = DESKTOP_LANG_CODE,
 }: {
   className?: string;
-  locale?: DesktopLocale;
 }) => (
   <a
     className={className}
     href={
-      locale === "zh-CN"
+      DESKTOP_LANG_CODE === "zh-CN"
         ? "https://getcorestudio.com/zh/"
         : "https://getcorestudio.com/"
     }
@@ -32,16 +29,12 @@ export const CoreStudioWebsiteLink = ({
       }
     }}
   >
-    {getDesktopCopy(locale).help.website}
+    {copy.help.website}
   </a>
 );
 
-export const CoreStudioHelpHeader = ({
-  locale = DESKTOP_LANG_CODE,
-}: {
-  locale?: DesktopLocale;
-}) => {
-  const { help } = getDesktopCopy(locale);
+export const CoreStudioHelpHeader = () => {
+  const { help } = copy;
   const topics = [
     [help.assetsTitle, help.assets, imageAssetsIcon],
     [help.presentTitle, help.present, exportImageIcon],
@@ -55,7 +48,6 @@ export const CoreStudioHelpHeader = ({
         <p>{help.about}</p>
         <CoreStudioWebsiteLink
           className="corestudio-help__website"
-          locale={locale}
         />
       </div>
       <dl className="corestudio-help__topics">

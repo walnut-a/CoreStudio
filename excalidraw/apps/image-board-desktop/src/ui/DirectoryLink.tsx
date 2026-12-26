@@ -5,7 +5,7 @@ import "./DirectoryLink.css";
 
 export type LinkDirectories = (paths?: string[]) => Promise<string[]>;
 export const directoryMessage = (error: unknown) =>
-  error instanceof Error ? error.message : "无法关联文件夹，请检查访问权限。";
+  error instanceof Error ? error.message : copy.assetLibrary.failedFolder;
 
 // Resolve native files during the drop event, before Chromium clears the drag data.
 export function directoryDrop(link: LinkDirectories, report: (text: string) => void) {

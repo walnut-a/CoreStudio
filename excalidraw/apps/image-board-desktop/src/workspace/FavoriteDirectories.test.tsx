@@ -60,10 +60,10 @@ it("offers a folder setup action instead of offline or hide controls for an unco
   }));
 });
 
-it("uses the active language when the favorite folder settings open", () => {
+it("uses the active language when the favorite folder settings open", async () => {
   const before = DESKTOP_LANG_CODE;
   try {
-    setActiveDesktopLocale("en");
+    await setActiveDesktopLocale("en");
     render(<FavoriteSettings back={vi.fn()} favorites={{
       items: [{ id: "cursor", name: "Cursor", path: null, available: false, preset: true, modified: false, hidden: false }],
       update: vi.fn(), busy: false, error: "", setError: vi.fn(),
@@ -73,6 +73,6 @@ it("uses the active language when the favorite folder settings open", () => {
     expect(screen.getByLabelText("Folder path")).toHaveValue("");
     expect(screen.getByText("Save")).toBeDisabled();
   } finally {
-    setActiveDesktopLocale(before);
+    await setActiveDesktopLocale(before);
   }
 });

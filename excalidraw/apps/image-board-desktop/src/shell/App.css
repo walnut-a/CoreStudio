@@ -84,7 +84,7 @@ body,
   position: fixed;
   top: 10px;
   right: 16px;
-  z-index: 200;
+  z-index: var(--runtime-badge-z-index);
   pointer-events: none;
 }
 
@@ -935,7 +935,7 @@ body,
   flex-shrink: 0;
 }
 
-:is(.v2-split-pane__body, .cs-compare section, .v2-html-card__stage):has(> .cs-preview-message) {
+:is(.v2-split-pane__body, .v2-html-card__stage):has(> .cs-preview-message) {
   position: relative;
 }
 .cs-preview-message {
@@ -1348,7 +1348,7 @@ body,
   inset: 0;
   background: rgba(10, 12, 16, 0.84);
   backdrop-filter: blur(8px);
-  z-index: 10000;
+  z-index: var(--workspace-preview-z-index);
   display: flex;
   align-items: center;
   justify-content: center;
@@ -1540,7 +1540,7 @@ body,
   color: #ffffff;
   font-size: 13px;
   box-shadow: 0 10px 28px rgba(0, 0, 0, 0.22);
-  z-index: 9999;
+  z-index: var(--workspace-notice-z-index);
 }
 
 .v2-toast button {
@@ -1564,7 +1564,7 @@ body,
   bottom: 16px;
   left: 50%;
   transform: translateX(-50%);
-  z-index: 20;
+  z-index: var(--workspace-pane-overlay-z-index);
 }
 
 .v2-composer-toggle-pill {
@@ -1844,9 +1844,8 @@ body,
   color: var(--text-secondary);
 }
 
-.v2-field input,
-.v2-field select {
-  height: 34px;
+.v2-field input {
+  height: var(--ui-control-size-md);
   padding: 0 10px;
   border-radius: 8px;
   border: 1px solid var(--border-strong);
@@ -2002,7 +2001,7 @@ body,
   height: 100vh;
   max-width: none;
   max-height: none;
-  z-index: 10000;
+  z-index: var(--workspace-preview-z-index);
   display: flex;
   flex-direction: column;
   background: var(--island-bg-color);
@@ -2218,7 +2217,7 @@ body,
 .v2-gallery-detail-backdrop {
   position: absolute;
   inset: 0;
-  z-index: 20;
+  z-index: var(--workspace-pane-overlay-z-index);
   display: flex;
   background: rgb(14 16 22 / 78%);
   -webkit-backdrop-filter: blur(14px);

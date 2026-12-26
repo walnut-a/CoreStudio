@@ -16,7 +16,7 @@ export function FavoriteStar({ path, name, favorites }: { path: string; name: st
   const t = getFavoriteDirectoryCopy();
   const label = selected ? t.unfavorite : t.favorite;
   return (
-    <DesktopButton disabled={favorites.busy} className="favorite-star" aria-pressed={selected}
+    <DesktopButton size="small" disabled={favorites.busy} className="favorite-star" aria-pressed={selected}
       aria-label={label} title={label} onClick={() => {
         if (!item) void favorites.update({ action: "save", name, path });
         else if (item.preset) void favorites.update({ action: "hide", id: item.id, hidden: selected });
@@ -50,17 +50,17 @@ export function FavoriteSettings({ favorites, back }: { favorites: Favorites; ba
         {item.path && <p className="v2-muted" title={item.path}>{item.path}</p>}
       </div>
       <div className="settings-folder-actions">
-        <DesktopButton disabled={busy} onClick={() => edit({ id: item.id, name: item.name, path: item.path ?? "" })}>
+        <DesktopButton size="small" disabled={busy} onClick={() => edit({ id: item.id, name: item.name, path: item.path ?? "" })}>
           {item.path === null ? t.configureFolder : t.editFavorite}
         </DesktopButton>
         {item.path !== null && (item.preset ? <>
-          {item.modified && <DesktopButton disabled={busy} onClick={() => update({ action: "reset", id: item.id })}>
+          {item.modified && <DesktopButton size="small" disabled={busy} onClick={() => update({ action: "reset", id: item.id })}>
             {t.resetFavorite}
           </DesktopButton>}
-          <DesktopButton disabled={busy} onClick={() => update({ action: "hide", id: item.id, hidden: !item.hidden })}>
+          <DesktopButton size="small" disabled={busy} onClick={() => update({ action: "hide", id: item.id, hidden: !item.hidden })}>
             {item.hidden ? t.showFavorite : t.hideFavorite}
           </DesktopButton>
-        </> : <DesktopButton disabled={busy} onClick={() => update({ action: "remove", id: item.id })}>
+        </> : <DesktopButton size="small" disabled={busy} onClick={() => update({ action: "remove", id: item.id })}>
           {t.removeFavorite}
         </DesktopButton>)}
       </div>
@@ -77,7 +77,7 @@ export function FavoriteSettings({ favorites, back }: { favorites: Favorites; ba
           </button>{draft ? (draft.id ? t.editFavorite : t.addFavorite) : t.favorites}</h3>
           <p>{t.favoritesScope}</p>
         </div>
-        {!draft && <DesktopButton disabled={busy} onClick={() => edit({ name: "", path: "" })}>
+        {!draft && <DesktopButton size="small" disabled={busy} onClick={() => edit({ name: "", path: "" })}>
           {plusIcon}{t.addFavorite}
         </DesktopButton>}
       </div>
@@ -112,8 +112,8 @@ export function FavoriteSettings({ favorites, back }: { favorites: Favorites; ba
             </span>
           </label>
           <div className="settings-folder-actions">
-            <DesktopButton disabled={busy} onClick={() => edit(null)}>{copy.linked.cancel}</DesktopButton>
-            <DesktopButton type="submit" variant="primary" disabled={busy || !draft.path.trim()}>{t.saveFavorite}</DesktopButton>
+            <DesktopButton size="small" disabled={busy} onClick={() => edit(null)}>{copy.linked.cancel}</DesktopButton>
+            <DesktopButton size="small" type="submit" variant="primary" disabled={busy || !draft.path.trim()}>{t.saveFavorite}</DesktopButton>
           </div>
         </form>
       ) : [false, true].map(preset => {

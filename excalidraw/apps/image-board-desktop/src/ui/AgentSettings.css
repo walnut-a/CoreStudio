@@ -20,12 +20,9 @@
 .settings-general > .app-settings-section:last-child { border-bottom: 0; }
 .settings-general .app-settings-section__copy > span { font-weight: 500; }
 .settings-general .app-settings-section__select {
-  min-height: 32px;
-  border-radius: var(--workspace-control-radius);
-  background-color: var(--workspace-hover);
-  border-color: transparent;
+  min-width: 152px;
+  flex: 0 0 auto;
 }
-.settings-general .app-settings-section__select:hover { border-color: var(--workspace-pane-edge-active); }
 
 .app-settings-section--stacked {
   align-items: stretch;
@@ -58,14 +55,13 @@
 }
 
 .app-settings-section__select {
-  appearance: none;
-  min-width: 152px;
-  min-height: 34px;
-  flex: 0 0 auto;
-  padding: 0 34px 0 11px;
-  border: 1px solid var(--corestudio-chrome-border);
-  border-radius: var(--border-radius-md);
-  background-color: var(--input-bg-color);
+  box-sizing: border-box;
+  height: var(--ui-control-size-md);
+  min-height: var(--ui-control-size-md);
+  padding: 0 32px 0 11px;
+  border: 1px solid transparent;
+  border-radius: var(--workspace-control-radius);
+  background-color: var(--workspace-hover);
   background-image: var(--corestudio-dropdown-icon);
   background-repeat: no-repeat;
   background-position: calc(100% - 11px) 50%;
@@ -78,7 +74,7 @@
 }
 
 .app-settings-section__select:hover {
-  background-color: var(--input-hover-bg-color);
+  border-color: var(--workspace-pane-edge-active);
 }
 
 .app-settings-section__select:focus-visible {

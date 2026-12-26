@@ -35,6 +35,11 @@
   font-size: var(--ui-text-size-md);
 }
 
+.image-board-button:focus-visible {
+  outline: 2px solid color-mix(in srgb, var(--color-primary) 30%, transparent);
+  outline-offset: 1px;
+}
+
 .image-board-button:active {
   background: color-mix(in srgb, var(--text-primary-color) 8%, var(--island-bg-color));
   border-color: color-mix(in srgb, var(--text-primary-color) 24%, transparent);

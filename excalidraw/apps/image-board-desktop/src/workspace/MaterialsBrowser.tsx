@@ -33,9 +33,11 @@ import {
 } from "../ui/CoreStudioIcons";
 import { directoryDrop, directoryMessage, type LinkDirectories } from "../ui/DirectoryLink";
 import { DesktopButton } from "../ui/DesktopButton";
+import { DesktopSelect } from "../ui/DesktopSelect";
+import { useModalFocus } from "../ui/useModalFocus";
 import { WorkspacePanel, useWorkspace } from "../ui/Workspace";
 import type { Placement } from "../ui/splitLayout";
-import { copy } from "../ui/copy";
+import { copy, useDesktopLocale } from "../ui/copy";
 import type { GridPane } from "../ui/workspaceState";
 import { WorkspaceLibraryPanel, type LibrarySource } from "./WorkspaceLibraryPanel";
 import { AssetThumb, FileThumb } from "./AssetThumb";
@@ -117,7 +119,6 @@ function matchesKind(kind: string, filter: AssetKindFilter) {
 }
 type ImageOriginFilter = "all" | "generated" | "imported";
 type LinkedSortMode = "time" | "name";
-const imageOriginLabels = { all: "图片", generated: "AI 生成图片", imported: "导入图片" };
 
 // Row shortcuts must not override the native activation of a nested action button.
 const rowActions = {
@@ -160,6 +161,7 @@ export const MaterialsBrowser: React.FC<MaterialsBrowserProps> = ({
   onReuseGeneration,
 }) => {
   const workspace = useWorkspace()!;
+  const locale = useDesktopLocale();
   const localMemory = useRef<BrowseMemory>({});
   const [all, setAll] = useState(!!library && !!memory?.all);
   const saved = memory?.filters;
@@ -257,7 +259,7 @@ export const MaterialsBrowser: React.FC<MaterialsBrowserProps> = ({
 
   const generations = useMemo(
     () => history ? generationHistory(imageRecords ?? {}, canvasItems) : [],
-    [history, imageRecords, canvasItems],
+    [history, imageRecords, canvasItems, locale],
   );
   const sources = useMemo<MaterialSource[]>(() => {
     const out: MaterialSource[] = [
@@ -271,7 +273,7 @@ export const MaterialsBrowser: React.FC<MaterialsBrowserProps> = ({
       })),
     ];
     return out;
-  }, [activeRoots, linked.files.length]);
+  }, [activeRoots, linked.files.length, locale]);
 
   const q = query.trim().toLocaleLowerCase();
 
@@ -297,7 +299,7 @@ export const MaterialsBrowser: React.FC<MaterialsBrowserProps> = ({
   const reuseButton = (item: CanvasMaterialItem) => {
     const record = item.fileId && imageRecords?.[item.fileId];
     if (!history || !record || !record.prompt || !onReuseGeneration) return null;
-    return <button type="button" className="v2-row-icon-btn" title="从此版再生成" aria-label="从此版再生成"
+    return <button type="button" className="v2-row-icon-btn" title={copy.assetLibrary.reuse} aria-label={copy.assetLibrary.reuse}
       onClick={() => onReuseGeneration(record)}>{generateImageIcon}</button>;
   };
 
@@ -370,9 +372,9 @@ export const MaterialsBrowser: React.FC<MaterialsBrowserProps> = ({
     : linkedKindFilter !== "all" || linkedSort !== "time";
 
   const emptyProjectText = history
-    ? (q ? "没有匹配的生成记录" : "当前项目还没有 AI 生成图片")
-    : q || filteredActive ? "没有匹配的画布素材"
-    : "将网页、图片或文档拖到画布上，就能在这里找到它们。";
+    ? (q ? copy.assetLibrary.noGenerated : copy.assetLibrary.emptyGenerated)
+    : q || filteredActive ? copy.assetLibrary.noCanvas
+    : copy.assetLibrary.emptyCanvas;
 
   useEffect(() => {
     if (linkedReady && !sources.some(entry => entry.id === linkedSource)) {
@@ -466,65 +468,25 @@ export const MaterialsBrowser: React.FC<MaterialsBrowserProps> = ({
     ? chosenCanvasItems.length
     : chosenLinkedFiles.length;
 
-  useEffect(() => {
-    if (!detailTarget) return;
-    const onKeyDown = (e: KeyboardEvent) => {
-      if (e.isComposing || e.defaultPrevented) return;
-      const target = e.target as HTMLElement | null;
-      if (
-        target &&
-        (target.tagName === "INPUT" ||
-          target.tagName === "TEXTAREA" ||
-          target.isContentEditable)
-      ) {
-        return;
-      }
-      if (e.key === "Escape") {
-        // Let the image card consume the first Escape before closing the gallery.
-        if (document.querySelector(".v2-gallery-detail-body .viewer-image-info")) return;
-        e.preventDefault();
-        e.stopPropagation();
-        setDetailTarget(null);
-        return;
-      }
-      if (e.key === "ArrowLeft" || e.key === "ArrowRight") {
-        const delta = e.key === "ArrowLeft" ? -1 : 1;
-        if (detailTarget.source === "canvas") {
-          const imgs = filteredCanvas.filter(
-            (i) => i.kind === "image" && Boolean(i.fileId),
-          );
-          const idx = imgs.findIndex((i) => i.id === detailTarget.item.id);
-          const next = idx + delta;
-          if (idx >= 0 && next >= 0 && next < imgs.length) {
-            e.preventDefault();
-            e.stopPropagation();
-            setDetailTarget({ source: "canvas", item: imgs[next]! });
-          }
-        } else {
-          const imgs = directFiles.filter((f) => f.kind === "image");
-          const idx = imgs.findIndex((f) => f.id === detailTarget.file.id);
-          const next = idx + delta;
-          if (idx >= 0 && next >= 0 && next < imgs.length) {
-            e.preventDefault();
-            e.stopPropagation();
-            setDetailTarget({ source: "linked", file: imgs[next]! });
-          }
-        }
-      }
-    };
-    window.addEventListener("keydown", onKeyDown, true);
-    return () => window.removeEventListener("keydown", onKeyDown, true);
-  }, [detailTarget, directFiles, filteredCanvas]);
+  const detailRef = useModalFocus<HTMLDivElement>({
+    open: !!detailTarget && !pane.hidden && !all && !isList,
+    onEscape: () => setDetailTarget(null),
+  });
 
   const rowCount = isLocal ? filteredCanvas.length : folders.length + directFiles.length;
-  const linkedKindLabels = { image: "图片", html: "HTML", document: copy.workspace.document };
-  const projectKindLabels = { ...linkedKindLabels, all: "全部素材", html: "HTML 演示" };
+  const imageOriginLabels = {
+    all: copy.workbench.image,
+    generated: copy.workspace.generatedImages,
+    imported: copy.workspace.importedImages,
+  };
+  const linkedKindLabels = { image: copy.workbench.image, html: "HTML", document: copy.workspace.document };
+  const projectKindLabels = { ...linkedKindLabels, all: copy.workspace.allAssets, html: copy.workbench.presentation };
   const localSummary = kindFilter === "image" ? imageOriginLabels[imageOrigin] : projectKindLabels[kindFilter];
   const linkedSummary = [
     linkedKindFilter !== "all" && linkedKindLabels[linkedKindFilter],
-    linkedSort === "name" && "按名称排序",
+    linkedSort === "name" && copy.workspace.sortByName,
   ].filter(Boolean).join(" · ");
-  const filterSummary = history ? "最早生成优先" : isLocal ? localSummary : linkedSummary;
+  const filterSummary = history ? copy.workspace.oldestFirst : isLocal ? localSummary : linkedSummary;
   const clearFilters = () => {
     if (history) setOldestFirst(false);
     else if (isLocal) { setKindFilter("all"); setImageOrigin("all"); }
@@ -546,7 +508,7 @@ export const MaterialsBrowser: React.FC<MaterialsBrowserProps> = ({
             {[false, true].map(oldest => (
               <button key={String(oldest)} type="button" aria-pressed={oldestFirst === oldest}
                 onClick={() => { setOldestFirst(oldest); dismiss(); }}>
-                <span>{oldest ? "最早生成优先" : "最新生成优先"}</span>
+                <span>{oldest ? copy.workspace.oldestFirst : copy.workspace.newestFirst}</span>
                 {oldestFirst === oldest && checkIcon}
               </button>
             ))}
@@ -581,16 +543,16 @@ export const MaterialsBrowser: React.FC<MaterialsBrowserProps> = ({
             {kindFilter === "image" && (
               <label>
                 {copy.workbench.imageSource}
-                <select
+                <DesktopSelect
                   value={imageOrigin}
                   onChange={(e) =>
                     setImageOrigin(e.currentTarget.value as ImageOriginFilter)
                   }
                 >
-                  <option value="all">全部来源</option>
-                  <option value="generated">AI 生成</option>
-                  <option value="imported">本地导入</option>
-                </select>
+                  <option value="all">{copy.workbench.allSources}</option>
+                  <option value="generated">{copy.helpers.imageSource.generated}</option>
+                  <option value="imported">{copy.workspace.localImport}</option>
+                </DesktopSelect>
               </label>
             )}
           </>
@@ -598,7 +560,7 @@ export const MaterialsBrowser: React.FC<MaterialsBrowserProps> = ({
           <>
             <label>
               {copy.linked.type}
-              <select
+              <DesktopSelect
                 value={linkedKindFilter}
                 onChange={(e) => setLinkedKindFilter(e.currentTarget.value as AssetKindFilter)}
               >
@@ -606,11 +568,11 @@ export const MaterialsBrowser: React.FC<MaterialsBrowserProps> = ({
                 {Object.entries(linkedKindLabels).map(([value, label]) => (
                   <option key={value} value={value}>{label}</option>
                 ))}
-              </select>
+              </DesktopSelect>
             </label>
             <label>
               {copy.linked.sort}
-              <select
+              <DesktopSelect
                 value={linkedSort}
                 onChange={(e) =>
                   setLinkedSort(e.currentTarget.value as LinkedSortMode)
@@ -618,7 +580,7 @@ export const MaterialsBrowser: React.FC<MaterialsBrowserProps> = ({
               >
                 <option value="time">{copy.linked.time}</option>
                 <option value="name">{copy.linked.name}</option>
-              </select>
+              </DesktopSelect>
             </label>
           </>
         )
@@ -752,9 +714,9 @@ export const MaterialsBrowser: React.FC<MaterialsBrowserProps> = ({
   const emptyDirectory = (
     <div className="v2-materials-empty">
       {projectFolderIcon}
-      <p>{unavailable || (search === "loading" ? "正在搜索标题…"
-        : search === "failed" ? "标题读取失败，请稍后重试。"
-        : q || linkedKindFilter !== "all" ? "没有匹配的素材" : "当前目录暂无可预览素材")}</p>
+      <p>{unavailable || (search === "loading" ? copy.assetLibrary.searching
+        : search === "failed" ? copy.assetLibrary.failedSearch
+        : q || linkedKindFilter !== "all" ? copy.assetLibrary.noLinked : copy.assetLibrary.emptyLinked)}</p>
       {unavailable && isDesktop && onManageLinked &&
         <button type="button" className="v2-small-btn" onClick={() => onManageLinked()}>{copy.linked.controls}</button>}
     </div>
@@ -763,9 +725,9 @@ export const MaterialsBrowser: React.FC<MaterialsBrowserProps> = ({
   const renderPanel = (actions: React.ReactNode, body: React.ReactNode) => (
     <WorkspacePanel pane={pane} label={copy.workspace.assets}
       dropHandlers={isDesktop ? directoryDrop(link, onNotice) : undefined} actions={<>{navigationToggle}{actions}</>}>
-      {library && <div className="cs-scope" role="group" aria-label="素材范围">
-        <button type="button" aria-pressed={!all} onClick={() => setAll(false)}>当前画布</button>
-        <button type="button" aria-pressed={all} onClick={() => setAll(true)}>全部素材</button>
+      {library && <div className="cs-scope" role="group" aria-label={copy.workspace.scope}>
+        <button type="button" aria-pressed={!all} onClick={() => setAll(false)}>{copy.workspace.currentCanvas}</button>
+        <button type="button" aria-pressed={all} onClick={() => setAll(true)}>{copy.workspace.allAssets}</button>
       </div>}
       {body}
     </WorkspacePanel>
@@ -794,7 +756,7 @@ export const MaterialsBrowser: React.FC<MaterialsBrowserProps> = ({
         {!isLocal && breadcrumbs.length > 0 && (
           <div className="v2-breadcrumbs">
             <button type="button" onClick={() => setSubDir("")}>
-              根目录
+              {copy.assetLibrary.root}
             </button>
             {breadcrumbs.map((seg, idx) => {
               const target = breadcrumbs.slice(0, idx + 1).join("/");
@@ -1047,7 +1009,7 @@ export const MaterialsBrowser: React.FC<MaterialsBrowserProps> = ({
                                 <button
                                   type="button"
                                   className="v2-row-icon-btn"
-                                  title="复制副本放上画布"
+                                  title={copy.assetLibrary.copyToCanvas}
                                   onClick={() => onPlaceLinkedFiles([f])}
                                 >
                                   {addToCanvasIcon}
@@ -1078,7 +1040,7 @@ export const MaterialsBrowser: React.FC<MaterialsBrowserProps> = ({
                 }
               >
                 {browseUpIcon}
-                <span>回到顶部</span>
+                <span>{copy.browse.backToTop}</span>
               </DesktopButton>
             )}
           </div>
@@ -1137,7 +1099,7 @@ export const MaterialsBrowser: React.FC<MaterialsBrowserProps> = ({
                       clearFilters();
                     }}
                   >
-                    清除筛选
+                    {copy.browse.clearFilters}
                   </button>
                 )}
               </div>
@@ -1226,7 +1188,7 @@ export const MaterialsBrowser: React.FC<MaterialsBrowserProps> = ({
                       <button
                         type="button"
                         className="v2-row-icon-btn"
-                        title="全屏预览 (Quick Look)"
+                        title={copy.assetLibrary.quickLook}
                         onClick={() => onQuickLookCanvasItem(item)}
                       >
                         {quickLookIcon}
@@ -1308,7 +1270,7 @@ export const MaterialsBrowser: React.FC<MaterialsBrowserProps> = ({
                         <button
                           type="button"
                           className="v2-row-icon-btn"
-                          title="复制副本放上画布"
+                          title={copy.assetLibrary.copyToCanvas}
                           onClick={() => onPlaceLinkedFiles([f])}
                         >
                           {addToCanvasIcon}
@@ -1324,7 +1286,7 @@ export const MaterialsBrowser: React.FC<MaterialsBrowserProps> = ({
                         <button
                           type="button"
                           className="v2-row-icon-btn"
-                          title="全屏预览"
+                          title={copy.assetLibrary.preview}
                           onClick={() => onQuickLookLinkedFile(f)}
                         >
                           {quickLookIcon}
@@ -1343,7 +1305,7 @@ export const MaterialsBrowser: React.FC<MaterialsBrowserProps> = ({
         {/* Multi-selection floating batch action bar (pair open alongside / batch place on canvas) */}
         {activeChosenCount > 0 && (
           <div className="v2-materials-selection-bar">
-            <span>已选 {activeChosenCount} 项</span>
+            <span>{copy.assetLibrary.selectedCount(activeChosenCount)}</span>
             <div className="v2-materials-selection-bar__actions">
               {activeChosenCount === 2 && (
                 <button
@@ -1356,7 +1318,7 @@ export const MaterialsBrowser: React.FC<MaterialsBrowserProps> = ({
                   }}
                 >
                   {openAlongsideIcon}
-                  <span>并排打开</span>
+                  <span>{copy.workspace.pair}</span>
                 </button>
               )}
               {!isLocal && (
@@ -1369,7 +1331,7 @@ export const MaterialsBrowser: React.FC<MaterialsBrowserProps> = ({
                   }}
                 >
                   {addToCanvasIcon}
-                  <span>放上画布</span>
+                  <span>{copy.assetLibrary.insert}</span>
                 </button>
               )}
               <button
@@ -1377,7 +1339,7 @@ export const MaterialsBrowser: React.FC<MaterialsBrowserProps> = ({
                 className="v2-link-btn"
                 onClick={() => setChosenIds([])}
               >
-                取消
+                {copy.linked.cancel}
               </button>
             </div>
           </div>
@@ -1409,9 +1371,19 @@ export const MaterialsBrowser: React.FC<MaterialsBrowserProps> = ({
 
           return (
             <div
+              ref={detailRef}
               className="image-browse-detail-backdrop v2-gallery-detail-backdrop"
+              onKeyDown={event => {
+                if (event.nativeEvent.isComposing || event.defaultPrevented ||
+                  (event.key !== "ArrowLeft" && event.key !== "ArrowRight")) return;
+                const target = event.target as HTMLElement;
+                if (target.isContentEditable || target.closest("input, textarea, select")) return;
+                event.preventDefault();
+                event.stopPropagation();
+                stepDetail(event.key === "ArrowLeft" ? -1 : 1);
+              }}
               role="dialog"
-              aria-modal="true"
+              data-corestudio-modal="pane"
               aria-label={
                 detailTarget.source === "canvas"
                   ? detailTarget.item.title
@@ -1444,6 +1416,7 @@ export const MaterialsBrowser: React.FC<MaterialsBrowserProps> = ({
                   <button
                     type="button"
                     className="v2-lightbox-circle-btn"
+                    data-modal-autofocus
                     title={copy.htmlPresentation.deck.close}
                     aria-label={copy.htmlPresentation.deck.close}
                     onClick={() => setDetailTarget(null)}
@@ -1456,8 +1429,8 @@ export const MaterialsBrowser: React.FC<MaterialsBrowserProps> = ({
                   <button
                     type="button"
                     className="v2-lightbox-nav v2-lightbox-nav--prev"
-                    aria-label="上一张"
-                    title="上一张 (←)"
+                    aria-label={copy.assetLibrary.previousImage}
+                    title={`${copy.assetLibrary.previousImage} (←)`}
                     onClick={() => stepDetail(-1)}
                   >
                     {browsePreviousIcon}
@@ -1468,8 +1441,8 @@ export const MaterialsBrowser: React.FC<MaterialsBrowserProps> = ({
                   <button
                     type="button"
                     className="v2-lightbox-nav v2-lightbox-nav--next"
-                    aria-label="下一张"
-                    title="下一张 (→)"
+                    aria-label={copy.assetLibrary.nextImage}
+                    title={`${copy.assetLibrary.nextImage} (→)`}
                     onClick={() => stepDetail(1)}
                   >
                     {browseNextIcon}

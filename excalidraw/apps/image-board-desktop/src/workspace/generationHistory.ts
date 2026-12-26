@@ -1,3 +1,4 @@
+import { copy, DESKTOP_LANG_CODE } from "../ui/copy";
 import type { ImageRecord, ImageRecordMap } from "../client/types";
 import type { CanvasMaterialItem } from "./MaterialsBrowser";
 
@@ -25,8 +26,8 @@ export function generationHistory(records: ImageRecordMap, items: CanvasMaterial
   }
   if (!batches.size) return [];
   // Share formatters across rows, but use the current day and time zone for each build.
-  const dayFormat = new Intl.DateTimeFormat("zh-CN");
-  const timeFormat = new Intl.DateTimeFormat("zh-CN", { timeStyle: "short" });
+  const dayFormat = new Intl.DateTimeFormat(DESKTOP_LANG_CODE);
+  const timeFormat = new Intl.DateTimeFormat(DESKTOP_LANG_CODE, { timeStyle: "short" });
   const now = new Date();
   const today = now.toDateString();
   now.setDate(now.getDate() - 1);
@@ -36,7 +37,7 @@ export function generationHistory(records: ImageRecordMap, items: CanvasMaterial
       const created = timestamp(record);
       const date = new Date(created);
       const localDay = date.toDateString();
-      const day = localDay === today ? "今天" : localDay === yesterday ? "昨天" : dayFormat.format(date);
+      const day = localDay === today ? copy.assetLibrary.today : localDay === yesterday ? copy.assetLibrary.yesterday : dayFormat.format(date);
       return {
         id: `generation:${record.fileId}`,
         // Project assets may have no surviving element on the board.
@@ -46,8 +47,8 @@ export function generationHistory(records: ImageRecordMap, items: CanvasMaterial
         fileId: record.fileId,
         revision: item?.revision ?? record.contentHash,
         aspectRatio: record.height ? record.width / record.height : 1,
-        title: record.prompt?.trim().replace(/\s+/g, " ") || item?.title || record.fileName || "AI 生成图片",
-        meta: [batch.length > 1 && `${index + 1}/${batch.length}`, created && `${day} ${timeFormat.format(date)}`, record.model, !item && "未在画布中"].filter(Boolean).join(" · "),
+        title: record.prompt?.trim().replace(/\s+/g, " ") || item?.title || record.fileName || copy.workspace.generatedImages,
+        meta: [batch.length > 1 && `${index + 1}/${batch.length}`, created && `${day} ${timeFormat.format(date)}`, record.model, !item && copy.assetLibrary.notOnCanvas].filter(Boolean).join(" · "),
       };
     }));
 }

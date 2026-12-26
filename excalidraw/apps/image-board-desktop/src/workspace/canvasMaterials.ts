@@ -1,3 +1,4 @@
+import { copy } from "../ui/copy";
 import type { SceneItem } from "../../kernel/sceneModel";
 import type { ImageRecordMap } from "../client/types";
 import type { CanvasMaterialItem } from "./MaterialsBrowser";
@@ -33,7 +34,7 @@ export function collectCanvasMaterials(
       const prompt = rec?.prompt?.trim().replace(/\s+/g, " ");
       const title = rec?.fileName?.trim() || (prompt
         ? prompt.length > 32 ? `${prompt.slice(0, 32)}…` : prompt
-        : `图片 ${id.slice(0, 6)}`);
+        : `${copy.workbench.image} ${id.slice(0, 6)}`);
       items.push({
         id: `img:${id}`, elementId: el.id, fileId: id, kind: "image", title,
         sourceType: rec?.sourceType === "generated" ? "generated" : "imported",
@@ -46,7 +47,7 @@ export function collectCanvasMaterials(
         kind: card.kind, title: card.title, assetRef: card.assetRef,
         markdown: card.markdown, documentBundle: card.documentBundle, attachment: card.attachment,
         id: `${card.kind}:${el.id}`, elementId: el.id,
-        meta: card.kind === "html" ? "HTML 演示" : card.attachment ? "项目附件" : "文档",
+        meta: card.kind === "html" ? copy.workbench.presentation : card.attachment ? copy.assetLibrary.attachment : copy.workspace.document,
       };
       items.push(old?.id === row.id && old.title === row.title && old.meta === row.meta &&
         old.assetRef === row.assetRef && old.markdown === row.markdown &&

@@ -4,6 +4,7 @@ import path from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { noteCard } from "./cards";
 import { CoreStudioKernel } from "./kernel";
+import { workspaceRequest } from "./workspaceRoutes";
 
 describe("工作空间内核", () => {
   let root: string;
@@ -21,6 +22,57 @@ describe("工作空间内核", () => {
   afterEach(async () => {
     for (const kernel of kernels.splice(0)) await kernel.close();
     await fs.rm(root, { recursive: true, force: true });
+  });
+
+  it("按菜单顺序找第一张非空画布，读取未打开的画布不改变标签或最近访问", async () => {
+    const kernel = start();
+    const ws = await kernel.workspaces.create(target);
+    const first = await ws.openBoard(ws.defaultBoardId);
+    first.appendElements([{ ...noteCard("已删除"), isDeleted: true }], "user");
+    const group = await ws.createFolder("第一组");
+    const nested = await ws.createFolder("子组", group.id);
+    const inside = await ws.createBoard("组内", nested.id);
+    const last = await ws.createBoard("最后");
+    const cover = (token?: string) =>
+      workspaceRequest(kernel, { action: "cover", projectId: last.projectId, token }, vi.fn());
+    expect(await cover()).toBeNull();
+
+    const note = noteCard("第一份草稿");
+    inside.updateScene({ upsert: [note], remove: [], appState: { viewBackgroundColor: "#f1f2f3" } }, "user");
+    await ws.closeBoard(inside.boardId);
+    last.appendElements([noteCard("当前画布")], "user");
+    const result = await cover() as { signature: string };
+    expect(result).toEqual({
+      boardId: inside.boardId, elements: [note], background: "#f1f2f3", signature: expect.any(String),
+    });
+    expect(await cover(result.signature)).toEqual({ signature: result.signature });
+    expect(ws.room(inside.boardId)).toBeUndefined();
+    expect(ws.room(last.boardId)).toBe(last);
+
+    await ws.move(last.boardId, null, 1);
+    expect(await cover(result.signature)).toMatchObject({ boardId: last.boardId });
+    first.appendElements([note], "user");
+    const latest = await cover() as { signature: string };
+    expect(latest).toMatchObject({ boardId: first.boardId, elements: [note] });
+    first.updateScene({ upsert: [], remove: [], appState: { scrollX: 240, zoom: 2 } }, "user");
+    expect(await cover(latest.signature)).toEqual({ signature: latest.signature });
+    first.updateScene({ upsert: [{ ...note, x: 500 }], remove: [] }, "user");
+    expect(await cover(latest.signature)).toMatchObject({ boardId: first.boardId, elements: [{ x: 500 }] });
+    first.updateScene({ upsert: [], remove: [note.id] }, "user");
+    expect(await cover()).toMatchObject({ boardId: last.boardId });
+  });
+
+  it("单画布项目也只返回封面需要的数据", async () => {
+    const kernel = start();
+    const room = await kernel.rooms.createAndOpen(target);
+    const note = noteCard("测试");
+    room.appendElements([note], "user");
+    const args = { action: "cover", projectId: room.projectId };
+    expect(await workspaceRequest(kernel, args, vi.fn())).toEqual({
+      boardId: room.projectId, elements: [note], background: "#ffffff", signature: expect.any(String),
+    });
+    await expect(workspaceRequest(kernel, { ...args, projectId: "not-open" }, vi.fn()))
+      .rejects.toMatchObject({ code: "NOT_FOUND" });
   });
 
   it("opens one usable board, persists two independent rooms and restores both after restart", async () => {

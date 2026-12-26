@@ -103,7 +103,7 @@ export interface MaterialsBrowserProps {
   onPlaceLinkedFiles: (files: LinkedFileEntry[]) => void;
   onSplitLinkedFiles: (files: LinkedFileEntry[], placement?: Placement) => void;
   onQuickLookLinkedFile: (file: LinkedFileEntry) => void;
-  onManageLinked: () => void;
+  onManageLinked: (favorites?: boolean) => void;
   onCopyText?: (text: string, label: string) => void;
   onRevealPath?: (fullPath: string) => void;
   onReuseGeneration?: (record: ImageRecord) => void;
@@ -697,7 +697,7 @@ export const MaterialsBrowser: React.FC<MaterialsBrowserProps> = ({
   }
   return renderPanel(headerNode,
       <div className="linked-browser v2-materials-browser">
-        <MaterialSources sources={sources} source={source} linkedSource={linkedSource} choose={chooseSource}
+        <MaterialSources client={isDesktop ? client : undefined} sources={sources} source={source} linkedSource={linkedSource} choose={chooseSource}
           link={isDesktop ? link : undefined} pick={isDesktop ? pickFolder : undefined}
           manage={isDesktop ? onManageLinked : undefined} />
         <MaterialConditions query={query} clearSearch={() => setQuery("")}

@@ -1351,3 +1351,33 @@
     grid-template-columns: minmax(0, 1fr);
   }
 }
+
+.favorite-settings h3 { display: flex; align-items: center; gap: 6px; }
+.favorite-back {
+  display: grid;
+  place-items: center;
+  width: 24px;
+  height: 24px;
+  padding: 0;
+  margin-left: -5px;
+  background: transparent;
+  color: inherit;
+  border: none;
+  border-radius: var(--workspace-control-radius);
+  cursor: pointer;
+}
+.favorite-back:hover { background: var(--toolbar-hover); }
+.favorite-editor, .favorite-editor label { display: grid; gap: 8px; }
+.favorite-editor.directory-path { gap: 16px; }
+.favorite-editor .directory-path__row { min-height: 32px; }
+.favorite-editor .settings-folder-actions { justify-content: flex-end; }
+.app-settings-content .favorite-star { width: 34px; padding: 0; }
+.app-settings-content .favorite-star[aria-pressed="true"] { color: var(--color-primary); }
+.app-settings-content .v2-linked-root__name { max-width: 100%; }
+.app-settings-content .v2-linked-root__name span,
+.app-settings-content .v2-linked-settings-info p[title] {
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.app-settings-content .v2-linked-root__name small { flex: none; }

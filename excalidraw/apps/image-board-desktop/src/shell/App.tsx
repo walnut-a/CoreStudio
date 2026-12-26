@@ -1038,7 +1038,7 @@ const ProjectShell: React.FC<{
                         index: idx >= 0 ? idx : 0,
                       });
                     }}
-                    onManageLinked={() => setSettingsTab("linked")}
+                    onManageLinked={(favorites) => setSettingsTab(favorites ? "favorites" : "linked")}
                   />}
                 </Suspense>
               </>
@@ -1191,6 +1191,7 @@ const ProjectShell: React.FC<{
         <Suspense fallback={null}>
           <LazyApplicationSettingsDialog
             initialTab={settingsTab}
+            directoryClient={ws.client ?? undefined}
             themePreference={themePreference}
             onThemePreferenceChange={setThemePreference}
             trackpadZoomSpeed={trackpadZoomSpeed}

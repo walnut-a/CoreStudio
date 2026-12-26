@@ -86,6 +86,23 @@ describe("CoreStudio v2 Kernel (M1)", () => {
     id: "box", type: "rectangle", x: 7, y: 4, width: 10, height: 15, angle: 0, version: 1,
   };
 
+  it("keeps favorite directories desktop-only and independent of project links", async () => {
+    const { server, kernel, projectsDir, deliverablesDir } = await setupEnv();
+    const room = await kernel.rooms.createAndOpen(path.join(projectsDir, "demo"));
+    const desktop = new KernelHttpClient(server.baseUrl, server.kernelToken);
+    const board = new KernelHttpClient(server.baseUrl, server.getBoardToken(room.projectId));
+    const save = { action: "save" as const, name: "素材", path: deliverablesDir };
+    await expect(board.favoriteDirectories()).rejects.toThrow();
+    await expect(board.favoriteDirectories(save)).rejects.toThrow();
+    const dirs = await desktop.favoriteDirectories(save);
+    const { id } = dirs.find(item => item.name === "素材")!;
+    expect((await desktop.getLinkedDirectories(room.projectId)).roots).toHaveLength(0);
+    await desktop.linkDirectory(room.projectId, deliverablesDir);
+    await desktop.favoriteDirectories({ ...save, id, name: "新目录", path: projectsDir });
+    await desktop.favoriteDirectories({ action: "remove", id });
+    expect((await desktop.getLinkedDirectories(room.projectId)).roots.map(r => r.path)).toEqual([deliverablesDir]);
+  });
+
   it("binds isolated HTML and its document resources to one frame and live room", async () => {
     const { kernel, server, projectsDir, deliverablesDir } = await setupEnv();
     const room = await kernel.rooms.createAndOpen(path.join(projectsDir, "preview"));

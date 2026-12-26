@@ -1,3 +1,7 @@
+import { getFavoriteDirectoryCopy } from "./favoriteDirectoryCopy";
+import type { KernelHttpClient } from "../client/kernelClient";
+import { FavoriteSettings, FavoriteStar } from "./FavoriteDirectories";
+import { useFavoriteDirectories } from "./useFavoriteDirectories";
 import React, { useEffect, useRef, useState } from "react";
 import { CUSTOM_MODEL_CAPABILITY_TEMPLATES } from "../../kernel/generation/providerCatalog";
 import type {
@@ -33,13 +37,14 @@ import type { DesktopLocale } from "./uiTypes";
 import "./ApplicationSettingsDialog.css";
 import "./AgentSettings.css";
 
-export type SettingsTab = "general" | "generation" | "agent" | "linked" | "about";
+export type SettingsTab = "general" | "generation" | "agent" | "linked" | "favorites" | "about";
 export type ThemePreference = "system" | "light" | "dark";
 export type TrackpadZoomSpeed = "gentle" | "standard" | "fast";
 export type InputDeviceMode = "auto" | "trackpad" | "mouse";
 
 export interface ApplicationSettingsDialogProps {
   initialTab?: SettingsTab;
+  directoryClient?: KernelHttpClient;
   themePreference: ThemePreference;
   onThemePreferenceChange: (pref: ThemePreference) => void;
   trackpadZoomSpeed: TrackpadZoomSpeed;
@@ -80,6 +85,7 @@ export interface ApplicationSettingsDialogProps {
 
 export const ApplicationSettingsDialog: React.FC<ApplicationSettingsDialogProps> = ({
   initialTab = "general",
+  directoryClient,
   themePreference,
   onThemePreferenceChange,
   trackpadZoomSpeed,
@@ -105,6 +111,8 @@ export const ApplicationSettingsDialog: React.FC<ApplicationSettingsDialogProps>
   onClose,
 }) => {
   const [tab, setTab] = useState<SettingsTab>(initialTab);
+  const navTab = tab === "favorites" ? "linked" : tab;
+  const favorites = useFavoriteDirectories(navTab === "linked" ? directoryClient : undefined);
   const [localeChoice, setLocaleChoice] = useState<DesktopLocale>(DESKTOP_LANG_CODE);
   const [localeRestartHint, setLocaleRestartHint] = useState(false);
   const [selectedProvider, setSelectedProvider] = useState<ProviderId>(
@@ -292,7 +300,7 @@ export const ApplicationSettingsDialog: React.FC<ApplicationSettingsDialogProps>
           <nav className="app-settings-nav" role="tablist" aria-orientation="vertical" onKeyDown={e => {
             if (!["ArrowDown", "ArrowUp", "Home", "End"].includes(e.key)) return;
             e.preventDefault(); e.stopPropagation();
-            const index = navItems.findIndex(item => item.id === tab);
+            const index = navItems.findIndex(item => item.id === navTab);
             const next = e.key === "Home" ? 0 : e.key === "End" ? navItems.length - 1 : (index + (e.key === "ArrowDown" ? 1 : -1) + navItems.length) % navItems.length;
             setTab(navItems[next]!.id);
             e.currentTarget.querySelectorAll<HTMLButtonElement>('[role="tab"]')[next]?.focus();
@@ -302,8 +310,8 @@ export const ApplicationSettingsDialog: React.FC<ApplicationSettingsDialogProps>
                 key={item.id}
                 type="button"
                 role="tab"
-                aria-selected={tab === item.id}
-                tabIndex={tab === item.id ? 0 : -1}
+                aria-selected={navTab === item.id}
+                tabIndex={navTab === item.id ? 0 : -1}
                 className="app-settings-nav__item"
                 onClick={() => { setEnterPath(false); setDirectoryError(""); setTab(item.id); }}
               >
@@ -315,7 +323,7 @@ export const ApplicationSettingsDialog: React.FC<ApplicationSettingsDialogProps>
 
           <div className="app-settings-content"
             {...(tab === "linked" && activeProjectName ? directoryDrop(link, setDirectoryError) : {})}
-            key={tab} role="tabpanel" aria-label={navItems.find(item => item.id === tab)?.label}>
+            key={tab} role="tabpanel" aria-label={navItems.find(item => item.id === navTab)?.label}>
             {tab === "general" && (
               <div className="settings-page settings-general">
                 <div className="settings-page__header"><h3>{copy.applicationSettings.general}</h3></div>
@@ -701,8 +709,12 @@ export const ApplicationSettingsDialog: React.FC<ApplicationSettingsDialogProps>
               </div>
             )}
 
+            {tab === "favorites" && (
+              <FavoriteSettings favorites={favorites} back={() => setTab("linked")} />
+            )}
             {tab === "linked" && (
               <div className="settings-page">
+                {favorites.error && <p role="alert" className="dialog-card__error">{favorites.error}</p>}
                 {directoryError && <p role="alert" className="dialog-card__error">{directoryError}</p>}
                 <div className="settings-page__header">
                   <div>
@@ -746,6 +758,9 @@ export const ApplicationSettingsDialog: React.FC<ApplicationSettingsDialogProps>
                             {root.status !== "ready" && <p className="v2-muted">恢复原路径后重新扫描，或添加新的目录。</p>}
                           </div>
                           <div className="settings-folder-actions">
+                            {directoryClient && root.path && root.status === "ready" && (
+                              <FavoriteStar path={root.path} name={root.name} favorites={favorites} />
+                            )}
                             {root.path && onRevealPath && (
                               <DesktopButton
                                 onClick={() => onRevealPath(root.path!)}
@@ -771,6 +786,9 @@ export const ApplicationSettingsDialog: React.FC<ApplicationSettingsDialogProps>
                     )}
                   </div>
                 )}
+                {directoryClient && <div className="settings-folder-actions">
+                  <DesktopButton onClick={() => setTab("favorites")}>{getFavoriteDirectoryCopy().manageFavorites}…</DesktopButton>
+                </div>}
               </div>
             )}
 

@@ -1,3 +1,4 @@
+import { fileURLToPath } from "node:url";
 import { createHash, randomUUID } from "node:crypto";
 import { constants as fsConstants } from "node:fs";
 import fs from "node:fs/promises";
@@ -35,6 +36,23 @@ export const EXT_BY_IMAGE_MIME: Record<string, string> = {
 
 export const ALLOWED_HTML_EXTS = new Set([".html", ".htm"]);
 export const ALLOWED_MARKDOWN_EXTS = new Set([".md", ".markdown", ".txt"]);
+
+export async function resolveDirectoryPath(rawDirPath: string, home = os.homedir()) {
+  if (/^file:\/\//i.test(rawDirPath)) {
+    try {
+      const url = new URL(rawDirPath);
+      if (url.hostname || url.search || url.hash) throw new Error();
+      rawDirPath = fileURLToPath(url);
+    } catch {
+      throw kernelError("BAD_REQUEST", "请输入本地文件夹的完整路径。");
+    }
+  }
+  if (rawDirPath.startsWith("~/")) rawDirPath = path.join(home, rawDirPath.slice(2));
+  if (!path.isAbsolute(rawDirPath)) {
+    throw kernelError("BAD_REQUEST", "请输入文件夹的绝对路径。");
+  }
+  return fs.realpath(rawDirPath).catch(() => path.resolve(rawDirPath));
+}
 
 const buildSensitiveRoots = (homes: string[]): string[] => {
   const roots = new Set<string>([

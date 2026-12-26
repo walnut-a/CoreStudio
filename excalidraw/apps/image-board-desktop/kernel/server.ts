@@ -1,3 +1,4 @@
+import { FavoriteDirectories } from "./favoriteDirectories";
 import { createHash, createHmac, randomBytes, randomUUID, timingSafeEqual } from "node:crypto";
 import fsSync from "node:fs";
 import fs from "node:fs/promises";
@@ -193,6 +194,7 @@ export async function startKernelServer(
   options: KernelServerOptions,
 ): Promise<RunningKernelServer> {
   const { kernel } = options;
+  const favorites = new FavoriteDirectories(kernel.settingsDir);
   const clipboard = new BundleClipboard();
   const kernelToken = options.kernelToken ?? randomBytes(32).toString("hex");
   const boardTokenSalt = randomBytes(16).toString("hex");
@@ -394,6 +396,14 @@ export async function startKernelServer(
         // ── Health ──────────────────────────────────────────────────────────
         if (method === "GET" && pathname === "/api/health") {
           sendJson(res, 200, { ok: true, data: { version: "2.0.0", pid: process.pid } });
+          return;
+        }
+
+        // Local bookmarks never grant a project access to their contents.
+        if (pathname === "/api/favorite-directories" && (method === "GET" || method === "POST")) {
+          authorize(req, url);
+          const data = method === "GET" ? await favorites.list() : await favorites.change(await readJsonBody(req));
+          sendJson(res, 200, { ok: true, data });
           return;
         }
 

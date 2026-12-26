@@ -652,7 +652,6 @@ const ProjectShell: React.FC<{
       .filter((t): t is typeof t & { projectPath: string } => Boolean(t.projectPath))
       .map((t) => ({
         projectPath: t.projectPath,
-        coverKey: projectCoverKey(t),
         name: tabLabel(t, ws.tabs),
         activity: t.activity,
       }));

@@ -123,6 +123,27 @@ try {
   assert.equal(await note.inputValue(), "AB");
   const scroll = inside.locator("main");
   await scroll.hover();
+  // At the top, an outward stroke belongs to the canvas. The slight
+  // reversal in the same stroke must not switch back to the inner scroller.
+  const htmlFrame = page.locator("iframe.v2-html-card__frame[title*=交互]");
+  const startY = (await htmlFrame.boundingBox()).y;
+  const expectPan = async (distance) => {
+    await page.waitForFunction(({ startY, distance }) => {
+      const top = document.querySelector("iframe.v2-html-card__frame").getBoundingClientRect().top;
+      return Math.abs(top - startY - distance) < 1;
+    }, { startY, distance }, { timeout: 1500 });
+  };
+  await page.mouse.wheel(0, -32);
+  await page.mouse.wheel(0, 8);
+  await expectPan(24);
+  assert.equal(await scroll.evaluate(node => node.scrollTop), 0);
+  // Return via the blank canvas and start a fresh gesture inside the page.
+  const bounds = await canvas.boundingBox();
+  await page.mouse.move(bounds.x + 16, bounds.y + bounds.height / 2);
+  await page.mouse.wheel(0, 24);
+  await expectPan(0);
+  await page.waitForTimeout(240);
+  await scroll.hover();
   await page.mouse.wheel(0, 170);
   await scroll.evaluate(
     (node) =>
@@ -132,6 +153,14 @@ try {
         setTimeout(reject, 1500);
       }),
   );
+  await expectPan(0);
+  await scroll.evaluate(node => { node.scrollTop = node.scrollHeight; });
+  await page.waitForTimeout(240);
+  await page.mouse.wheel(0, 32);
+  await expectPan(-32);
+  await page.mouse.move(bounds.x + 16, bounds.y + bounds.height / 2);
+  await page.mouse.wheel(0, -32);
+  await expectPan(0);
   await page.keyboard.press("Escape");
   const label = page.locator(".canvas-file-hud__name[title*=交互]").first();
   await label.click();
@@ -166,10 +195,11 @@ try {
   assert.equal(await identity(), before);
   assert.equal(await note.inputValue(), "AB");
   await button("全屏预览").click();
-  const quick = page.frameLocator("iframe.v2-ql-iframe").locator("input");
-  await quick.click();
+  const fullscreen = page.locator(".v2-html-card:popover-open");
+  await fullscreen.waitFor();
+  await note.click();
   await page.keyboard.press("Escape");
-  await quick.waitFor({ state: "detached" });
+  await fullscreen.waitFor({ state: "detached" });
   assert.equal(await identity(), before);
   await label.click();
   await page.locator(".canvas-file-hud__bar .workspace-open").click();
@@ -204,6 +234,9 @@ try {
   await button("并排看").click();
   await button("退出并排看").click();
   assert.equal(await identity(), before);
+  // Importing the second page can leave the first one outside the viewport.
+  await canvas.click({ position: { x: 32, y: 36 } });
+  await page.keyboard.press("Shift+Digit1");
   await label.click();
   await page.keyboard.press("Backspace");
   await note.waitFor({ state: "detached" });

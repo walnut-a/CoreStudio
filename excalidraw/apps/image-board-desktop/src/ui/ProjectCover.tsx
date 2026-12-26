@@ -27,7 +27,7 @@ export function usePinnedCover(cacheKey: string | undefined) {
   return record?.pinned ? record.signature : undefined;
 }
 
-export function ProjectCover({ cacheKey, fallback, compact }: { cacheKey: string; fallback: React.ReactNode; compact?: boolean }) {
+export function ProjectCover({ cacheKey, fallback }: { cacheKey: string; fallback: React.ReactNode }) {
   const cover = useCover(cacheKey);
   const [url, setUrl] = useState<string>();
   useLayoutEffect(() => {
@@ -38,9 +38,9 @@ export function ProjectCover({ cacheKey, fallback, compact }: { cacheKey: string
   }, [cover]);
   if (!cover || !url) return <>{fallback}</>;
   return (
-    <span className={compact ? "project-nav__cover" : "welcome-project-cover"}
+    <span className="welcome-project-cover"
       data-pinned={cover.pinned || undefined} aria-hidden="true">
-      <img src={url} loading={compact ? "eager" : "lazy"} alt="" draggable={false} />
+      <img src={url} loading="lazy" alt="" draggable={false} />
     </span>
   );
 }

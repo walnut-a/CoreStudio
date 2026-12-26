@@ -1,10 +1,26 @@
 import React from "react";
-import { fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { expect, it, vi } from "vitest";
 import { DESKTOP_LANG_CODE, setActiveDesktopLocale } from "../ui/copy";
 import { FavoriteSettings } from "../ui/FavoriteDirectories";
 import { MaterialSources } from "./MaterialsHeader";
 import { KernelHttpClient } from "../client/kernelClient";
+
+it("筛选单个目录时仍显示关联总数，可直接追加文件夹", () => {
+  const pick = vi.fn();
+  const sources = [
+    { id: "all", label: "全部目录", count: 54 },
+    { id: "recent", label: "最近更新" },
+    { id: "a", label: "草图" },
+    { id: "b", label: "渲染" },
+  ];
+  render(<MaterialSources sources={sources} source="a" linkedSource="a" choose={vi.fn()} pick={pick} />);
+  expect(screen.getByText("已关联 2 个目录")).toBeTruthy();
+  expect(screen.getByLabelText("关联目录菜单").textContent).toBe("草图");
+  fireEvent.click(screen.getByRole("button", { name: "添加文件夹" }));
+  expect(pick).toHaveBeenCalledOnce();
+  expect(screen.queryByRole("menu")).toBeNull();
+});
 
 it("offers available unlinked favorites only on menu open and waits for confirmation", async () => {
   const client = new KernelHttpClient("http://localhost", "desktop");
@@ -16,14 +32,16 @@ it("offers available unlinked favorites only on menu open and waits for confirma
     { ...item, name: "已关联", id: "4", path: "/linked" },
   ]);
   const choose = vi.fn(), link = vi.fn(async () => ["ok"]);
-  render(<MaterialSources client={client} sources={[{ id: "root", label: "现有目录", path: "/linked" }]}
-    source="project" linkedSource="all" choose={choose} link={link} />);
+  const sources = (source: string) => <MaterialSources client={client} sources={[{ id: "root", label: "现有目录", path: "/linked" }]}
+    source={source} linkedSource="all" choose={choose} link={link} />;
+  const view = render(sources("project"));
   fireEvent.click(screen.getByText("关联目录"));
   expect(choose).toHaveBeenCalledWith("all");
+  view.rerender(sources("all"));
   expect(list).not.toHaveBeenCalled();
   fireEvent.click(screen.getByLabelText("关联目录菜单"));
   const favorite = await screen.findByText("我的素材");
-  expect(screen.queryByText(/隐藏|离线|已关联|Cursor/)).toBeNull();
+  expect(within(screen.getByRole("menu")).queryByText(/隐藏|离线|已关联|Cursor/)).toBeNull();
   fireEvent.click(favorite);
   expect(screen.getByDisplayValue("/art")).toBeTruthy();
   expect(link).not.toHaveBeenCalled();

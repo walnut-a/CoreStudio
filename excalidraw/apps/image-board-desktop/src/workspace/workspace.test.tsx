@@ -384,7 +384,7 @@ describe("CoreStudio v2 Workspace (M3)", () => {
     );
     try {
       fireEvent.click(screen.getByRole("button", { name: "关联目录" }));
-      const source = screen.getByRole("button", { name: "全部目录" });
+      const source = screen.getByRole("button", { name: "关联目录菜单" });
       await act(async () => { await setActiveDesktopLocale("en"); });
       expect(source.textContent).toBe("All folders");
       await act(async () => { await setActiveDesktopLocale("zh-CN"); });
@@ -395,7 +395,7 @@ describe("CoreStudio v2 Workspace (M3)", () => {
     }
   });
 
-  it.each([false, true])("目录标签直接切换并记住子目录，只有箭头展开菜单（网格 %s）", gallery => {
+  it.each([false, true])("目录标签直接切换并记住子目录，只在标签页内展开目录菜单（网格 %s）", gallery => {
     const state = createWorkspace();
     const refresh = vi.fn();
     const split = vi.fn(), preview = vi.fn();
@@ -416,7 +416,9 @@ describe("CoreStudio v2 Workspace (M3)", () => {
     );
     const view = render(board(true));
     const tab = screen.getByRole("button", { name: "关联目录" });
+    expect(screen.queryByLabelText("关联目录菜单")).toBeNull();
     fireEvent.click(tab);
+    expect(tab.textContent).toBe("关联目录");
     expect(screen.queryByRole("menu")).toBeNull();
     expect(screen.getByText("设计.md")).toBeTruthy();
     const place = screen.getByTitle("复制副本放上画布");
@@ -426,6 +428,8 @@ describe("CoreStudio v2 Workspace (M3)", () => {
     expect(split).not.toHaveBeenCalled();
     expect(preview).not.toHaveBeenCalled();
     const arrow = screen.getByRole("button", { name: "关联目录菜单" });
+    expect(tab.parentElement?.contains(arrow)).toBe(false);
+    expect(arrow.textContent).toBe("全部目录");
     fireEvent.click(arrow);
     fireEvent.keyDown(arrow, { key: "ArrowDown" });
     expect(document.activeElement).toBe(screen.getByRole("menuitemradio", { name: /全部目录/ }));
@@ -440,11 +444,12 @@ describe("CoreStudio v2 Workspace (M3)", () => {
     expect(refresh).toHaveBeenCalledTimes(2);
     for (const name of ["AI 生成", "项目素材"]) {
       fireEvent.click(screen.getByRole("button", { name }));
-      fireEvent.click(arrow);
+      expect(screen.queryByLabelText("关联目录菜单")).toBeNull();
       expect(tab.getAttribute("aria-pressed")).toBe("false");
       fireEvent.click(tab);
       expect(screen.queryByRole("menu")).toBeNull();
-      expect(tab.textContent).toBe("草图");
+      expect(tab.textContent).toBe("关联目录");
+      expect(screen.getByLabelText("关联目录菜单").textContent).toBe("草图");
       expect(screen.getByText("根目录")).toBeTruthy();
     }
     fireEvent.click(screen.getByRole("button", { name: "项目素材" }));
@@ -501,7 +506,8 @@ describe("CoreStudio v2 Workspace (M3)", () => {
     expect(link).toHaveBeenLastCalledWith(["/设计/草 图"]);
     fireEvent.click(screen.getByRole("button", { name: "添加" }));
     await waitFor(() => expect(screen.queryByRole("textbox")).toBeNull());
-    expect(screen.getByRole("button", { name: "草图", pressed: true })).toBeTruthy();
+    expect(screen.getByRole("button", { name: "关联目录", pressed: true })).toBeTruthy();
+    expect(screen.getByLabelText("关联目录菜单").textContent).toBe("草图");
   });
 
   it("windows the material list and acts on the visible project or linked item", async () => {
@@ -629,6 +635,7 @@ describe("CoreStudio v2 Workspace (M3)", () => {
     act(() => onQuickLook.mock.calls.at(-1)![2](1));
     await waitFor(() => expect(document.activeElement).toBe(screen.getByText("Note 1").closest("[data-source-row]")));
 
+    fireEvent.click(screen.getByRole("button", { name: "关联目录" }));
     fireEvent.click(screen.getByRole("button", { name: "关联目录菜单" }));
     fireEvent.click(
       screen.getByRole("menuitemradio", { name: /Deliverables/ }),

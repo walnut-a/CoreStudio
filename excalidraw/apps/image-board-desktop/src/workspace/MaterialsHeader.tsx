@@ -110,7 +110,7 @@ export function AddMaterialsButton({ add }: { add: (action: "pick" | "paste") =>
   );
 }
 
-export function MaterialSources({ client, sources, source, linkedSource, choose, manage, link, pick }: {
+interface MaterialSourcesProps {
   sources: MaterialSource[];
   source: string;
   linkedSource: string;
@@ -119,7 +119,24 @@ export function MaterialSources({ client, sources, source, linkedSource, choose,
   manage?: (favorites?: boolean) => void;
   link?: LinkDirectories;
   pick?: () => void;
-}) {
+}
+
+export function MaterialSources(props: MaterialSourcesProps) {
+  const { source, linkedSource, choose } = props;
+  const linked = source === linkedSource;
+  return (
+    <>
+      <div className="material-sources" role="group" aria-label={copy.workspace.source}>
+        <button type="button" aria-pressed={source === "project"} onClick={() => choose("project")}>{copy.workspace.project}</button>
+        <button type="button" aria-pressed={source === "generated"} onClick={() => choose("generated")}>{copy.helpers.imageSource.generated}</button>
+        <button type="button" aria-pressed={linked} onClick={() => choose(linkedSource)}>{copy.linked.tab}</button>
+      </div>
+      {linked && <DirectoryPicker {...props} />}
+    </>
+  );
+}
+
+function DirectoryPicker({ client, sources, source, choose, manage, link, pick }: MaterialSourcesProps) {
   const { root, trigger, open, setOpen, dismiss, onKeyDown } = useMaterialsMenu();
   const [enterPath, setEnterPath] = useState<string | null>(null);
   const labels = getFavoriteDirectoryCopy();
@@ -131,69 +148,70 @@ export function MaterialSources({ client, sources, source, linkedSource, choose,
     return true;
   });
   const directory = sources.find(item => item.id === source);
+  const label = directory?.label || copy.linked.all;
+  const count = sources.filter(item => item.id !== "all" && item.id !== "recent").length;
   return (
-    <div className="material-sources" role="group" aria-label={copy.workspace.source}>
-      <button type="button" aria-pressed={source === "project"} onClick={() => choose("project")}>{copy.workspace.project}</button>
-      <button type="button" aria-pressed={source === "generated"} onClick={() => choose("generated")}>{copy.helpers.imageSource.generated}</button>
-      <div className="materials-source" ref={root} onKeyDown={onKeyDown}>
-        <button type="button" className="materials-source__label" aria-pressed={source === linkedSource}
-          aria-label={directory?.label || copy.linked.settings}
-          title={directory?.path || directory?.label || copy.linked.settings}
-          onClick={() => { setOpen(false); choose(linkedSource); }}>
-          <span>{directory?.label || copy.linked.tab}</span>
+    <div className="materials-add materials-directory" ref={root} onKeyDown={onKeyDown}>
+      <span className="materials-directory__count">{copy.linked.directoryCount(count)}</span>
+      <DesktopButton size="small" aria-haspopup="menu" aria-expanded={open}
+        aria-label={copy.linked.menu} aria-description={label} title={directory?.path || label}
+        onClick={event => { trigger.current = event.currentTarget; setEnterPath(null); setOpen(!open); }}>
+        <span>{label}</span>
+        {chevronDownIcon()}
+      </DesktopButton>
+      {pick && count > 0 && (
+        <button type="button" className="materials-directory__add"
+          aria-label={copy.linked.addDirectory} title={copy.linked.addDirectory}
+          onClick={() => { setOpen(false); pick(); }}>
+          {plusIcon}
         </button>
-        <button ref={trigger} type="button" className="materials-source__menu" aria-haspopup="menu"
-          aria-expanded={open} aria-label={copy.linked.menu} title={copy.linked.menu}
-          onClick={() => { setEnterPath(null); setOpen(!open); }}>
-          {chevronDownIcon()}
-        </button>
-        {open && enterPath !== null && link && (
-          <div className="materials-popup directory-popup">
-            <DirectoryPathForm initialPath={enterPath} link={link} close={dismiss} />
-          </div>
-        )}
-        {open && enterPath === null && <div role="menu" className="materials-popup" aria-label={copy.linked.settings}>
-          {sources.map(({ id, label, path, count }) => (
-            <button type="button" key={id} title={path || label} role="menuitemradio"
-              aria-checked={id === source} onClick={() => { choose(id); dismiss(); }}>
-              {id === "recent" ? recentProjectIcon : projectFolderIcon}
-              <span>{label}</span>
-              {count != null && <small>{count}</small>}
-              {id === source && checkIcon}
+      )}
+      {open && enterPath !== null && link && (
+        <div className="materials-popup directory-popup">
+          <DirectoryPathForm initialPath={enterPath} link={link} close={dismiss} />
+        </div>
+      )}
+      {open && enterPath === null && <div role="menu" className="materials-popup" aria-label={copy.linked.settings}>
+        {sources.map(({ id, label, path, count }) => (
+          <button type="button" key={id} title={path || label} role="menuitemradio"
+            aria-checked={id === source} onClick={() => { choose(id); dismiss(); }}>
+            {id === "recent" ? recentProjectIcon : projectFolderIcon}
+            <span>{label}</span>
+            {count != null && <small>{count}</small>}
+            {id === source && checkIcon}
+          </button>
+        ))}
+        {(pick || link || manage) && <hr />}
+        {pick && <button type="button" role="menuitem" onClick={() => { dismiss(); pick(); }}>
+          {projectFolderIcon}{copy.linked.addDirectory}…
+        </button>}
+        {link && <button type="button" role="menuitem" onClick={() => setEnterPath("")}>
+          {sourceLinkIcon}{copy.linked.addByPath}…
+        </button>}
+        {manage && <button type="button" role="menuitem" onClick={() => { dismiss(); manage(); }}>
+          {settingsGearIcon}{copy.linked.controls}
+        </button>}
+        {client && link && <>
+          <hr />
+          {!favorites.length && manage ? (
+            <button type="button" role="menuitem" onClick={() => { dismiss(); manage(true); }}>
+              {settingsSlidersIcon}{labels.manageFavorites}…
+            </button>
+          ) : <div className="materials-favorites-heading">
+            {labels.favorites}
+            {manage && <button type="button" role="menuitem" title={labels.manageFavorites}
+              aria-label={labels.manageFavorites} onClick={() => { dismiss(); manage(true); }}>
+              {settingsSlidersIcon}
+            </button>}
+          </div>}
+          {favorites.map(item => (
+            <button type="button" key={item.id} role="menuitem" title={item.path}
+              onClick={() => setEnterPath(item.path)}>
+              {projectFolderIcon}<span>{item.name}</span>{plusIcon}
             </button>
           ))}
-          {(pick || link || manage) && <hr />}
-          {pick && <button type="button" role="menuitem" onClick={() => { dismiss(); pick(); }}>
-            {projectFolderIcon}{copy.linked.addDirectory}…
-          </button>}
-          {link && <button type="button" role="menuitem" onClick={() => setEnterPath("")}>
-            {sourceLinkIcon}{copy.linked.addByPath}…
-          </button>}
-          {manage && <button type="button" role="menuitem" onClick={() => { dismiss(); manage(); }}>
-            {settingsGearIcon}{copy.linked.controls}
-          </button>}
-          {client && link && <>
-            <hr />
-            {!favorites.length && manage ? (
-              <button type="button" role="menuitem" onClick={() => { dismiss(); manage(true); }}>
-                {settingsSlidersIcon}{labels.manageFavorites}…
-              </button>
-            ) : <div className="materials-favorites-heading">
-              {labels.favorites}
-              {manage && <button type="button" role="menuitem" title={labels.manageFavorites}
-                aria-label={labels.manageFavorites} onClick={() => { dismiss(); manage(true); }}>
-                {settingsSlidersIcon}
-              </button>}
-            </div>}
-            {favorites.map(item => (
-              <button type="button" key={item.id} role="menuitem" title={item.path}
-                onClick={() => setEnterPath(item.path)}>
-                {projectFolderIcon}<span>{item.name}</span>{plusIcon}
-              </button>
-            ))}
-          </>}
-        </div>}
-      </div>
+        </>}
+      </div>}
     </div>
   );
 }

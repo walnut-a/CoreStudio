@@ -233,6 +233,7 @@ export const enCopy: DesktopCopy = {
       "Drop folders here or add a path from the folder menu above.",
     all: "All folders",
     recent: "Recent changes",
+    directoryCount: (count: number) => `${count} ${count === 1 ? "folder" : "folders"} linked`,
     fileCount: (count: number) => `${count} ${count === 1 ? "file" : "files"}`,
     added: "New",
     modified: "Changed",

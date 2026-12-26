@@ -242,6 +242,7 @@ const zhCnCopy = {
     emptyBody: "拖入文件夹，或从目录菜单添加路径。",
     all: "全部目录",
     recent: "最近更新",
+    directoryCount: (count: number) => `已关联 ${count} 个目录`,
     fileCount: (count: number) => `${count} 个文件`,
     added: "新增",
     modified: "修改",

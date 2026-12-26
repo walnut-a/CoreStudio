@@ -575,6 +575,7 @@ export const enCopy: DesktopCopy = {
   },
   clipboard: {
     writeFailed: "Copy failed. Check the system clipboard permission.",
+    originalUnavailable: "Couldn’t load the original image. Nothing was copied.",
   },
   startup: {
     eyebrow: "Startup diagnostics",

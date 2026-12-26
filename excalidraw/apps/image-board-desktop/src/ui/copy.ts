@@ -576,6 +576,7 @@ const zhCnCopy = {
   },
   clipboard: {
     writeFailed: "复制失败，请检查系统剪贴板权限。",
+    originalUnavailable: "无法读取原图，未复制到剪贴板。",
   },
   startup: {
     eyebrow: "启动诊断",

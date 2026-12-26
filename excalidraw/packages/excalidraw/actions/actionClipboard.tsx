@@ -20,6 +20,9 @@ import { t } from "../i18n";
 import { actionDeleteSelected } from "./actionDeleteSelected";
 import { register } from "./register";
 
+import type { ExportedElements } from "../data/index";
+import type { Action } from "./types";
+
 export const actionCopy = register<ClipboardEvent | null>({
   name: "copy",
   label: "labels.copy",
@@ -144,30 +147,49 @@ export const actionCut = register<ClipboardEvent | null>({
   keyTest: (event) => event[KEYS.CTRL_OR_CMD] && event.key === KEYS.X,
 });
 
-export const actionCopyAsSvg = register({
-  name: "copyAsSvg",
-  label: "labels.copyAsSvg",
-  icon: svgIcon,
-  trackEvent: { category: "element" },
-  perform: async (elements, appState, _data, app) => {
+const copyAsImage =
+  (type: "png" | "svg"): Action["perform"] =>
+  async (elements, appState, _data, app): Promise<false> => {
     if (!app.canvas) {
-      return {
-        captureUpdate: CaptureUpdateAction.EVENTUALLY,
-      };
+      return false;
     }
 
-    const { exportedElements, exportingFrame } = prepareElementsForExport(
-      elements,
-      appState,
-      true,
-    );
+    const selected = app.scene.getSelectedElements({
+      selectedElementIds: appState.selectedElementIds,
+      includeBoundTextElement: true,
+      includeElementsInFrames: true,
+    });
 
     try {
-      await exportCanvas(
-        "clipboard-svg",
-        exportedElements,
+      const { exportedElements, exportingFrame } = prepareElementsForExport(
+        elements,
         appState,
-        app.files,
+        true,
+      );
+      const { onCopyAsImage, onCopyAsPng } = app.props;
+      let selection = exportedElements;
+      let files = app.files;
+      if (onCopyAsImage) {
+        const image = await onCopyAsImage({
+          type,
+          elements: exportedElements,
+          files,
+          renderEnvironment: app.renderEnvironment,
+        });
+        if (image === false) {
+          return false;
+        }
+        // The host projects the already selected, frame-clipped export copy.
+        selection = image.elements as ExportedElements;
+        files = image.files;
+      } else if (type === "png" && onCopyAsPng) {
+        files = (await onCopyAsPng(exportedElements, files)) ?? files;
+      }
+      await exportCanvas(
+        type === "svg" ? "clipboard-svg" : "clipboard",
+        selection,
+        appState,
+        files,
         {
           exportingFrame,
           name: app.getName(),
@@ -175,37 +197,45 @@ export const actionCopyAsSvg = register({
         },
       );
 
-      const selectedElements = app.scene.getSelectedElements({
-        selectedElementIds: appState.selectedElementIds,
-        includeBoundTextElement: true,
-        includeElementsInFrames: true,
-      });
-
-      return {
-        appState: {
-          toast: {
-            message: t("toast.copyToClipboardAsSvg", {
-              exportSelection: selectedElements.length
+      if (!app.api.isDestroyed) {
+        app.api.setToast({
+          message: t(
+            type === "png"
+              ? "toast.copyToClipboardAsPng"
+              : "toast.copyToClipboardAsSvg",
+            {
+              exportSelection: selected.length
                 ? t("toast.selection")
                 : t("toast.canvas"),
               exportColorScheme: appState.exportWithDarkMode
                 ? t("buttons.darkMode")
                 : t("buttons.lightMode"),
-            }),
-          },
-        },
-        captureUpdate: CaptureUpdateAction.EVENTUALLY,
-      };
-    } catch (error: any) {
+            },
+          ),
+        });
+      }
+    } catch (error) {
       console.error(error);
-      return {
-        appState: {
-          errorMessage: error.message,
-        },
-        captureUpdate: CaptureUpdateAction.EVENTUALLY,
-      };
+      if (!app.api.isDestroyed) {
+        app.setAppState({
+          errorMessage:
+            error instanceof Error
+              ? error.message
+              : t("errors.copyToSystemClipboardFailed"),
+        });
+      }
     }
-  },
+    // Only notify. A slow clipboard write must not restore the old selection
+    // or end an edit started while the image was being prepared.
+    return false;
+  };
+
+export const actionCopyAsSvg = register({
+  name: "copyAsSvg",
+  label: "labels.copyAsSvg",
+  icon: svgIcon,
+  trackEvent: { category: "element" },
+  perform: copyAsImage("svg"),
   predicate: (elements) => {
     return probablySupportsClipboardWriteText && elements.length > 0;
   },
@@ -217,59 +247,7 @@ export const actionCopyAsPng = register({
   label: "labels.copyAsPng",
   icon: pngIcon,
   trackEvent: { category: "element" },
-  perform: async (elements, appState, _data, app) => {
-    if (!app.canvas) {
-      return {
-        captureUpdate: CaptureUpdateAction.EVENTUALLY,
-      };
-    }
-    const selectedElements = app.scene.getSelectedElements({
-      selectedElementIds: appState.selectedElementIds,
-      includeBoundTextElement: true,
-      includeElementsInFrames: true,
-    });
-
-    const { exportedElements, exportingFrame } = prepareElementsForExport(
-      elements,
-      appState,
-      true,
-    );
-    try {
-      const exportFiles =
-        (await app.props.onCopyAsPng?.(exportedElements, app.files)) ??
-        app.files;
-      await exportCanvas("clipboard", exportedElements, appState, exportFiles, {
-        exportingFrame,
-        name: app.getName(),
-        renderEnvironment: app.renderEnvironment,
-      });
-      return {
-        appState: {
-          ...appState,
-          toast: {
-            message: t("toast.copyToClipboardAsPng", {
-              exportSelection: selectedElements.length
-                ? t("toast.selection")
-                : t("toast.canvas"),
-              exportColorScheme: appState.exportWithDarkMode
-                ? t("buttons.darkMode")
-                : t("buttons.lightMode"),
-            }),
-          },
-        },
-        captureUpdate: CaptureUpdateAction.EVENTUALLY,
-      };
-    } catch (error: any) {
-      console.error(error);
-      return {
-        appState: {
-          ...appState,
-          errorMessage: error.message,
-        },
-        captureUpdate: CaptureUpdateAction.EVENTUALLY,
-      };
-    }
-  },
+  perform: copyAsImage("png"),
   predicate: (elements) => {
     return probablySupportsClipboardBlob && elements.length > 0;
   },

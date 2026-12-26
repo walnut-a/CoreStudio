@@ -4,7 +4,9 @@
   "currentSha": "4a12effe9a774816dcdaf2cd9d40adf3c246c9b5",
   "targetSha": "4a12effe9a774816dcdaf2cd9d40adf3c246c9b5",
   "ownedPaths": [
-    "apps/image-board-desktop"
+    "apps/image-board-desktop",
+    "packages/artifact-engine",
+    "packages/canvas-engine-lab"
   ],
   "sharedPaths": [
     {
@@ -21,9 +23,10 @@
         "clipboard-and-images",
         "file-replacement",
         "host-ui-action-policy",
-        "inspector-integration"
+        "inspector-integration",
+        "selection-history"
       ],
-      "reason": "The upstream App class is the integration point for file replacement, host UI actions, inspector rendering, clipboard behavior, and CoreStudio wheel zoom behavior."
+      "reason": "The upstream App class coordinates file replacement, host actions, inspector rendering, the clipboard, and the lifetime of arrow-key nudges."
     },
     {
       "path": "packages/excalidraw/components/HelpDialog.tsx",
@@ -117,14 +120,19 @@
     },
     {
       "id": "host-ui-action-policy",
-      "purpose": "Honor host canvas actions and per-element link visibility and hit testing, allow hiding default toolbar/footer chrome via defaultToolbar, export ZoomMenu for host toolbars, and allow host resources above native help shortcuts.",
+      "purpose": "Honor host canvas actions, embed title handles, layout controls and per-element link policy, allow hiding default toolbar/footer chrome via defaultToolbar, export ZoomMenu for host toolbars, and allow host resources above native help shortcuts.",
       "disposition": "keep-core-patch",
       "corePaths": [
+        "packages/excalidraw/actions/actionLink.tsx",
         "packages/excalidraw/components/Actions.tsx",
+        "packages/excalidraw/components/App.selection.ts",
+        "packages/excalidraw/components/App.selectionTool.ts",
         "packages/excalidraw/components/App.tsx",
         "packages/excalidraw/components/HelpDialog.tsx",
         "packages/excalidraw/components/LayerUI.tsx",
+        "packages/excalidraw/components/elementHandles.tsx",
         "packages/excalidraw/components/main-menu/MainMenu.tsx",
+        "packages/excalidraw/components/shapeActionPredicates.ts",
         "packages/excalidraw/renderer/staticScene.ts",
         "packages/excalidraw/scene/types.ts",
         "packages/excalidraw/types.ts"
@@ -217,8 +225,23 @@
       ]
     },
     {
+      "id": "selection-history",
+      "purpose": "Keep keyboard nudges as separate undo steps and verify grouped copies by stable element IDs through undo and redo.",
+      "disposition": "keep-core-patch",
+      "corePaths": [
+        "packages/excalidraw/components/App.tsx"
+      ],
+      "contractTests": [
+        "packages/excalidraw/tests/history.test.tsx",
+        "packages/excalidraw/tests/move.test.tsx"
+      ],
+      "supportPaths": [
+        "packages/excalidraw/tests/__snapshots__/regressionTests.test.tsx.snap"
+      ]
+    },
+    {
       "id": "clipboard-and-images",
-      "purpose": "Preserve editable clipboard payloads, full-resolution PNG copy, copy failure handling, and image replacement ordering.",
+      "purpose": "Preserve editable clipboard payloads, host-prepared PNG and SVG selections with original images, copy cancellation and failure handling, and image replacement ordering.",
       "disposition": "keep-core-patch",
       "corePaths": [
         "packages/element/src/image.ts",

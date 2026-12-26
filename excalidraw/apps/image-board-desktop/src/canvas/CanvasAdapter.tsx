@@ -20,6 +20,7 @@ import type {
   BinaryFiles,
   ExcalidrawImperativeAPI,
   ExcalidrawInitialDataState,
+  ExcalidrawProps,
 } from "@excalidraw/excalidraw/types";
 import type { KernelHttpClient } from "../client/kernelClient";
 import type {
@@ -37,6 +38,7 @@ import { PlacementViews } from "./placementView";
 import { HtmlSurface, useHtmlWorkspace } from "./HtmlWorkspace";
 import { MarkdownBody } from "../workspace/MarkdownBody";
 import { originalFiles } from "./originalFiles";
+import { exportMaterials } from "./exportMaterials";
 import { linkedDocumentDrop } from "./documentDrop";
 import { MAX_PATCH_TEXT_BYTES, MAX_TEXT_BYTES } from "../../sceneDocuments";
 import { isDocumentFile } from "../../documentEntry";
@@ -564,6 +566,20 @@ export const CanvasAdapter: React.FC<CanvasSurfaceProps> = ({
     [client, snapshot.projectId],
   );
 
+  const prepareClipboardImage = useCallback<NonNullable<ExcalidrawProps["onCopyAsImage"]>>(
+    async ({ elements, files, renderEnvironment }) => {
+      const projected = exportMaterials(elements, renderEnvironment);
+      try {
+        return { elements: projected, files: await prepareImageExportFiles(elements, files) };
+      } catch (error) {
+        if (!onNotice) throw error;
+        if (!apiRef.current?.isDestroyed) onNotice(copy.clipboard.originalUnavailable);
+        return false;
+      }
+    },
+    [onNotice, prepareImageExportFiles],
+  );
+
   // The clipboard can outlive the source tab and its short-lived object URLs.
   const copyElements = useCallback(async (elements: readonly ExcalidrawElement[], files: BinaryFiles) => {
     const tokens = new Map<string, string>();
@@ -1034,7 +1050,7 @@ export const CanvasAdapter: React.FC<CanvasSurfaceProps> = ({
         onScrollChange={handleScrollChange}
         onCopy={copyElements}
         onPaste={pasteElements}
-        onCopyAsPng={prepareImageExportFiles}
+        onCopyAsImage={prepareClipboardImage}
         generateIdForFile={handleGenerateIdForFile}
         renderEmbeddable={renderEmbeddable}
         renderSelectedShapeActions={

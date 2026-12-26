@@ -8,14 +8,11 @@ import React, {
   useRef,
   useState,
 } from "react";
-import { Excalidraw, CaptureUpdateAction } from "@excalidraw/excalidraw";
-import type {
-  ExcalidrawImperativeAPI,
-  NormalizedZoomValue,
-  ExcalidrawProps,
-} from "@excalidraw/excalidraw/types";
-import type { ExcalidrawElement } from "@excalidraw/element/types";
-import { htmlCard } from "../../kernel/cards";
+import {
+  HtmlLabCanvas,
+  type LabCanvasApi,
+  type LabPageRenderer,
+} from "../canvas/HtmlLabCanvas";
 import { ArtifactViewer } from "@corestudio/artifact-engine/react";
 import type { Options } from "@corestudio/artifact-engine";
 import { canRelease, fit, layout, tour, zoomAt, type Camera } from "./model";
@@ -55,7 +52,7 @@ type Props = {
   pick: (i: number) => void;
   setZoom: (z: number) => void;
 };
-type Drag = { id?: string; x: number; y: number; view: Camera };
+type Drag = { index?: number; x: number; y: number; view: Camera };
 type Wheel = { x: number; y: number; dx: number; dy: number; pinch: boolean };
 
 const skipSubscription = () => () => {};
@@ -183,17 +180,6 @@ function Surface({
   );
 }
 
-function updateCamera(board: ExcalidrawImperativeAPI, { x, y, z }: Camera) {
-  board.updateScene({
-    appState: {
-      scrollX: x / z,
-      scrollY: y / z,
-      zoom: { value: z as NormalizedZoomValue },
-    },
-    captureUpdate: CaptureUpdateAction.NEVER,
-  });
-}
-
 export const Stage = memo(function Stage({
   ref,
   pages,
@@ -212,7 +198,7 @@ export const Stage = memo(function Stage({
   setZoom,
 }: Props) {
   const root = useRef<HTMLDivElement>(null);
-  const api = useRef<ExcalidrawImperativeAPI | null>(null);
+  const api = useRef<LabCanvasApi | null>(null);
   const pool = useMemo<WaitingPages>(() => new Map(), []);
   const waiting = policy === "adaptive" ? pool : undefined;
   const lastMove = useRef(-Infinity);
@@ -225,7 +211,7 @@ export const Stage = memo(function Stage({
       if (!waiting.size || !api.current) return;
       const now = win.performance.now();
       if (pressure !== "critical" && now - lastMove.current < 160) return;
-      const boxes = api.current.getSceneElements(),
+      const boxes = api.current.boxes(),
         { x, y, z } = camera.current;
       const cx = (el.clientWidth / 2 - x) / z,
         cy = (el.clientHeight / 2 - y) / z;
@@ -264,9 +250,7 @@ export const Stage = memo(function Stage({
   );
   const plan = useMemo(
     () =>
-      scheduler
-        ? createPlan(scheduler, api.current?.getSceneElements() ?? grid)
-        : null,
+      scheduler ? createPlan(scheduler, api.current?.boxes() ?? grid) : null,
     [scheduler, grid],
   );
   const world = useRef<HTMLDivElement>(null);
@@ -290,26 +274,6 @@ export const Stage = memo(function Stage({
     setClient(next);
     return () => next.dispose();
   }, [pages, count, port]);
-  const initialData = useMemo(
-    () => ({
-      elements: grid.map((b, i) => ({
-        ...htmlCard({
-          name: pages[i % pages.length].name,
-          assetRef: i + ".html",
-          size: 0,
-          sha256: "lab",
-        }),
-        ...b,
-        id: "lab-" + i,
-        strokeWidth: 0,
-        locked: true,
-      })) as unknown as ExcalidrawElement[],
-      appState: { viewBackgroundColor: "transparent" },
-      scrollToContent: false,
-    }),
-    [grid, pages],
-  );
-
   const apply = useCallback(
     (view: Camera) => {
       if (!api.current || !root.current) return;
@@ -320,7 +284,7 @@ export const Stage = memo(function Stage({
       const el = root.current;
       const style = el.style;
       if (mode.current.grouped) {
-        const boxes = api.current.getSceneElements();
+        const boxes = api.current.boxes();
         const w = el.clientWidth,
           h = el.clientHeight;
         const refresh = !base.current;
@@ -332,10 +296,10 @@ export const Stage = memo(function Stage({
         const delta = relativeCamera(scene, view);
         world.current!.style.transform = `translate(${delta.x}px,${delta.y}px) scale(${delta.z})`;
         visibility.update(boxes, view, w, h, mode.current.plan);
-        if (refresh) updateCamera(api.current, scene);
+        if (refresh) api.current.setCamera(scene);
       } else {
         world.current!.style.transform = "";
-        updateCamera(api.current, view);
+        api.current.setCamera(view);
       }
       const writeTitle = (zoom: number) => {
         titleZoom.current = zoom;
@@ -369,7 +333,7 @@ export const Stage = memo(function Stage({
   }, [grouped, plan, apply, smooth]);
 
   const overview = useCallback(
-    (boxes = api.current?.getSceneElements()) => {
+    (boxes = api.current?.boxes()) => {
       const el = root.current!;
       return fit(
         [...(boxes?.length ? boxes : grid)],
@@ -381,7 +345,7 @@ export const Stage = memo(function Stage({
   );
   const focus = useCallback(
     (i: number) => {
-      const page = api.current?.getSceneElements()[i];
+      const page = api.current?.boxes()[i];
       if (!page) return;
       const view = overview([page]);
       apply(
@@ -403,7 +367,7 @@ export const Stage = memo(function Stage({
       if (!board) return;
       const order = ids ?? grid.map((_, i) => i);
       const positions = ids ? layout(ids.length, width, height) : grid;
-      const elements = board.getSceneElements();
+      const elements = board.boxes();
       const bottom = Math.max(
         0,
         ...elements
@@ -414,20 +378,11 @@ export const Stage = memo(function Stage({
         const j = order.indexOf(i);
         if (j < 0) return el;
         const box = positions[j];
-        return {
-          ...el,
-          ...box,
-          y: box.y + (ids ? bottom + width : 0),
-          version: el.version + 1,
-          versionNonce: Math.floor(Math.random() * 2 ** 30),
-        };
+        return { ...box, y: box.y + (ids ? bottom + width : 0) };
       });
       base.current = null;
       plan?.replace(next);
-      board.updateScene({
-        elements: next,
-        captureUpdate: CaptureUpdateAction.NEVER,
-      });
+      board.setLayout(next);
       apply(overview(order.map((i) => next[i])));
     },
     [grid, width, height, overview, apply, plan],
@@ -464,7 +419,7 @@ export const Stage = memo(function Stage({
           h = el.clientHeight;
         const visible =
           api.current
-            ?.getSceneElements()
+            ?.boxes()
             .filter(
               (b) =>
                 b.x * v.z + v.x < w &&
@@ -485,7 +440,7 @@ export const Stage = memo(function Stage({
   const drag = useRef<Drag | null>(null);
   const [space, setSpace] = useState(false);
   const begin = useCallback(
-    (e: React.PointerEvent, id?: string) => {
+    (e: React.PointerEvent, index?: number) => {
       if (testing || e.button > 1) return;
       e.preventDefault();
       e.stopPropagation();
@@ -493,10 +448,13 @@ export const Stage = memo(function Stage({
       el.focus({ preventScroll: true });
       el.setAttribute("data-dragging", "");
       // Capture on the title itself so the browser still dispatches dblclick there.
-      (id ? e.currentTarget : el).setPointerCapture(e.pointerId);
-      const item = api.current?.getSceneElements().find((b) => b.id === id);
+      (index !== undefined ? e.currentTarget : el).setPointerCapture(
+        e.pointerId,
+      );
+      const item =
+        index === undefined ? undefined : api.current?.boxes()[index];
       drag.current = {
-        id,
+        index,
         x: e.clientX - (item?.x ?? 0) * camera.current.z,
         y: e.clientY - (item?.y ?? 0) * camera.current.z,
         view: camera.current,
@@ -513,21 +471,20 @@ export const Stage = memo(function Stage({
     if (!d) return;
     const x = e.clientX - d.x,
       y = e.clientY - d.y;
-    if (!d.id) {
+    if (d.index === undefined) {
       apply({ ...d.view, x: d.view.x + x, y: d.view.y + y });
       return;
     }
     const board = api.current!;
-    const target = board.getSceneElements().find((el) => el.id === d.id);
+    const boxes = board.boxes();
+    const target = boxes[d.index];
     if (target) {
       const position = { x: x / d.view.z, y: y / d.view.z };
       if (plan)
         plan.replace(
-          board
-            .getSceneElements()
-            .map((b) => (b === target ? { ...b, ...position } : b)),
+          boxes.map((b) => (b === target ? { ...b, ...position } : b)),
         );
-      board.mutateElement(target, position);
+      board.move(d.index, position);
       if (grouped) {
         base.current = null;
         apply(camera.current);
@@ -637,10 +594,9 @@ export const Stage = memo(function Stage({
       }));
     }
   }, []);
-  const render = useCallback<NonNullable<ExcalidrawProps["renderEmbeddable"]>>(
-    (el, state) => {
-      const index = Number(el.id.slice(4)),
-        asset = index % pages.length;
+  const render = useCallback<LabPageRenderer>(
+    (index, el, state) => {
+      const asset = index % pages.length;
       let visible: boolean;
       if (grouped) visible = true;
       else if (plan) visible = plan.visible(index, state);
@@ -668,7 +624,7 @@ export const Stage = memo(function Stage({
           selected={picks.includes(index)}
           pick={() => pick(index)}
           focus={() => focus(index)}
-          move={(e) => begin(e, el.id)}
+          move={(e) => begin(e, index)}
         />
       ) : (
         <div />
@@ -691,7 +647,7 @@ export const Stage = memo(function Stage({
     ],
   );
   const ready = useCallback(
-    (board: ExcalidrawImperativeAPI | null) => {
+    (board: LabCanvasApi | null) => {
       api.current = board;
       if (board)
         root.current?.ownerDocument.defaultView?.requestAnimationFrame(() =>
@@ -716,14 +672,11 @@ export const Stage = memo(function Stage({
     >
       <div className="lab-dots" ref={dots} aria-hidden="true" />
       <div className="lab-world" ref={world}>
-        <Excalidraw
-          viewModeEnabled
-          renderScrollbars={false}
-          langCode="zh-CN"
-          initialData={initialData}
-          onExcalidrawAPI={ready}
-          renderEmbeddable={render}
-          validateEmbeddable={true}
+        <HtmlLabCanvas
+          grid={grid}
+          pages={pages}
+          onReady={ready}
+          renderPage={render}
         />
       </div>
     </div>

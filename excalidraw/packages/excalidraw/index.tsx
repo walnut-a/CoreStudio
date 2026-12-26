@@ -100,6 +100,7 @@ const ExcalidrawBase = (props: ExcalidrawProps) => {
     onPaste,
     onCopy,
     onCopyAsPng,
+    onCopyAsImage,
     detectScroll = true,
     wheelZoomSensitivity,
     handleKeyboardGlobally = false,
@@ -262,6 +263,7 @@ const ExcalidrawBase = (props: ExcalidrawProps) => {
           onPaste={onPaste}
           onCopy={onCopy}
           onCopyAsPng={onCopyAsPng}
+          onCopyAsImage={onCopyAsImage}
           detectScroll={detectScroll}
           wheelZoomSensitivity={wheelZoomSensitivity}
           handleKeyboardGlobally={handleKeyboardGlobally}

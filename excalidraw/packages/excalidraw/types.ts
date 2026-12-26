@@ -968,6 +968,19 @@ export interface ExcalidrawProps {
     files: BinaryFiles,
   ) => Promise<BinaryFiles | void> | BinaryFiles | void;
   /**
+   * Prepare the detached image selection and its files, or return false to
+   * cancel the write. Takes precedence over onCopyAsPng.
+   */
+  onCopyAsImage?: (input: {
+    type: "png" | "svg";
+    elements: readonly NonDeletedExcalidrawElement[];
+    files: BinaryFiles;
+    renderEnvironment: RenderEnvironment;
+  }) => MaybePromise<
+    | { elements: readonly NonDeletedExcalidrawElement[]; files: BinaryFiles }
+    | false
+  >;
+  /**
    * Called when element(s) are duplicated so you can listen or modify as
    * needed.
    *

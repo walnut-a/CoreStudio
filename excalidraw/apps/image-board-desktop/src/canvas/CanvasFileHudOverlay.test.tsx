@@ -4,6 +4,28 @@ import { expect, it, vi } from "vitest";
 import { baseElement, htmlCard } from "../../kernel/cards";
 import { CanvasFileHudOverlay, extractCanvasFileOverlayItems, getSelectionOverlayBounds } from "./CanvasFileHudOverlay";
 
+it("在可独立整理的多选工具栏里只使用图标，并将模式交给适配层", () => {
+  const els = Array.from({ length: 3 }, (_, i) => ({
+    ...htmlCard({ name: "网页", assetRef: "home.html", size: 10, sha256: "v1" }),
+    id: "p" + i, x: i * 760,
+  }));
+  const selectedIds = els.map(el => el.id);
+  const onArrange = vi.fn();
+  const hud = (allowed: boolean) => <CanvasFileHudOverlay
+    items={extractCanvasFileOverlayItems(els)} selectedIds={selectedIds}
+    selectionBounds={getSelectionOverlayBounds(els, selectedIds)}
+    viewport={{ scrollX: 0, scrollY: 125, zoom: .4, offsetLeft: 0, offsetTop: 0, width: 920, height: 780 }}
+    editingMarkdownId={null} onQuickLook={vi.fn()} onOpenAlongside={vi.fn()} onReloadHtml={vi.fn()}
+    onCopySelection={vi.fn()} onCompare={vi.fn()} onArrange={allowed ? onArrange : undefined}
+    onFocusCanvas={vi.fn()} imageInfo={null} stylePopover={null} />;
+  const view = render(hud(true));
+  expect(view.getByRole("button", { name: "整理选中素材" }).textContent).toBe("");
+  fireEvent.click(view.getByRole("button", { name: "网格排列" }));
+  expect(onArrange).toHaveBeenCalledWith("grid");
+  view.rerender(hud(false));
+  expect(view.queryByRole("button", { name: "整理选中素材" })).toBeNull();
+});
+
 it("dismisses the floating panel without stealing focus from a live HTML page", async () => {
   const page = htmlCard({ name: "Home", assetRef: "home.html", size: 10, sha256: "version" });
   const focusCanvas = vi.fn();

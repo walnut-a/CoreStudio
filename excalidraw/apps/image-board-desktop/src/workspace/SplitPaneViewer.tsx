@@ -648,6 +648,8 @@ export const SplitPaneViewer: React.FC<SplitPaneViewerProps> = ({
 }) => {
   const [reloadNonce, setReloadNonce] = useState(0);
   const documentView = useDocumentView(projectId, pane);
+  const tools = useRef<HTMLDivElement>(null);
+  const idle = usePreviewControlsIdle(tools, pane.kind === "html", pane.key);
 
   if (pane.kind === "image") {
     return (
@@ -683,6 +685,7 @@ export const SplitPaneViewer: React.FC<SplitPaneViewerProps> = ({
   return (
     <section className="v2-split-pane" aria-label={pane.title}>
       <div className="v2-split-pane__body">
+        {pane.kind === "html" && idle && <div className="preview-wake" aria-hidden="true" />}
         {pane.kind === "html" && (
           <PresentationFrame
             key={`${documentView.key}:${reloadNonce}`}
@@ -715,7 +718,8 @@ export const SplitPaneViewer: React.FC<SplitPaneViewerProps> = ({
         )}
 
         <div
-          className="image-browse-detail__pill file-tools"
+          ref={tools}
+          className={`image-browse-detail__pill file-tools v2-quicklook__chrome ${idle ? "is-idle" : ""}`}
           role="toolbar"
           aria-label={copy.workspace.fileActions}
         >

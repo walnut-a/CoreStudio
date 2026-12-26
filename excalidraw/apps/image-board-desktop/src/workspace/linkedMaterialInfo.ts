@@ -1,44 +1,78 @@
-import { useEffect, useMemo, useReducer, type RefObject } from "react";
+import { useCallback, useEffect, useMemo, useReducer, useState, type RefObject } from "react";
 import type { LinkedFileEntry, LinkedMetadata, LinkedRoot } from "../../kernel/types";
 import type { KernelHttpClient } from "../client/kernelClient";
 import { DESKTOP_LANG_CODE, formatFileSize } from "../ui/copy";
 
-// Keep the cache local to this browser and project. Rows can be recycled while a batch is in flight.
+// Browsing only reads visible rows. A search also reads document headings in
+// the current scope, in cancellable batches, without opening a web page.
 export function useLinkedMetadata(
-  client: KernelHttpClient, projectId: string, files: LinkedFileEntry[], scroll: RefObject<HTMLDivElement | null>,
+  client: KernelHttpClient, projectId: string, scroll: RefObject<HTMLDivElement | null>,
+  documents: LinkedFileEntry[] | null,
 ) {
   const cache = useMemo(() => new Map<string, LinkedMetadata>(), [client, projectId]);
-  const [, refresh] = useReducer(n => n + 1, 0);
-  useEffect(() => {
+  const [version, refresh] = useReducer(n => n + 1, 0);
+  const [search, setSearch] = useState<"loading" | "failed" | null>(null);
+  const capacity = 512 + (documents?.length ?? 0);
+  const load = useCallback((files: LinkedFileEntry[], titles = false) => {
     const win = scroll.current?.ownerDocument.defaultView;
     if (!win) return;
     const pending = files.filter(file => file.kind !== "text" && cache.get(file.id)?.revision !== file.revision);
     if (!pending.length) return;
+    if (titles) setSearch("loading");
     let cancelled = false;
-    const load = async () => {
-      for (let i = 0; !cancelled && i < pending.length; i += 48) {
+    const read = async () => {
+      for (let i = 0; i < pending.length; i += 48) {
         const batch = pending.slice(i, i + 48);
         const result = await client.getLinkedMetadata(projectId, batch.map(file => file.id));
         if (cancelled) return;
         for (const item of result) {
           cache.delete(item.id);
           cache.set(item.id, item);
-          if (cache.size > 512) cache.delete(cache.keys().next().value!);
+          if (cache.size > capacity) cache.delete(cache.keys().next().value!);
         }
-        refresh();
+        if (result.length) refresh();
       }
+      if (titles) setSearch(null);
     };
     const timer = win.setTimeout(() => {
-      // Metadata is optional. Keep the original filenames if the kernel is unavailable.
-      void load().catch(() => {});
+      void read().catch(() => { if (!cancelled && titles) setSearch("failed"); });
     }, 45);
     return () => { cancelled = true; win.clearTimeout(timer); };
-  }, [client, projectId, files, cache, scroll]);
+  }, [client, projectId, cache, scroll, capacity]);
 
-  return (file: LinkedFileEntry) => {
+  useEffect(() => {
+    setSearch(null);
+    // While searching keep all matches, even across many virtual windows.
+    if (documents) return load(documents, true);
+    while (cache.size > capacity) cache.delete(cache.keys().next().value!);
+  }, [documents, load, cache, capacity]);
+
+  const loadVisible = useCallback((files: LinkedFileEntry[]) =>
+    load(documents ? files.filter(file => file.kind === "image") : files), [load, documents]);
+  const metadataFor = useMemo(() => (file: LinkedFileEntry) => {
     const item = cache.get(file.id);
     return item?.revision === file.revision ? item : undefined;
-  };
+  }, [cache, version]);
+  return { loadVisible, metadataFor, search };
+}
+
+export function linkedScanHint(roots: LinkedRoot[]) {
+  const depth = roots.find(r => r.scanLimits?.depth)?.scanLimits?.depth;
+  const files = roots.find(r => r.scanLimits?.files)?.scanLimits?.files;
+  const limits = [
+    depth && `只扫描到第 ${depth} 层`,
+    files && `每个目录最多显示 ${files.toLocaleString(DESKTOP_LANG_CODE)} 份素材`,
+  ].filter(Boolean);
+  if (limits.length) return limits.join("，") + "。可单独添加子目录。";
+  if (roots.some(r => r.scanLimits?.unreadable)) return "部分内容无法读取，请检查文件夹权限。";
+  return "";
+}
+
+export function linkedUnavailable(roots: LinkedRoot[]) {
+  if (!roots.length || roots.some(r => !r.paused && r.status === "ready")) return "";
+  if (roots.some(r => r.status === "missing")) return "找不到关联目录，请检查文件夹是否已移动。";
+  if (roots.some(r => r.status === "unbound")) return "此设备尚未授权访问该目录。";
+  return "目录已暂停扫描，可在关联目录设置中恢复。";
 }
 
 const dateFormats = new Map<string, Intl.DateTimeFormat>();

@@ -166,7 +166,8 @@ export function WorkspaceManager({
     }
   };
   const open = async (args: Record<string, unknown>, elementId?: string) => {
-    if (await ws.openWorkspace({ workspaceId: workspaceId || undefined, ...args })) {
+    const here = args.action === "board" && workspaceId === current && args.boardId === ws.snapshot?.projectId;
+    if (here || await ws.openWorkspace({ workspaceId: workspaceId || undefined, ...args })) {
       onClose();
       if (elementId) ws.triggerLocate({ elementId });
     }

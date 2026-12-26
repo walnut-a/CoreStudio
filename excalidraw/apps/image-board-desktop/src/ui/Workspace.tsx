@@ -311,6 +311,18 @@ function PaneTitle({
         <span>{title}</span>
       </div>
       {children}
+      {pane.kind === "file" && pane.preview && (
+        <button
+          type="button"
+          title={labels.pinPreview}
+          aria-label={labels.pinPreview}
+          onClick={() => dispatch({ type: "open", files: [pane.file], ids: [pane.file.id] })}
+        >
+          <LineIcon>
+            <path d="m14 3 7 7-3 1-4.5 4.5-1 4-8-8 4-1L13 6zM8.5 15.5 3 21" />
+          </LineIcon>
+        </button>
+      )}
       <PaneMenu pane={pane} onHide={onHide} />
       {!state.solo && (
         <button

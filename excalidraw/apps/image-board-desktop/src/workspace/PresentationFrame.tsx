@@ -45,7 +45,7 @@ export function PresentationFrame(props: Props) {
   const instance = placement ? "canvas:" + placement : "preview:" + viewId;
   const embedded = !!canvas;
   const host = useMemo(() => previewHost(client, projectId, embedded), [client, projectId, embedded]);
-  const [failed, setFailed] = useState<{ host: ArtifactHost; asset: string; instance: string }>();
+  const [issue, setIssue] = useState<{ host: ArtifactHost; asset: string; instance: string; message: string }>();
   return <>
     <ArtifactViewer
       host={host}
@@ -55,11 +55,17 @@ export function PresentationFrame(props: Props) {
       input={canvas && !canvas.compare ? "embedded" : "direct"}
       className={className}
       onEvent={(event, frame) => {
-        if (event.kind === "error") setFailed({ host, asset, instance });
-        else if (event.kind === "loaded") setFailed(undefined);
-        else if (frame) handleInput(props, event, frame);
+        if (event.kind === "loaded" || (event.kind === "warning" && event.resolved)) {
+          setIssue(undefined);
+        } else if (event.kind === "warning" || event.kind === "error") {
+          const message = event.code === "external-script"
+            ? "预览不加载外部脚本。请使用内嵌脚本的 HTML 文件。"
+            : event.code === "missing" ? "找不到网页文件，请检查文件是否已移动。" : "无法加载演示";
+          setIssue({ host, asset, instance, message });
+        } else if (frame) handleInput(props, event, frame);
       }}
     />
-    {failed?.host === host && failed.asset === asset && failed.instance === instance && <span>无法加载演示</span>}
+    {issue?.host === host && issue.asset === asset && issue.instance === instance &&
+      <span className="cs-preview-message" role="status">{issue.message}</span>}
   </>;
 }

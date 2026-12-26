@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState, type CSSProperties, type ReactNode } from "react";
+import { useEffect, useId, useRef, useState, type CSSProperties, type ReactNode } from "react";
 import "./SelectionPopover.css";
 import type { SceneElement } from "../client/types";
 import {
@@ -15,6 +15,28 @@ import { copy } from "../ui/copy";
 import "./CanvasFileHudOverlay.css";
 
 import { cardOf } from "../../kernel/cards";
+import { labelBounds, type Arrangement } from "./materialLayout";
+
+const arrangements = [
+  ["grid", "网格排列", <LineIcon><path d="M3 3h7v7H3zM14 3h7v7h-7zM3 14h7v7H3zM14 14h7v7h-7z" /></LineIcon>],
+  ["row", "水平排列", <LineIcon><path d="M3 5h6v14H3zM15 5h6v14h-6z" /></LineIcon>],
+  ["column", "垂直排列", <LineIcon><path d="M5 3h14v6H5zM5 15h14v6H5z" /></LineIcon>],
+  ["width", "按第一份统一宽度并排列", <LineIcon><path d="M3 4v16M21 4v16M6 12h12M10 8l-4 4 4 4M14 8l4 4-4 4" /></LineIcon>],
+] as const;
+
+function ArrangePicker({ change }: { change: (mode: Arrangement) => void }) {
+  const id = useId();
+  return <>
+    <button type="button" popoverTarget={id} title="整理选中素材" aria-label="整理选中素材">
+      {arrangements[0][2]}
+    </button>
+    <div id={id} popover="auto" className="html-width-menu" role="group" aria-label="排列方式">
+      {arrangements.map(([mode, label, icon]) =>
+        <button key={mode} type="button" title={label} aria-label={label}
+          popoverTarget={id} popoverTargetAction="hide" onClick={() => change(mode)}>{icon}</button>)}
+    </div>
+  </>;
+}
 
 export interface CanvasViewportSnapshot {
   scrollX: number;
@@ -75,7 +97,7 @@ export function getSelectionOverlayBounds(
   const isMedia = (el: SceneElement) =>
     (el.type === "image" && typeof el.fileId === "string") ||
     (el.type === "embeddable" && !!cardOf(el));
-  if (!picked.some(el => cardOf(el)?.kind === "html") && (picked.length > 2 || !picked.every(isMedia))) return null;
+  if (!picked.some(el => cardOf(el)?.kind === "html") && !picked.every(isMedia)) return null;
   let minX = Infinity;
   let minY = Infinity;
   let maxX = -Infinity;
@@ -98,6 +120,7 @@ export interface CanvasFileHudOverlayProps {
   onFocusCanvas: () => void;
   onCopySelection: () => void;
   onCompare: (ids: string[]) => void;
+  onArrange?: (mode: Arrangement) => void;
   viewportControl?: ReactNode;
   onQuickLook: (ids: string[]) => void;
   onOpenAlongside: (ids: string[], below: boolean) => void;
@@ -114,7 +137,7 @@ export function CanvasFileHudOverlay({
   selectedIds,
   selectionBounds,
   editingMarkdownId,
-  onFocusCanvas, onCopySelection, onCompare, viewportControl,
+  onFocusCanvas, onCopySelection, onCompare, onArrange, viewportControl,
   onQuickLook,
   onOpenAlongside,
   onReloadHtml,
@@ -210,7 +233,7 @@ export function CanvasFileHudOverlay({
       ? visibleEntries.find(({ item }) => item.id === selectedIds[0])
       : undefined;
 
-  const mixed = html.length > 0 && (selectedIds.length > 2 ||
+  const mixed = selectedIds.length > 2 || (html.length > 0 &&
     items.filter(item => selectedIds.includes(item.id)).length !== selectedIds.length);
   const barTarget = selectedCard ?? (selectionBounds ? project(selectionBounds) : null);
 
@@ -267,11 +290,8 @@ export function CanvasFileHudOverlay({
         if (item.kind === "html") return null;
         const isSelected = selectedIds.includes(item.id);
         const labelTop = Math.max(viewTop + 6, top - 24);
-        const labelLeft = Math.max(
-          viewLeft + 8,
-          Math.min(viewRight - 140, left),
-        );
-        const maxLabelWidth = Math.max(110, Math.min(280, w + 80));
+        const label = labelBounds(left - viewLeft, w, width);
+        if (!label) return null;
         const hideLabelForBar =
           selectedCard?.item.id === item.id && top - viewTop < 72;
         if (hideLabelForBar) return null;
@@ -282,10 +302,10 @@ export function CanvasFileHudOverlay({
             data-kind="document"
             data-selected={isSelected}
             style={{
-              transform: `translate3d(${Math.round(labelLeft)}px, ${Math.round(
+              transform: `translate3d(${Math.round(viewLeft + label.left)}px, ${Math.round(
                 labelTop,
               )}px, 0)`,
-              maxWidth: `${Math.round(maxLabelWidth)}px`,
+              maxWidth: label.maxWidth,
             }}
           >
             <span className="canvas-file-hud__kind">
@@ -325,6 +345,7 @@ export function CanvasFileHudOverlay({
                 </LineIcon>
               </button>
             )}
+            {onArrange && selectedIds.length > 1 && <ArrangePicker change={onArrange} />}
             {html.length > 0 && (
               <button type="button" title="复制引用给 Agent" aria-label="复制引用给 Agent"
                 onClick={onCopySelection}>{copyIcon}</button>

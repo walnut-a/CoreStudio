@@ -366,10 +366,11 @@ export class LinkedDirectoryEngine {
       }
 
       const rootFiles: LinkedFileEntry[] = [];
+      const limits: NonNullable<LinkedRoot["scanLimits"]> = {};
       if (grant.linked && !grant.singleFile && !grant.paused) {
         const ids = new Map(grant.files.map(file => [file.relative, file.id]));
         const resources = new Map<string, string>();
-        await this.walkRoot(grant, grantedPath, 0, rootFiles, ids, allowedBy(grant), ensureActive, resources);
+        await this.walkRoot(grant, grantedPath, 0, rootFiles, ids, allowedBy(grant), ensureActive, resources, limits);
         for (const [relative, full] of resources) styles.set(`${root.id}\0${relative}`, full);
       }
       for (const entry of rootFiles) {
@@ -385,6 +386,7 @@ export class LinkedDirectoryEngine {
         linked: true,
         paused: grant.paused,
         fileCount: rootFiles.length,
+        ...(Object.keys(limits).length ? { scanLimits: limits } : {}),
       });
     }
 
@@ -397,18 +399,28 @@ export class LinkedDirectoryEngine {
     grant: Grant, currentDir: string, depth: number, out: LinkedFileEntry[],
     ids: Map<string, string>, allowed: ReturnType<typeof allowedBy>, ensureActive: () => void,
     resources: Map<string, string>,
+    limits: NonNullable<LinkedRoot["scanLimits"]>,
   ): Promise<void> {
     ensureActive();
-    if (depth > MAX_SCAN_DEPTH || out.length >= MAX_FILES_PER_ROOT) return;
-    const entries = await fs.readdir(currentDir, { withFileTypes: true }).catch(() => []);
+    if (depth > MAX_SCAN_DEPTH) {
+      limits.depth = MAX_SCAN_DEPTH;
+      return;
+    }
+    const entries = await fs.readdir(currentDir, { withFileTypes: true }).catch(() => {
+      limits.unreadable = true;
+      return [];
+    });
     for (const entry of entries) {
       ensureActive();
-      if (out.length >= MAX_FILES_PER_ROOT) break;
       if (IGNORED_NAMES.has(entry.name) || entry.name.startsWith(".")) continue;
       const full = path.join(currentDir, entry.name);
       if (entry.isSymbolicLink()) continue;
+      if (out.length >= MAX_FILES_PER_ROOT) {
+        limits.files = MAX_FILES_PER_ROOT;
+        break;
+      }
       if (entry.isDirectory()) {
-        if (grant.rules?.recursive !== false) await this.walkRoot(grant, full, depth + 1, out, ids, allowed, ensureActive, resources);
+        if (grant.rules?.recursive !== false) await this.walkRoot(grant, full, depth + 1, out, ids, allowed, ensureActive, resources, limits);
         continue;
       }
       if (!entry.isFile()) continue;
@@ -421,8 +433,12 @@ export class LinkedDirectoryEngine {
         continue;
       }
       if (!allowed(relative, classified.kind)) continue;
-      const stat = await fs.stat(full).catch(() => null);
-      if (!stat) continue;
+      // Match the handle's integer mtime in readLinkedMetadata, including sub-ms times.
+      const stat = await fs.stat(full, { bigint: true }).catch(() => null);
+      if (!stat) {
+        limits.unreadable = true;
+        continue;
+      }
       out.push({
         id: ids.get(relative) ?? stableFileId(grant.id, relative),
         rootId: grant.id,
@@ -430,9 +446,9 @@ export class LinkedDirectoryEngine {
         name: entry.name,
         kind: classified.kind,
         mimeType: classified.mimeType,
-        size: stat.size,
-        modifiedAt: Math.trunc(stat.mtimeMs),
-        revision: `${stat.size}:${Math.trunc(stat.mtimeMs)}`,
+        size: Number(stat.size),
+        modifiedAt: Number(stat.mtimeMs),
+        revision: `${stat.size}:${stat.mtimeMs}`,
         listed: true,
         status: "ready",
       });

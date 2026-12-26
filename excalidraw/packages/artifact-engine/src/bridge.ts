@@ -51,6 +51,9 @@ export function connect(
     const data = event.data;
     if (data === exit && input === "direct") return emit({ kind: "escape" });
     if (data?.channel !== gestures) return;
+    if (data.kind === "blank-script" && origin !== "null") {
+      return emit({ kind: "warning", code: "external-script", resolved: data.resolved === true });
+    }
     if (data.kind === "escape") return emit({ kind: "escape" });
     if (input === "direct") return;
     if (data.kind === "hand") return emit({ kind: "panStart" });

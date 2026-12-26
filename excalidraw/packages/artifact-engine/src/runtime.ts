@@ -1,6 +1,32 @@
 import { directMode, exit, gestures } from "./bridge";
 
-export const exitScript = `<script>window.addEventListener("keydown", e => {
+// Dedicated previews allow inline and blob scripts only. Check inside the frame
+// after load and send only the warning state, never a script URL or page content.
+const blankPageCheck = `
+if (document.querySelector('script[src]')) {
+  addEventListener('load', () => setTimeout(() => {
+    const hasContent = () => {
+      const body = document.body;
+      return !body || body.innerText.trim() ||
+        body.querySelector('img,svg,canvas,video,audio,iframe,object,button,input,textarea,select');
+    };
+    if (hasContent()) return;
+    const outside = Array.from(document.scripts).some(s => s.src && !s.src.startsWith('blob:') && !s.noModule &&
+      (!s.type || s.type === 'module' || /^(text|application)\\/(java|ecma)script$/i.test(s.type)));
+    if (!outside) return;
+    const report = resolved => parent.postMessage({channel: '${gestures}', kind: 'blank-script', resolved}, '*');
+    report(false);
+    const observer = new MutationObserver(() => {
+      if (!hasContent()) return;
+      observer.disconnect();
+      report(true);
+    });
+    observer.observe(document.documentElement, {childList:true, subtree:true, characterData:true});
+  }, 600), {once:true});
+}`;
+
+export const exitScript = `<script>${blankPageCheck}
+    window.addEventListener("keydown", e => {
       if (e.isTrusted && !e.isComposing && !e.defaultPrevented && e.key === "Escape")
         parent.postMessage("${exit}", "*")
     })</script>`;
@@ -8,6 +34,7 @@ export const exitScript = `<script>window.addEventListener("keydown", e => {
 // Appended only to the response for an inline canvas frame. The project file
 // stays intact. Never forward field values, arbitrary keys or DOM fragments.
 export const embeddedScript = `<script>
+${blankPageCheck}
 (() => {
   let active = false, direct = false;
   const send = (kind, fields) => parent.postMessage({ channel: '${gestures}', kind, ...fields }, '*');

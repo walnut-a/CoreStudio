@@ -40,7 +40,7 @@ import type { GridPane } from "../ui/workspaceState";
 import { WorkspaceLibraryPanel, type LibrarySource } from "./WorkspaceLibraryPanel";
 import { AssetThumb, FileThumb } from "./AssetThumb";
 import { generationHistory } from "./generationHistory";
-import { linkedMaterialInfo, modifiedLabel, useLinkedMetadata } from "./linkedMaterialInfo";
+import { linkedMaterialInfo, linkedScanHint, linkedUnavailable, modifiedLabel, useLinkedMetadata } from "./linkedMaterialInfo";
 import {
   adjacentTile,
   buildBrowseLayout,
@@ -94,7 +94,7 @@ export interface MaterialsBrowserProps {
   onLocateCanvasItem: (item: CanvasMaterialItem) => void;
   onLocateFileId?: (fileId: string) => void;
   onSplitCanvasItems: (items: CanvasMaterialItem[], placement?: Placement) => void;
-  onQuickLookCanvasItem: (item: CanvasMaterialItem, sequence?: CanvasMaterialItem[]) => void;
+  onQuickLookCanvasItem: (item: CanvasMaterialItem, sequence: CanvasMaterialItem[], onReturn: (index: number) => void) => void;
   onAddFiles?: (action: "pick" | "paste") => Promise<boolean>;
   onLinkDirectory: LinkDirectories;
   onNotice: (message: string) => void;
@@ -102,7 +102,8 @@ export interface MaterialsBrowserProps {
   onRefreshLinked: () => void;
   onPlaceLinkedFiles: (files: LinkedFileEntry[]) => void;
   onSplitLinkedFiles: (files: LinkedFileEntry[], placement?: Placement) => void;
-  onQuickLookLinkedFile: (file: LinkedFileEntry) => void;
+  onBrowseLinkedFile?: (file: LinkedFileEntry) => void;
+  onQuickLookLinkedFile: (file: LinkedFileEntry, sequence: LinkedFileEntry[], onReturn: (index: number) => void) => void;
   onManageLinked: (favorites?: boolean) => void;
   onCopyText?: (text: string, label: string) => void;
   onRevealPath?: (fullPath: string) => void;
@@ -151,7 +152,8 @@ export const MaterialsBrowser: React.FC<MaterialsBrowserProps> = ({
   onRefreshLinked,
   onPlaceLinkedFiles,
   onSplitLinkedFiles,
-  onQuickLookLinkedFile,
+  onBrowseLinkedFile,
+  onQuickLookLinkedFile: openLinkedPreview,
   onManageLinked,
   onCopyText,
   onRevealPath,
@@ -298,24 +300,32 @@ export const MaterialsBrowser: React.FC<MaterialsBrowserProps> = ({
     return <button type="button" className="v2-row-icon-btn" title="从此版再生成" aria-label="从此版再生成"
       onClick={() => onReuseGeneration(record)}>{generateImageIcon}</button>;
   };
-  const onQuickLookCanvasItem = (item: CanvasMaterialItem) => {
-    if (history) openPreview(item, filteredCanvas);
-    else openPreview(item);
-  };
 
-  const scopedLinkedFiles = useMemo(() => {
+  const linkedScope = useMemo(() => {
+    if (isLocal || all) return [];
     let files = linked.files;
     if (source !== "all" && source !== "recent") {
-      files = files.filter((f) => f.rootId === source);
+      files = files.filter((f) => f.rootId === source && (!subDir || f.relative.startsWith(subDir + "/")));
     }
     if (linkedKindFilter !== "all") {
       files = files.filter((f) => matchesKind(f.kind, linkedKindFilter));
     }
+    return files;
+  }, [isLocal, all, linked.files, linkedKindFilter, source, subDir]);
+
+  const searching = !!q && !isLocal && !all;
+  const documents = useMemo(() => searching
+    ? linkedScope.filter(f => f.kind === "html" || f.kind === "markdown")
+    : null, [linkedScope, searching]);
+  const { metadataFor, loadVisible, search } = useLinkedMetadata(client, projectId, galleryScrollRef, documents);
+  const lookup = searching ? metadataFor : null;
+  const scopedLinkedFiles = useMemo(() => {
+    let files = linkedScope;
     if (q) {
       files = files.filter(
         (f) =>
-          f.name.toLocaleLowerCase().includes(q) ||
-          f.relative.toLocaleLowerCase().includes(q),
+          f.relative.toLocaleLowerCase().includes(q) ||
+          lookup?.(f)?.title?.toLocaleLowerCase().includes(q),
       );
     }
     const sorted = [...files];
@@ -325,7 +335,7 @@ export const MaterialsBrowser: React.FC<MaterialsBrowserProps> = ({
       sorted.sort((a, b) => a.name.localeCompare(b.name));
     }
     return sorted;
-  }, [linked.files, linkedKindFilter, linkedSort, q, source]);
+  }, [linkedScope, linkedSort, q, source, lookup]);
 
   const { folders, directFiles } = useMemo(() => {
     const stats = new Map<string, { name: string; count: number; modifiedAt: number }>();
@@ -362,7 +372,7 @@ export const MaterialsBrowser: React.FC<MaterialsBrowserProps> = ({
   const emptyProjectText = history
     ? (q ? "没有匹配的生成记录" : "当前项目还没有 AI 生成图片")
     : q || filteredActive ? "没有匹配的画布素材"
-    : isDesktop ? "画布暂无图片或卡片，拖入图片或按 ⌘G 开始生图" : "画布暂无图片或卡片，可以拖入图片";
+    : "将网页、图片或文档拖到画布上，就能在这里找到它们。";
 
   useEffect(() => {
     if (linkedReady && !sources.some(entry => entry.id === linkedSource)) {
@@ -654,6 +664,63 @@ export const MaterialsBrowser: React.FC<MaterialsBrowserProps> = ({
   const linkedIdList = useMemo(() => directFiles.map(f => f.id), [directFiles]);
   // 58px per row and a 4px gap. Preserve the full scroll extent and keyboard overscan.
   const rowPitch = 62;
+  const [returnId, setReturnId] = useState<string | null>(null);
+  useLayoutEffect(() => {
+    if (!returnId) return;
+    const container = galleryScrollRef.current;
+    const index = (isLocal ? canvasIdList : linkedIdList).indexOf(returnId);
+    if (container && index >= 0) {
+      const row = Array.from(container.querySelectorAll<HTMLElement>("[data-material-id]"))
+        .find(el => el.dataset.materialId === returnId);
+      if (!row) {
+        // Bring the destination into the virtual window before restoring focus.
+        const slot = isLocal ? index : index + folders.length;
+        const top = galleryLayout?.tiles[slot]?.top ?? slot * rowPitch;
+        container.scrollTop = Math.max(0, top - container.clientHeight / 2);
+        if (galleryViewport.scrollTop !== container.scrollTop) {
+          setGalleryViewport(prev => ({ ...prev, scrollTop: container.scrollTop }));
+          return;
+        }
+      } else {
+        row.focus({ preventScroll: true });
+        row.scrollIntoView?.({ block: "nearest" });
+      }
+    }
+    setReturnId(null);
+  }, [returnId, isLocal, canvasIdList, linkedIdList, folders.length, galleryLayout, galleryViewport.scrollTop]);
+
+  const cancelClick = useRef<(() => void) | null>(null);
+  useEffect(() => () => cancelClick.current?.(), [positionKey, projectId, all]);
+  const onQuickLookCanvasItem = (item: CanvasMaterialItem) =>
+    openPreview(item, filteredCanvas, index => setReturnId(canvasIdList[index] ?? null));
+  const onQuickLookLinkedFile = (file: LinkedFileEntry) => {
+    cancelClick.current?.();
+    openLinkedPreview(file, directFiles, index => setReturnId(linkedIdList[index] ?? null));
+  };
+  const browse = (file: LinkedFileEntry) => {
+    if (onBrowseLinkedFile) onBrowseLinkedFile(file);
+    else onSplitLinkedFiles([file]);
+  };
+  const clickLinked = (event: React.MouseEvent, file: LinkedFileEntry) => {
+    cancelClick.current?.();
+    if (applySelection(linkedIdList, file.id, event) || event.detail > 1) return;
+    const show = () => {
+      cancelClick.current = null;
+      if (!isList && file.kind === "image") setDetailTarget({ source: "linked", file });
+      else browse(file);
+    };
+    // A double click opens the deck without also creating a pane behind it.
+    const win = event.currentTarget.ownerDocument.defaultView;
+    if (!win || !event.detail) return show();
+    const timer = win.setTimeout(show, 240);
+    cancelClick.current = () => win.clearTimeout(timer);
+  };
+  const linkedKeys = (event: React.KeyboardEvent, file: LinkedFileEntry) => {
+    if (event.key !== " " && event.key !== "Enter") return;
+    event.preventDefault();
+    if (event.key === " ") onQuickLookLinkedFile(file);
+    else browse(file);
+  };
   const emptyLinked = (
     <div className="v2-materials-empty">
       {projectFolderIcon}
@@ -675,10 +742,23 @@ export const MaterialsBrowser: React.FC<MaterialsBrowserProps> = ({
   const visibleRows = Math.ceil(galleryViewport.height / rowPitch) + 8;
   const first = Math.max(0, Math.min(Math.floor(galleryViewport.scrollTop / rowPitch) - 4, rowCount - visibleRows));
   const end = Math.min(rowCount, first + visibleRows);
-  const visibleFiles = useMemo(() => isLocal || !isList || all ? [] :
-    directFiles.slice(Math.max(0, first - folders.length), Math.max(0, end - folders.length)),
-  [all, isList, isLocal, directFiles, first, end, folders.length]);
-  const metadataFor = useLinkedMetadata(client, projectId, visibleFiles, galleryScrollRef);
+  const startFile = Math.max(0, (isList ? first : galleryWindow.start) - folders.length);
+  const endFile = Math.max(0, (isList ? end : galleryWindow.end) - folders.length);
+  const visibleFiles = useMemo(() => directFiles.slice(startFile, endFile), [directFiles, startFile, endFile]);
+  useEffect(() => loadVisible(visibleFiles), [loadVisible, visibleFiles]);
+  const scopeRoots = currentRoot ? [currentRoot] : activeRoots;
+  const unavailable = linkedUnavailable(scopeRoots);
+  const scanHint = linkedScanHint(scopeRoots);
+  const emptyDirectory = (
+    <div className="v2-materials-empty">
+      {projectFolderIcon}
+      <p>{unavailable || (search === "loading" ? "正在搜索标题…"
+        : search === "failed" ? "标题读取失败，请稍后重试。"
+        : q || linkedKindFilter !== "all" ? "没有匹配的素材" : "当前目录暂无可预览素材")}</p>
+      {unavailable && isDesktop && onManageLinked &&
+        <button type="button" className="v2-small-btn" onClick={() => onManageLinked()}>{copy.linked.controls}</button>}
+    </div>
+  );
 
   const renderPanel = (actions: React.ReactNode, body: React.ReactNode) => (
     <WorkspacePanel pane={pane} label={copy.workspace.assets}
@@ -702,6 +782,7 @@ export const MaterialsBrowser: React.FC<MaterialsBrowserProps> = ({
           manage={isDesktop ? onManageLinked : undefined} />
         <MaterialConditions query={query} clearSearch={() => setQuery("")}
           filter={filteredActive ? filterSummary : ""} clearFilter={clearFilters} />
+        {!isLocal && !unavailable && scanHint && <p className="material-scan-hint" role="status">{scanHint}</p>}
         {source === "project" && isDesktop && onAddFiles && (
           <AddMaterialsButton add={async action => {
             if (!await onAddFiles(action)) return;
@@ -782,12 +863,7 @@ export const MaterialsBrowser: React.FC<MaterialsBrowserProps> = ({
                 <p>{emptyProjectText}</p>
               </div>
             ) : !isLocal && activeRoots.length === 0 ? emptyLinked
-            : !isLocal && folders.length === 0 && directFiles.length === 0 ? (
-              <div className="v2-materials-empty">
-                {projectFolderIcon}
-                <p>当前目录没有可展示的文件。</p>
-              </div>
-            ) : (
+            : !isLocal && folders.length === 0 && directFiles.length === 0 ? emptyDirectory : (
               <div
                 className="image-browse-grid__items"
                 style={{ height: `${galleryLayout.totalHeight}px` }}
@@ -808,6 +884,7 @@ export const MaterialsBrowser: React.FC<MaterialsBrowserProps> = ({
                             draggable={item.kind === "image"}
                             onDragStart={e => dragProjectImage(e, item)}
                             data-source-row="true"
+                            data-material-id={item.id}
                             data-gallery-index={idx}
                             role="option"
                             aria-selected={isSel}
@@ -922,16 +999,18 @@ export const MaterialsBrowser: React.FC<MaterialsBrowserProps> = ({
                             );
                           }
                           const f = entry.file;
+                          const info = linkedMaterialInfo(f, metadataFor(f), rootsById.get(f.rootId), true);
                           const isSel = chosenIds.includes(f.id);
                           return (
                             <div
                               key={f.id}
                               data-source-row="true"
+                              data-material-id={f.id}
                               data-gallery-index={idx}
                               role="option"
                               aria-selected={isSel}
                               tabIndex={0}
-                              title={f.name}
+                              title={info.detail}
                               draggable
                               onDragStart={(e) => dragLinked(e, f)}
                               className={`image-browse-tile v2-gallery-photo ${
@@ -943,15 +1022,8 @@ export const MaterialsBrowser: React.FC<MaterialsBrowserProps> = ({
                                 width: `${box.width}px`,
                                 height: `${box.height}px`,
                               }}
-                              onClick={(e) => {
-                                if (!applySelection(linkedIdList, f.id, e)) {
-                                  if (f.kind === "image") {
-                                    setDetailTarget({ source: "linked", file: f });
-                                  } else {
-                                    onSplitLinkedFiles([f]);
-                                  }
-                                }
-                              }}
+                              onClick={e => clickLinked(e, f)}
+                              onKeyDown={e => linkedKeys(e, f)}
                               onDoubleClick={() => onQuickLookLinkedFile(f)}
                             >
                               <span className="image-browse-tile__image">
@@ -965,7 +1037,7 @@ export const MaterialsBrowser: React.FC<MaterialsBrowserProps> = ({
                                     alt={f.name}
                                   />
                                 ) : (
-                                  <FileThumb kind={f.kind} title={f.name} />
+                                  <FileThumb kind={f.kind} title={info.name} />
                                 )}
                               </span>
                               <div
@@ -1080,6 +1152,7 @@ export const MaterialsBrowser: React.FC<MaterialsBrowserProps> = ({
                     draggable={item.kind === "image"}
                     onDragStart={e => dragProjectImage(e, item)}
                     data-source-row="true"
+                    data-material-id={item.id}
                     className={`v2-mat-item ${
                       isList ? "v2-mat-row" : "v2-mat-tile"
                     } ${isSel ? "is-selected" : ""}`}
@@ -1190,11 +1263,7 @@ export const MaterialsBrowser: React.FC<MaterialsBrowserProps> = ({
                 </div>
               ))}
 
-              {directFiles.length === 0 && folders.length === 0 ? (
-                <div className="v2-materials-empty">
-                  <p>当前目录暂无可预览素材</p>
-                </div>
-              ) : (
+              {directFiles.length === 0 && folders.length === 0 ? emptyDirectory : (
                 visibleFiles.map((f) => {
                   const isSel = chosenIds.includes(f.id);
                   const showFolder = (!currentRoot && activeRoots.length > 1) ||
@@ -1204,33 +1273,18 @@ export const MaterialsBrowser: React.FC<MaterialsBrowserProps> = ({
                     <div
                       key={f.id}
                       data-source-row="true"
+                      data-material-id={f.id}
                       draggable
                       title={info.detail}
                       onDragStart={(e) => dragLinked(e, f)}
                       className={`v2-mat-item ${
                         isList ? "v2-mat-row" : "v2-mat-tile"
                       } ${isSel ? "is-selected" : ""}`}
-                      onClick={(e) => {
-                        if (!applySelection(linkedIdList, f.id, e)) {
-                          if (!isList && f.kind === "image") {
-                            setDetailTarget({ source: "linked", file: f });
-                          } else {
-                            onSplitLinkedFiles([f]);
-                          }
-                        }
-                      }}
+                      onClick={e => clickLinked(e, f)}
                       onDoubleClick={() => onQuickLookLinkedFile(f)}
                       role="button"
                       tabIndex={0}
-                      onKeyDown={(e) => {
-                        if (e.key === " ") {
-                          e.preventDefault();
-                          onQuickLookLinkedFile(f);
-                        } else if (e.key === "Enter") {
-                          e.preventDefault();
-                          onSplitLinkedFiles([f]);
-                        }
-                      }}
+                      onKeyDown={e => linkedKeys(e, f)}
                     >
                       <div className="v2-mat-media">
                         {f.kind === "image" ? (
@@ -1258,6 +1312,14 @@ export const MaterialsBrowser: React.FC<MaterialsBrowserProps> = ({
                           onClick={() => onPlaceLinkedFiles([f])}
                         >
                           {addToCanvasIcon}
+                        </button>
+                        <button
+                          type="button"
+                          className="v2-row-icon-btn"
+                          title={copy.workspace.add}
+                          onClick={e => e.shiftKey ? onSplitLinkedFiles([f], { target: pane.id, edge: "bottom" }) : onSplitLinkedFiles([f])}
+                        >
+                          {openAlongsideIcon}
                         </button>
                         <button
                           type="button"

@@ -5,11 +5,12 @@ import { useEffect, useState, type RefObject } from "react";
 export function usePreviewControlsIdle(
   controls: RefObject<HTMLElement | null>,
   enabled: boolean,
+  identity?: string,
 ) {
   const [idle, setIdle] = useState(false);
   useEffect(() => {
     const surface = controls.current?.closest<HTMLElement>(
-      ".image-browse-detail, dialog",
+      ".image-browse-detail, dialog, [role=dialog], .v2-split-pane",
     );
     if (!enabled || !surface) return;
     const win = surface.ownerDocument.defaultView!;
@@ -35,6 +36,6 @@ export function usePreviewControlsIdle(
       for (const event of events)
         surface.removeEventListener(event, wake, true);
     };
-  }, [controls, enabled]);
+  }, [controls, enabled, identity]);
   return enabled && idle;
 }

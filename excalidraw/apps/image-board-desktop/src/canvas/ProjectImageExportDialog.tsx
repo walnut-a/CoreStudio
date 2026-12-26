@@ -1,3 +1,5 @@
+import { useLayoutEffect, useMemo, useState } from "react";
+import { createPortal } from "react-dom";
 import {
   DEFAULT_EXPORT_PADDING,
   SVG_DOCUMENT_PREAMBLE,
@@ -20,6 +22,23 @@ import type {
   BinaryFiles,
 } from "@excalidraw/excalidraw/types";
 import type { ExcalidrawElement } from "@excalidraw/element/types";
+import { exportMaterials } from "./exportMaterials";
+
+function ExportScopeNote() {
+  const { ownerDocument } = useApp();
+  const [anchor, setAnchor] = useState<Element | null>(null);
+  useLayoutEffect(() => {
+    const win = ownerDocument.defaultView;
+    if (!win) return;
+    // The native dialog creates its portal on mount.
+    const frame = win.requestAnimationFrame(() =>
+      setAnchor(ownerDocument.querySelector(".ImageExportModal__preview__filename")));
+    return () => win.cancelAnimationFrame(frame);
+  }, [ownerDocument]);
+  return anchor && createPortal(
+    <div className="cs-export-note" role="note">网页和文档仅导出标题与位置。</div>, anchor,
+  );
+}
 
 export interface SaveExportPayload {
   format: "png" | "svg";
@@ -44,7 +63,10 @@ export default function ProjectImageExportDialog({
   const appState = useExcalidrawAppState();
   const elements = useExcalidrawElements();
   const actionManager = useExcalidrawActionManager();
-  if (appState.openDialog?.name !== "imageExport") return null;
+  const open = appState.openDialog?.name === "imageExport";
+  const projected = useMemo(() => open ? exportMaterials(elements, app.renderEnvironment) : elements,
+    [open, elements, app.renderEnvironment]);
+  if (!open) return null;
   const onClose = () => app.api.updateScene({ appState: { openDialog: null } });
   const onExport: AppClassProperties["onExportImage"] = async (
     type,
@@ -99,14 +121,17 @@ export default function ProjectImageExportDialog({
     }
   };
   return (
-    <ImageExportDialog
-      elements={elements}
-      appState={appState}
-      files={app.api.getFiles()}
-      actionManager={actionManager}
-      onExportImage={onExport}
-      onCloseRequest={onClose}
-      name={app.getName()}
-    />
+    <>
+      <ImageExportDialog
+        elements={projected}
+        appState={appState}
+        files={app.api.getFiles()}
+        actionManager={actionManager}
+        onExportImage={onExport}
+        onCloseRequest={onClose}
+        name={app.getName()}
+      />
+      {projected !== elements && <ExportScopeNote />}
+    </>
   );
 }

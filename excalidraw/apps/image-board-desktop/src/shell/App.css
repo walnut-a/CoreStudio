@@ -935,6 +935,20 @@ body,
   flex-shrink: 0;
 }
 
+:is(.v2-split-pane__body, .cs-compare section, .v2-html-card__stage):has(> .cs-preview-message) {
+  position: relative;
+}
+.cs-preview-message {
+  position: absolute;
+  left: 50%;
+  top: 50%;
+  transform: translate(-50%, -50%);
+  width: min(80%, 300px);
+  font: 400 var(--ui-text-size-md) / 1.6 var(--ui-font);
+  color: var(--corestudio-secondary-text-color);
+  text-align: center;
+  pointer-events: none;
+}
 .v2-split-pane__body {
   flex: 1;
   min-height: 0;
@@ -2320,6 +2334,25 @@ body,
 
 .v2-quicklook__chrome {
   transition: opacity 180ms ease;
+}
+
+/* Only the controls are promoted alongside a live canvas document. */
+.v2-presentation-deck-overlay[data-live="true"] {
+  background: transparent;
+  pointer-events: none;
+}
+.v2-presentation-deck-overlay[data-live="true"] .v2-quicklook__chrome {
+  pointer-events: auto;
+}
+/* Cross-origin pages own all pointer movement inside the iframe. Leave
+   only the outermost edge available to recall the hidden viewer controls. */
+.preview-wake {
+  position: absolute;
+  inset: 0;
+  z-index: 5;
+  pointer-events: auto;
+  clip-path: polygon(evenodd, 0 0, 100% 0, 100% 100%, 0 100%, 0 0,
+    3px 3px, 3px calc(100% - 3px), calc(100% - 3px) calc(100% - 3px), calc(100% - 3px) 3px, 3px 3px);
 }
 
 .v2-quicklook__chrome.is-idle:not(:hover, :has(:focus-visible), :focus-visible) {

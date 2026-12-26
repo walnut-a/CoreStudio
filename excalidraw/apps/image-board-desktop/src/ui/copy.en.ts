@@ -32,6 +32,7 @@ export const enCopy: DesktopCopy = {
     showFormatted: "Formatted view",
     editDocument: "Edit document",
     add: "Open alongside",
+    pinPreview: "Pin preview",
     pair: "Open side by side",
     size: "Resize panes",
     expand: (name: string) => "Expand " + name,
@@ -152,7 +153,7 @@ export const enCopy: DesktopCopy = {
     about:
       "CoreStudio is a local-first design tool built on the open-source Excalidraw canvas.",
     assets:
-      "Search project assets and linked folders in the browser. Click a placed item in the list to locate it. Drag external files onto the canvas to reference them, then copy them into the project if needed.",
+      "Click a linked file to preview it. Pin a preview to compare it with another file. Drag files to the canvas to add independent copies.",
     present:
       "Preview a selected file, or open it alongside the canvas. Export a PNG or SVG from the project menu.",
     generate:
@@ -184,12 +185,12 @@ export const enCopy: DesktopCopy = {
     imageGeneration: "Generate an image",
     reuse: "Generate with these settings",
     retry: "Retry generation",
-    arrangeTitle: "Arrange your materials",
+    arrangeTitle: "Arrange your work",
     arrangeDescription:
-      "Drop in images, SVGs, Markdown notes, HTML presentations, or attachments. You can also draw a diagram on the canvas.",
+      "Drop in web pages, images or documents. Select several to match widths or arrange them in rows or a grid.",
     agentTitle: "Work with an agent",
     agentDescription:
-      "Connect an agent to read selections and add results to this project.",
+      "Let an agent send finished work directly to a canvas you choose.",
     toolbar: {
       label: "Drawing toolbar",
       selection: "Selection",
@@ -394,23 +395,12 @@ export const enCopy: DesktopCopy = {
     projectSelectionEmptyTitle: "No projects available to switch to",
     projectSelectionEmptyDescription:
       "Create or open another project in CoreStudio, then return here and reload the list.",
-    gettingStartedTitle: "Start creating in three steps",
+    gettingStartedTitle: "Compare your work side by side",
     gettingStartedDescription:
       "Your canvas and materials are saved in the local project.",
-    setupProviderTitle: "Configure image generation",
-    setupProviderDescription:
-      "Add an API Key for at least one service before generating images.",
-    providerConfigured: "Configured",
-    providerNotConfigured: "Not configured",
-    providerChecking: "Checking",
-    configureApiKey: "Configure API Key",
-    manageProvider: "Manage image generation",
     createFirstProjectTitle: "Create or open a project",
     createFirstProjectDescription:
-      "Projects keep boards, images, and generation history on your device.",
-    startGeneratingTitle: "Add references and start generating",
-    startGeneratingDescription:
-      "Place reference images on the board, describe your idea, and generate a concept.",
+      "All canvases in a project share the asset library on the right.",
     lastOpenedAt: "Last opened",
     sort: "Change sort order",
     byName: "Project name",

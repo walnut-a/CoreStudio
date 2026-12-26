@@ -1,6 +1,7 @@
 import React, { useMemo, useState } from "react";
 import { ArtifactViewer } from "@corestudio/artifact-engine/react";
 import type { ArtifactHost, ViewerEvent, Viewport } from "@corestudio/artifact-engine";
+import { copy } from "../ui/copy";
 import { previewHost } from "../client/artifactHost";
 import type { KernelHttpClient } from "../client/kernelClient";
 
@@ -60,8 +61,8 @@ export function PresentationFrame(props: Props) {
           setIssue(undefined);
         } else if (event.kind === "warning" || event.kind === "error") {
           const message = event.code === "external-script"
-            ? "预览不加载外部脚本。请使用内嵌脚本的 HTML 文件。"
-            : event.code === "missing" ? "找不到网页文件，请检查文件是否已移动。" : "无法加载演示";
+            ? copy.assetLibrary.externalScripts
+            : event.code === "missing" ? copy.assetLibrary.missingHtml : copy.assetLibrary.failedHtml;
           setIssue({ host, asset, instance, message });
         } else if (frame) handleInput(props, event, frame);
         if (event.kind === "loaded" || event.kind === "error") props.onSettled?.();

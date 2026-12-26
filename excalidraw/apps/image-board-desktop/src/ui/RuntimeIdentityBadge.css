@@ -2,7 +2,7 @@
   position: fixed;
   right: 12px;
   bottom: 10px;
-  z-index: 2147483647;
+  z-index: var(--runtime-badge-z-index, 2147483647);
   max-width: calc(100vw - 24px);
   padding: 4px 8px;
   overflow: hidden;

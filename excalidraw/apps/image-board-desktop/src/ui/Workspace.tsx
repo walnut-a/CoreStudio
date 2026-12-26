@@ -10,7 +10,9 @@ import {
   type ReactNode,
 } from "react";
 import { copy } from "./copy";
-import type { WorkspaceController, WorkspacePane } from "./workspaceState";
+import { isSettingsShortcut } from "./shortcuts";
+import { isBehindModal } from "./useModalFocus";
+import type { FilePane, WorkspaceController, WorkspacePane } from "./workspaceState";
 import {
   closeIcon,
   gridViewIcon,
@@ -90,12 +92,12 @@ export function OpenAlongside({
     };
   }, []);
   const label = pair ? copy.workspace.pair : copy.workspace.add;
-  const below = pair ? "上下对比" : "在下方打开";
+  const below = pair ? copy.canvasTools.compareBelow : copy.canvasTools.below;
   return (
     <button
       type="button"
       className="workspace-open"
-      title={shift ? below : `${label} · Shift + 点击${below}`}
+      title={shift ? below : copy.canvasTools.shiftOpen(label, below)}
       aria-label={shift ? below : label}
       data-below={shift}
       onDoubleClick={(event) => event.stopPropagation()}
@@ -136,7 +138,7 @@ export function WorkspaceTools({ captions }: {
   return (
     <>
       {!!hidden.length && (
-        <div className="workspace-minimized" role="group" aria-label="已收起的窗口"
+        <div className="workspace-minimized" role="group" aria-label={copy.canvasTools.minimized}
           onWheel={event => {
             const strip = event.currentTarget;
             if (!event.deltaX && strip.scrollWidth > strip.clientWidth) strip.scrollLeft += event.deltaY;
@@ -165,21 +167,21 @@ export function WorkspaceTools({ captions }: {
   );
 }
 
-function PaneMenu({ pane, onHide }: { pane: WorkspacePane; onHide: () => void }) {
-  const { dispatch, state } = useWorkspace()!;
-  const { id } = pane;
-  const image = pane.kind === "file" && (pane.file.kind === "image" || pane.file.kind === "svg");
+function ImagePaneMenu({ pane }: { pane: FilePane }) {
+  const { dispatch } = useWorkspace()!;
+  const labels = copy.workspace;
   const [open, setOpen] = useState(false);
   const root = useRef<HTMLDivElement>(null);
   const trigger = useRef<HTMLButtonElement>(null);
   useLayoutEffect(() => {
-    if (!open) return;
-    root.current?.querySelector<HTMLButtonElement>('[role="menuitem"]')?.focus({ preventScroll: true });
+    const node = root.current;
+    if (!open || !node) return;
+    node.querySelector<HTMLButtonElement>('[role="menuitem"]')?.focus({ preventScroll: true });
     const dismiss = (event: globalThis.PointerEvent) => {
-      if (!root.current?.contains(event.target as Node)) setOpen(false);
+      if (!node.contains(event.target as Node)) setOpen(false);
     };
-    document.addEventListener("pointerdown", dismiss, true);
-    return () => document.removeEventListener("pointerdown", dismiss, true);
+    node.ownerDocument.addEventListener("pointerdown", dismiss, true);
+    return () => node.ownerDocument.removeEventListener("pointerdown", dismiss, true);
   }, [open]);
   const close = () => {
     setOpen(false);
@@ -189,12 +191,10 @@ function PaneMenu({ pane, onHide }: { pane: WorkspacePane; onHide: () => void })
     <div className="image-pane-menu" ref={root}
       onBlur={e => { if (!e.currentTarget.contains(e.relatedTarget)) setOpen(false); }}
       onKeyDown={e => {
-        if (open && (e.key === "ArrowDown" || e.key === "ArrowUp")) {
+        if (e.key === "ArrowDown" || e.key === "ArrowUp") {
           e.preventDefault();
           e.stopPropagation();
-          const items = Array.from(e.currentTarget.querySelectorAll<HTMLButtonElement>('[role="menuitem"]'));
-          const index = items.indexOf(e.target as HTMLButtonElement);
-          items[(index + items.length + (e.key === "ArrowDown" ? 1 : -1)) % items.length]?.focus();
+          setOpen(true);
         }
         if (open && e.key === "Escape") {
           e.preventDefault();
@@ -202,29 +202,18 @@ function PaneMenu({ pane, onHide }: { pane: WorkspacePane; onHide: () => void })
           close();
         }
       }}>
-      <button type="button" ref={trigger} title="窗口菜单" aria-label="窗口菜单"
+      <button type="button" ref={trigger} title={labels.windowMenu} aria-label={labels.windowMenu}
         aria-haspopup="menu" aria-expanded={open} onClick={() => setOpen(!open)}>
         <svg viewBox="0 0 20 20" fill="currentColor" aria-hidden="true">
           {[4, 10, 16].map(x => <circle key={x} cx={x} cy="10" r="1.5" />)}
         </svg>
       </button>
       {open && (
-        <div role="menu" aria-label="窗口菜单" className="image-pane-menu__popup">
-          {image && (
-            <button type="button" role="menuitem" onClick={() => {
-              close();
-              dispatch({ type: "toolbar", id, hidden: !pane.toolbarHidden });
-            }}>{pane.toolbarHidden ? "显示底部工具栏" : "隐藏底部工具栏"}</button>
-          )}
+        <div role="menu" aria-label={labels.windowMenu} className="image-pane-menu__popup">
           <button type="button" role="menuitem" onClick={() => {
             close();
-            dispatch({ type: "solo", id: state.solo ? null : id });
-          }}>{state.solo ? "退出独占" : "独占窗口"}</button>
-          {!state.solo && <button type="button" role="menuitem" onClick={() => { close(); onHide(); }}>收起窗口</button>}
-          {pane.kind === "file" && <button type="button" role="menuitem" onClick={() => {
-            close();
-            dispatch({ type: "close", id });
-          }}>关闭窗口</button>}
+            dispatch({ type: "toolbar", id: pane.id, hidden: !pane.toolbarHidden });
+          }}>{pane.toolbarHidden ? labels.showToolbar : labels.hideToolbar}</button>
         </div>
       )}
     </div>
@@ -323,7 +312,9 @@ function PaneTitle({
           </LineIcon>
         </button>
       )}
-      <PaneMenu pane={pane} onHide={onHide} />
+      {pane.kind === "file" && (pane.file.kind === "image" || pane.file.kind === "svg") && (
+        <ImagePaneMenu pane={pane} />
+      )}
       {!state.solo && (
         <button
           type="button"
@@ -401,7 +392,7 @@ export function WorkspaceRail({
         event.key !== "Escape" ||
         event.defaultPrevented ||
         event.isComposing ||
-        doc.querySelector('dialog[open], [aria-modal="true"]')
+        (rail.current && isBehindModal(rail.current))
       )
         return;
       event.preventDefault();
@@ -581,7 +572,9 @@ export function WorkspacePanel({
         if (pane.kind !== "canvas") e.stopPropagation();
       }}
       onKeyDown={(e) => {
-        if (pane.kind !== "canvas" && e.key !== "Escape") e.stopPropagation();
+        if (pane.kind !== "canvas" && e.key !== "Escape" && !isSettingsShortcut(e)) {
+          e.stopPropagation();
+        }
       }}
     >
       {heading}

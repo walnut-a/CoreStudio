@@ -8,6 +8,7 @@ import type { ProjectSnapshotPayload } from "../client/types";
 import { PresentationFrame } from "../workspace/PresentationFrame";
 import { closeIcon, fitImageIcon, LineIcon } from "../ui/CoreStudioIcons";
 import { copy } from "../ui/copy";
+import { isBehindModal } from "../ui/useModalFocus";
 import { labelBounds } from "./materialLayout";
 import "./HtmlWorkspace.css";
 
@@ -62,10 +63,10 @@ function WidthPicker({ value, change, onDismiss }: {
   const trigger = useRef<HTMLButtonElement>(null);
   return <>
     <button ref={trigger} type="button" className="html-width" popoverTarget={menuId}
-      aria-label="网页宽度" title={`网页宽度 · ${widthLabel(value)}`}>
+      aria-label={copy.canvasTools.webWidth} title={`${copy.canvasTools.webWidth} · ${widthLabel(value)}`}>
       {widthIcons[value]}
     </button>
-    <div id={menuId} popover="auto" className="html-width-menu" role="group" aria-label="网页宽度"
+    <div id={menuId} popover="auto" className="html-width-menu" role="group" aria-label={copy.canvasTools.webWidth}
       onToggle={event => {
         // Light dismissal can focus a new input. Only reclaim focus returned to the trigger.
         if (event.newState === "closed" && event.currentTarget.ownerDocument.activeElement === trigger.current) {
@@ -115,6 +116,7 @@ export function useHtmlWorkspace(
     const up = (e: KeyboardEvent) => { if (e.code === "Space") release(); };
     const down = (e: KeyboardEvent) => {
       if (e.isComposing || (e.target as Element)?.closest?.("input,textarea,select,[contenteditable]")) return;
+      if ((comparing || e.key === "Escape" || e.code === "Space") && host.current && isBehindModal(host.current)) return;
       if (e.key === "Escape" && host.current?.querySelector(".html-width-menu:popover-open")) {
         e.stopPropagation();
         return;
@@ -140,7 +142,7 @@ export function useHtmlWorkspace(
     const ids = new Set(selected);
     const items = describeSelection(snapshot.scene.elements.filter(el => !el.isDeleted && ids.has(el.id)));
     if (!items.length || items.length !== ids.size || items.length > 256) {
-      onNotice?.("请重新选择 1 至 256 个画布对象");
+      onNotice?.(copy.canvasTools.selectAgain);
       return;
     }
     onCopy(JSON.stringify({ project: snapshot.meta.name, reference: { projectId: snapshot.projectId, items } }));
@@ -181,7 +183,7 @@ export function useHtmlWorkspace(
               className="canvas-file-hud__label"
               data-kind="html"
               data-selected={position.selected}
-              title="拖动移动，Shift 多选，双击聚焦或返回"
+              title={copy.canvasTools.dragHint}
               onDoubleClick={() => focus(element.id)}
               style={{
                 transform: `translate(${left}px, ${top}px)`,
@@ -215,10 +217,10 @@ export function useHtmlWorkspace(
       }} />,
     },
     controls: comparing ? (
-      <div className="html-compare-bar" role="toolbar" aria-label="并排看">
+      <div className="html-compare-bar" role="toolbar" aria-label={copy.canvasTools.compare}>
         <span>{names[0]}</span>
         <WidthPicker value={compareWidth} change={setCompareWidth} />
-        <button type="button" title="退出并排看 (Esc)" aria-label="退出并排看" onClick={exit}>{closeIcon}</button>
+        <button type="button" title={`${copy.canvasTools.exitCompare} (Esc)`} aria-label={copy.canvasTools.exitCompare} onClick={exit}>{closeIcon}</button>
         <span>{names[1]}</span>
       </div>
     ) : hand ? (

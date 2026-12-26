@@ -1,62 +1,34 @@
 # CoreStudio 多语言开发约定
 
-CoreStudio 不为不同语言维护功能分支。React renderer、Excalidraw 画板和 Electron 主进程共享同一个应用级 locale；语言偏好不写入项目文件。
+CoreStudio 的工作台和画布共享界面语言。语言偏好保存在本机，不写入项目文件。本文覆盖渲染界面，不涉及系统原生菜单的翻译。
 
-## 当前底座
+## 当前实现
 
-- `src/shared/desktopLocale.ts` 定义支持的 locale、用户偏好和系统语言解析规则。
-- `src/app/copy.ts` 是简体中文基线，同时导出类型安全的 `DesktopCopy`。
-- `src/app/copy.en.ts` 是英文知识。它必须满足 `DesktopCopy`；中文新增 key 而英文未补时，TypeScript 检查会失败。
-- `src/app/localization/DesktopLocaleProvider.tsx` 把当前 locale 提供给 renderer，并同步现有 `copy` 消费者。
-- `src/main.tsx` 把同一个 locale 传给 CoreStudio 和 Excalidraw。
-- `electron/localeSettingsStore.ts` 持久化 `system | zh-CN | en` 应用偏好。
-- `electron/localeSettingsController.ts` 在启动和偏好变化时应用 locale；原生菜单随后从对应词典重建。
+- [uiTypes.ts](../src/ui/uiTypes.ts) 定义 `DesktopLocale`，支持 `zh-CN` 和 `en`。
+- [copy.ts](../src/ui/copy.ts) 包含简体中文基线、`DesktopCopy` 和当前的 `copy`。英文词典 [copy.en.ts](../src/ui/copy.en.ts) 使用同一类型，选择英文时按需加载。
+- [main.tsx](../src/main.tsx) 挂载前读取本机 `corestudio:locale`。读取或加载失败时仍能用中文进入工作台。
+- [设置页](../src/ui/ApplicationSettingsDialog.tsx) 等待 `setActiveDesktopLocale` 完成后保存偏好。连续选择以最后一次为准。加载语言失败时保留原界面，本机写入失败时提示本次选择仅在当前会话生效。
+- [App.tsx](../src/shell/App.tsx) 和 [CanvasAdapter.tsx](../src/canvas/CanvasAdapter.tsx) 通过 `useDesktopLocale()` 订阅语言。切换时保留画布实例、选区和预览状态。
 
 ## 新增功能时怎么做
 
 1. 不要在组件、controller 或 Electron 菜单里直接写用户可见文案。
-2. 在 `src/app/copy.ts` 的对应功能命名空间添加中文 key。
-3. 在 `src/app/copy.en.ts` 的相同位置添加英文文案。
+2. 在 `src/ui/copy.ts` 的对应功能命名空间添加中文 key。
+3. 在 `src/ui/copy.en.ts` 的相同位置添加英文文案。
 4. 组件通过 `copy.<feature>.<key>` 读取文案。带数量或参数的内容使用词典函数，不在组件里拼中文句子。
-5. 日期和时间使用当前 `DESKTOP_LANG_CODE`，不要写死 `zh-CN` 或 `en`。
+5. 日期、时间和排序使用当前语言。缓存目录名、生成历史等显示内容时，依赖项要包含当前语言或对应的翻译文案。
 6. renderer / Electron 边界优先传稳定状态码、错误码和参数，最终在展示层翻译；不要把某一种语言的错误句子当协议。
 7. Agent 原始回复、用户提示词和第三方 API 原始报错保持原文，只翻译 CoreStudio 自己控制的标签、状态和解释。
 
-示例：
-
-```tsx
-// copy.ts 中的 zhCnCopy 片段
-{
-  exportPanel: {
-    title: "导出图片",
-    completed: (count: number) => `已导出 ${count} 张图片。`,
-  },
-};
-
-// copy.en.ts 中的 enCopy 片段
-{
-  exportPanel: {
-    title: "Export images",
-    completed: (count: number) => `Exported ${count} images.`,
-  },
-}
-
-// component
-<h2>{copy.exportPanel.title}</h2>
-```
-
-实际代码里的中文基线目前是 `zhCnCopy` 的内部常量，不需要把它改成导出；上面的片段只演示 key 的对应关系。
-
 ## 验证
 
-修改多语言底座或新增多语言功能时，至少运行：
+在 `excalidraw/` 目录运行相关测试。桌面端类型检查共用仓库的 Vite、CSS 和窗口声明。
 
 ```bash
-corepack yarn vitest \
-  apps/image-board-desktop/src/shared/desktopLocale.test.ts \
-  apps/image-board-desktop/src/app/copy.test.ts \
-  apps/image-board-desktop/electron/menu.test.ts \
-  --run
+corepack yarn vitest run --maxWorkers=1 \
+  apps/image-board-desktop/src/ui/ApplicationSettingsDialog.test.tsx \
+  apps/image-board-desktop/src/workspace/WorkspaceManager.test.tsx \
+  apps/image-board-desktop/src/workspace/workspace.test.tsx
 
 cd apps/image-board-desktop
 corepack yarn tsc --noEmit -p tsconfig.json

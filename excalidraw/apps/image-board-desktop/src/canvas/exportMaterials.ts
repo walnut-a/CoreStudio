@@ -8,6 +8,7 @@ import { cardOf } from "../../kernel/cards";
 export function exportMaterials(
   elements: readonly NonDeletedExcalidrawElement[],
   renderEnvironment?: RenderEnvironment,
+  target: "export" | "cover" = "export",
 ) {
   const result: NonDeletedExcalidrawElement[] = [];
   for (const el of elements) {
@@ -20,7 +21,9 @@ export function exportMaterials(
     const name = card.title === card.assetRef ? "" : card.title.trim().replace(/\s+/g, " ");
     const caption = name ? `${kind}  ·  ${name}` : kind;
     const fontFamily = FONT_FAMILY.Helvetica;
-    const fontSize = Math.max(1, Math.min(el.width / 21, el.height / 6, 36));
+    const fontSize = Math.max(1, target === "cover"
+      ? Math.min(el.width / 12, el.height / 5)
+      : Math.min(el.width / 21, el.height / 6, 36));
     const font = getFontString({ fontFamily, fontSize });
     const lines = wrapText(caption, font, el.width * 0.88, renderEnvironment).split("\n");
     const text = lines.length > 3 ? [...lines.slice(0, 2), lines[2].slice(0, -1) + "…"] : lines;

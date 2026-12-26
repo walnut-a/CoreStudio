@@ -1,7 +1,8 @@
-import { useEffect, useRef, type RefObject } from "react";
+import { useLayoutEffect, useRef, type RefObject } from "react";
 
 const FOCUSABLE_SELECTOR = [
   "a[href]",
+  "details > summary:first-of-type",
   "button:not([disabled])",
   "input:not([disabled])",
   "select:not([disabled])",
@@ -12,13 +13,28 @@ const FOCUSABLE_SELECTOR = [
 const getFocusableElements = (container: HTMLElement) =>
   Array.from(
     container.querySelectorAll<HTMLElement>(FOCUSABLE_SELECTOR),
-  ).filter((element) => !element.hasAttribute("hidden"));
-
-const isTopModal = (container: HTMLElement) => {
-  const modals = Array.from(
-    document.querySelectorAll<HTMLElement>('[data-corestudio-modal="true"]'),
+  ).filter((element) =>
+    element.tabIndex >= 0 &&
+    !element.matches(":disabled, input[type=hidden]") &&
+    !element.closest("[hidden], [inert], [aria-hidden=true]") &&
+    (element.checkVisibility?.({ checkVisibilityCSS: true }) ?? true),
   );
-  return modals.at(-1) === container;
+
+const topModal = (doc: Document) => {
+  // A native dialog occupies the browser top layer. App dialogs cover pane
+  // previews even when a live HTML preview is portaled elsewhere in the DOM.
+  for (const selector of ['dialog[open]', '[data-corestudio-modal="true"]', '[aria-modal="true"]']) {
+    const dialogs = doc.querySelectorAll(selector);
+    if (dialogs.length) return dialogs[dialogs.length - 1];
+  }
+  // The gallery covers a single pane. An explicit click into another pane
+  // hands Tab and Escape back to that pane without dismissing the gallery.
+  return doc.activeElement?.closest('[data-corestudio-modal="pane"]');
+};
+
+export const isBehindModal = (element: HTMLElement) => {
+  const modal = topModal(element.ownerDocument);
+  return !!modal && !modal.contains(element);
 };
 
 export const useModalFocus = <T extends HTMLElement>({
@@ -31,46 +47,37 @@ export const useModalFocus = <T extends HTMLElement>({
   const modalRef = useRef<T>(null);
   const onEscapeRef = useRef(onEscape);
 
-  useEffect(() => {
+  useLayoutEffect(() => {
     onEscapeRef.current = onEscape;
   }, [onEscape]);
 
-  useEffect(() => {
+  useLayoutEffect(() => {
     if (!open || !modalRef.current) {
       return;
     }
 
     const container = modalRef.current;
-    const returnFocus =
-      document.activeElement instanceof HTMLElement
-        ? document.activeElement
-        : null;
+    const doc = container.ownerDocument;
+    const returnFocus = doc.activeElement;
     const focusableElements = getFocusableElements(container);
     const initialFocus =
       container.querySelector<HTMLElement>("[data-modal-autofocus]") ??
       focusableElements[0] ??
       container;
 
-    if (isTopModal(container)) {
-      initialFocus.focus();
+    if (!isBehindModal(container)) {
+      initialFocus.focus({ preventScroll: true });
     }
 
-    const handleKeyDown = (event: KeyboardEvent) => {
-      if (!isTopModal(container)) {
-        return;
-      }
-
-      if (event.key === "Escape") {
-        event.preventDefault();
-        event.stopPropagation();
-        onEscapeRef.current();
-        return;
-      }
-
-      if (event.key !== "Tab") {
-        return;
-      }
-
+    // Handle Escape after nested editors and image properties get first refusal.
+    const escape = (event: KeyboardEvent) => {
+      if (event.key !== "Escape" || event.defaultPrevented || event.isComposing || topModal(doc) !== container) return;
+      event.preventDefault();
+      event.stopPropagation();
+      onEscapeRef.current();
+    };
+    const trapTab = (event: KeyboardEvent) => {
+      if (event.key !== "Tab" || event.defaultPrevented || topModal(doc) !== container) return;
       const currentFocusableElements = getFocusableElements(container);
       if (currentFocusableElements.length === 0) {
         event.preventDefault();
@@ -80,11 +87,11 @@ export const useModalFocus = <T extends HTMLElement>({
 
       const first = currentFocusableElements[0]!;
       const last = currentFocusableElements.at(-1)!;
-      const activeElement = document.activeElement;
+      const activeElement = doc.activeElement;
 
-      if (!container.contains(activeElement)) {
+      if (!container.contains(activeElement) || activeElement === container) {
         event.preventDefault();
-        first.focus();
+        (event.shiftKey ? last : first).focus();
       } else if (event.shiftKey && activeElement === first) {
         event.preventDefault();
         last.focus();
@@ -94,11 +101,14 @@ export const useModalFocus = <T extends HTMLElement>({
       }
     };
 
-    document.addEventListener("keydown", handleKeyDown, true);
+    doc.addEventListener("keydown", trapTab, true);
+    doc.addEventListener("keydown", escape);
     return () => {
-      document.removeEventListener("keydown", handleKeyDown, true);
-      if (returnFocus?.isConnected) {
-        returnFocus.focus();
+      doc.removeEventListener("keydown", trapTab, true);
+      doc.removeEventListener("keydown", escape);
+      if (doc.activeElement !== doc.body && !container.contains(doc.activeElement)) return;
+      if (returnFocus?.isConnected && doc.defaultView && returnFocus instanceof doc.defaultView.HTMLElement) {
+        returnFocus.focus({ preventScroll: true });
       }
     };
   }, [open]);

@@ -146,7 +146,7 @@
   --generate-composer-editor-min-height: var(--ui-control-size-sm);
   --generate-composer-editor-max-height: min(30vh, 10rem);
   --generate-composer-editor-font-size: var(--ui-text-size-lg);
-  --generate-composer-control-size: var(--ui-control-size-sm);
+  --generate-composer-control-size: var(--ui-control-size-md);
   --generate-composer-control-icon-size: var(--ui-icon-size-md);
   container-type: inline-size;
   display: grid;
@@ -696,6 +696,8 @@
 }
 
 .generate-panel__body .dialog-form-grid select {
+  height: var(--ui-control-size-md);
+  padding-block: 0;
   background-position: calc(100% - 10px) 50%;
   padding-right: 32px;
 }
@@ -778,16 +780,17 @@
 .canvas-generation .generate-composer__controls .composer-option {
   flex: none;
   width: auto;
-  height: 27px;
-  padding: 0 3px;
+  height: var(--generate-composer-control-size);
+  padding: 0 18px 0 5px;
   border: 0;
   border-radius: var(--workspace-control-radius);
   font: 12px var(--ui-font);
   color: var(--text-primary-color);
-  background: transparent;
+  background: transparent var(--corestudio-dropdown-icon) right 3px center / 12px no-repeat;
   cursor: pointer;
 }
-.canvas-generation .generate-composer__controls .composer-option:hover { background: var(--workspace-hover); }
+.canvas-generation .generate-composer__controls .composer-option:enabled:hover { background-color: var(--workspace-hover); }
+.canvas-generation .generate-composer__controls .composer-option:disabled { cursor: default; opacity: .6; }
 .generate-panel .generate-composer__model-button {
   flex-shrink: 1;
   min-width: 30px;

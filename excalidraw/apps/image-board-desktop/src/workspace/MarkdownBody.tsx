@@ -42,13 +42,13 @@ export function MarkdownBody({ className = "", inline, plainText, client, projec
     void client.fetchDocumentText(projectId, asset, controller.signal).then(
       (text) => { if (!controller.signal.aborted) setFile({ projectId, id: asset, text }); },
       () => {
-        if (!controller.signal.aborted) setFile({ projectId, id: asset, text: "无法读取文件，请检查文件或关联目录。" });
+        if (!controller.signal.aborted) setFile({ projectId, id: asset, text: copy.assetLibrary.failedFile });
       },
     );
     return () => controller.abort();
   }, [client, projectId, asset]);
 
-  const text = asset ? (file?.id === asset && file.projectId === projectId ? file.text : "读取中…") : inline ?? "";
+  const text = asset ? (file?.id === asset && file.projectId === projectId ? file.text : copy.assetLibrary.reading) : inline ?? "";
   const html = useMemo(() => plainText ? "" : renderSafeMarkdown(text), [text, plainText]);
   const imageSource = documentBundle ?? (asset && !asset.startsWith("files/") ? asset : undefined);
   useLayoutEffect(() => {

@@ -2,6 +2,7 @@ import React, { useEffect, useLayoutEffect, useRef, useState } from "react";
 import type { LibraryAsset } from "../../kernel/workspaceLibrary";
 import type { useWorkspace } from "../client/useWorkspace";
 import { browseNextIcon, browsePreviousIcon, closeIcon, fileIcon } from "../ui/CoreStudioIcons";
+import { copy } from "../ui/copy";
 import { DesktopButton } from "../ui/DesktopButton";
 import { PresentationFrame } from "./PresentationFrame";
 
@@ -152,7 +153,7 @@ export function LibraryComparison({ ws, left, right, items, page, more, query, f
     <dialog
       ref={ref}
       className="dialog-card cs-manager"
-      aria-label="并排比较"
+      aria-label={copy.assetLibrary.compare}
       onCancel={(e) => {
         e.preventDefault();
         close();
@@ -173,14 +174,14 @@ export function LibraryComparison({ ws, left, right, items, page, more, query, f
       }}
     >
       <header className="dialog-card__header">
-        <h2>并排比较</h2>
-        <DesktopButton size="small" className="dialog-card__close" onClick={close} aria-label="关闭">
+        <h2>{copy.assetLibrary.compare}</h2>
+        <DesktopButton size="small" className="dialog-card__close" onClick={close} aria-label={copy.applicationSettings.close}>
           {closeIcon}
         </DesktopButton>
       </header>
       <div className="cs-compare">
         {[left, visible.item].map((item, i) => (
-          <section key={i} aria-label={i ? "对比素材" : "基准素材"}>
+          <section key={i} aria-label={i ? copy.assetLibrary.comparedAsset : copy.assetLibrary.firstAsset}>
             <div className="cs-compare-heading">
               <span className="v2-mat-row__title" title={item.name}>
                 {fileIcon}
@@ -190,8 +191,8 @@ export function LibraryComparison({ ws, left, right, items, page, more, query, f
                 <div className="cs-pager">
                   <button
                     type="button"
-                    title="上一份对比素材"
-                    aria-label="上一份对比素材"
+                    title={copy.assetLibrary.previousAsset}
+                    aria-label={copy.assetLibrary.previousAsset}
                     disabled={loading || !canMove(-1)}
                     onClick={() => void move(-1)}
                   >
@@ -199,8 +200,8 @@ export function LibraryComparison({ ws, left, right, items, page, more, query, f
                   </button>
                   <button
                     type="button"
-                    title="下一份对比素材"
-                    aria-label="下一份对比素材"
+                    title={copy.assetLibrary.nextAsset}
+                    aria-label={copy.assetLibrary.nextAsset}
                     disabled={loading || !canMove(1)}
                     onClick={() => void move(1)}
                   >

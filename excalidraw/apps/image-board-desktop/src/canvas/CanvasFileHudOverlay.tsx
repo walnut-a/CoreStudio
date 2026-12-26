@@ -12,27 +12,28 @@ import {
 } from "../ui/CoreStudioIcons";
 import { OpenAlongside } from "../ui/Workspace";
 import { copy } from "../ui/copy";
+import { isBehindModal } from "../ui/useModalFocus";
 import "./CanvasFileHudOverlay.css";
 
 import { cardOf } from "../../kernel/cards";
 import { labelBounds, type Arrangement } from "./materialLayout";
 
 const arrangements = [
-  ["grid", "网格排列", <LineIcon><path d="M3 3h7v7H3zM14 3h7v7h-7zM3 14h7v7H3zM14 14h7v7h-7z" /></LineIcon>],
-  ["row", "水平排列", <LineIcon><path d="M3 5h6v14H3zM15 5h6v14h-6z" /></LineIcon>],
-  ["column", "垂直排列", <LineIcon><path d="M5 3h14v6H5zM5 15h14v6H5z" /></LineIcon>],
-  ["width", "按第一份统一宽度并排列", <LineIcon><path d="M3 4v16M21 4v16M6 12h12M10 8l-4 4 4 4M14 8l4 4-4 4" /></LineIcon>],
+  ["grid", <LineIcon><path d="M3 3h7v7H3zM14 3h7v7h-7zM3 14h7v7H3zM14 14h7v7h-7z" /></LineIcon>],
+  ["row", <LineIcon><path d="M3 5h6v14H3zM15 5h6v14h-6z" /></LineIcon>],
+  ["column", <LineIcon><path d="M5 3h14v6H5zM5 15h14v6H5z" /></LineIcon>],
+  ["width", <LineIcon><path d="M3 4v16M21 4v16M6 12h12M10 8l-4 4 4 4M14 8l4 4-4 4" /></LineIcon>],
 ] as const;
 
 function ArrangePicker({ change }: { change: (mode: Arrangement) => void }) {
   const id = useId();
   return <>
-    <button type="button" popoverTarget={id} title="整理选中素材" aria-label="整理选中素材">
-      {arrangements[0][2]}
+    <button type="button" popoverTarget={id} title={copy.canvasTools.arrange} aria-label={copy.canvasTools.arrange}>
+      {arrangements[0][1]}
     </button>
-    <div id={id} popover="auto" className="html-width-menu" role="group" aria-label="排列方式">
-      {arrangements.map(([mode, label, icon]) =>
-        <button key={mode} type="button" title={label} aria-label={label}
+    <div id={id} popover="auto" className="html-width-menu" role="group" aria-label={copy.canvasTools.arrangement}>
+      {arrangements.map(([mode, icon]) =>
+        <button key={mode} type="button" title={copy.canvasTools.arrangements[mode]} aria-label={copy.canvasTools.arrangements[mode]}
           popoverTarget={id} popoverTargetAction="hide" onClick={() => change(mode)}>{icon}</button>)}
     </div>
   </>;
@@ -171,6 +172,7 @@ export function CanvasFileHudOverlay({
     };
     const escape = (event: KeyboardEvent) => {
       if (event.key !== "Escape" || event.isComposing || event.defaultPrevented) return;
+      if (!anchor.current || isBehindModal(anchor.current)) return;
       event.preventDefault();
       event.stopPropagation();
       if (restoreCanvas) restoreCanvas();
@@ -338,7 +340,7 @@ export function CanvasFileHudOverlay({
             onPointerDown={(e) => e.stopPropagation()}
           >
             {html.length === 2 && selectedIds.length === 2 && (
-              <button type="button" title="并排看" aria-label="并排看"
+              <button type="button" title={copy.canvasTools.compare} aria-label={copy.canvasTools.compare}
                 onClick={() => onCompare(html.map(item => item.id))}>
                 <LineIcon>
                   <path d="M12 3v18M3 12h5m-3-3 3 3-3 3m16-3h-5m3-3-3 3 3 3" />
@@ -347,7 +349,7 @@ export function CanvasFileHudOverlay({
             )}
             {onArrange && selectedIds.length > 1 && <ArrangePicker change={onArrange} />}
             {html.length > 0 && (
-              <button type="button" title="复制引用给 Agent" aria-label="复制引用给 Agent"
+              <button type="button" title={copy.canvasTools.copyReference} aria-label={copy.canvasTools.copyReference}
                 onClick={onCopySelection}>{copyIcon}</button>
             )}
             {referenceHandle}
@@ -357,8 +359,8 @@ export function CanvasFileHudOverlay({
             />
             <button
               type="button"
-              title="全屏预览 (Space)"
-              aria-label="全屏预览"
+              title={`${copy.assetLibrary.preview} (Space)`}
+              aria-label={copy.assetLibrary.preview}
               onClick={() => {
                 // Quick Look restores the previously focused element on close.
                 restoreCanvas?.();
@@ -388,7 +390,7 @@ export function CanvasFileHudOverlay({
                 type="button"
                 title={
                   editingMarkdownId === selectedCard.item.id
-                    ? "完成编辑"
+                    ? copy.canvasTools.finish
                     : copy.workspace.editDocument
                 }
                 aria-label={copy.workspace.editDocument}
@@ -400,7 +402,7 @@ export function CanvasFileHudOverlay({
               </button>
             )}
             {imageInfo && (
-              <button type="button" title="图片信息" aria-label="图片信息"
+              <button type="button" title={copy.inspector.title} aria-label={copy.inspector.title}
                 aria-expanded={panel === "info"} data-active={panel === "info"}
                 onClick={() => setPanel(panel === "info" ? null : "info")}>
                 <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" aria-hidden="true">
@@ -409,7 +411,7 @@ export function CanvasFileHudOverlay({
               </button>
             )}
             {stylePopover && (
-              <button type="button" title="元素样式" aria-label="元素样式"
+              <button type="button" title={copy.canvasTools.style} aria-label={copy.canvasTools.style}
                 aria-expanded={panel === "style"} data-active={panel === "style"}
                 onClick={() => {
                   if (panel === "style") restoreCanvas?.();
@@ -421,7 +423,7 @@ export function CanvasFileHudOverlay({
           </div>
           {panel && content && (
             <div className="selection-popover" style={popoverStyle} role="group"
-              aria-label={panel === "info" ? "图片信息" : "元素样式"}
+              aria-label={panel === "info" ? copy.inspector.title : copy.canvasTools.style}
               onPointerDown={(e) => e.stopPropagation()}
               onWheel={(e) => e.stopPropagation()}>
               {content}

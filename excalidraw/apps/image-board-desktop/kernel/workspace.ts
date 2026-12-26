@@ -33,6 +33,18 @@ const CATALOG = "catalog.sqlite";
 const digest = (text: string) => createHash("sha256").update(text).digest("hex");
 const changed = () => kernelError("CONFLICT", "项目已移动或文件已被替换，已停止写入。");
 
+export function coverScene(room: ProjectRoom, token?: string) {
+  const { scene, imageRecords } = room.data;
+  const elements = scene.elements.filter((el) => !el.isDeleted);
+  if (!elements.length) return null;
+  const color = scene.appState.viewBackgroundColor;
+  const background = typeof color === "string" ? color : "#ffffff";
+  const images = elements.map((el) => el.fileId && imageRecords[el.fileId]?.contentHash);
+  const signature = digest(JSON.stringify([room.projectId, background, elements, images]));
+  if (token === signature) return { signature };
+  return { boardId: room.projectId, elements, background, signature };
+}
+
 async function identity(file: string, directory = false) {
   const stat = await fs.lstat(file, { bigint: true });
   if (directory ? !stat.isDirectory() : !stat.isFile() || stat.nlink !== 1n) throw changed();
@@ -431,16 +443,41 @@ export class Workspace {
     });
   }
 
-  // Read inactive boards without publishing rooms, changing history or flushing an edit.
+  // Reading an inactive board must not publish a room, change history or flush an edit.
+  private readBoard(item: WorkspaceItem) {
+    return this.rooms.get(item.id) ?? BoardRoom.load(this.library, item.name, this.id, item.id, this.checkRoot);
+  }
+
+  coverBoard(token?: string) {
+    return this.run(async () => {
+      // The catalog orders siblings by position. Visit the groups in menu order,
+      // independent of the active board and which groups happen to be collapsed.
+      const children = new Map<string | null, WorkspaceItem[]>();
+      for (const item of this.list()) {
+        const group = children.get(item.parentId) ?? [];
+        group.push(item);
+        children.set(item.parentId, group);
+      }
+      const stack = (children.get(null) ?? []).reverse();
+      while (stack.length) {
+        const item = stack.pop()!;
+        if (item.kind === "folder") {
+          stack.push(...(children.get(item.id) ?? []).reverse());
+          continue;
+        }
+        const cover = coverScene(await this.readBoard(item), token);
+        if (cover) return cover;
+      }
+      return null;
+    });
+  }
+
   readBoards() {
     return this.run(async () => {
       const boards = new Map<string, BoardRoom>();
       for (const item of this.list()) {
         if (item.kind !== "board") continue;
-        const room =
-          this.rooms.get(item.id) ??
-          (await BoardRoom.load(this.library, item.name, this.id, item.id, this.checkRoot));
-        boards.set(item.id, room);
+        boards.set(item.id, await this.readBoard(item));
       }
       return boards;
     });

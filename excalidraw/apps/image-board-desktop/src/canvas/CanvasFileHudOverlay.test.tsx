@@ -1,10 +1,11 @@
 import React from "react";
 import { fireEvent, render, waitFor } from "@testing-library/react";
 import { expect, it, vi } from "vitest";
+import { DESKTOP_LANG_CODE, setActiveDesktopLocale } from "../ui/copy";
 import { baseElement, htmlCard } from "../../kernel/cards";
 import { CanvasFileHudOverlay, extractCanvasFileOverlayItems, getSelectionOverlayBounds } from "./CanvasFileHudOverlay";
 
-it("在可独立整理的多选工具栏里只使用图标，并将模式交给适配层", () => {
+it("在可独立整理的多选工具栏里只使用图标，并将模式交给适配层", async () => {
   const els = Array.from({ length: 3 }, (_, i) => ({
     ...htmlCard({ name: "网页", assetRef: "home.html", size: 10, sha256: "v1" }),
     id: "p" + i, x: i * 760,
@@ -22,6 +23,15 @@ it("在可独立整理的多选工具栏里只使用图标，并将模式交给�
   expect(view.getByRole("button", { name: "整理选中素材" }).textContent).toBe("");
   fireEvent.click(view.getByRole("button", { name: "网格排列" }));
   expect(onArrange).toHaveBeenCalledWith("grid");
+  const previous = DESKTOP_LANG_CODE;
+  try {
+    await setActiveDesktopLocale("en");
+    view.rerender(hud(true));
+    fireEvent.click(view.getByRole("button", { name: "Arrange in a row" }));
+    expect(onArrange).toHaveBeenCalledWith("row");
+  } finally {
+    await setActiveDesktopLocale(previous);
+  }
   view.rerender(hud(false));
   expect(view.queryByRole("button", { name: "整理选中素材" })).toBeNull();
 });
@@ -41,6 +51,15 @@ it("dismisses the floating panel without stealing focus from a live HTML page", 
   </div>);
   fireEvent.click(view.getByRole("button", { name: "元素样式" }));
   expect(view.getByRole("textbox")).toBeTruthy();
+  const settings = render(<div role="dialog" aria-modal="true" data-corestudio-modal="true">
+    <button type="button">设置选项</button>
+  </div>);
+  const button = settings.getByText("设置选项");
+  button.focus();
+  expect(fireEvent.keyDown(button, { key: "Escape" })).toBe(true);
+  expect(button.ownerDocument.activeElement).toBe(button);
+  expect(view.getByRole("textbox")).toBeTruthy();
+  settings.unmount();
   const frame = view.getByTitle("page");
   frame.focus();
   fireEvent.blur(frame.ownerDocument.defaultView!);

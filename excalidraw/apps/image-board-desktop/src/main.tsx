@@ -3,17 +3,15 @@ import { createRoot } from "react-dom/client";
 import { App } from "./shell/App";
 import { setActiveDesktopLocale } from "./ui/copy";
 
-try {
-  const savedLocale = window.localStorage.getItem("corestudio:locale");
-  if (savedLocale === "zh-CN" || savedLocale === "en") {
-    setActiveDesktopLocale(savedLocale);
-  }
-} catch {
-  // ignore storage errors
-}
-
 const rootEl = document.getElementById("root");
-if (rootEl) {
+async function mount(rootEl: HTMLElement) {
+  try {
+    const locale = rootEl.ownerDocument.defaultView?.localStorage.getItem("corestudio:locale");
+    if (locale === "en") await setActiveDesktopLocale(locale);
+  } catch {
+    // Use the bundled default if preferences or the optional language are unavailable.
+  }
+
   const host = rootEl.ownerDocument.defaultView?.corestudioHost;
   host?.onRender?.(async (request) => {
     const { renderForAgent } = await import("./canvas/agentRender");
@@ -25,3 +23,5 @@ if (rootEl) {
     </React.StrictMode>,
   );
 }
+
+if (rootEl) void mount(rootEl);

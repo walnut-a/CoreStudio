@@ -2,6 +2,7 @@ import { instance } from "./workspaceLibrary";
 import { z } from "zod";
 import type { CoreStudioKernel } from "./kernel";
 import type { ProjectRoom } from "./roomHub";
+import { BoardRoom, coverScene } from "./workspace";
 import { kernelError } from "./types";
 
 const id = z.string().uuid();
@@ -12,6 +13,7 @@ const args = z.object({
   attempt: z.string().optional(),
   path: z.string().min(1).optional(),
   workspaceId: id.optional(),
+  projectId: z.string().min(1).optional(),
   boardId: id.optional(),
   name: z.string().optional(),
   target: id.optional(),
@@ -40,6 +42,13 @@ export async function workspaceRequest(
   if (!parsed.success) throw kernelError("BAD_REQUEST", "项目参数无效。");
   const p = parsed.data;
   const manager = kernel.workspaces;
+  if (p.action === "cover") {
+    const room = kernel.room(required(p.projectId));
+    if (!room || room.closed) throw kernelError("NOT_FOUND", "项目未打开。");
+    return room instanceof BoardRoom
+      ? manager.get(room.workspaceId).coverBoard(p.token)
+      : coverScene(room, p.token);
+  }
   if (p.action === "spaces") return manager.desktopList();
   if (p.action === "resume") return snapshot(await manager.resume(required(p.workspaceId), p.attempt), true);
   if (p.action === "forget") {

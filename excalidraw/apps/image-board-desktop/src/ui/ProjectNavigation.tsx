@@ -317,7 +317,7 @@ export const ProjectNavigation = ({
             onClick={onOpenSettings}
             aria-label={
               updateAvailable
-                ? `${copy.projectNavigation.settings}，${copy.applicationSettings.aboutPage.update.indicator}`
+                ? copy.projectNavigation.settingsWithUpdate(copy.applicationSettings.aboutPage.update.indicator)
                 : copy.projectNavigation.settings
             }
           >

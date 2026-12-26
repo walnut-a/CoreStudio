@@ -8,7 +8,7 @@ import { MarkdownBody } from "./MarkdownBody";
 import { cardOf, htmlCard, noteCard } from "../../kernel/cards";
 import { WorkspacePanel, WorkspaceProvider } from "../ui/Workspace";
 import { paneTitles } from "../ui/paneTitles";
-import { copy } from "../ui/copy";
+import { copy, DESKTOP_LANG_CODE, setActiveDesktopLocale } from "../ui/copy";
 import { createWorkspace, type GridPane, updateWorkspace } from "../ui/workspaceState";
 import { MaterialsBrowser, type CanvasMaterialItem } from "./MaterialsBrowser";
 import { QuickLookModal } from "./QuickLookModal";
@@ -20,6 +20,106 @@ import { generationHistory, generationLineage } from "./generationHistory";
 import { SplitPaneViewer, type PreviewTarget } from "./SplitPaneViewer";
 
 describe("CoreStudio v2 Workspace (M3)", () => {
+  it("素材面板允许打开设置，同时保留画布快捷键隔离", () => {
+    const state = createWorkspace();
+    const shortcut = vi.fn();
+    render(
+      <div onKeyDown={shortcut}>
+        <WorkspaceProvider workspace={{ state, dispatch: vi.fn() }}>
+          <WorkspacePanel pane={state.panes[1]}>
+            <button>素材</button>
+          </WorkspacePanel>
+        </WorkspaceProvider>
+      </div>,
+    );
+    const target = screen.getByRole("button", { name: "素材" });
+    fireEvent.keyDown(target, { key: "b", metaKey: true });
+    fireEvent.keyDown(target, { key: "g", ctrlKey: true });
+    fireEvent.keyDown(target, { key: "," });
+    expect(shortcut).not.toHaveBeenCalled();
+    fireEvent.keyDown(target, { key: ",", metaKey: true });
+    fireEvent.keyDown(target, { key: ",", ctrlKey: true });
+    expect(shortcut).toHaveBeenCalledTimes(2);
+  });
+
+  it("画廊大图打开时焦点留在预览内，翻页不中断，关闭后回到原素材", () => {
+    const state = createWorkspace();
+    const client = new KernelHttpClient("http://localhost", "test");
+    vi.spyOn(client, "fetchAssetBlob").mockImplementation(() => new Promise(() => {}));
+    const items: CanvasMaterialItem[] = ["A", "B"].map(id => ({
+      id, elementId: id, fileId: id, title: id, kind: "image", meta: "",
+    }));
+    render(
+      <WorkspaceProvider workspace={{ state, dispatch: vi.fn() }}>
+        <button>画布工具</button>
+        <MaterialsBrowser pane={{ ...state.panes[1] as GridPane, gallery: true }} projectId="demo" isDesktop
+          client={client} selectedIds={[]} canvasItems={items} linked={{ roots: [], files: [] }}
+          onNotice={vi.fn()} onManageLinked={vi.fn()}
+          onLinkDirectory={vi.fn()} onUnlinkDirectory={vi.fn()} onRefreshLinked={vi.fn()}
+          onPlaceLinkedFiles={vi.fn()} onLocateCanvasItem={vi.fn()} onSplitCanvasItems={vi.fn()}
+          onSplitLinkedFiles={vi.fn()} onQuickLookCanvasItem={vi.fn()} onQuickLookLinkedFile={vi.fn()} />
+      </WorkspaceProvider>,
+    );
+    const tile = screen.getAllByRole("option")[0]!;
+    tile.focus();
+    fireEvent.keyDown(tile, { key: "Enter" });
+    const dialog = screen.getByRole("dialog", { name: "A" });
+    expect(dialog.contains(document.activeElement)).toBe(true);
+    const actions = dialog.querySelectorAll("button");
+    const last = actions[actions.length - 1]!;
+    last.focus();
+    fireEvent.keyDown(last, { key: "Tab" });
+    expect(document.activeElement).toBe(actions[0]);
+    fireEvent.keyDown(document.activeElement!, { key: "ArrowRight" });
+    expect(screen.getByRole("dialog", { name: "B" })).toBe(dialog);
+    // Selecting an independent canvas control hands keyboard input back to the canvas.
+    const canvasTool = screen.getByRole("button", { name: "画布工具" });
+    canvasTool.focus();
+    expect(fireEvent.keyDown(canvasTool, { key: "Tab" })).toBe(true);
+    fireEvent.keyDown(canvasTool, { key: "Escape" });
+    expect(screen.getByRole("dialog", { name: "B" })).toBe(dialog);
+    expect(document.activeElement).toBe(canvasTool);
+    actions[0]!.focus();
+    fireEvent.keyDown(document.activeElement!, { key: "Escape" });
+    expect(screen.queryByRole("dialog")).toBeNull();
+    expect(document.activeElement).toBe(tile);
+  });
+
+  it("画布、素材浏览器和网页只保留直接的窗口操作，图片菜单只管底部工具栏", () => {
+    const files = [
+      { id: "web", name: "介绍", asset: "01.html", kind: "html" as const },
+      { id: "photo", name: "照片", asset: "02.png", kind: "image" as const },
+    ];
+    const state = updateWorkspace(createWorkspace(), { type: "open", files, ids: files.map(f => f.id) });
+    const dispatch = vi.fn();
+    const panes = (layout: typeof state) => (
+      <WorkspaceProvider workspace={{ state: layout, dispatch }}>
+        {layout.panes.map(pane => <WorkspacePanel key={pane.id} pane={pane}>{null}</WorkspacePanel>)}
+      </WorkspaceProvider>
+    );
+    const view = render(panes(state));
+    const button = (name: string) => screen.getByRole("button", { name });
+    expect(screen.getAllByRole("button", { name: "窗口菜单" })).toHaveLength(1);
+    fireEvent.click(button("全屏查看画布"));
+    expect(dispatch).toHaveBeenLastCalledWith({ type: "solo", id: "canvas" });
+    fireEvent.click(button("收起 素材浏览器"));
+    expect(dispatch).toHaveBeenLastCalledWith({ type: "hide", id: "materials" });
+    fireEvent.click(button("关闭 介绍"));
+    expect(dispatch).toHaveBeenLastCalledWith({ type: "close", id: state.panes[2].id });
+    const menu = button("窗口菜单");
+    fireEvent.click(menu);
+    expect(screen.getAllByRole("menuitem")).toHaveLength(1);
+    const hide = screen.getByRole("menuitem", { name: "隐藏底部工具栏" });
+    expect(document.activeElement).toBe(hide);
+    fireEvent.click(hide);
+    expect(dispatch).toHaveBeenLastCalledWith({ type: "toolbar", id: state.panes[3].id, hidden: true });
+    view.rerender(panes(updateWorkspace(state, dispatch.mock.calls.at(-1)![0])));
+    fireEvent.click(menu);
+    fireEvent.keyDown(screen.getByRole("menuitem", { name: "显示底部工具栏" }), { key: "Escape" });
+    expect(screen.queryByRole("menu")).toBeNull();
+    expect(document.activeElement).toBe(menu);
+  });
+
   it("固定临时预览后原位保留网页，不重新挂载", () => {
     const file = { id: "a", name: "样机", asset: "a.html", kind: "html" as const };
     const dispatch = vi.fn();
@@ -109,6 +209,33 @@ describe("CoreStudio v2 Workspace (M3)", () => {
     expect(excerpt).toBe("样机评审 · 结构已确认 · 方案");
     expect(markdownExcerpt("文".repeat(10000)).length).toBeLessThanOrEqual(160);
     expect(markdownExcerpt("短句\n".repeat(100))).toBe("短句 · 短句 · 短句 · 短句 · 短句 · 短句…");
+  });
+
+  it("图片信息只展开一次，封面操作独占一行，文件名、位置和 ID 保留完整内容", () => {
+    const client = new KernelHttpClient("http://localhost", "test");
+    vi.spyOn(client, "fetchAssetBlob").mockImplementation(() => new Promise(() => {}));
+    const imageRecord = {
+      fileName: "文件名很长的参考方案.png", assetPath: "assets/01.png", fileId: "01",
+      mimeType: "image/png", width: 1024, height: 768, createdAt: "2026-12-25T12:00:00Z",
+    };
+    const onCopyText = vi.fn();
+    const onRevealPath = vi.fn();
+    render(<ImageInfoCard client={client} projectId="project" projectPath="/tmp/示例" isDesktop
+      imageRecord={imageRecord} allImageRecords={{ "01": imageRecord }}
+      onCopyText={onCopyText} onRevealPath={onRevealPath} />);
+    fireEvent.click(screen.getByRole("button", { name: "更多信息" }));
+    expect(screen.queryByText("技术信息")).toBeNull();
+    const details = screen.getByText("创建时间").closest("dl")!;
+    expect(details.contains(screen.getByText(imageRecord.fileName))).toBe(true);
+    expect(details.contains(screen.getByText(imageRecord.assetPath))).toBe(true);
+    expect(details.contains(screen.getByText(imageRecord.fileId))).toBe(true);
+    const action = screen.getByRole("button", { name: "设为项目封面" });
+    expect(action.classList.contains("image-board-button--small")).toBe(true);
+    expect(details.contains(action)).toBe(false);
+    fireEvent.click(screen.getByRole("button", { name: "复制图片 ID" }));
+    expect(onCopyText).toHaveBeenCalledWith("01", "图片 ID");
+    fireEvent.click(screen.getByRole("button", { name: "在访达中显示" }));
+    expect(onRevealPath).toHaveBeenCalledWith("/tmp/示例/assets/01.png");
   });
 
   it("expands image info in place and keeps expansion, not stale content, on navigation", () => {
@@ -236,6 +363,36 @@ describe("CoreStudio v2 Workspace (M3)", () => {
     fireEvent.click(screen.getByRole("button", { name: "项目素材" }));
     expect(screen.queryByRole("menu")).toBeNull();
     expect(screen.getByRole("button", { name: "添加素材" })).toBeTruthy();
+  });
+
+  it("切换语言立即更新目录标签，不依赖下一次刷新文件列表", async () => {
+    const state = createWorkspace();
+    const previous = DESKTOP_LANG_CODE;
+    const linked = {
+      roots: [{ id: "r1", name: "草图", status: "ready" as const, linked: true, fileCount: 0 }],
+      files: [],
+    };
+    const view = render(
+      <WorkspaceProvider workspace={{ state, dispatch: vi.fn() }}>
+        <MaterialsBrowser pane={state.panes[1] as GridPane} projectId="demo" isDesktop
+          client={new KernelHttpClient("http://localhost", "test")} selectedIds={[]} canvasItems={[]}
+          linked={linked} onLinkDirectory={vi.fn()} onManageLinked={vi.fn()} onUnlinkDirectory={vi.fn()}
+          onNotice={vi.fn()} onRefreshLinked={vi.fn()} onPlaceLinkedFiles={vi.fn()} onLocateCanvasItem={vi.fn()}
+          onSplitCanvasItems={vi.fn()} onSplitLinkedFiles={vi.fn()}
+          onQuickLookCanvasItem={vi.fn()} onQuickLookLinkedFile={vi.fn()} />
+      </WorkspaceProvider>,
+    );
+    try {
+      fireEvent.click(screen.getByRole("button", { name: "关联目录" }));
+      const source = screen.getByRole("button", { name: "全部目录" });
+      await act(async () => { await setActiveDesktopLocale("en"); });
+      expect(source.textContent).toBe("All folders");
+      await act(async () => { await setActiveDesktopLocale("zh-CN"); });
+      expect(source.textContent).toBe("全部目录");
+    } finally {
+      view.unmount();
+      await setActiveDesktopLocale(previous);
+    }
   });
 
   it.each([false, true])("目录标签直接切换并记住子目录，只有箭头展开菜单（网格 %s）", gallery => {
@@ -418,7 +575,17 @@ describe("CoreStudio v2 Workspace (M3)", () => {
     expect(container.querySelectorAll("[data-source-row]").length).toBeLessThan(
       25,
     );
-    const filter = screen.getByRole("button", { name: "筛选素材" });
+    const filter = screen.getByRole("button", { name: "视图与筛选" });
+    expect(screen.queryByRole("button", { name: "打开画廊" })).toBeNull();
+    expect(screen.queryByRole("button", { name: "画廊" })).toBeNull();
+    fireEvent.click(filter);
+    expect(screen.getByRole("button", { name: "列表", pressed: true })).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: "图片" }));
+    fireEvent.keyDown(screen.getByRole("option", { name: "全部来源" }), { key: "Escape" });
+    expect(screen.getByRole("button", { name: "画廊" })).toBeTruthy();
+    fireEvent.keyDown(screen.getByRole("combobox", { name: "图片来源" }), { key: "Escape" });
+    expect(screen.queryByRole("button", { name: "画廊" })).toBeNull();
+    expect(document.activeElement).toBe(filter);
     fireEvent.click(filter);
     fireEvent.click(screen.getByRole("button", { name: "文档" }));
     expect(screen.getByText("Note 0")).toBeTruthy();

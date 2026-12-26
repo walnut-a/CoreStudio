@@ -25,6 +25,7 @@ import {
 import { usePreviewControlsIdle } from "./usePreviewControlsIdle";
 import { fittedSize, type Comparison } from "./comparison";
 import { copy } from "../ui/copy";
+import { isBehindModal } from "../ui/useModalFocus";
 import { PresentationFrame } from "./PresentationFrame";
 import { MarkdownBody, useDocumentView } from "./MarkdownBody";
 import "./FileToolbar.css";
@@ -179,9 +180,11 @@ export const ImageDetailStage: React.FC<{
   const infoButton = useRef<HTMLButtonElement>(null);
   const infoPanel = useRef<HTMLElement>(null);
   useEffect(() => {
-    if (!propertiesOpen) return;
+    const trigger = infoButton.current;
+    if (!propertiesOpen || !trigger) return;
+    const doc = trigger.ownerDocument;
     const escape = (event: KeyboardEvent) => {
-      if (event.key !== "Escape" || event.isComposing || event.defaultPrevented) return;
+      if (event.key !== "Escape" || event.isComposing || event.defaultPrevented || isBehindModal(trigger)) return;
       event.preventDefault();
       event.stopPropagation();
       setPropertiesOpen(false);
@@ -193,11 +196,11 @@ export const ImageDetailStage: React.FC<{
       if (target.closest(".v2-ql-nav, .v2-lightbox-nav")) return;
       setPropertiesOpen(false);
     };
-    document.addEventListener("keydown", escape, true);
-    document.addEventListener("pointerdown", dismiss, true);
+    doc.addEventListener("keydown", escape, true);
+    doc.addEventListener("pointerdown", dismiss, true);
     return () => {
-      document.removeEventListener("keydown", escape, true);
-      document.removeEventListener("pointerdown", dismiss, true);
+      doc.removeEventListener("keydown", escape, true);
+      doc.removeEventListener("pointerdown", dismiss, true);
     };
   }, [propertiesOpen]);
   const dragRef = useRef<{
@@ -512,7 +515,7 @@ export const ImageDetailStage: React.FC<{
                 {zoomInIcon}
               </button>
               {comparison && <button type="button" className="image-browse-detail__pill-btn" aria-pressed={linked}
-                title="同步缩放和平移" aria-label="同步缩放和平移" data-label="同步缩放和平移"
+                title={copy.assetLibrary.sync} aria-label={copy.assetLibrary.sync} data-label={copy.assetLibrary.sync}
                 onClick={() => linked ? comparison.publish(null) : publish(transform)}>{sourceLinkIcon}</button>}
             </div>
 
@@ -521,9 +524,9 @@ export const ImageDetailStage: React.FC<{
                 <button
                   type="button"
                   className="image-browse-detail__pill-btn"
-                  title="在画布中定位"
-                  aria-label="在画布中定位"
-                  data-label="定位"
+                  title={copy.browse.locateOnCanvas}
+                  aria-label={copy.browse.locateOnCanvas}
+                  data-label={copy.assetLibrary.locate}
                   onClick={() => onLocate(elementId)}
                 >
                   {locateImageIcon}
@@ -533,9 +536,9 @@ export const ImageDetailStage: React.FC<{
                 <button
                   type="button"
                   className="image-browse-detail__pill-btn"
-                  title="添加到画布"
-                  aria-label="添加到画布"
-                  data-label="添加到画布"
+                  title={copy.linked.place}
+                  aria-label={copy.linked.place}
+                  data-label={copy.linked.place}
                   onClick={() => onPlaceLinked(fileId)}
                 >
                   {addToCanvasIcon}
@@ -545,9 +548,9 @@ export const ImageDetailStage: React.FC<{
                 <button
                   type="button"
                   className="image-browse-detail__pill-btn"
-                  title="全屏预览"
-                  aria-label="全屏预览"
-                  data-label="全屏预览"
+                  title={copy.assetLibrary.preview}
+                  aria-label={copy.assetLibrary.preview}
+                  data-label={copy.assetLibrary.preview}
                   onClick={onQuickLook}
                 >
                   {quickLookIcon}
@@ -558,9 +561,9 @@ export const ImageDetailStage: React.FC<{
                   type="button"
                   className="image-browse-detail__pill-btn"
                   ref={infoButton}
-                  title="图片信息"
-                  aria-label="图片信息"
-                  data-label="图片信息"
+                  title={copy.inspector.title}
+                  aria-label={copy.inspector.title}
+                  data-label={copy.inspector.title}
                   aria-expanded={propertiesOpen}
                   aria-pressed={propertiesOpen}
                   onClick={() => setPropertiesOpen((v) => !v)}
@@ -574,7 +577,7 @@ export const ImageDetailStage: React.FC<{
             {onHideToolbar && (
               <div className="file-view-group">
                 <button type="button" className="image-browse-detail__pill-btn"
-                  aria-label="隐藏底部工具栏" title="隐藏底部工具栏（从右上角窗口菜单恢复）"
+                  aria-label={copy.workspace.hideToolbar} title={copy.assetLibrary.hideHint}
                   onClick={onHideToolbar}>
                   {closeIcon}
                 </button>
@@ -584,7 +587,7 @@ export const ImageDetailStage: React.FC<{
         )}
 
         {!toolbarHidden && canInspect && propertiesOpen && imageRecord && allImageRecords && (
-          <aside ref={infoPanel} className="selection-popover viewer-image-info" aria-label="图片信息">
+          <aside ref={infoPanel} className="selection-popover viewer-image-info" aria-label={copy.inspector.title}>
             <Suspense fallback={null}>
               <LazyImageInfoCard
                 client={client}
@@ -729,9 +732,9 @@ export const SplitPaneViewer: React.FC<SplitPaneViewerProps> = ({
               <button
                 type="button"
                 className="image-browse-detail__pill-btn"
-                title="重新加载 HTML"
-                aria-label="重新加载 HTML"
-                data-label="重新加载"
+                title={copy.assetLibrary.reloadHtml}
+                aria-label={copy.assetLibrary.reloadHtml}
+                data-label={copy.assetLibrary.reload}
                 onClick={() => setReloadNonce((n) => n + 1)}
               >
                 {refreshIcon}
@@ -743,9 +746,9 @@ export const SplitPaneViewer: React.FC<SplitPaneViewerProps> = ({
               <button
                 type="button"
                 className="image-browse-detail__pill-btn"
-                title="在画布中定位"
-                aria-label="在画布中定位"
-                data-label="定位"
+                title={copy.browse.locateOnCanvas}
+                aria-label={copy.browse.locateOnCanvas}
+                data-label={copy.assetLibrary.locate}
                 onClick={() => onLocate(pane.elementId)}
               >
                 {locateImageIcon}
@@ -755,9 +758,9 @@ export const SplitPaneViewer: React.FC<SplitPaneViewerProps> = ({
               <button
                 type="button"
                 className="image-browse-detail__pill-btn"
-                title="添加到画布"
-                aria-label="添加到画布"
-                data-label="添加到画布"
+                title={copy.linked.place}
+                aria-label={copy.linked.place}
+                data-label={copy.linked.place}
                 onClick={() => onPlaceLinked(pane.fileId)}
               >
                 {addToCanvasIcon}
@@ -766,9 +769,9 @@ export const SplitPaneViewer: React.FC<SplitPaneViewerProps> = ({
             <button
               type="button"
               className="image-browse-detail__pill-btn"
-              title={onExitFullscreen ? "退出全屏" : "全屏预览"}
-              aria-label={onExitFullscreen ? "退出全屏" : "全屏预览"}
-              data-label={onExitFullscreen ? "退出全屏" : "全屏预览"}
+              title={onExitFullscreen ? copy.htmlPresentation.exitFullScreen : copy.assetLibrary.preview}
+              aria-label={onExitFullscreen ? copy.htmlPresentation.exitFullScreen : copy.assetLibrary.preview}
+              data-label={onExitFullscreen ? copy.htmlPresentation.exitFullScreen : copy.assetLibrary.preview}
               onClick={() => onQuickLook(pane)}
             >
               {quickLookIcon}

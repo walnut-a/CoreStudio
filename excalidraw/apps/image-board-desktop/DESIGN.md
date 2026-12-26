@@ -176,6 +176,20 @@ CoreStudio 使用 Excalidraw 的 island shadow 作为唯一常规浮层深度。
 
 **The Button Geometry Rule.** `Default` 和 `Primary` 只决定颜色，不决定尺寸。按钮宽度默认随文案自适应，同一操作区必须使用同一尺寸；只有明确的按钮组才统一宽度。禁止用 `compact` 这类含义不清的尺寸名，也禁止通过内容 padding 让按钮高度漂移。
 
+### 下拉选项与键盘焦点
+
+- 设置、素材筛选和生图参数共用 [DesktopSelect](src/ui/DesktopSelect.tsx)。小号控件高 32px。支持 `base-select` 的浏览器沿用菜单的边框、圆角和选中色，其他浏览器保留原生选项列表。
+- 用 [useModalFocus](src/ui/useModalFocus.ts) 管理设置、简短确认和画廊详情。Tab 和 Shift+Tab 在当前弹窗内循环。Esc 先关选项或图片信息，再关所在弹窗。关闭后焦点回到入口。
+- 画廊详情只占素材面板。用户点回画布后，画廊保留打开状态，键盘交给画布。窗口级设置和确认框优先于面板预览。
+- 局部预览、工作台菜单、全屏预览、弹窗和提示使用 [designTokens.css](src/styles/designTokens.css) 里的对应层级变量。
+
+### 简短确认
+
+- 单次操作只需要用户做一个决定时，使用 [ConfirmDialog](src/ui/ConfirmDialog.tsx)。标题写明动作和对象，下一行说明影响。项目名允许换行，路径按需查看，避免再嵌一张信息卡。
+- 宽度随内容在 360–440px 之间调整，窄窗口以可用宽度为限。用 [dialogPrimitives.css](src/styles/dialogPrimitives.css) 的确认框变体控制尺寸，避免通用卡片的默认宽度覆盖专项样式。
+- 右下角并排放置两个小号 `DesktopButton`，取消在前，确认按钮使用具体动词。默认聚焦取消，Esc 关闭后将焦点还给入口。查看位置等辅助操作靠左，沿用原入口图标。
+- 首页和项目切换器共用 [RemoveRecentProjectDialog](src/ui/RemoveRecentProjectDialog.tsx)。入口用 `closeIcon`，确认按钮为「移除」。明确说明保留本地文件。
+
 ### Chips
 
 - **Style:** 图片引用、选区元素和状态 badge 都使用小尺寸 chip。chip 可以有缩略图、序号和短标签，但不要直接暴露长 ID。
@@ -196,14 +210,14 @@ CoreStudio 使用 Excalidraw 的 island shadow 作为唯一常规浮层深度。
 
 ### Navigation
 
-- **Main Menu:** 项目切换、最近项目、复制 Agent Board 链接都进入 Excalidraw 原生 `MainMenu`。不要新增左上角项目按钮。
+- **项目菜单**　沿用 [WorkbenchTopbar](src/ui/WorkbenchTopbar.tsx) 的项目菜单。画布和项目切换共用同一个入口，最近项目在切换器中查看。
 - **Sidebars:** 右侧详情和左侧信息使用 Excalidraw `DefaultSidebar` / dock 语汇。新面板优先接入既有侧栏，而不是浮在画布中央。
 - **Agent Dock:** 右下角状态按钮必须和帮助按钮同尺寸、同 hover、同层级。popover 可以覆盖输入框，不需要避让。
 
 ### Image Properties
 
 - **Content grouping:** 图片名称、尺寸、文件类型、创建时间、来源、文件位置和图片 ID 属于同一图片信息区。模型、服务、提示词、种子和反向提示词归入生成信息；编辑链单独展示来源及后续版本。相同属性不在多个区块重复显示。
-- **Disclosure:** 不使用“技术信息”兜底分类，不为这些图片属性增加默认折叠。大图详情的整个只读属性面板可以收起。
+- **信息展开**　「更多信息」只展开一次。文件名、创建时间、文件位置和图片 ID 放在一起，设置或恢复项目封面的按钮独占一行。画布和画廊复用同一张信息卡。
 - **Empty data:** 导入图片不显示空的生成信息，未保存的模型、提示词和参数不以“无”撑开占位。
 - **Density:** 分组内使用轻量标签和值，按空间 token 排列；仅组间使用细分隔线，不将只读属性做成逐行带边框的表格。
 - **Copy actions:** 提示词和图片 ID 共用 32px 方形点击区域及 16px 图标，常态透明无边框，hover／focus 使用现有控件反馈。显式限制按钮和 SVG 尺寸，不能只调整外层按钮。
@@ -235,5 +249,5 @@ Agent Board 是同一产品的浏览器入口，不是另一个 app。默认可�
 - **Don't** 使用玻璃拟态、紫蓝渐变、装饰光斑、过重阴影或“AI 工具感”的炫技界面。
 - **Don't** 重造 Excalidraw 已经提供的菜单、工具栏、侧栏、按钮语汇。
 - **Don't** 让 Agent Board 和桌面客户端分叉成两套交互规则。
-- **Don't** 使用原生下拉的不可控展开态来承载关键 UI；如果展开态需要和底座一致，使用自绘 listbox/popover。
+- 简单选项使用 `DesktopSelect`。包含操作按钮或多层导航的菜单沿用已有的菜单组件。
 - **Don't** 把图片 ID、bridge token、长路径等技术细节直接铺在主要画布界面上；需要时放在详情或 CLI 输出里。

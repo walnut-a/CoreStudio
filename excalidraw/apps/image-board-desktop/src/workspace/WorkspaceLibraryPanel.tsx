@@ -13,6 +13,7 @@ import {
   browseNextIcon,
 } from "../ui/CoreStudioIcons";
 import { DesktopButton } from "../ui/DesktopButton";
+import { copy } from "../ui/copy";
 import type { BrowseMemory } from "./MaterialsBrowser";
 import type { useWorkspace } from "../client/useWorkspace";
 import type { LibraryAsset } from "../../kernel/workspaceLibrary";
@@ -42,11 +43,11 @@ const favoriteIcon = (
   </LineIcon>
 );
 const filters = [
-  ["all", "全部", gridViewIcon],
-  ["favorite", "收藏", favoriteIcon],
-  ["trash", "回收站", trashProjectIcon],
+  ["all", gridViewIcon],
+  ["favorite", favoriteIcon],
+  ["trash", trashProjectIcon],
 ] as const;
-const kinds = { html: "HTML 演示", text: "文本", markdown: "Markdown 文档", image: "图片" };
+
 
 export function WorkspaceLibraryPanel({
   ws,
@@ -100,7 +101,7 @@ export function WorkspaceLibraryPanel({
     let live = true;
     const timer = setTimeout(async () => {
       try {
-        if (!(await ws.flushPendingSave())) throw Error("请先保存当前画布。");
+        if (!(await ws.flushPendingSave())) throw Error(copy.projectMenu.saveFirst);
         const rows = await client.workspace<LibraryAsset[]>({
           workspaceId,
           action: "assets",
@@ -171,7 +172,7 @@ export function WorkspaceLibraryPanel({
       density={density}
       onDensity={onDensity}
       filters={(dismiss) =>
-        filters.map(([value, label, icon]) => (
+        filters.map(([value, icon]) => (
           <button
             key={value}
             type="button"
@@ -182,7 +183,7 @@ export function WorkspaceLibraryPanel({
             }}
           >
             {icon}
-            <span>{label}</span>
+            <span>{copy.workspace.libraryFilters[value]}</span>
             {filter === value && checkIcon}
           </button>
         ))
@@ -223,12 +224,12 @@ export function WorkspaceLibraryPanel({
       <MaterialConditions
         query={query}
         clearSearch={() => search("")}
-        filter={trash ? "回收站" : favorite ? "收藏" : ""}
+        filter={filter === "all" ? "" : copy.workspace.libraryFilters[filter]}
         clearFilter={() => choose("all")}
       />
       {!!selected.length && (
         <div className="v2-materials-selection-bar">
-          <span>已选 {selected.length} 项</span>
+          <span>{copy.assetLibrary.selectedCount(selected.length)}</span>
           <div className="v2-materials-selection-bar__actions">
             <button
               type="button"
@@ -236,10 +237,10 @@ export function WorkspaceLibraryPanel({
               disabled={selected.length !== 2}
               onClick={comparePair}
             >
-              {selected.length === 1 ? "再选一份素材比较" : <>{openAlongsideIcon}并排比较</>}
+              {selected.length === 1 ? copy.assetLibrary.compareAnother : <>{openAlongsideIcon}{copy.assetLibrary.compare}</>}
             </button>
             <button className="v2-link-btn" type="button" onClick={() => setSelected([])}>
-              取消
+              {copy.linked.cancel}
             </button>
           </div>
         </div>
@@ -262,12 +263,12 @@ export function WorkspaceLibraryPanel({
             {trash ? trashProjectIcon : imageAssetsIcon}
             <strong>
               {query.trim()
-                ? "没有符合条件的素材"
+                ? copy.assetLibrary.none
                 : trash
-                ? "回收站为空"
+                ? copy.assetLibrary.emptyTrash
                 : favorite
-                ? "还没有收藏素材"
-                : "暂无素材"}
+                ? copy.assetLibrary.emptyFavorites
+                : copy.assetLibrary.empty}
             </strong>
           </div>
         )}
@@ -288,7 +289,7 @@ export function WorkspaceLibraryPanel({
             const checked = selected.includes(item.id);
             const open = expanded === item.id;
             const star = item.favorite && (
-              <span className="cs-star" aria-label="已收藏">
+              <span className="cs-star" aria-label={copy.assetLibrary.starred}>
                 {favoriteIcon}
               </span>
             );
@@ -321,7 +322,7 @@ export function WorkspaceLibraryPanel({
                       <label className="cs-pick">
                         <input
                           type="checkbox"
-                          aria-label={"比较 " + item.name}
+                          aria-label={copy.assetLibrary.compareItem(item.name)}
                           checked={checked}
                           disabled={selected.length === 2 && !checked}
                           onChange={(e) =>
@@ -340,7 +341,7 @@ export function WorkspaceLibraryPanel({
                     meta={
                       list ? (
                         <>
-                          {kinds[item.kind]}
+                          {copy.assetLibrary.kinds[item.kind]}
                           {star}
                         </>
                       ) : undefined
@@ -348,16 +349,16 @@ export function WorkspaceLibraryPanel({
                   />
                   {trash ? (
                     <DesktopButton size="small" onClick={() => change("restore", item.id)}>
-                      恢复
+                      {copy.assetLibrary.restore}
                     </DesktopButton>
                   ) : (
                     <div className="v2-mat-row__actions">
                       <button
                         type="button"
                         className="v2-row-icon-btn"
-                        title="更多操作"
+                        title={copy.assetLibrary.more}
                         aria-expanded={open}
-                        aria-label={item.name + " 的更多操作"}
+                        aria-label={copy.projectMenu.actions(item.name)}
                         onClick={() => {
                           setExpanded(open ? undefined : item.id);
                           setUses(undefined);
@@ -371,26 +372,26 @@ export function WorkspaceLibraryPanel({
                 {!trash && open && (
                   <>
                     <div className="cs-asset-actions">
-                      <button onClick={() => onPlace(item.id)}>{addToCanvasIcon}放到画布</button>
+                      <button onClick={() => onPlace(item.id)}>{addToCanvasIcon}{copy.assetLibrary.place}</button>
                       <button onClick={() => showUses(item.id)} aria-expanded={uses?.id === item.id}>
-                        {locateImageIcon}使用位置
+                        {locateImageIcon}{copy.assetLibrary.usage}
                       </button>
                       <button
-                        title={item.favorite ? "取消收藏" : "收藏素材"}
-                        aria-label={item.favorite ? "取消收藏" : "收藏素材"}
+                        title={item.favorite ? copy.assetLibrary.unstar : copy.assetLibrary.star}
+                        aria-label={item.favorite ? copy.assetLibrary.unstar : copy.assetLibrary.star}
                         aria-pressed={item.favorite}
                         onClick={() => change("favorite", item.id, !item.favorite)}
                       >
                         {favoriteIcon}
                       </button>
-                      <button title="移入回收站" aria-label="移入回收站" onClick={() => change("trash", item.id)}>
+                      <button title={copy.assetLibrary.trash} aria-label={copy.assetLibrary.trash} onClick={() => change("trash", item.id)}>
                         {trashProjectIcon}
                       </button>
                     </div>
                     {uses?.id === item.id && (
                       <div className="cs-uses">
                         {!uses.hits.length
-                          ? "未使用"
+                          ? copy.assetLibrary.unused
                           : uses.hits.map((h, i) => (
                               <button key={h.boardId + h.elementId} onClick={() => locate(h)}>
                                 {h.name} · {i + 1}
@@ -406,11 +407,11 @@ export function WorkspaceLibraryPanel({
         </div>
         {(page > 0 || more) && (
           <div className="cs-pager">
-            <button aria-label="上一页" title="上一页" disabled={!page} onClick={() => setPage(page - 1)}>
+            <button aria-label={copy.assetLibrary.previousPage} title={copy.assetLibrary.previousPage} disabled={!page} onClick={() => setPage(page - 1)}>
               {browsePreviousIcon}
             </button>
             {page + 1}
-            <button aria-label="下一页" title="下一页" disabled={!more} onClick={() => setPage(page + 1)}>
+            <button aria-label={copy.assetLibrary.nextPage} title={copy.assetLibrary.nextPage} disabled={!more} onClick={() => setPage(page + 1)}>
               {browseNextIcon}
             </button>
           </div>

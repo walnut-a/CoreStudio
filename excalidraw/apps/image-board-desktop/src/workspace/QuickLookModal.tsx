@@ -191,8 +191,8 @@ export const QuickLookModal: React.FC<QuickLookModalProps> = ({
             className={`v2-ql-nav v2-ql-nav--prev v2-quicklook__chrome ${
               idle ? "is-idle" : ""
             }`}
-            aria-label="上一项"
-            title="上一项"
+            aria-label={copy.assetLibrary.previousItem}
+            title={copy.assetLibrary.previousItem}
             onClick={() => onIndexChange(activeIndex - 1)}
           >
             {browsePreviousIcon}
@@ -275,8 +275,8 @@ export const QuickLookModal: React.FC<QuickLookModalProps> = ({
             className={`v2-ql-nav v2-ql-nav--next v2-quicklook__chrome ${
               idle ? "is-idle" : ""
             }`}
-            aria-label="下一项"
-            title="下一项"
+            aria-label={copy.assetLibrary.nextItem}
+            title={copy.assetLibrary.nextItem}
             onClick={() => onIndexChange(activeIndex + 1)}
           >
             {browseNextIcon}
@@ -299,9 +299,9 @@ export const QuickLookModal: React.FC<QuickLookModalProps> = ({
               <button
                 type="button"
                 className="image-browse-detail__pill-btn"
-                title="重新加载"
-                aria-label="重新加载"
-                data-label="重新加载"
+                title={copy.assetLibrary.reload}
+                aria-label={copy.assetLibrary.reload}
+                data-label={copy.assetLibrary.reload}
                 onClick={() => live ? live.reload() : setReloadNonce((n) => n + 1)}
               >
                 {refreshIcon}
@@ -313,9 +313,9 @@ export const QuickLookModal: React.FC<QuickLookModalProps> = ({
               <button
                 type="button"
                 className="image-browse-detail__pill-btn"
-                title="添加到画布"
-                aria-label="添加到画布"
-                data-label="添加到画布"
+                title={copy.linked.place}
+                aria-label={copy.linked.place}
+                data-label={copy.linked.place}
                 onClick={() => onPlaceLinked(item.fileId)}
               >
                 {addToCanvasIcon}

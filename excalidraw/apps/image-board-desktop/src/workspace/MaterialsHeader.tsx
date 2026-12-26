@@ -134,12 +134,13 @@ export function MaterialSources({ client, sources, source, linkedSource, choose,
   return (
     <div className="material-sources" role="group" aria-label={copy.workspace.source}>
       <button type="button" aria-pressed={source === "project"} onClick={() => choose("project")}>{copy.workspace.project}</button>
-      <button type="button" aria-pressed={source === "generated"} onClick={() => choose("generated")}>AI 生成</button>
+      <button type="button" aria-pressed={source === "generated"} onClick={() => choose("generated")}>{copy.helpers.imageSource.generated}</button>
       <div className="materials-source" ref={root} onKeyDown={onKeyDown}>
         <button type="button" className="materials-source__label" aria-pressed={source === linkedSource}
+          aria-label={directory?.label || copy.linked.settings}
           title={directory?.path || directory?.label || copy.linked.settings}
           onClick={() => { setOpen(false); choose(linkedSource); }}>
-          <span>{source === "all" ? copy.linked.settings : directory?.label || copy.linked.settings}</span>
+          <span>{directory?.label || copy.linked.tab}</span>
         </button>
         <button ref={trigger} type="button" className="materials-source__menu" aria-haspopup="menu"
           aria-expanded={open} aria-label={copy.linked.menu} title={copy.linked.menu}
@@ -222,9 +223,8 @@ export function MaterialsHeader({
   const [menu, setMenu] = useState<Menu | null>(null);
   const header = useRef<HTMLDivElement>(null);
   const origin = useRef<HTMLButtonElement | null>(null);
-  const switchView = list ? copy.browse.openGrid : copy.workspace.list;
   const searching = menu === "search";
-  const searchLabel = searching ? "取消搜索" : copy.workbench.search;
+  const searchLabel = searching ? copy.workspace.cancelSearch : copy.workbench.search;
   const dismiss = () => {
     setMenu(null);
     origin.current?.focus({ preventScroll: true });
@@ -246,6 +246,11 @@ export function MaterialsHeader({
   const show = (name: Menu, button: HTMLButtonElement) => {
     origin.current = button;
     setMenu(menu === name ? null : name);
+  };
+  const chooseView = (nextList: boolean) => {
+    if (list === nextList) return;
+    dismiss();
+    toggle();
   };
   return (
     <div
@@ -293,34 +298,32 @@ export function MaterialsHeader({
       </button>
       <button
         type="button"
-        title={copy.workspace.filter}
-        aria-label={copy.workspace.filter}
-        aria-pressed={menu === "filter" || filtered}
+        title={copy.workspace.viewOptions}
+        aria-label={copy.workspace.viewOptions}
+        aria-pressed={filtered}
         aria-expanded={menu === "filter"}
         onClick={(e) => show("filter", e.currentTarget)}
       >
         {settingsSlidersIcon}
       </button>
-      <button
-        type="button"
-        title={switchView}
-        aria-label={switchView}
-        onClick={() => {
-          setMenu(null);
-          toggle();
-        }}
-      >
-        {list ? gridViewIcon : listIcon}
-      </button>
       {menu === "filter" && (
         <div
           className="materials-popup materials-filter"
           role="group"
-          aria-label={copy.workspace.filter}
+          aria-label={copy.workspace.viewOptions}
         >
-          {!list && onDensity && <><label className="materials-density">缩略图大小
+          <div className="materials-views">
+            <button type="button" aria-pressed={list} onClick={() => chooseView(true)}>
+              {listIcon}{copy.workspace.list}
+            </button>
+            <button type="button" aria-pressed={!list} onClick={() => chooseView(false)}>
+              {gridViewIcon}{copy.browse.grid}
+            </button>
+          </div>
+          {!list && onDensity && <label className="materials-density">{copy.workspace.thumbnailSize}
             <input type="range" min="0.6" max="2" step="0.1" value={density} onChange={e => onDensity(e.target.valueAsNumber)} />
-          </label><hr /></>}
+          </label>}
+          <hr />
           {filters(dismiss)}
         </div>
       )}
@@ -337,10 +340,10 @@ export function MaterialConditions({ query, filter, clearSearch, clearFilter }: 
   if (!query.trim() && !filter) return null;
   return (
     <div className="material-conditions">
-      {!!query.trim() && <button type="button" aria-label="清除搜索" title={query} onClick={clearSearch}>
+      {!!query.trim() && <button type="button" aria-label={copy.welcome.clearSearch} title={query} onClick={clearSearch}>
         <span>“{query.trim()}”</span>{closeIcon}
       </button>}
-      {filter && <button type="button" aria-label={`移除筛选：${filter}`} onClick={clearFilter}>
+      {filter && <button type="button" aria-label={copy.workspace.removeFilter(filter)} onClick={clearFilter}>
         <span>{filter}</span>{closeIcon}
       </button>}
     </div>

@@ -15,7 +15,7 @@
   position: fixed;
   inset: 0;
   /* The desktop shell can open settings before Excalidraw loads its tokens. */
-  z-index: var(--zIndex-modal, 1000);
+  z-index: var(--workspace-modal-z-index);
   -webkit-app-region: no-drag;
   display: grid;
   place-items: center;
@@ -42,6 +42,37 @@
 
 .dialog-card--settings {
   width: min(680px, calc(100vw - 48px));
+}
+
+.dialog-card.dialog-card--confirm {
+  width: fit-content;
+  min-width: min(360px, 100%);
+  max-width: min(440px, 100%);
+  padding: var(--ui-space-3xl);
+  border-radius: var(--workspace-pane-radius);
+  scrollbar-gutter: auto;
+  overflow-wrap: anywhere;
+  text-wrap: balance;
+
+  & > p {
+    margin: var(--ui-space-sm) 0 0;
+    font-size: var(--ui-text-size-md);
+    line-height: var(--ui-line-height-relaxed);
+    color: var(--corestudio-secondary-text-color);
+  }
+
+  & .dialog-card__footer {
+    display: flex;
+    align-items: center;
+    justify-content: flex-end;
+    gap: var(--ui-space-sm);
+    margin-top: var(--ui-space-3xl);
+    flex-wrap: wrap;
+  }
+
+  & .image-board-button {
+    min-width: calc(2 * var(--ui-button-height-sm));
+  }
 }
 
 .dialog-card__header,
@@ -165,12 +196,15 @@
 
 .dialog-form-grid select,
 .provider-card select {
-  appearance: none;
   background-image: var(--corestudio-dropdown-icon);
   background-repeat: no-repeat;
   background-position: calc(100% - 14px) 50%;
   background-size: 12px;
   padding-right: 40px;
+}
+
+.provider-card select {
+  appearance: none;
 }
 
 .dialog-checkbox {
@@ -246,14 +280,6 @@
   color: var(--text-primary-color);
 }
 
-.dialog-card__footer {
-  display: flex;
-  justify-content: flex-end;
-  gap: 12px;
-  margin-top: 22px;
-  flex-wrap: wrap;
-}
-
 .providers-list {
   display: grid;
   gap: 16px;
@@ -306,13 +332,8 @@
     padding: 16px;
   }
 
-    .dialog-card {
-      padding: 20px;
-      border-radius: var(--ui-radius-dialog);
-    }
-
-  .dialog-card__footer {
-    flex-direction: column;
-    align-items: stretch;
+  .dialog-card {
+    padding: var(--ui-space-3xl);
+    border-radius: var(--ui-radius-dialog);
   }
 }

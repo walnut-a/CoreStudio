@@ -21,7 +21,8 @@ import {
 } from "../ui/CoreStudioIcons";
 import { loadThumbnail } from "../workspace/AssetThumb";
 import { DesktopButton } from "../ui/DesktopButton";
-import { copy } from "../ui/copy";
+import { DesktopSelect } from "../ui/DesktopSelect";
+import { copy, getProviderLabel } from "../ui/copy";
 import {
   InlinePromptEditor,
   type InlinePromptEditorHandle,
@@ -132,6 +133,7 @@ export const GenerationComposer: React.FC<GenerationComposerProps> = ({
   const [advancedOpen, setAdvancedOpen] = useState(false);
   const [previewId, setPreviewId] = useState<string | null>(null);
   const [submitting, setSubmitting] = useState(false);
+  const [referenceRejected, setReferenceRejected] = useState(false);
   const [submitError, setSubmitError] = useState<string | null>(null);
   const [thumbUrls, setThumbUrls] = useState<Record<string, string | undefined>>({});
 
@@ -176,7 +178,7 @@ export const GenerationComposer: React.FC<GenerationComposerProps> = ({
       const refId = `ref-${fileId}`;
       nextRefs.push({
         id: refId,
-        label: rec.fileName || "参考图",
+        label: rec.fileName || copy.generateDialog.reference,
         enabled: true,
         elementCount: 1,
         textCount: 0,
@@ -191,7 +193,8 @@ export const GenerationComposer: React.FC<GenerationComposerProps> = ({
     setReferences(nextRefs);
     setParts(nextParts);
     setResetKey((k) => k + 1);
-    setTimeout(() => editorRef.current?.focus(), 40);
+    const focusTimer = setTimeout(() => editorRef.current?.focus(), 40);
+    return () => clearTimeout(focusTimer);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [reuseDraft?.seq]);
 
@@ -200,6 +203,7 @@ export const GenerationComposer: React.FC<GenerationComposerProps> = ({
     [provider, providerConfig],
   );
 
+  const providerName = activeProvider ? getProviderLabel(activeProvider) : provider;
   const activeModelMeta = useMemo(
     () =>
       activeProvider?.models.find((m) => m.id === model) ??
@@ -249,6 +253,7 @@ export const GenerationComposer: React.FC<GenerationComposerProps> = ({
     return id && thumbUrls[id] ? { ...ref, thumbnailDataUrl: thumbUrls[id] } : ref;
   }), [active, thumbUrls]);
 
+  const referenceLabel = copy.generateDialog.reference;
   const pendingReference = useMemo<GenerationReferencePayload | null>(() => {
     if (!open || maxRefs === 0 || unreferencedSelected.length === 0) return null;
     if (inlineRefFileIds.length >= maxRefs) return null;
@@ -260,31 +265,36 @@ export const GenerationComposer: React.FC<GenerationComposerProps> = ({
         id: `pending-${fid}`,
         index: i + 1,
         kind: "image" as const,
-        label: imageRecords[fid]?.fileName || `参考图 ${i + 1}`,
+        label: imageRecords[fid]?.fileName || `${referenceLabel} ${i + 1}`,
         fileId: fid,
         thumbnailDataUrl: thumbUrls[fid],
       })),
       source: { fileIds: unreferencedSelected },
     };
-  }, [imageRecords, maxRefs, open, inlineRefFileIds.length, thumbUrls, unreferencedSelected]);
+  }, [imageRecords, maxRefs, open, inlineRefFileIds.length, thumbUrls, unreferencedSelected, referenceLabel]);
 
+  useEffect(() => {
+    setReferenceRejected(false);
+  }, [inlineRefFileIds.length, maxRefs, reuseDraft?.seq]);
+
+  const roomLeft = Math.max(0, maxRefs - inlineRefFileIds.length);
+  const limitReached = !roomLeft && (referenceRejected || (maxRefs > 0 && unreferencedSelected.length > 0));
   const insertReferences = (ids: string[], pending: boolean) => {
-    const roomLeft = Math.max(0, maxRefs - inlineRefFileIds.length);
-    if (!roomLeft) { setSubmitError(`当前模型最多支持 ${maxRefs} 张参考图`); return; }
+    if (!roomLeft) { setReferenceRejected(true); return; }
     const toInsert = ids.filter(id => !inlineRefFileIds.includes(id)).slice(0, roomLeft);
     if (!toInsert.length) return;
     const added: GenerationPromptReferencePayload[] = [];
     for (const fileId of toInsert) {
       const crop = pending ? selectedImages.get(fileId) : undefined;
       if (crop === null) {
-        setSubmitError("同一张图片有不同裁剪，请只选择一个区域作为参考。");
+        setSubmitError(copy.generateDialog.multipleCrops);
         return;
       }
       const rec = imageRecords[fileId];
       const refId = `ref-${fileId}-${Date.now().toString(36)}`;
       added.push({
         id: refId,
-        label: rec?.fileName || "参考图",
+        label: rec?.fileName || copy.generateDialog.reference,
         enabled: true,
         elementCount: 1,
         textCount: 0,
@@ -303,7 +313,9 @@ export const GenerationComposer: React.FC<GenerationComposerProps> = ({
     }
   };
 
-  const confirmPendingReference = () => insertReferences(unreferencedSelected, true);
+  const confirmPendingReference = () => {
+    if (pendingReference) insertReferences(unreferencedSelected, true);
+  };
   const previewIndex = active.findIndex(ref => ref.id === previewId);
   const previewFile = active[previewIndex]?.source?.fileIds?.[0];
   const referenceType = "application/x-corestudio-reference";
@@ -316,13 +328,13 @@ export const GenerationComposer: React.FC<GenerationComposerProps> = ({
       try {
         const [id, fileId, source] = JSON.parse(payload);
         if (id === projectId && typeof fileId === "string" && Object.hasOwn(imageRecords, fileId)) insertReferences([fileId], source === "selection" && selectedImages.has(fileId));
-        else setSubmitError("请拖入当前项目的图片");
-      } catch { setSubmitError("无法读取参考图"); }
+        else setSubmitError(copy.generateDialog.projectImagesOnly);
+      } catch { setSubmitError(copy.generateDialog.readFailed); }
       return;
     }
     const file = event.dataTransfer.files[0];
     if (file?.type.startsWith("image/")) void uploadReference(file);
-    else setSubmitError("请拖入图片文件");
+    else setSubmitError(copy.generateDialog.imagesOnly);
   };
   const handleComposerPaste = async (e: React.ClipboardEvent) => {
     const items = Array.from(e.clipboardData?.items ?? []);
@@ -334,7 +346,7 @@ export const GenerationComposer: React.FC<GenerationComposerProps> = ({
     await uploadReference(file);
   };
   const uploadReference = async (file: File) => {
-    if (inlineRefFileIds.length >= maxRefs) { setSubmitError(`当前模型最多支持 ${maxRefs} 张参考图`); return; }
+    if (!roomLeft) { setReferenceRejected(true); return; }
     setSubmitError(null);
     try {
       const record = await client.uploadImageBlob(projectId, file, file.name || "pasted-ref.png");
@@ -343,7 +355,7 @@ export const GenerationComposer: React.FC<GenerationComposerProps> = ({
         ...prev,
         {
           id: refId,
-          label: record.fileName || "粘贴参考图",
+          label: record.fileName || copy.generateDialog.pasted,
           enabled: true,
           elementCount: 1,
           textCount: 0,
@@ -361,14 +373,14 @@ export const GenerationComposer: React.FC<GenerationComposerProps> = ({
     const { text: trimmed, fileIds, referenceCrops } = partsToPromptText(liveParts, references);
     if (!trimmed || submitting) return;
     if (!activeProvider?.hasApiKey) {
-      setSubmitError(`尚未配置 ${activeProvider?.label || provider} API Key`);
+      setSubmitError(copy.generateDialog.missingKey(providerName));
       if (isDesktop) onOpenSettings();
       return;
     }
     setSubmitting(true);
     setSubmitError(null);
     try {
-      if (fileIds.length > maxRefs) throw new Error(`当前模型最多支持 ${maxRefs} 张参考图`);
+      if (fileIds.length > maxRefs) throw new Error(copy.generateDialog.limit(maxRefs));
       await onStartGeneration({
         provider,
         model: model || activeProvider.model,
@@ -404,14 +416,14 @@ export const GenerationComposer: React.FC<GenerationComposerProps> = ({
           {runningJobs.slice(0, 2).map((job) => (
             <div key={job.jobId} className="v2-gen-job is-running">
               <span className="v2-gen-job__text" title={job.input.prompt}>
-                生成中… {job.input.prompt}
+                {copy.generateDialog.jobRunning(job.input.prompt)}
               </span>
               <div className="v2-gen-job__actions">
                 <button
                   type="button"
                   onClick={() => void onCancelJob(job.jobId)}
                 >
-                  取消
+                  {copy.generateDialog.cancel}
                 </button>
               </div>
             </div>
@@ -426,7 +438,7 @@ export const GenerationComposer: React.FC<GenerationComposerProps> = ({
       className="canvas-generation"
       aria-label={copy.workbench.imageGeneration}
       onKeyDownCapture={e => {
-        if (e.key === "Escape" && previewId) { e.stopPropagation(); setPreviewId(null); }
+        if (e.key === "Escape" && previewId && !(e.target as Element).closest("option")) { e.stopPropagation(); setPreviewId(null); }
       }}
       onClickCapture={e => {
         const id = (e.target as Element).closest<HTMLElement>("[data-reference-id]")?.dataset.referenceId;
@@ -443,7 +455,7 @@ export const GenerationComposer: React.FC<GenerationComposerProps> = ({
         <strong>{copy.workbench.imageGeneration}</strong>
         {maxRefs > 0 && inlineRefFileIds.length > 0 && (
           <button type="button" className="reference-count" aria-expanded={!!previewFile} onClick={() => setPreviewId(previewFile ? null : active[0]?.id ?? null)}>
-            参考图 {inlineRefFileIds.length}/{maxRefs}
+            {copy.generateDialog.reference} {inlineRefFileIds.length}/{maxRefs}
           </button>
         )}
         <button
@@ -456,14 +468,14 @@ export const GenerationComposer: React.FC<GenerationComposerProps> = ({
         </button>
       </div>
 
-      {previewFile && previewId && <div className="composer-reference" role="group" aria-label="参考图预览">
+      {previewFile && previewId && <div className="composer-reference" role="group" aria-label={copy.generateDialog.referencePreview}>
         {thumbUrls[previewFile] && <img src={thumbUrls[previewFile]} alt={active[previewIndex]?.label} />}
         <div>
           {active.map((ref, i) => <button type="button" key={ref.id} aria-pressed={ref.id === previewId} onClick={() => setPreviewId(ref.id)}>{i + 1}</button>)}
-          <button type="button" disabled={!previewIndex} onClick={() => editorRef.current?.editReference(previewId, -1)}>前移</button>
-          <button type="button" disabled={previewIndex === active.length - 1} onClick={() => editorRef.current?.editReference(previewId, 1)}>后移</button>
-          <button type="button" onClick={() => { editorRef.current?.editReference(previewId, 0); setPreviewId(null); }}>移除</button>
-          <button type="button" aria-label="收起预览" onClick={() => setPreviewId(null)}>×</button>
+          <button type="button" disabled={!previewIndex} onClick={() => editorRef.current?.editReference(previewId, -1)}>{copy.generateDialog.towardStart}</button>
+          <button type="button" disabled={previewIndex === active.length - 1} onClick={() => editorRef.current?.editReference(previewId, 1)}>{copy.generateDialog.towardEnd}</button>
+          <button type="button" onClick={() => { editorRef.current?.editReference(previewId, 0); setPreviewId(null); }}>{copy.welcome.remove}</button>
+          <button type="button" aria-label={copy.generateDialog.collapsePreview} onClick={() => setPreviewId(null)}>×</button>
         </div>
       </div>}
       {recentJobs.length > 0 && (
@@ -472,12 +484,12 @@ export const GenerationComposer: React.FC<GenerationComposerProps> = ({
             <div key={job.jobId} className={`v2-gen-job is-${job.status}`}>
               <span className="v2-gen-job__text" title={job.input.prompt}>
                 {job.status === "running"
-                  ? `生成中… ${job.input.prompt}`
+                  ? copy.generateDialog.jobRunning(job.input.prompt)
                   : job.status === "done"
-                  ? `已完成：${job.input.prompt}`
+                  ? copy.generateDialog.jobDone(job.input.prompt)
                   : job.status === "cancelled"
-                  ? `已取消：${job.input.prompt}`
-                  : `失败：${job.errorMessage || job.input.prompt}`}
+                  ? copy.generateDialog.jobCancelled(job.input.prompt)
+                  : copy.generateDialog.jobFailed(job.errorMessage || job.input.prompt)}
               </span>
               <div className="v2-gen-job__actions">
                 {job.status === "running" && (
@@ -485,7 +497,7 @@ export const GenerationComposer: React.FC<GenerationComposerProps> = ({
                     type="button"
                     onClick={() => void onCancelJob(job.jobId)}
                   >
-                    取消
+                    {copy.generateDialog.cancel}
                   </button>
                 )}
                 {job.status === "error" && (
@@ -493,7 +505,7 @@ export const GenerationComposer: React.FC<GenerationComposerProps> = ({
                     type="button"
                     onClick={() => void onRetryJob(job.jobId).catch(err => setSubmitError(err.message))}
                   >
-                    重试
+                    {copy.browse.retry}
                   </button>
                 )}
                 {job.status === "done" && job.resultElementIds[0] && (
@@ -501,7 +513,7 @@ export const GenerationComposer: React.FC<GenerationComposerProps> = ({
                     type="button"
                     onClick={() => onLocateElement(job.resultElementIds[0])}
                   >
-                    定位
+                    {copy.assetLibrary.locate}
                   </button>
                 )}
               </div>
@@ -519,11 +531,7 @@ export const GenerationComposer: React.FC<GenerationComposerProps> = ({
           }}
         >
           {(() => {
-            const limitReached =
-              maxRefs > 0 &&
-              inlineRefFileIds.length >= maxRefs &&
-              unreferencedSelected.length > 0;
-            const modelFullName = activeModelMeta?.label || model || "未选择模型";
+            const modelFullName = activeModelMeta?.label || model || copy.generateDialog.noModel;
             const modelShortName = getCompactModelLabel(modelFullName);
             const canSubmit =
               !submitting &&
@@ -581,7 +589,7 @@ export const GenerationComposer: React.FC<GenerationComposerProps> = ({
 
                 {limitReached && (
                   <div className="generate-composer__notice" role="status">
-                    当前模型最多支持 {maxRefs} 张参考图
+                    {maxRefs ? copy.generateDialog.limit(maxRefs) : copy.generateDialog.referenceUnsupported}
                   </div>
                 )}
 
@@ -595,12 +603,11 @@ export const GenerationComposer: React.FC<GenerationComposerProps> = ({
                     ]
                       .filter(Boolean)
                       .join(" ")}
-                    aria-label={`${
-                      advancedOpen
-                        ? copy.generateDialog.collapseSettings
-                        : copy.generateDialog.expandSettings
-                    }，当前模型：${modelFullName}`}
-                    title={`${activeProvider?.label || provider} · ${modelFullName}`}
+                    aria-label={copy.generateDialog.currentModel(
+                      advancedOpen ? copy.generateDialog.collapseSettings : copy.generateDialog.expandSettings,
+                      modelFullName,
+                    )}
+                    title={`${providerName} · ${modelFullName}`}
                     onMouseDown={(e) => e.stopPropagation()}
                     onClick={(e) => {
                       e.stopPropagation();
@@ -613,14 +620,14 @@ export const GenerationComposer: React.FC<GenerationComposerProps> = ({
                     </span>
                   </DesktopButton>
 
-                  <select className="composer-option" title={copy.generateDialog.aspectRatio} aria-label={copy.generateDialog.aspectRatio}
+                  <DesktopSelect className="composer-option" title={copy.generateDialog.aspectRatio} aria-label={copy.generateDialog.aspectRatio}
                     value={aspectRatio} onChange={e => setAspectRatio(e.target.value)}>
-                    {(activeModelMeta?.aspectRatios ?? ["auto"]).map(r => <option key={r} value={r}>{r === "auto" ? "自动" : r}</option>)}
-                  </select>
-                  <select className="composer-option" title={copy.generateDialog.imageCount} aria-label={copy.generateDialog.imageCount}
+                    {(activeModelMeta?.aspectRatios ?? ["auto"]).map(r => <option key={r} value={r}>{r === "auto" ? copy.generateDialog.qualityAuto : r}</option>)}
+                  </DesktopSelect>
+                  <DesktopSelect className="composer-option" title={copy.generateDialog.imageCount} aria-label={copy.generateDialog.imageCount}
                     disabled={maxCount === 1} value={Math.min(count, maxCount)} onChange={e => setCount(Number(e.target.value))}>
-                    {Array.from({ length: maxCount }, (_, i) => i + 1).map(n => <option key={n} value={n}>{n} 张</option>)}
-                  </select>
+                    {Array.from({ length: maxCount }, (_, i) => i + 1).map(n => <option key={n} value={n}>{copy.generateDialog.imageQuantity(n)}</option>)}
+                  </DesktopSelect>
                   <DesktopButton
                     type="submit"
                     variant="primary"
@@ -648,7 +655,7 @@ export const GenerationComposer: React.FC<GenerationComposerProps> = ({
           {!activeProvider?.hasApiKey && (
             <div className="generate-panel__configuration-state">
               <div className="generate-panel__configuration-copy">
-                尚未配置 {activeProvider?.label || provider} API Key，配置后即可直接在画布中生图。
+                {copy.generateDialog.addKey(providerName)}
               </div>
               {isDesktop && (
                 <DesktopButton
@@ -657,7 +664,7 @@ export const GenerationComposer: React.FC<GenerationComposerProps> = ({
                   className="generate-panel__configuration-action"
                   onClick={onOpenSettings}
                 >
-                  前往设置
+                  {copy.generateDialog.settings}
                 </DesktopButton>
               )}
             </div>
@@ -667,7 +674,7 @@ export const GenerationComposer: React.FC<GenerationComposerProps> = ({
             <div className="dialog-form-grid">
               <label>
                 {copy.generateDialog.provider}
-                <select
+                <DesktopSelect
                   value={provider}
                   onChange={(e) => {
                     const nextProv = e.target.value as ProviderId;
@@ -682,16 +689,16 @@ export const GenerationComposer: React.FC<GenerationComposerProps> = ({
                 >
                   {(providerConfig?.providers ?? []).map((p) => (
                     <option key={p.provider} value={p.provider}>
-                      {p.label}
-                      {p.hasApiKey ? "" : "（未配置）"}
+                      {getProviderLabel(p)}
+                      {p.hasApiKey ? "" : copy.applicationSettings.noKey}
                     </option>
                   ))}
-                </select>
+                </DesktopSelect>
               </label>
 
               <label>
                 {copy.generateDialog.model}
-                <select
+                <DesktopSelect
                   value={model}
                   onChange={(e) => setModel(e.target.value)}
                 >
@@ -700,20 +707,20 @@ export const GenerationComposer: React.FC<GenerationComposerProps> = ({
                       {m.label}
                     </option>
                   ))}
-                </select>
+                </DesktopSelect>
               </label>
 
               {selectedResolution && <label>
-                分辨率档位
-                <select value={selectedResolution} onChange={(e) => setResolution(e.target.value)}>
+                {copy.generateDialog.resolution}
+                <DesktopSelect value={selectedResolution} onChange={(e) => setResolution(e.target.value)}>
                   {resolutions.map(size => <option key={size} value={size}>{size}</option>)}
-                </select>
+                </DesktopSelect>
               </label>}
 
               <label>
                 {copy.generateDialog.negativePrompt}
                 <textarea
-                  placeholder="不希望出现的元素、杂乱背景、文字水印等（可选）"
+                  placeholder={copy.generateDialog.negativeHint}
                   value={negativePrompt}
                   onChange={(e) => setNegativePrompt(e.target.value)}
                 />

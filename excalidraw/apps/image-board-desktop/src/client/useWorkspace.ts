@@ -26,6 +26,7 @@ import {
 
 export interface OpenTab {
   roomId: string;
+  closing?: boolean;
   projectId: string;
   name: string;
   projectPath?: string;
@@ -399,17 +400,30 @@ export function useWorkspace() {
     else void refreshProjects();
   };
 
-  const closeTab = async (projectId: string) => {
+  const closeTab = async (projectId: string, beforeRelease?: (tab: OpenTab) => Promise<void>) => {
     if (!client) return;
     const tab = tabs.find(t => t.projectId === projectId);
-    if (!tab) return;
-    const remaining = tabs.filter(t => t.projectId !== projectId);
+    if (!tab || tab.closing) return;
+    const remaining = tabs.filter(t => t.projectId !== projectId && !t.closing);
     if (current.current === projectId &&
         !(await selectTab(remaining[remaining.length - 1]?.projectId ?? null))) return;
+    const markClosing = (closing: boolean) =>
+      setTabs(prev => prev.map(t => t.roomId === tab.roomId ? { ...t, closing } : t));
+    if (beforeRelease) {
+      markClosing(true);
+      // The next view is already active. The outgoing room is still readable
+      // until closeProject, so a final preview can use the saved scene.
+      await beforeRelease(tab).catch(() => {});
+      if (current.current === projectId) {
+        markClosing(false);
+        return;
+      }
+    }
     try {
       await client.closeProject(projectId, clientIdRef.current, tab.roomId);
     } catch (err) {
       if ((err as { status?: number }).status !== 404) {
+        markClosing(false);
         setError(message(err));
         return;
       }

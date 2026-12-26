@@ -1,20 +1,21 @@
 import { useMemo, useRef, useState, type ReactNode } from "react";
 
-import { copy, DESKTOP_LANG_CODE } from "./copy";
+import { copy, DESKTOP_LANG_CODE, useDesktopLocale } from "./copy";
 import type {
   DesktopAgentActiveProject,
   RecentProjectEntry,
   RecentProjectsLoadStatus,
 } from "./uiTypes";
 import { DesktopButton } from "./DesktopButton";
+import { RemoveRecentProjectDialog } from "./RemoveRecentProjectDialog";
 import {
   LineIcon,
+  closeIcon,
+  copyIcon,
   plusIcon,
   projectFolderIcon,
-  trashProjectIcon,
   revealProjectIcon,
 } from "./CoreStudioIcons";
-import { useModalFocus } from "./useModalFocus";
 import "./WelcomePane.css";
 
 interface WelcomePaneProps {
@@ -27,7 +28,6 @@ interface WelcomePaneProps {
   onReloadRecentProjects?: () => void | Promise<void>;
   recentProjects?: RecentProjectEntry[];
   covers?: ReadonlyMap<string, ReactNode>;
-  openProjectPaths?: string[];
   agentActiveProjects?: DesktopAgentActiveProject[];
   recentProjectsLoadStatus?: RecentProjectsLoadStatus;
   onOpenRecentProject?: (projectPath: string) => void;
@@ -63,24 +63,6 @@ const getProjectMonogram = (name: string) => {
     return "C";
   }
   return match[0].toUpperCase();
-};
-
-const formatDisplayPath = (projectPath: string) => {
-  const homeShortened = projectPath.replace(
-    /^\/(?:Users|home)\/[^/]+\//,
-    "~/",
-  );
-  if (homeShortened !== projectPath) {
-    return homeShortened;
-  }
-  const macTempShortened = projectPath.replace(
-    /^\/private\/var\/folders\/[^/]+\/[^/]+\/T\//,
-    "tmp/",
-  );
-  if (macTempShortened !== projectPath) {
-    return macTempShortened;
-  }
-  return projectPath.replace(/^\/private\/tmp\//, "/tmp/");
 };
 
 const formatRelativeOpenedAt = (isoDate: string) => {
@@ -142,7 +124,6 @@ export const WelcomePane = ({
   onOpenProject,
   onReloadRecentProjects,
   recentProjects = [],
-  openProjectPaths = [],
   agentActiveProjects = [],
   recentProjectsLoadStatus = "loaded",
   onOpenRecentProject,
@@ -174,35 +155,25 @@ export const WelcomePane = ({
       setEndingActor(null);
     }
   };
-  const [deleteTarget, setDeleteTarget] = useState<RecentProjectEntry | null>(
-    null,
-  );
-  const deleteDialogRef = useModalFocus<HTMLDivElement>({
-    open: manualProjectActionsVisible && Boolean(deleteTarget),
-    onEscape: () => setDeleteTarget(null),
-  });
+  const [removeTarget, setRemoveTarget] = useState<RecentProjectEntry | null>(null);
 
-  const openPathSet = useMemo(
-    () => new Set(openProjectPaths),
-    [openProjectPaths],
-  );
   const [byName, setByName] = useState(false);
   const [showMissing, setShowMissing] = useState(false);
   const missing = recentProjects.filter(p => p.selectionAvailability === "unavailable").length;
   const hideMissing = manualProjectActionsVisible && !showMissing && missing < recentProjects.length;
   const [listView, setListView] = useState(false);
   const normalizedQuery = searchQuery.trim().toLowerCase();
+  const locale = useDesktopLocale();
   const filteredProjects = useMemo(() => {
-    const ordered = byName ? [...recentProjects].sort((a, b) => a.name.localeCompare(b.name, DESKTOP_LANG_CODE, { numeric: true })) : recentProjects;
+    const ordered = byName ? [...recentProjects].sort((a, b) => a.name.localeCompare(b.name, locale, { numeric: true })) : recentProjects;
     if (!normalizedQuery) return hideMissing ? ordered.filter(p => p.selectionAvailability !== "unavailable") : ordered;
     return ordered.filter(
       (project) =>
         project.name.toLowerCase().includes(normalizedQuery) ||
         project.projectPath.toLowerCase().includes(normalizedQuery),
     );
-  }, [normalizedQuery, recentProjects, byName, hideMissing]);
+  }, [normalizedQuery, recentProjects, byName, hideMissing, locale]);
 
-  const deleteDialogTitleId = "welcome-delete-project-title";
   const recentStateTitleId = "welcome-recent-state-title";
   const projectsTitleId = "welcome-projects-title";
   const showGettingStarted =
@@ -281,9 +252,7 @@ export const WelcomePane = ({
                         <span className="welcome-pane__agent-summary">
                           {copy.welcome.agentCount(project.agentCount)}
                           {!onEndAgentConnection
-                            ? ` · ${project.agents
-                                .map((agent) => agent.displayLabel)
-                                .join("、")}`
+                            ? ` · ${copy.welcome.agentNames(project.agents.map((agent) => agent.displayLabel))}`
                             : ""}
                         </span>
                       </div>
@@ -460,14 +429,8 @@ export const WelcomePane = ({
                       const projectNotSelectable =
                         selectionAvailability === "current" ||
                         selectionAvailability === "unavailable";
-                      const isCurrentlyOpen =
-                        !projectSelectionMode &&
-                        openPathSet.has(project.projectPath);
                       const tone = getProjectTone(project.name);
                       const monogram = getProjectMonogram(project.name);
-                      const displayPath = formatDisplayPath(
-                        project.projectPath,
-                      );
                       const fullTimestamp = new Date(
                         project.lastOpenedAt,
                       ).toLocaleString(DESKTOP_LANG_CODE);
@@ -511,15 +474,6 @@ export const WelcomePane = ({
                               <span className="welcome-pane__recent-name">
                                 {project.name}
                               </span>
-                              {isCurrentlyOpen ? (
-                                <span className="welcome-pane__open-pill">
-                                  <span
-                                    className="welcome-pane__open-dot"
-                                    aria-hidden="true"
-                                  />
-                                  {copy.welcome.openBadge}
-                                </span>
-                              ) : null}
                               {selectionAvailability ? (
                                 <span
                                   className={`welcome-pane__recent-availability welcome-pane__recent-availability--${selectionAvailability}`}
@@ -527,12 +481,6 @@ export const WelcomePane = ({
                                   {selectionLabel}
                                 </span>
                               ) : null}
-                            </span>
-                            <span
-                              className="welcome-pane__recent-path"
-                              title={project.projectPath}
-                            >
-                              {displayPath}
                             </span>
                             {Date.parse(project.lastOpenedAt) > 0 && <time
                               className="welcome-pane__recent-time"
@@ -546,26 +494,32 @@ export const WelcomePane = ({
                             <div className="welcome-project-actions">
                               {onRevealProject && (
                                 <button type="button" title={copy.welcome.revealFolder}
-                                  aria-label={`${copy.welcome.revealFolder}：${project.name}`}
+                                  aria-label={copy.welcome.projectAction(copy.welcome.revealFolder, project.name)}
                                   onClick={() => void onRevealProject(project.projectPath)}
                                   disabled={loading || projectNotSelectable}>
                                   {revealProjectIcon}
                                 </button>
                               )}
-                              {onCopyPath && <button type="button" title={copy.welcome.copyPath} aria-label={copy.welcome.copyPath} onClick={() => onCopyPath(project.projectPath)}>
-                                <LineIcon size={15}><path d="M9 9h11v12H9zM15 6V3H4v12h2" /></LineIcon>
-                              </button>}
+                              {onCopyPath && (
+                                <button
+                                  type="button"
+                                  title={copy.welcome.copyPath}
+                                  aria-label={copy.welcome.copyPath}
+                                  onClick={() => onCopyPath(project.projectPath)}
+                                >
+                                  {copyIcon}
+                                </button>
+                              )}
                               {onRemoveRecentProject && (
-                            <button
-                              type="button"
-                              className="welcome-pane__recent-delete"
-                              aria-label={`${copy.welcome.deleteProject}：${project.name}`}
-                              title={`${copy.welcome.deleteProject}：${project.name}`}
-                              onClick={() => setDeleteTarget(project)}
-                              disabled={loading}
-                            >
-                              {trashProjectIcon}
-                            </button>
+                                <button
+                                  type="button"
+                                  aria-label={copy.welcome.projectAction(copy.welcome.removeRecent, project.name)}
+                                  title={copy.welcome.removeRecent}
+                                  onClick={() => setRemoveTarget(project)}
+                                  disabled={loading}
+                                >
+                                  {closeIcon}
+                                </button>
                               )}
                             </div>
                           )}
@@ -647,56 +601,18 @@ export const WelcomePane = ({
           )}
         </div>
       </main>
-      {manualProjectActionsVisible && deleteTarget ? (
-        <div className="dialog-backdrop">
-          <div
-            ref={deleteDialogRef}
-            className="dialog-card welcome-pane__delete-dialog"
-            role="dialog"
-            aria-modal="true"
-            aria-labelledby={deleteDialogTitleId}
-            data-corestudio-modal="true"
-            tabIndex={-1}
-          >
-            <div className="dialog-card__header">
-              <div>
-                <h2 id={deleteDialogTitleId}>{copy.welcome.deleteProject}</h2>
-              </div>
-              <DesktopButton
-                type="button"
-                className="dialog-card__close"
-                aria-label={copy.welcome.cancelDeleteProject}
-                onClick={() => setDeleteTarget(null)}
-              >
-                {copy.welcome.cancelDeleteProject}
-              </DesktopButton>
-            </div>
-            <div className="welcome-pane__delete-project">
-              <strong>{deleteTarget.name}</strong>
-              <span>{deleteTarget.projectPath}</span>
-            </div>
-            <p>{copy.welcome.deleteProjectRecordHint}</p>
-
-            <div className="dialog-card__footer">
-              {onRevealProject && deleteTarget.selectionAvailability !== "unavailable" && (
-                <DesktopButton type="button" onClick={() => void onRevealProject(deleteTarget.projectPath)}>
-                  {copy.welcome.revealProjectForManualDelete}
-                </DesktopButton>
-              )}
-              <DesktopButton
-                type="button"
-                variant="primary"
-                onClick={() => {
-                  void onRemoveRecentProject?.(deleteTarget.projectPath);
-                  setDeleteTarget(null);
-                }}
-              >
-                {copy.welcome.deleteProjectRecordOnly}
-              </DesktopButton>
-            </div>
-          </div>
-        </div>
-      ) : null}
+      {manualProjectActionsVisible && removeTarget && onRemoveRecentProject && (
+        <RemoveRecentProjectDialog
+          name={removeTarget.name}
+          path={removeTarget.projectPath}
+          onReveal={removeTarget.selectionAvailability !== "unavailable" ? onRevealProject : undefined}
+          onCancel={() => setRemoveTarget(null)}
+          onConfirm={() => {
+            void onRemoveRecentProject(removeTarget.projectPath);
+            setRemoveTarget(null);
+          }}
+        />
+      )}
     </div>
   );
 };

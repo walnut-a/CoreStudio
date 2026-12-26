@@ -4,7 +4,7 @@
   bottom: calc(
     1rem + var(--lg-button-size) + 8px + env(safe-area-inset-bottom, 0px)
   );
-  z-index: 32;
+  z-index: var(--agent-status-dock-z-index);
   display: flex;
   align-items: center;
   box-sizing: border-box;
@@ -47,6 +47,7 @@
 }
 
 .project-status-toast--notice {
+  z-index: var(--workspace-notice-z-index);
   left: 50%;
   bottom: calc(88px + env(safe-area-inset-bottom, 0px));
   transform: translateX(-50%);

@@ -82,3 +82,29 @@ it("桌面活动断线重连后只订阅仍打开的画布，关闭窗口后停�
     vi.useRealTimers();
   }
 });
+
+it("封面请求在下载前拒绝大图回退，允许缩略图和已经足够小的图片", async () => {
+  const client = new KernelHttpClient("http://localhost", "test");
+  const request = vi.fn();
+  vi.stubGlobal("fetch", request);
+  try {
+    const fetchImage = () => client.fetchAssetBlob("p", "id", "thumb", undefined, { maxBytes: 1024, maxOriginalEdge: 320 });
+    for (const [rendition, edge, bytes, allowed] of [
+      ["thumb", 2048, 100, true], ["original", 320, 100, true], ["original", 3200, 100, false],
+      ["thumb", 1200, 9999, false], ["original", 0, 100, false],
+    ] as const) {
+      const blob = vi.fn().mockResolvedValue(new Blob());
+      const cancel = vi.fn();
+      request.mockResolvedValueOnce({ ok: true, blob, body: { cancel }, headers: new Headers({
+        "content-length": String(bytes), "content-type": "image/png", "x-corestudio-rendition": rendition,
+        "x-corestudio-width": String(edge), "x-corestudio-height": String(edge),
+      }) });
+      if (allowed) await expect(fetchImage()).resolves.toMatchObject({ actualRendition: rendition });
+      else {
+        await expect(fetchImage()).rejects.toThrow();
+        expect(blob).not.toHaveBeenCalled();
+        expect(cancel).toHaveBeenCalled();
+      }
+    }
+  } finally { vi.unstubAllGlobals(); }
+});

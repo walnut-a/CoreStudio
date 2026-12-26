@@ -264,14 +264,19 @@ button.workspace-open {
   display: inline-grid;
   place-items: center;
   flex: none;
-  width: 28px;
-  height: 28px;
+  width: var(--ui-control-size-md);
+  height: var(--ui-control-size-md);
   padding: 0;
   border: none;
   border-radius: var(--border-radius-md, 6px);
   color: var(--corestudio-secondary-text-color);
   background: transparent;
   cursor: pointer;
+}
+
+button.workspace-open {
+  width: var(--ui-control-size-sm);
+  height: var(--ui-control-size-sm);
 }
 
 .workspace-heading svg,

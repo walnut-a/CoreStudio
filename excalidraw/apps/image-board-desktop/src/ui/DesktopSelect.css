@@ -1,0 +1,64 @@
+.desktop-select {
+  appearance: none;
+}
+
+.desktop-select:focus-visible {
+  outline: 2px solid color-mix(in srgb, var(--color-primary) 30%, transparent);
+  outline-offset: 1px;
+}
+
+/* Keep native keyboard / form behavior. Style the popup wherever it is exposed. */
+@supports (appearance: base-select) {
+  .desktop-select,
+  .desktop-select::picker(select) {
+    appearance: base-select;
+  }
+
+  .desktop-select {
+    display: inline-flex;
+    align-items: center;
+    white-space: nowrap;
+    text-overflow: ellipsis;
+    overflow: hidden;
+  }
+
+  .desktop-select::picker-icon {
+    display: none;
+  }
+
+  .desktop-select::picker(select) {
+    min-width: anchor-size(width);
+    max-width: calc(100vw - 24px);
+    max-height: min(320px, 50vh);
+    margin-block: 4px;
+    padding: 4px;
+    border: 1px solid var(--corestudio-chrome-border);
+    border-radius: var(--border-radius-lg);
+    box-shadow: var(--shadow-island);
+    background: var(--island-bg-color);
+    color: var(--text-primary-color);
+    font: inherit;
+    font-size: var(--ui-text-size-md);
+    scrollbar-width: thin;
+  }
+
+  .desktop-select option {
+    box-sizing: border-box;
+    align-items: center;
+    white-space: normal;
+    min-height: var(--ui-control-size-md);
+    padding: 4px 10px;
+    border-radius: var(--border-radius-md);
+    overflow-wrap: anywhere;
+    cursor: pointer;
+  }
+
+  .desktop-select option:checked {
+    color: var(--color-primary);
+    background: color-mix(in srgb, var(--color-primary) 10%, transparent);
+  }
+
+  .desktop-select option:is(:hover, :focus-visible) {
+    background: var(--workspace-hover);
+  }
+}

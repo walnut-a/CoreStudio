@@ -3,13 +3,16 @@
 .workspace-panel[data-kind="grid"] .workspace-caption {
   flex: none;
 }
-.workspace-panel[data-kind="grid"]:has(.materials-search) .workspace-caption > span {
+.workspace-panel[data-kind="grid"]:has(.materials-search) .workspace-caption {
   display: none;
+}
+/* Anchor view options to the pane, independent of title and button widths. */
+.workspace-panel[data-kind="grid"] > .workspace-heading {
+  position: relative;
 }
 .materials-header {
   display: flex;
   align-items: center;
-  position: relative;
   flex: 1;
   min-width: 0;
 }
@@ -122,7 +125,6 @@
 }
 @container materials-pane (max-width: 335px) {
   .materials-count { display: none; }
-  .workspace-heading button:not([role="menuitem"], .materials-popup *) { width: 24px; }
 }
 .materials-source__menu svg { flex: none; width: 18px; height: 18px; }
 .material-conditions svg {
@@ -185,17 +187,18 @@
   border-radius: var(--workspace-pane-radius);
   box-shadow: var(--workspace-float-shadow);
 }
-.materials-density {
-  display: grid;
-  gap: 7px;
-  padding: 8px 10px;
-  color: var(--corestudio-secondary-text-color);
-  font-size: 12px;
-}
-.materials-density input { width: 100%; accent-color: var(--color-primary); }
-.materials-filter {
+.materials-density input { flex: 1; min-width: 0; accent-color: var(--color-primary); }
+.workspace-heading .materials-filter {
   left: auto;
-  right: 0;
+  right: 8px;
+  top: calc(100% + 2px);
+  width: min(224px, calc(100% - 16px));
+  scrollbar-gutter: auto;
+}
+.materials-views {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 2px;
 }
 .materials-popup hr {
   border: none;
@@ -218,6 +221,9 @@
   height: 32px;
   border-radius: var(--workspace-control-radius);
 }
+.workspace-heading .materials-views button {
+  justify-content: center;
+}
 .materials-popup button:is([aria-checked="true"], [aria-pressed="true"]) {
   background: var(--workspace-hover);
   font-weight: 500;
@@ -230,16 +236,17 @@
 }
 .materials-popup label {
   justify-content: space-between;
+  white-space: nowrap;
   height: 36px;
 }
 .materials-popup select {
   font: inherit;
   color: inherit;
-  background: var(--toolbar-hover);
+  background: var(--toolbar-hover) var(--corestudio-dropdown-icon) right 6px center / 14px no-repeat;
   border: 0;
-  border-radius: 4px;
-  height: 28px;
-  padding-inline: 4px;
+  border-radius: var(--workspace-control-radius);
+  height: var(--ui-control-size-md);
+  padding-inline: 8px 24px;
   min-width: 0;
 }
 

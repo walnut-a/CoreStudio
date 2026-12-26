@@ -182,11 +182,9 @@ gh release create v1.1.0 \
 
 ## 稳定版更新清单
 
-客户端从官网固定地址 `https://getcorestudio.com/updates/stable.json` 发现最新稳定版。仓库源文件是：
+官网将仓库中的 `website/updates/stable.json` 发布到 [稳定版清单](https://getcorestudio.com/updates/stable.json)。已接入更新检查的客户端从该地址读取版本。官网首页的下载按钮直接指向 [GitHub 最新正式版](https://github.com/walnut-a/CoreStudio/releases/latest)。
 
-```text
-website/updates/stable.json
-```
+1.1.80 和 1.1.81 的桌面包均未接入应用内更新检查。使用这两个版本时，请通过官网或 GitHub 下载更新。
 
 清单只能在签名、公证、GitHub Release 和线上 DMG 都验证完成后更新。根据实际 Release 填写版本、发布时间、最低系统版本、下载与说明链接、DMG 大小、SHA-256 和中英文摘要，然后运行：
 
@@ -194,7 +192,7 @@ website/updates/stable.json
 node --test website/update-manifest-contract.test.mjs
 ```
 
-官网部署工作流会再次执行同一合同测试。部署成功后，在线复核清单内容和 DMG 链接；低版本客户端只有在这一步完成后才应发现更新。开发中的 `package.json` 可以高于线上稳定版，不能为了让版本相等而提前发布清单。
+官网部署工作流会再次执行同一合同测试。部署成功后，在线复核清单内容和 DMG 链接。应用内更新提醒需另用支持此功能的客户端验证。开发中的 `package.json` 可以高于线上稳定版，不能为了让版本相等而提前发布清单。
 
 ## 1.1.60 发布说明
 
@@ -1538,3 +1536,10 @@ sha256: c9f4565fee75fb87de2c5672ff6efb7c5fa22585b4ffaf59ac2f145f3e4fc673
 - 精简素材浏览器和窗口菜单，统一图片信息、移除最近项目的确认框和中英文显示。修复部分弹窗和画廊的键盘焦点冲突。
 
 适用于 Apple Silicon Mac，macOS 13 或更高版本。建议升级前备份重要项目。
+
+### 1.1.81 发布验收
+
+- [v1.1.81](https://github.com/walnut-a/CoreStudio/releases/tag/v1.1.81) 对应 [#231](https://github.com/walnut-a/CoreStudio/pull/231) 的主线合并提交 `5326f8ac`。[主线检查](https://github.com/walnut-a/CoreStudio/actions/runs/51953415801)通过。17 个接入文件与主线一致，中英文官网接入页核对通过。
+- Apple 公证 `b99229a8-9239-4992-832b-c002de070269` 已批准。分发的 DMG 已附票，公证记录与磁盘映像、包内主程序的签名哈希分别匹配。包内 App 未另附独立票据，从 DMG 复制出的应用通过签名和 Gatekeeper 检查。磁盘映像完整性、开发机路径、密钥扫描及体积预算均通过。
+- 从 DMG 复制的应用通过正式和 QA 隔离启动、Skill 迁移、CLI 及 stdio MCP 握手验证。核对了 351 份构建输出和 7 份接入资源。交互验收使用隔离项目和后台 Chromium。
+- [公开 DMG](https://github.com/walnut-a/CoreStudio/releases/download/v1.1.81/CoreStudio-1.1.81-arm64.dmg) 回下载后与本地公证包逐字节一致，共 137544187 字节，SHA-256 为 `3a41efdc2dbaa683e4d8ddffaae0f2c186b807c26d7f4516ede1426ab1ceec17`。

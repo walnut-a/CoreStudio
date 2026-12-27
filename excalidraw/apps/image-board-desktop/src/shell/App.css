@@ -731,8 +731,20 @@ body,
 }
 
 .v2-thumb--html {
-  background: rgba(59, 91, 219, 0.1);
-  color: var(--accent);
+  color: var(--mark-color);
+  background: color-mix(in srgb, currentColor 10%, var(--island-bg-color));
+  border-color: color-mix(in srgb, currentColor 16%, transparent);
+}
+
+[data-theme="dark"] .v2-thumb--html {
+  color: color-mix(in srgb, var(--mark-color) 60%, white);
+}
+
+.v2-thumb--html > svg {
+  width: min(68%, 52px);
+  aspect-ratio: 1;
+  min-height: 0;
+  pointer-events: none;
 }
 
 .v2-mat-row__info {

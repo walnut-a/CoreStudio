@@ -305,7 +305,18 @@ try {
     .frameLocator("iframe.v2-html-card__frame[title*=布局]")
     .locator("h1")
     .waitFor();
+  const htmlMarks = async (scope) => {
+    const marks = page.locator(scope + " .v2-thumb--html");
+    await marks.nth(1).waitFor();
+    return marks.evaluateAll((nodes) => nodes.map((node) => {
+      const svg = node.querySelector('svg[aria-label="HTML"]');
+      return node.style.getPropertyValue("--mark-color") + svg.outerHTML;
+    }).sort());
+  };
+  const canvasMarks = await htmlMarks(".v2-materials-browser");
+  assert.equal(new Set(canvasMarks).size, 2);
   await button("全部素材").click();
+  assert.deepEqual(await htmlMarks(".cs-assets"), canvasMarks);
   for (const item of [first, second]) {
     await page
       .getByLabel("比较 " + path.basename(item))

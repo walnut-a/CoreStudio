@@ -315,7 +315,7 @@ export function WorkspaceLibraryPanel({
                         alt={item.name}
                       />
                     ) : (
-                      <FileThumb kind={item.kind} />
+                      <FileThumb kind={item.kind} fileKey={item.id} />
                     )}
                     {!trash && (
                       <label className="cs-pick">

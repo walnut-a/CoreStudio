@@ -896,7 +896,7 @@ export const MaterialsBrowser: React.FC<MaterialsBrowserProps> = ({
                                   alt={item.title}
                                 />
                               ) : (
-                                <FileThumb kind={item.kind} title={item.title} />
+                                <FileThumb kind={item.kind} fileKey={item.assetRef || item.id} title={item.title} />
                               )}
                             </span>
                             <div
@@ -999,7 +999,7 @@ export const MaterialsBrowser: React.FC<MaterialsBrowserProps> = ({
                                     alt={f.name}
                                   />
                                 ) : (
-                                  <FileThumb kind={f.kind} title={info.name} />
+                                  <FileThumb kind={f.kind} fileKey={f.id} title={info.name} />
                                 )}
                               </span>
                               <div
@@ -1164,7 +1164,7 @@ export const MaterialsBrowser: React.FC<MaterialsBrowserProps> = ({
                           alt={item.title}
                         />
                       ) : (
-                        <FileThumb kind={item.kind} />
+                        <FileThumb kind={item.kind} fileKey={item.assetRef || item.id} />
                       )}
                     </div>
                     <MaterialInfo name={item.title} meta={isList ? <>
@@ -1258,7 +1258,7 @@ export const MaterialsBrowser: React.FC<MaterialsBrowserProps> = ({
                             alt={f.name}
                           />
                         ) : (
-                          <FileThumb kind={f.kind} />
+                          <FileThumb kind={f.kind} fileKey={f.id} />
                         )}
                       </div>
                       <MaterialInfo {...info} />

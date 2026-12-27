@@ -490,7 +490,7 @@ describe("CoreStudio v2 Workspace (M3)", () => {
     } finally {
       vi.unstubAllGlobals();
     }
-    const menu = screen.getByRole("button", { name: "关联目录菜单" });
+    const menu = await screen.findByRole("button", { name: "关联目录菜单" });
     const openPath = () => {
       fireEvent.click(menu);
       fireEvent.click(screen.getByText("通过路径添加…"));

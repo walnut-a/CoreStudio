@@ -142,7 +142,7 @@ function dropPoint(e: React.DragEvent, state: AppState): CanvasPoint {
 
 /**
  * The ONLY directory in CoreStudio v2 allowed to import from `@excalidraw/*`.
- * Hosts native ProjectCanvasToolbar (ZoomMenu/UndoRedo/Minimap), ExcalidrawThemeTokenBridge,
+ * Hosts native ProjectCanvasToolbar (ZoomMenu/Minimap), ExcalidrawThemeTokenBridge,
  * ProjectImageExportDialog, CanvasFileHudOverlay, and pure binary 3-tier image streaming.
  */
 export const CanvasAdapter: React.FC<CanvasSurfaceProps> = ({

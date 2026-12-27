@@ -107,6 +107,22 @@ try {
   await button("新建项目").first().click();
   const canvas = page.locator("canvas.interactive").first();
   await canvas.waitFor();
+  const toolbar = page.locator(".desktop-canvas-toolbar");
+  const zoom = toolbar.getByTestId("zoom-menu-trigger");
+  const minimap = page.getByTestId("zoom-menu-minimap");
+  await zoom.waitFor();
+  for (const action of ["undo", "redo"]) {
+    assert.equal(await toolbar.getByTestId("button-" + action).count(), 0);
+  }
+  assert.equal(await toolbar.getByTestId("button-minimap").count(), 0);
+  for (const enabled of [true, false]) {
+    await zoom.click();
+    await minimap.waitFor();
+    assert.equal(await minimap.getAttribute("aria-checked"), String(!enabled));
+    await minimap.click();
+    await minimap.waitFor({ state: "hidden" });
+    await toolbar.locator(".toolbar-map").waitFor({ state: enabled ? "visible" : "hidden" });
+  }
   await pick();
   const inside = page.frameLocator("iframe.v2-html-card__frame[title*=交互]");
   const note = inside.locator("input");
@@ -181,9 +197,9 @@ try {
   await checkPosition(initialX + 1);
   await page.keyboard.press("ControlOrMeta+z");
   await checkPosition(initialX);
-  await page.getByTestId("button-redo").click();
+  await page.keyboard.press("ControlOrMeta+Shift+z");
   await checkPosition(initialX + 1);
-  await page.getByTestId("button-undo").click();
+  await page.keyboard.press("ControlOrMeta+z");
   await checkPosition(initialX);
   await label.click();
   await button("网页宽度").click();
@@ -266,7 +282,7 @@ try {
     await page.waitForTimeout(50);
   assert.ok(remaining()[0].x >= x + 80);
   await room.flush();
-  await page.getByTestId("button-undo").click();
+  await page.keyboard.press("ControlOrMeta+z");
   for (let i = 0; i < 40 && remaining()[0].x !== x; i++)
     await page.waitForTimeout(50);
   assert.equal(remaining()[0].x, x);

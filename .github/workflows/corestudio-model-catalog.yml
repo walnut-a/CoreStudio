@@ -28,7 +28,7 @@ jobs:
         with:
           node-version: 22
       - name: 校验巡检规则
-        run: node --test scripts/check-model-catalog.test.mjs
+        run: node --test scripts/check-model-catalog.node.mjs
       - name: 核对上游公开目录
         if: github.event_name != 'pull_request'
         run: node scripts/check-model-catalog.mjs

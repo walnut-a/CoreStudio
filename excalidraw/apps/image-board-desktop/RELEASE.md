@@ -1567,3 +1567,10 @@ sha256: c9f4565fee75fb87de2c5672ff6efb7c5fa22585b4ffaf59ac2f145f3e4fc673
 - 应用和官网换用白底蓝紫色叠层图标，安装窗口改为浅色背景。
 
 适用于 Apple Silicon Mac，macOS 13 或更高版本。建议升级前备份重要项目。
+
+### 1.1.83 发布验收
+
+- [v1.1.83](https://github.com/walnut-a/CoreStudio/releases/tag/v1.1.83) 对应 [#236](https://github.com/walnut-a/CoreStudio/pull/236) 的主线提交 `bf5f0287f`。[主线检查](https://github.com/walnut-a/CoreStudio/actions/runs/52085018834)通过。17 个接入文件和中英文官网接入页核对一致。
+- Apple 公证 `bc42b0b2-6be9-4c84-bf14-90ecd6e17b24` 已批准。DMG 已附票，映像内的 App 未单独附票。DMG、应用和主程序签名哈希均与 Apple 公证记录一致，DMG 和复制出的应用通过 Gatekeeper。
+- 从安装包复制出的应用通过正式与 QA 隔离启动、Skill 迁移、CLI 和 stdio MCP 验证。应用图标与新版 ICNS 一致，351 份构建输出和 7 份接入资源逐字节核对通过。路径、密钥和体积检查通过。
+- [公开 DMG](https://github.com/walnut-a/CoreStudio/releases/download/v1.1.83/CoreStudio-1.1.83-arm64.dmg) 回下载后与本地公证包逐字节一致，共 136616097 字节，SHA-256 为 `7d0a31ef1097f10ce468f3d9a50c78e9f97e462cfdea5a8250fd1892aac10807`。

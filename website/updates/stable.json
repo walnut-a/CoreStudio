@@ -1,26 +1,26 @@
 {
   "schemaVersion": 1,
   "channel": "stable",
-  "version": "1.1.82",
-  "publishedAt": "2026-12-26T15:07:43Z",
+  "version": "1.1.83",
+  "publishedAt": "2026-12-27T09:04:23Z",
   "minimumSystemVersion": "13.0",
   "downloadPageURL": "https://getcorestudio.com/",
-  "releaseNotesURL": "https://github.com/walnut-a/CoreStudio/releases/tag/v1.1.82",
+  "releaseNotesURL": "https://github.com/walnut-a/CoreStudio/releases/tag/v1.1.83",
   "asset": {
-    "url": "https://github.com/walnut-a/CoreStudio/releases/download/v1.1.82/CoreStudio-1.1.82-arm64.dmg",
-    "size": 137542424,
-    "sha256": "e80673da75b7b82723998440cf0b087d9a69e29756ff62774d8434f3862284fd"
+    "url": "https://github.com/walnut-a/CoreStudio/releases/download/v1.1.83/CoreStudio-1.1.83-arm64.dmg",
+    "size": 136616097,
+    "sha256": "7d0a31ef1097f10ce468f3d9a50c78e9f97e462cfdea5a8250fd1892aac10807"
   },
   "summary": {
     "zh-CN": [
-      "侧栏使用固定画布图标，切换项目时不再随封面刷新。",
-      "关联目录显示总数和当前浏览范围，点击加号可继续添加文件夹。",
-      "网页滚到边界后，再向外滑动可平移画布。连续滑动时减少网页与画布之间的意外切换。"
+      "点击画布工具栏的缩放百分比即可开关小地图。",
+      "撤销和重做可通过编辑菜单或快捷键操作，底部工具栏更紧凑。",
+      "应用和官网换用白底蓝紫色图标，安装界面改为浅色。"
     ],
     "en": [
-      "Sidebar icons stay consistent when project covers change.",
-      "See how many folders are linked, filter the list, and use the plus button to add another folder.",
-      "At the edge of an HTML page, swipe again to pan the canvas. Continuous gestures are less likely to switch between the page and the canvas."
+      "Click the zoom percentage to show or hide the minimap.",
+      "The canvas toolbar is more compact. Undo and redo remain available from the Edit menu and keyboard shortcuts.",
+      "The app and website share a new violet icon on white. The installer now has a light background."
     ]
   }
 }

@@ -926,7 +926,9 @@ export const ZoomActions = ({
 
 export const ZoomMenu = ({
   actionManager,
+  children,
 }: {
+  children?: React.ReactNode;
   actionManager: ActionManager;
 }) => {
   const [isOpen, setIsOpen] = useState(false);
@@ -994,6 +996,7 @@ export const ZoomMenu = ({
         {renderItem(actionResetZoom, t("buttons.resetZoom"), {
           shortcut: getShortcutKey("Shift+0"),
         })}
+        {children}
       </DropdownMenu.Content>
     </DropdownMenu>
   );

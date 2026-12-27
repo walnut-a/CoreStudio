@@ -303,64 +303,37 @@
   }
 }
 
-/* Center the native minimap on its toggle (or More) inside this canvas. */
+.excalidraw .desktop-canvas-toolbar {
+  --zoom-trigger-width: 44px;
+}
+
+/* Anchor the minimap above the zoom menu, clamped to the canvas. */
 .excalidraw .desktop-canvas-toolbar .toolbar-map {
-  --map-anchor: 80px;
+  --map-anchor: calc(4px + var(--zoom-trigger-width) / 2);
   inset-inline-start: clamp(
     calc(50% - 50cqw + 16px),
     calc(var(--map-anchor) - 100px),
     calc(50% + 50cqw - 216px)
   );
 }
-.excalidraw .desktop-canvas-toolbar .toolbar-map--more {
-  --map-anchor: calc(100% - 20px);
-}
 
-.excalidraw
-  .desktop-canvas-toolbar
-  :is(.zoom-actions, .undo-redo-buttons, .desktop-canvas-toolbar__overflow) {
-  display: flex;
-  align-items: center;
-  gap: 4px;
+.excalidraw .desktop-canvas-toolbar .zoom-actions {
+  margin: 0;
   background: transparent;
   box-shadow: none;
   overflow: visible;
 }
-.excalidraw
-  .desktop-canvas-toolbar
-  :is(.zoom-actions, .undo-redo-buttons, .desktop-canvas-toolbar__overflow)
-  button:is(.ToolIcon, .zoom-menu-trigger) {
-  width: 32px;
+.excalidraw .desktop-canvas-toolbar .zoom-actions button.zoom-menu-trigger {
+  width: var(--zoom-trigger-width);
   height: 32px;
   padding: 0;
-  border: 0 !important;
-  border-radius: 7px !important;
-  box-shadow: none;
+  border-radius: 7px;
   background: transparent;
-  color: var(--corestudio-secondary-text-color);
-}
-.excalidraw .desktop-canvas-toolbar .zoom-actions button.zoom-menu-trigger {
-  width: 56px;
   font-size: 12px;
   color: var(--text-primary-color);
 }
-.excalidraw
-  .desktop-canvas-toolbar
-  :is(.zoom-actions, .undo-redo-buttons, .desktop-canvas-toolbar__overflow)
-  button:is(.ToolIcon, .zoom-menu-trigger):enabled:hover {
+.excalidraw .desktop-canvas-toolbar .zoom-actions button.zoom-menu-trigger:is(:hover, [data-state="open"]) {
   background: var(--toolbar-hover);
-}
-.excalidraw
-  .desktop-canvas-toolbar
-  .minimap-toggle-button[aria-pressed="true"] {
-  background: var(--toolbar-selection);
-  color: var(--color-primary);
-}
-.excalidraw .desktop-canvas-toolbar .desktop-canvas-toolbar__overflow {
-  justify-content: space-evenly;
-  border-bottom: 1px solid var(--toolbar-line);
-  padding-bottom: 4px;
-  margin-bottom: 4px;
 }
 .excalidraw .desktop-canvas-toolbar__popover > * {
   flex-shrink: 0;
@@ -376,8 +349,8 @@
   .excalidraw .desktop-canvas-toolbar .desktop-canvas-toolbar__divider {
     display: none;
   }
-  .excalidraw .desktop-canvas-toolbar .zoom-actions button.zoom-menu-trigger {
-    width: 40px;
+  .excalidraw .desktop-canvas-toolbar {
+    --zoom-trigger-width: 40px;
   }
   .excalidraw .desktop-canvas-toolbar__group .desktop-canvas-toolbar__popover {
     left: -48px;

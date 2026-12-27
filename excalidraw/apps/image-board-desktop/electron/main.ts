@@ -29,6 +29,9 @@ import { prepareCanvasFiles } from "./prepareCanvasFiles";
 import { decodeExternalImage } from "./externalImageDecoder";
 import { createElectronRenditionGenerator } from "./intakeDecoder";
 
+import { registerDesktopUpdates } from "./desktopUpdates";
+
+let updates: Awaited<ReturnType<typeof registerDesktopUpdates>> | undefined;
 const bundledAppName = app.getName();
 const runtimeConfig = resolveDesktopRuntimeConfig({
   bundledAppName,
@@ -181,6 +184,7 @@ async function createMainWindow(): Promise<BrowserWindow> {
     },
   });
 
+  updates?.assign(win);
   win.on("close", () => { closing.add(win); });
   win.webContents.setWindowOpenHandler(({ url }) => {
     if (url.startsWith("https://") || url.startsWith("http://127.0.0.1:")) {
@@ -201,15 +205,19 @@ function registerNativeIpc() {
   ipcMain.on("corestudio:finish-close", (event, saved: boolean) => {
     const win = BrowserWindow.fromWebContents(event.sender);
     if (!win || !closing.delete(win)) return;
-    if (!saved) quitting = false;
+    if (!saved) { quitting = false; updates?.cancel(); }
     else if (quitting) app.quit();
     else win.close();
   });
-  ipcMain.handle("corestudio:get-bootstrap", () => {
+  ipcMain.handle("corestudio:get-bootstrap", (event) => {
+    const win = BrowserWindow.fromWebContents(event.sender);
     if (!kernelServer) {
       throw new Error("CoreStudio Kernel is not running.");
     }
     return {
+      updatesEnabled: !!updates,
+      updateSession: win && updates && event.senderFrame === event.sender.mainFrame &&
+        event.senderFrame.url === pathToFileURL(packagedIndexPath).href ? updates.session(win) : undefined,
       kernelBaseUrl: kernelServer.baseUrl,
       kernelToken: kernelServer.kernelToken,
       runtimeMode: runtimeConfig.mode,
@@ -419,8 +427,14 @@ async function boot() {
   console.log(`[corestudio:runtime-identity] ${JSON.stringify(identity)}`);
 
   installApplicationMenu();
+  if (runtimeConfig.mode === "production" && app.isPackaged && !isSmokeTest &&
+      process.platform === "darwin" && process.arch === "arm64" && !rendererDevUrl) {
+    updates = await registerDesktopUpdates(runtimeConfig.settingsDirectory, pathToFileURL(packagedIndexPath).href)
+      .catch(error => { console.error("[update:init]", error); return undefined; });
+  }
   registerNativeIpc();
   const win = await createMainWindow();
+  for (let i = 1; i < (updates?.count ?? 0); i++) await createMainWindow();
   if (isSmokeTest) {
     const waitForView = (target: BrowserWindow, selector: string) =>
       target.webContents.executeJavaScript(`new Promise((resolve, reject) => {
@@ -468,6 +482,7 @@ if (!singleLock) {
   app.quit();
 } else {
   app.on("second-instance", () => {
+    if (cleanupStarted || quitting) return;
     const win = BrowserWindow.getAllWindows()[0];
     if (win) {
       if (win.isMinimized()) win.restore();
@@ -484,6 +499,7 @@ if (!singleLock) {
     });
 
     app.on("activate", () => {
+      if (cleanupStarted || quitting) return;
       if (BrowserWindow.getAllWindows().length === 0) {
         void createMainWindow();
       }
@@ -501,6 +517,7 @@ app.on("will-quit", (event) => {
     try {
       await kernel?.close("app-closed");
     } catch (err) {
+      updates?.cancel();
       cleanupStarted = false;
       quitting = false;
       dialog.showErrorBox("项目未保存，已暂停退出", err instanceof Error ? err.message : String(err));
@@ -510,7 +527,7 @@ app.on("will-quit", (event) => {
     await kernelServer?.stop().catch((err) => console.error("[kernel:stop-failed]", err));
     await removeDesktopStartupIdentity(identityPath, process.pid).catch(() => {});
     cleanupFinished = true;
-    app.quit();
+    if (!(await updates?.finish())) app.quit();
   })().catch(err => console.error("[kernel:quit-failed]", err));
 });
 

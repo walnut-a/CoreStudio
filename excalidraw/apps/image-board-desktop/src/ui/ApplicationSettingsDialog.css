@@ -1384,3 +1384,12 @@
   text-overflow: ellipsis;
 }
 .app-settings-content .v2-linked-root__name small { flex: none; }
+
+.settings-update ul {
+  margin: 6px 0 0;
+  padding-inline-start: 1.3em;
+  font-size: var(--ui-text-size-sm);
+  line-height: 1.6;
+  color: var(--corestudio-secondary-text-color);
+}
+.settings-update progress { width: 100%; accent-color: var(--color-primary); }

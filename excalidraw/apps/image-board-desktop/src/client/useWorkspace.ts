@@ -448,6 +448,29 @@ export function useWorkspace() {
     }
   }, [activateProjectSnapshot, client, host, refreshProjects, setPending]);
 
+  // Restore only after an explicit update. A user's own navigation takes precedence.
+  useEffect(() => {
+    const resume = host?.updateSession;
+    if (!client || !resume || navigation.current) return;
+    const entries = [...resume.tabs].sort((a,b) =>
+      Number(a.path === resume.active) - Number(b.path === resume.active));
+    void (async () => {
+      let failed = false;
+      for (const entry of entries) {
+        const expected = navigation.current + 1;
+        const opened = await navigate({ source: "sidebar", path: entry.path }, async attempt => {
+          const snap = await client.openProject(entry.path, attempt);
+          if (entry.view) views.current.set(snap.projectId, entry.view);
+          return snap;
+        });
+        if (navigation.current !== expected) return;
+        if (!opened) failed = true;
+      }
+      if (!resume.active && entries.length) await navigate({ source: "home" }, async () => null);
+      if (failed) setNavigationError("部分项目未能恢复，请从项目首页重新打开。");
+    })();
+  }, [host, client, navigate]);
+
   // 3) Live WebSocket room subscription for the active project
   useEffect(() => {
     wsRef.current?.close();
@@ -709,6 +732,7 @@ export function useWorkspace() {
       setError("只读 · 部分画布元素无法完整载入，已暂停编辑并保留原件。");
     }, []),
     discardAndLeave,
+    tabViewport: (id: string) => (id === current.current ? viewportRef.current : null) ?? views.current.get(id),
     getLocalScene: () => syncRef.current?.scene,
     hasPendingSave: useCallback(() => !!syncRef.current?.dirty, []),
     flushPendingSave,

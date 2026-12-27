@@ -1,3 +1,5 @@
+import { SoftwareUpdate } from "./SoftwareUpdate";
+import type { AppUpdateControl } from "./useAppUpdate";
 import { getFavoriteDirectoryCopy } from "./favoriteDirectoryCopy";
 import type { KernelHttpClient } from "../client/kernelClient";
 import { FavoriteSettings, FavoriteStar } from "./FavoriteDirectories";
@@ -82,6 +84,7 @@ export interface ApplicationSettingsDialogProps {
   onRefreshLinked: () => void;
   onRevealPath?: (fullPath: string) => void;
   onCopyText: (text: string, label: string) => void;
+  update?: AppUpdateControl;
   appVersion: string;
   buildId: string;
   onClose: () => void;
@@ -110,6 +113,7 @@ export const ApplicationSettingsDialog: React.FC<ApplicationSettingsDialogProps>
   onRefreshLinked,
   onRevealPath,
   onCopyText,
+  update,
   appVersion,
   buildId,
   onClose,
@@ -321,6 +325,7 @@ export const ApplicationSettingsDialog: React.FC<ApplicationSettingsDialogProps>
               >
                 {item.icon}
                 <span>{item.label}</span>
+                {item.id === "about" && update?.available && <span className="project-nav__update-indicator" aria-hidden="true" />}
               </button>
             ))}
           </nav>
@@ -805,6 +810,7 @@ export const ApplicationSettingsDialog: React.FC<ApplicationSettingsDialogProps>
                     <span>{ui.appVersion}</span>
                     <strong>{appVersion}</strong>
                   </div>
+                  {update && <SoftwareUpdate control={update} />}
                   <div className="v2-settings-row">
                     <span>{ui.protocol}</span>
                     <strong>CoreStudio Kernel v2.0.0（HTTP + WS + MCP）</strong>

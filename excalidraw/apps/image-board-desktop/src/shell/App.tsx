@@ -1,3 +1,4 @@
+import { useAppUpdate } from "../ui/useAppUpdate";
 import React, {
   Suspense,
   lazy,
@@ -201,9 +202,37 @@ export const App: React.FC = () => {
   const [tabOrder, setTabOrder] = useState<string[]>([]);
   const states = useRef(new Map<string, TabState>());
   const key = ws.snapshot?.roomId ?? "";
-  const tab = useMemo(() => states.current.get(key) ?? {
-    layout: createWorkspace(), composerOpen: false, browser: {}, draft: { current: undefined },
-  }, [key]);
+  const resume = ws.host?.updateSession;
+  useEffect(() => {
+    if (resume) {
+      setNavCollapsed(resume.collapsed);
+      setTabOrder(resume.tabs.map(t => t.path));
+    }
+  }, [resume]);
+  const tab = useMemo(() => {
+    const existing = states.current.get(key);
+    if (existing) return existing;
+    const previous = resume?.tabs.find(t => t.path === ws.snapshot?.projectPath);
+    return {
+      layout: previous?.layout ?? createWorkspace(), composerOpen: previous?.composerOpen ?? false,
+      browser: previous?.browser ?? {}, draft: { current: previous?.draft },
+    };
+  }, [key, resume, ws.snapshot?.projectPath]);
+  useLayoutEffect(() => ws.host?.updates?.onPrepare(async () => {
+    if (ws.loadingProject || !(await ws.flushPendingSave()) || ws.hasPendingSave()) return null;
+    const tabs = ws.tabs.flatMap(t => {
+      if (!t.projectPath || t.closing) return [];
+      const state = states.current.get(t.roomId);
+      return [{
+        path: t.projectPath, view: ws.tabViewport(t.projectId),
+        layout: state?.layout, composerOpen: state?.composerOpen, draft: state?.draft.current,
+        browser: state && { ...state.browser, positions: undefined },
+      }];
+    });
+    const order = new Map(tabOrder.map((path,i) => [path,i]));
+    tabs.sort((a,b) => (order.get(a.path) ?? Infinity) - (order.get(b.path) ?? Infinity));
+    return { tabs, active: ws.snapshot?.projectPath ?? null, collapsed: navCollapsed };
+  }), [ws, tabOrder, navCollapsed]);
   useLayoutEffect(() => {
     if (key) states.current.set(key, tab);
     for (const id of states.current.keys()) {
@@ -287,6 +316,7 @@ const ProjectShell: React.FC<{
   const locale = useDesktopLocale();
   const [composerOpen, setComposerOpen] = useState(tab.composerOpen);
   const [reuseDraft, setReuseDraft] = useState<GenerationReuseDraft | null>(null);
+  const update = useAppUpdate(ws.host?.updates);
   const [settingsTab, setSettingsTab] = useState<SettingsTab | null>(null);
   const [managing, setManaging] = useState<HTMLElement | null>(null);
   const [selectedIds, setSelectedIds] = useState<string[]>([]);
@@ -812,7 +842,8 @@ const ProjectShell: React.FC<{
             });
           }}
           onReorderProjects={(paths) => setTabOrder(paths)}
-          onOpenSettings={() => setSettingsTab("general")}
+          updateAvailable={update?.available}
+          onOpenSettings={() => setSettingsTab(update?.available ? "about" : "general")}
         />
       )}
 
@@ -1146,6 +1177,7 @@ const ProjectShell: React.FC<{
         <Suspense fallback={null}>
           <LazyApplicationSettingsDialog
             initialTab={settingsTab}
+            update={update}
             directoryClient={ws.client ?? undefined}
             themePreference={themePreference}
             onThemePreferenceChange={setThemePreference}

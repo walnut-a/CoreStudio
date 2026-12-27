@@ -1,6 +1,27 @@
-# 远程模型预置目录
+# 生图模型预置目录
 
-## 目标
+## 当前内置目录 · 修订 8
+
+以 `kernel/generation/builtinModelCatalog.json` 为准。2026-12-27 核对六家服务，共保留 58 项。读取旧设置和派发任务时按服务匹配迁移表，保留自定义 ID 和未知 ID，不回写原始设置。
+
+| 服务 | 旧模型 | 现有替代项 |
+| --- | --- | --- |
+| ZenMux | klingai/kling-v3 | klingai/kling-image-4.0 |
+| OpenRouter | google/gemini-3.1-flash-image-preview | google/gemini-3.1-flash-image（默认） |
+| OpenRouter | google/gemini-3-pro-image-preview | google/gemini-3-pro-image |
+| OpenRouter | openai/gpt-5-image | openai/gpt-5.4-image-2 |
+
+替代模型可能有不同的价格和输出效果。设置里的「测试连接」只发送只读请求，不消耗生图次数。公开列表、ZenMux 查无记录、兼容服务返回 200 都不能证明密钥有效。鉴权通过也不能保证有特定模型的调用权限或余额。
+
+## 定期核对
+
+在本目录执行 `node scripts/check-model-catalog.mjs`。工作流 `corestudio-model-catalog.yml` 合入默认分支后每周一北京时间 09:17 运行，也可手动触发。PR 仅运行离线规则测试。
+
+- ZenMux 按请求适配器核对两份目录，OpenRouter 核对图片输出和 30 天内的到期时间。fal 核对发布状态。Gemini、OpenAI 和火山方舟核对官方文档中的模型 ID。
+- 发现异常或无法核实时，工作流失败并写入运行摘要。先区分上游网络、文档变化和确实下线，再人工调整目录、默认值与迁移表。
+- 巡检不使用个人密钥，不自动修改或发布目录。以下为历史版本的远程目录方案和发布记录。
+
+## 历史方案目标
 
 CoreStudio 可以从公开 GitHub 仓库手动更新模型 ID、显示名称、能力参数和旧模型迁移关系，不必因为上游仅调整模型目录而重新发布客户端。
 

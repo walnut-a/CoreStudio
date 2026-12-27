@@ -18,6 +18,21 @@ describe("CoreStudio v2 GenerationEngine (M4)", () => {
     while (dirs.length) await fs.rm(dirs.pop()!, { recursive: true, force: true }).catch(() => {});
   });
 
+  it("旧任务按迁移后的模型实际派发", async () => {
+    const root = await fs.mkdtemp(path.join(os.tmpdir(), "cs-preset-"));
+    dirs.push(root);
+    const runner = vi.fn(async () => { throw new Error("stop"); });
+    const kernel = new CoreStudioKernel({ settingsDir: root, generationRunner: runner });
+    stops.push(() => kernel.close());
+    const room = await kernel.rooms.createAndOpen(path.join(root, "project"));
+    await kernel.generation.startJob(room, {
+      provider: "openrouter", model: "openai/gpt-5-image", prompt: "test",
+    });
+    await vi.waitFor(() => expect(runner).toHaveBeenCalledWith(expect.objectContaining({
+      request: expect.objectContaining({ model: "openai/gpt-5.4-image-2" }),
+    })));
+  });
+
   it("rejects unsupported counts before adding a placeholder and preserves explicit Gemini resolution", async () => {
     const root = await fs.mkdtemp(path.join(os.tmpdir(), "cs-size-"));
     dirs.push(root);

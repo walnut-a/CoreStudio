@@ -232,7 +232,7 @@ export class KernelHttpClient {
   public testGenerationProvider(
     provider: ProviderId,
     draft?: { apiKey?: string; baseUrl?: string },
-  ): Promise<{ reachable: boolean; status?: number; message: string }> {
+  ): Promise<import("../../kernel/generation/providerProbe").ProbeResult> {
     return this.requestJson(
       "POST",
       `/api/generation/providers/${encodeURIComponent(provider)}/test`,

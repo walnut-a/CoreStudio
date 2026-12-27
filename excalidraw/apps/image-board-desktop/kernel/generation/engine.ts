@@ -1,9 +1,11 @@
+import { ZENMUX_API_KEY_PATTERN } from "./providerProbe";
 import { makeGeneratedImageElement, makePlaceholderElement } from "../sceneOperations";
 import { randomUUID } from "node:crypto";
 import type { AssetPipeline } from "../assetPipeline";
 import type { ProjectRoom } from "../roomHub";
 import { kernelError, type ImageCrop, type SceneElement } from "../types";
 import {
+  resolvePreset,
   generationControls,
   getAspectRatioOptions,
   getAspectRatioOptionById,
@@ -56,8 +58,6 @@ export type GenerationRunner = (input: {
   request: GenerationRequest;
   signal: AbortSignal;
 }) => Promise<GenerationResponse>;
-
-const ZENMUX_API_KEY_PATTERN = /^sk-(ai|ss)-v1-/i;
 
 function pickGenerationPlacement(room: ProjectRoom): { x: number; y: number } {
   const vp = room.getPrimaryViewport();
@@ -119,6 +119,7 @@ export class GenerationEngine {
     }
 
     const { customModels } = await this.settings.getRuntimeCredentials(input.provider);
+    input = { ...input, model: resolvePreset(input.provider, input.model, customModels) };
     const controls = generationControls({ ...input, customModels });
     const count = input.count ?? 1;
     if (!Number.isInteger(count) || count < 1 || count > controls.maxImageCount) {

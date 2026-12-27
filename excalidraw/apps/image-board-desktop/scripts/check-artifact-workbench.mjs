@@ -159,7 +159,12 @@ try {
   await checkText(".generation-settings h4", "13px", "600");
   await button("添加服务").click();
   await page.getByRole("menuitem", { name: "Gemini" }).click();
-  await page.getByPlaceholder("粘贴 API Key").waitFor();
+  const key = page.getByPlaceholder("粘贴 API Key");
+  await key.fill("sk-ai-v1-local-fixture");
+  await button("测试连接").click();
+  await page.getByText("这是 ZenMux 密钥，请切换到 ZenMux。").waitFor();
+  await key.clear();
+  assert.equal(await button("测试连接").isDisabled(), true);
   await button("取消").click();
   await page.getByRole("tab", { name: "关联目录" }).click();
   await button("管理常用目录…").click();

@@ -255,7 +255,7 @@ function ServiceEditor({
   const [makeDefault, setDefault] = useState(!current);
   const [confirm, setConfirm] = useState(false);
   const [pending, setPending] = useState<"test" | "save" | "remove">();
-  const [result, setResult] = useState<{ ok: boolean; text: string }>();
+  const [result, setResult] = useState<{ error: boolean; text: string }>();
   const compatible = service.provider === "openai-compatible";
   const credentials = {
     ...(key.trim() ? { apiKey: key.trim() } : {}),
@@ -282,7 +282,13 @@ function ServiceEditor({
       if (action === "test") {
         if (!onTestProvider) return;
         const response = await onTestProvider(service.provider, credentials);
-        setResult({ ok: response.reachable, text: response.message });
+        const message = response.code ? text.probe[response.code] : response.message;
+        setResult({
+          error: !response.reachable && response.code !== "unverified",
+          text: !response.reachable && response.status
+            ? message + " (HTTP " + response.status + ")"
+            : message,
+        });
         return;
       }
       if (action === "remove") await onDeleteProvider(service.provider);
@@ -296,7 +302,7 @@ function ServiceEditor({
         });
       close();
     } catch (e) {
-      setResult({ ok: false, text: errorText(e) });
+      setResult({ error: true, text: errorText(e) });
     } finally {
       setPending(undefined);
     }
@@ -375,8 +381,8 @@ function ServiceEditor({
           </div>
           {result && (
             <div
-              role={result.ok ? "status" : "alert"}
-              className={result.ok ? "gen-success" : "dialog-card__error"}
+              role={result.error ? "alert" : "status"}
+              className={result.error ? "dialog-card__error" : "gen-success"}
             >
               {result.text}
             </div>

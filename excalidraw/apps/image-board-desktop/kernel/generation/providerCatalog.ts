@@ -444,6 +444,18 @@ const fieldVisibilityFromCapabilities = (
 export const getDefaultModel = (provider: ProviderId) =>
   getActiveProviderDefinition(provider).defaultModel;
 
+export function resolvePreset(
+  provider: ProviderId,
+  model: string,
+  customModels: readonly CustomProviderModel[] = [],
+) {
+  const { models } = getActiveProviderDefinition(provider);
+  const replacement = BUILTIN_MODEL_CATALOG.modelAliases[provider]?.[model];
+  if (typeof replacement !== "string" || !models[replacement] || models[model] ||
+      customModels.some((item) => item.id === model)) return model;
+  return replacement;
+}
+
 export const getProviderDefinition = (provider: ProviderId) =>
   getActiveProviderDefinition(provider);
 

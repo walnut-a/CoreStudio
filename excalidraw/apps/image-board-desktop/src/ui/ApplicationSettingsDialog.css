@@ -170,9 +170,6 @@
 .app-settings-content .v2-settings-row a { color: var(--color-primary); }
 @container settings-body (max-width: 500px) {
   .settings-page .v2-settings-row { flex-wrap: wrap; gap: 8px; }
-  .settings-page .v2-gen-settings-split { grid-template-columns: minmax(0, 1fr); }
-  .settings-page .v2-gen-settings-list { flex-direction: row; overflow-x: auto; scrollbar-width: thin; }
-  .settings-page .v2-gen-settings-list button { flex: none; }
 }
 
 .settings-update-indicator {
@@ -242,7 +239,6 @@
 }
 
 .settings-list-header h4,
-.v2-gen-settings-title h4,
 .v2-inspector__section-head > span,
 .settings-page .v2-settings-row > div > strong:not(.v2-linked-root__name),
 .settings-folder-empty > strong {

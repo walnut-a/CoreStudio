@@ -4,10 +4,9 @@ import { getFavoriteDirectoryCopy } from "./favoriteDirectoryCopy";
 import type { KernelHttpClient } from "../client/kernelClient";
 import { FavoriteSettings, FavoriteStar } from "./FavoriteDirectories";
 import { useFavoriteDirectories } from "./useFavoriteDirectories";
-import React, { useEffect, useRef, useState } from "react";
-import { CUSTOM_MODEL_CAPABILITY_TEMPLATES } from "../../kernel/generation/providerCatalog";
+import React, { useState } from "react";
+import { GenerationSettings } from "./GenerationSettings";
 import type {
-  CustomModelCapabilityTemplateId,
   CustomProviderModel,
   ProviderId,
 } from "../../kernel/generation/providerTypes";
@@ -35,7 +34,6 @@ import { DesktopSelect } from "./DesktopSelect";
 import {
   copy,
   DESKTOP_APP_NAME,
-  getProviderLabel,
   useDesktopLocale,
   setActiveDesktopLocale,
 } from "./copy";
@@ -124,113 +122,10 @@ export const ApplicationSettingsDialog: React.FC<ApplicationSettingsDialogProps>
   const favorites = useFavoriteDirectories(navTab === "linked" ? directoryClient : undefined);
   const localeChoice = useDesktopLocale();
   const [localeError, setLocaleError] = useState<"localeFailed" | "localeTemporary">();
-  const [selectedProvider, setSelectedProvider] = useState<ProviderId>(
-    providerConfig?.defaultProvider ?? "gemini",
-  );
-  const [apiKeyDraft, setApiKeyDraft] = useState("");
-  const [displayName, setDisplayName] = useState("");
-  const [baseUrl, setBaseUrl] = useState("");
-  const [model, setModel] = useState("");
-  const [customModelInput, setCustomModelInput] = useState("");
-  const [customModelTemplate, setCustomModelTemplate] =
-    useState<CustomModelCapabilityTemplateId>("image-editing-aspect-ratio");
-  const [customModels, setCustomModels] = useState<CustomProviderModel[]>([]);
-  const [saving, setSaving] = useState(false);
   const [updatingDirectory, setUpdatingDirectory] = useState(false);
   const [enterPath, setEnterPath] = useState(false);
   const [directoryError, setDirectoryError] = useState("");
-  const [testing, setTesting] = useState(false);
-  const [message, setMessage] = useState<string | null>(null);
-  const [testResult, setTestResult] = useState<{ ok: boolean; text: string } | null>(null);
-
   const dialog = useModalFocus<HTMLDivElement>({ open: true, onEscape: onClose });
-
-  // Only retain unsaved keys in memory for the lifetime of this dialog.
-  const drafts = useRef(new Map<ProviderId, {
-    apiKeyDraft: string; displayName: string; baseUrl: string; model: string;
-    customModels: CustomProviderModel[]; customModelInput: string; customModelTemplate: CustomModelCapabilityTemplateId;
-  }>());
-  const activeProviderView =
-    providerConfig?.providers.find((p) => p.provider === selectedProvider) ??
-    providerConfig?.providers[0] ??
-    null;
-
-  useEffect(() => {
-    if (!activeProviderView) return;
-    const draft = drafts.current.get(activeProviderView.provider);
-    setApiKeyDraft(draft?.apiKeyDraft ?? "");
-    setDisplayName(draft?.displayName ?? activeProviderView.displayName ?? "");
-    setBaseUrl(draft?.baseUrl ?? activeProviderView.baseUrl ?? "");
-    setModel(draft?.model ?? activeProviderView.model ?? activeProviderView.models[0]?.id ?? "");
-    setCustomModels(draft?.customModels ?? activeProviderView.customModels ?? []);
-    setCustomModelInput(draft?.customModelInput ?? "");
-    setCustomModelTemplate(draft?.customModelTemplate ?? "image-editing-aspect-ratio");
-    setMessage(null);
-    setTestResult(null);
-  }, [activeProviderView?.provider]);
-
-  const handleTestProvider = async () => {
-    if (!activeProviderView || !onTestProvider) return;
-    setTesting(true);
-    setTestResult(null);
-    try {
-      const res = await onTestProvider(activeProviderView.provider, {
-        ...(apiKeyDraft.trim() ? { apiKey: apiKeyDraft.trim() } : {}),
-        ...(baseUrl.trim() ? { baseUrl: baseUrl.trim() } : {}),
-      });
-      setTestResult({ ok: res.reachable, text: res.message });
-    } catch (err) {
-      setTestResult({
-        ok: false,
-        text: err instanceof Error ? err.message : String(err),
-      });
-    } finally {
-      setTesting(false);
-    }
-  };
-
-  const handleSaveProvider = async (setAsDefault = false) => {
-    if (!activeProviderView) return;
-    setSaving(true);
-    setMessage(null);
-    try {
-      await onSaveProvider(activeProviderView.provider, {
-        ...(apiKeyDraft.trim() ? { apiKey: apiKeyDraft.trim() } : {}),
-        displayName,
-        baseUrl,
-        model,
-        customModels,
-        setAsDefault,
-      });
-      drafts.current.delete(activeProviderView.provider);
-      setApiKeyDraft("");
-      setMessage(
-        setAsDefault
-          ? ui.savedDefault(getProviderLabel(activeProviderView))
-          : ui.savedProvider(getProviderLabel(activeProviderView)),
-      );
-    } catch (err) {
-      setMessage(err instanceof Error ? err.message : String(err));
-    } finally {
-      setSaving(false);
-    }
-  };
-
-  const handleAddCustomModel = () => {
-    const trimmed = customModelInput.trim();
-    if (!trimmed) return;
-    if (customModels.some((m) => m.id === trimmed)) return;
-    setCustomModels((prev) => [
-      ...prev,
-      {
-        id: trimmed,
-        label: trimmed,
-        capabilityTemplate: customModelTemplate,
-      },
-    ]);
-    setModel(trimmed);
-    setCustomModelInput("");
-  };
 
   const mcpSnippet = JSON.stringify(
     {
@@ -434,228 +329,12 @@ export const ApplicationSettingsDialog: React.FC<ApplicationSettingsDialogProps>
             )}
 
             {tab === "generation" && (
-              <div className="settings-page">
-                <div className="settings-page__header">
-                  <div>
-                    <h3>{ui.imageGeneration}</h3>
-                    <p>{ui.providerHint}</p>
-                  </div>
-                </div>
-
-                <div className="v2-gen-settings-split">
-                  <div className="v2-gen-settings-list">
-                    {(providerConfig?.providers ?? []).map((p) => (
-                      <button
-                        key={p.provider}
-                        type="button"
-                        className={selectedProvider === p.provider ? "is-active" : ""}
-                        disabled={saving || testing}
-                        aria-pressed={selectedProvider === p.provider}
-                        onClick={() => {
-                          drafts.current.set(selectedProvider, { apiKeyDraft, displayName, baseUrl, model, customModels, customModelInput, customModelTemplate });
-                          setSelectedProvider(p.provider);
-                        }}
-                      >
-                        <span>{getProviderLabel(p)}</span>
-                        <small>{p.hasApiKey ? providerConfig?.defaultProvider === p.provider ? ui.imageGenerationPage.defaultStatus : ui.configured : copy.helpers.providerStatus.notConfigured}</small>
-                      </button>
-                    ))}
-                  </div>
-
-                  {activeProviderView && (
-                    <div className="v2-gen-settings-form" onChange={() => { setTestResult(null); setMessage(null); }}>
-                      <div className="v2-gen-settings-title">
-                        <h4>{getProviderLabel(activeProviderView)}</h4>
-                        {providerConfig?.defaultProvider ===
-                          activeProviderView.provider && (
-                          <span className="v2-default-tag">{ui.defaultProvider}</span>
-                        )}
-                      </div>
-
-                      <label className="v2-field">
-                        <span>
-                          API Key
-                          {activeProviderView.hasApiKey
-                            ? ui.currentKey(activeProviderView.apiKeyPreview)
-                            : ui.noKey}
-                        </span>
-                        <input
-                          type="password"
-                          placeholder={
-                            activeProviderView.hasApiKey
-                              ? ui.keepKey
-                              : copy.providersDialog.pasteApiKey
-                          }
-                          value={apiKeyDraft}
-                          onChange={(e) => setApiKeyDraft(e.target.value)}
-                        />
-                      </label>
-
-                      {activeProviderView.provider === "openai-compatible" && (
-                        <>
-                          <label className="v2-field">
-                            <span>{ui.providerEditor.displayName}</span>
-                            <input
-                              type="text"
-                              value={displayName}
-                              placeholder={ui.nameHint}
-                              onChange={(e) => setDisplayName(e.target.value)}
-                            />
-                          </label>
-                          <label className="v2-field">
-                            <span>Base URL</span>
-                            <input
-                              type="url"
-                              value={baseUrl}
-                              placeholder="https://api.example.com/v1"
-                              onChange={(e) => setBaseUrl(e.target.value)}
-                            />
-                          </label>
-                        </>
-                      )}
-
-                      <label className="v2-field">
-                        <span>{ui.providerEditor.defaultModel}</span>
-                        <DesktopSelect
-                          className="app-settings-section__select"
-                          value={model}
-                          onChange={(e) => setModel(e.target.value)}
-                        >
-                          {activeProviderView.models.map((m) => (
-                            <option key={m.id} value={m.id}>
-                              {m.label}
-                            </option>
-                          ))}
-                          {customModels
-                            .filter(
-                              (cm) =>
-                                !activeProviderView.models.some((m) => m.id === cm.id),
-                            )
-                            .map((cm) => (
-                              <option key={cm.id} value={cm.id}>
-                                {cm.label || cm.id} {ui.customSuffix}
-                              </option>
-                            ))}
-                        </DesktopSelect>
-                      </label>
-
-                      <div className="v2-field">
-                        <span>{ui.customModel}</span>
-                        <div className="v2-inline-add">
-                          <input
-                            type="text"
-                            placeholder={ui.modelIdHint}
-                            value={customModelInput}
-                            onChange={(e) => setCustomModelInput(e.target.value)}
-                            onKeyDown={(e) => {
-                              if (e.key === "Enter") {
-                                e.preventDefault();
-                                handleAddCustomModel();
-                              }
-                            }}
-                          />
-                          <DesktopSelect
-                            className="app-settings-section__select"
-                            aria-label={ui.modelTemplate}
-                            value={customModelTemplate}
-                            onChange={(e) =>
-                              setCustomModelTemplate(
-                                e.target.value as CustomModelCapabilityTemplateId,
-                              )
-                            }
-                            style={{ maxWidth: 168 }}
-                          >
-                            {(
-                              Object.keys(CUSTOM_MODEL_CAPABILITY_TEMPLATES) as CustomModelCapabilityTemplateId[]
-                            ).map((id) => (
-                              <option key={id} value={id}>
-                                {ui.modelCapabilities[id]}
-                              </option>
-                            ))}
-                          </DesktopSelect>
-                          <DesktopButton size="small" onClick={handleAddCustomModel}>
-                            {copy.linked.add}
-                          </DesktopButton>
-                        </div>
-                        {customModels.length > 0 && (
-                          <div className="v2-custom-model-chips">
-                            {customModels.map((cm) => (
-                              <span key={cm.id} className="v2-custom-model-chip">
-                                {cm.id}
-                                <button
-                                  type="button"
-                                  aria-label={ui.providerEditor.removeModel(cm.label || cm.id)}
-                                  onClick={() =>
-                                    setCustomModels((prev) =>
-                                      prev.filter((x) => x.id !== cm.id),
-                                    )
-                                  }
-                                >
-                                  ×
-                                </button>
-                              </span>
-                            ))}
-                          </div>
-                        )}
-                      </div>
-
-                      {testResult && (
-                        <div
-                          className={
-                            testResult.ok
-                              ? "dialog-card__notice"
-                              : "dialog-card__error"
-                          }
-                        >
-                          {testResult.text}
-                        </div>
-                      )}
-                      {message && <div className="dialog-card__notice">{message}</div>}
-
-                      <div className="v2-settings-modal__footer">
-                        {onTestProvider && (
-                          <DesktopButton size="small"
-                            disabled={testing || saving}
-                            onClick={() => void handleTestProvider()}
-                          >
-                            {testing ? ui.testing : ui.testConnection}
-                          </DesktopButton>
-                        )}
-                        {activeProviderView.hasApiKey && (
-                          <DesktopButton size="small"
-                            onClick={async () => {
-                              setSaving(true);
-                              try {
-                                await onDeleteProvider(activeProviderView.provider);
-                                drafts.current.delete(activeProviderView.provider);
-                                setApiKeyDraft("");
-                                setTestResult(null);
-                                setMessage(ui.cleared);
-                              } catch { setMessage(ui.clearFailed); }
-                              finally { setSaving(false); }
-                            }}
-                          >
-                            {ui.clear}
-                          </DesktopButton>
-                        )}
-                        <DesktopButton size="small"
-                          disabled={saving}
-                          onClick={() => void handleSaveProvider(false)}
-                        >
-                          {copy.providersDialog.save}
-                        </DesktopButton>
-                        <DesktopButton size="small"
-                          variant="primary"
-                          disabled={saving}
-                          onClick={() => void handleSaveProvider(true)}
-                        >
-                          {ui.saveDefault}
-                        </DesktopButton>
-                      </div>
-                    </div>
-                  )}
-                </div>
-              </div>
+              <GenerationSettings
+                providerConfig={providerConfig}
+                onSaveProvider={onSaveProvider}
+                onDeleteProvider={onDeleteProvider}
+                onTestProvider={onTestProvider}
+              />
             )}
 
             {tab === "agent" && (

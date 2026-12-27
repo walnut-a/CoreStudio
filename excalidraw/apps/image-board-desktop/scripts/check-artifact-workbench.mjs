@@ -156,7 +156,11 @@ try {
   await button("项目素材").click();
   await page.locator(".project-nav__settings").click();
   await page.getByRole("tab", { name: "AI 生图" }).click();
-  await checkText(".v2-gen-settings-title h4", "13px", "600");
+  await checkText(".generation-settings h4", "13px", "600");
+  await button("添加服务").click();
+  await page.getByRole("menuitem", { name: "Gemini" }).click();
+  await page.getByPlaceholder("粘贴 API Key").waitFor();
+  await button("取消").click();
   await page.getByRole("tab", { name: "关联目录" }).click();
   await button("管理常用目录…").click();
   await checkText(".v2-linked-root__name", "13px", "500");

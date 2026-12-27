@@ -43,6 +43,7 @@ export interface GenerationReuseDraft {
 }
 
 export interface ComposerDraft {
+  manualModel?: boolean;
   parts: GenerationPromptPart[];
   references: GenerationPromptReferencePayload[];
   provider: ProviderId;
@@ -124,6 +125,7 @@ export const GenerationComposer: React.FC<GenerationComposerProps> = ({
   const [parts, setParts] = useState<GenerationPromptPart[]>(draft.current?.parts ?? []);
   const [references, setReferences] = useState<GenerationPromptReferencePayload[]>(draft.current?.references ?? []);
   const [resetKey, setResetKey] = useState(0);
+  const [manualModel, setManualModel] = useState(draft.current?.manualModel ?? false);
   const [provider, setProvider] = useState<ProviderId>(draft.current?.provider ?? "gemini");
   const [model, setModel] = useState(draft.current?.model ?? "");
   const [aspectRatio, setAspectRatio] = useState(draft.current?.aspectRatio ?? "auto");
@@ -138,30 +140,29 @@ export const GenerationComposer: React.FC<GenerationComposerProps> = ({
   const [thumbUrls, setThumbUrls] = useState<Record<string, string | undefined>>({});
 
   useEffect(() => {
-    draft.current = { parts, references, provider, model, aspectRatio, count, resolution, negativePrompt };
-  }, [draft, parts, references, provider, model, aspectRatio, count, resolution, negativePrompt]);
+    draft.current = { parts, references, manualModel, provider, model, aspectRatio, count, resolution, negativePrompt };
+  }, [draft, parts, references, manualModel, provider, model, aspectRatio, count, resolution, negativePrompt]);
 
+  // Keep explicit choices and work in progress, but let a fresh composer
+  // follow both service and model changes from settings.
+  const hasContent = parts.length > 0 || references.length > 0 || !!negativePrompt;
   useEffect(() => {
     if (!providerConfig) return;
-    const active =
-      providerConfig.providers.find((p) => p.provider === provider && p.hasApiKey) ??
-      providerConfig.providers.find(
-        (p) => p.provider === providerConfig.defaultProvider,
-      ) ??
+    const selection = draft.current;
+    const selected = providerConfig.providers.find(p => p.provider === selection?.provider);
+    const keep = selected?.hasApiKey && (selection?.manualModel || hasContent);
+    const active = (keep ? selected : undefined) ??
+      providerConfig.providers.find(p => p.provider === providerConfig.defaultProvider) ??
       providerConfig.providers[0];
-    if (active) {
-      setProvider(active.provider);
-      setModel((prev) =>
-        active.models.some((m) => m.id === prev)
-          ? prev
-          : active.model || active.models[0]?.id || "",
-      );
-    }
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [providerConfig?.defaultProvider, providerConfig?.providers.length]);
+    if (!active) return;
+    setProvider(active.provider);
+    setModel(prev => keep && active.models.some(m => m.id === prev)
+      ? prev : active.model || active.models[0]?.id || "");
+  }, [providerConfig, draft, hasContent]);
 
   useEffect(() => {
     if (!reuseDraft) return;
+    if (reuseDraft.provider || reuseDraft.model) setManualModel(true);
     if (reuseDraft.provider) setProvider(reuseDraft.provider);
     if (reuseDraft.model) setModel(reuseDraft.model);
     setPreviewId(null);
@@ -678,6 +679,7 @@ export const GenerationComposer: React.FC<GenerationComposerProps> = ({
                   value={provider}
                   onChange={(e) => {
                     const nextProv = e.target.value as ProviderId;
+                    setManualModel(true);
                     setProvider(nextProv);
                     const found = providerConfig?.providers.find(
                       (p) => p.provider === nextProv,
@@ -700,7 +702,7 @@ export const GenerationComposer: React.FC<GenerationComposerProps> = ({
                 {copy.generateDialog.model}
                 <DesktopSelect
                   value={model}
-                  onChange={(e) => setModel(e.target.value)}
+                  onChange={(e) => { setManualModel(true); setModel(e.target.value); }}
                 >
                   {(activeProvider?.models ?? []).map((m) => (
                     <option key={m.id} value={m.id}>

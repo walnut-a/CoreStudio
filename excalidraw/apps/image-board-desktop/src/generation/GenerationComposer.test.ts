@@ -91,3 +91,33 @@ it("only submits references and crops that are present in the edited prompt", ()
     text: "只看这里图1", fileIds: ["b"], referenceCrops: { b: crop }, active: [refs[1]],
   });
 });
+
+it("空白输入框跟随默认服务和模型，手动选择后保持不变", () => {
+  const noop = vi.fn();
+  const draft = { current: undefined };
+  const props = {
+    open: true, isDesktop: true, draft,
+    client: new KernelHttpClient("http://localhost", "test"),
+    projectId: "test", imageRecords: {}, selectedImages: new Map(),
+    jobs: [], onOpenSettings: noop, onStartGeneration: noop, onLocateElement: noop,
+    onCancelJob: noop, onRetryJob: noop, onClose: noop,
+  };
+  const page = (defaultProvider: "gemini" | "openai", model: string) =>
+    createElement(GenerationComposer, { ...props, providerConfig: {
+      defaultProvider, providers: (["gemini", "openai"] as const).map(provider => ({
+        provider, label: provider, hasApiKey: true, apiKeyPreview: "", model, customModels: [],
+        models: ["a","b"].map(id => ({ id, label: id, maxImageCount: 1, supportsReferenceImages: true,
+          maxReferenceImageCount: 1, aspectRatios: [], resolutions: [] })),
+      })),
+    } });
+  const view = render(page("openai", "a"));
+  expect(draft.current).toMatchObject({ provider: "openai", model: "a" });
+  view.rerender(page("openai", "b"));
+  expect(draft.current).toMatchObject({ provider: "openai", model: "b" });
+  view.rerender(page("gemini", "a"));
+  expect(draft.current).toMatchObject({ provider: "gemini", model: "a" });
+  fireEvent.click(view.container.querySelector(".generate-composer__model-button")!);
+  fireEvent.change(view.getByRole("combobox", { name: "模型" }), { target: { value: "b" } });
+  view.rerender(page("openai", "a"));
+  expect(draft.current).toMatchObject({ provider: "gemini", model: "b" });
+});

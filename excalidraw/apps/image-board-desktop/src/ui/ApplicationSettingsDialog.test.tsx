@@ -131,6 +131,9 @@ it("设置内的操作和模型下拉沿用同一规格，英文面板没有残�
         expect(el.classList.contains("image-board-button--small")).toBe(true);
     }
     fireEvent.click(tabs[1]!);
+    fireEvent.click(screen.getByText("Add service"));
+    fireEvent.click(screen.getByText("Gemini"));
+    fireEvent.click(screen.getByText("Custom model"));
     expect(within(dialog).getAllByRole("combobox")).toHaveLength(2);
   } finally {
     await setActiveDesktopLocale(previous);
@@ -153,4 +156,72 @@ it("仅支持更新的宿主显示更新入口，下载完成后才提供重启"
   view.rerender(settings({ initialTab: "about", update: { available: true, state: { phase: "ready" }, run } }));
   fireEvent.click(screen.getByText("重启并更新"));
   expect(run).toHaveBeenCalledWith("install");
+});
+
+const generationConfig = {
+  defaultProvider: "gemini" as const,
+  providers: (["gemini", "openai", "openai-compatible"] as const).map((provider, i) => ({
+    provider, label: ["Gemini", "OpenAI", "Compatible"][i]!,
+    hasApiKey: i < 2, apiKeyPreview: "••••1234", model: "shared", customModels: [],
+    models: [{ id: "shared", label: "Studio", supportsReferenceImages: true,
+      maxReferenceImageCount: 1, aspectRatios: [], resolutions: [], maxImageCount: 1 }],
+  })),
+};
+
+it("只列出已接入的服务，切换同名模型只提交目标服务和模型", async () => {
+  const save = vi.fn().mockResolvedValue(undefined);
+  render(settings({ initialTab: "generation", providerConfig: generationConfig, onSaveProvider: save }));
+  expect(screen.queryByText("OpenAI 兼容服务")).toBeNull();
+  expect(screen.queryByPlaceholderText("粘贴 API Key")).toBeNull();
+  const picker = screen.getByRole("combobox", { name: "默认模型" }) as HTMLSelectElement;
+  fireEvent.change(picker, { target: { value: picker.options[1]!.value } });
+  await waitFor(() => expect(save).toHaveBeenCalledWith("openai", { model: "shared", setAsDefault: true }));
+});
+
+it("首次接入兼容服务，保留失败草稿并一次保存自定义模型和默认选择", async () => {
+  const save = vi.fn().mockRejectedValueOnce(new Error("保存失败")).mockResolvedValue(undefined);
+  const providerConfig = { ...generationConfig, providers: generationConfig.providers.map(p => ({ ...p, hasApiKey: false })) };
+  render(settings({ initialTab: "generation", providerConfig, onSaveProvider: save }));
+  fireEvent.click(screen.getByText("添加服务"));
+  fireEvent.click(screen.getByText("OpenAI 兼容服务"));
+  const button = screen.getByRole("button", { name: "保存" }) as HTMLButtonElement;
+  expect(button.disabled).toBe(true);
+  fireEvent.change(screen.getByPlaceholderText("粘贴 API Key"), { target: { value: " fake " } });
+  fireEvent.change(screen.getByLabelText("Base URL"), { target: { value: "https://example.org/v1" } });
+  fireEvent.click(screen.getByText("自定义模型"));
+  fireEvent.change(screen.getByPlaceholderText(/模型 ID/), { target: { value: "my-model" } });
+  fireEvent.click(screen.getByText("添加"));
+  fireEvent.click(button);
+  await screen.findByText("保存失败");
+  expect(save).toHaveBeenCalledWith("openai-compatible", expect.objectContaining({
+    apiKey: "fake", baseUrl: "https://example.org/v1", model: "my-model", setAsDefault: true,
+    customModels: [expect.objectContaining({ id: "my-model" })],
+  }));
+  fireEvent.click(button);
+  await screen.findByText("添加服务");
+  expect(save.mock.calls[1]).toEqual(save.mock.calls[0]);
+});
+
+it("编辑服务保留密钥，移除前需要再次确认", async () => {
+  const save = vi.fn().mockResolvedValue(undefined);
+  const remove = vi.fn().mockResolvedValue(undefined);
+  const test = vi.fn().mockResolvedValue({ reachable: true, message: "模拟连接成功" });
+  render(settings({ initialTab: "generation", providerConfig: generationConfig,
+    onSaveProvider: save, onDeleteProvider: remove, onTestProvider: test }));
+  const edit = () => fireEvent.click(screen.getByRole("button", { name: "编辑 OpenAI" }));
+  edit();
+  fireEvent.click(screen.getByText("测试连接"));
+  await screen.findByText("模拟连接成功");
+  expect(test).toHaveBeenCalledWith("openai", {});
+  fireEvent.click(screen.getByLabelText("设为默认生图服务"));
+  fireEvent.click(screen.getByText("保存"));
+  await screen.findByText("添加服务");
+  expect(save.mock.calls[0][1]).not.toHaveProperty("apiKey");
+  expect(save.mock.calls[0][1].setAsDefault).toBe(true);
+  edit();
+  fireEvent.click(screen.getByText("移除服务"));
+  expect(remove).not.toHaveBeenCalled();
+  fireEvent.click(screen.getByText("确认移除"));
+  await screen.findByText("添加服务");
+  expect(remove).toHaveBeenCalledWith("openai");
 });

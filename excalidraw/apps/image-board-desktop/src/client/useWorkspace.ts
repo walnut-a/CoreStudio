@@ -1,3 +1,4 @@
+import { copy, getProviderLabel } from "../ui/copy";
 import { withViewport } from "../../kernel/sceneCodec";
 import type { SceneChange } from "../../kernel/sceneModel";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
@@ -643,7 +644,8 @@ export function useWorkspace() {
       if (!client) return;
       const updated = await client.saveGenerationProvider(provider, input);
       setProviderConfig(updated);
-      showNotice(`已保存 ${provider} 配置`);
+      const service = updated.providers.find(p => p.provider === provider);
+      if (service) showNotice(copy.applicationSettings.savedProvider(getProviderLabel(service)));
     },
     [client, showNotice],
   );
@@ -653,7 +655,7 @@ export function useWorkspace() {
       if (!client) return;
       const updated = await client.deleteGenerationProvider(provider);
       setProviderConfig(updated);
-      showNotice(`已清除 ${provider} 配置`);
+      showNotice(copy.applicationSettings.cleared);
     },
     [client, showNotice],
   );

@@ -5,8 +5,8 @@ import "./DesktopButton.css";
 interface DesktopButtonProps
   extends Omit<ButtonHTMLAttributes<HTMLButtonElement>, "children"> {
   children: ReactNode;
-  size?: "small" | "medium";
-  variant?: "default" | "primary";
+  size?: "compact" | "small" | "medium";
+  variant?: "default" | "primary" | "link";
 }
 
 export const DesktopButton = ({

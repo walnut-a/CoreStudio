@@ -1,3 +1,4 @@
+import { probeProvider } from "./generation/providerProbe";
 import { FavoriteDirectories } from "./favoriteDirectories";
 import { createHash, createHmac, randomBytes, randomUUID, timingSafeEqual } from "node:crypto";
 import fsSync from "node:fs";
@@ -427,77 +428,8 @@ export async function startKernelServer(
             baseUrl?: string;
           }>(req);
           const resolved = await kernel.generation.settings.getRuntimeCredentials(providerId);
-          const apiKey = body.apiKey?.trim() || resolved.apiKey;
-          const baseUrl = (body.baseUrl?.trim() || resolved.baseUrl || "").replace(/\/+$/, "");
-          if (!apiKey) {
-            throw kernelError("BAD_REQUEST", "请先填写 API Key 再测试连接。");
-          }
-          if (providerId === "openai-compatible" && !baseUrl) {
-            throw kernelError("BAD_REQUEST", "请先填写 Base URL 再测试连接。");
-          }
-          const targetUrl =
-            providerId === "gemini"
-              ? `https://generativelanguage.googleapis.com/v1beta/models?key=${encodeURIComponent(apiKey)}`
-              : providerId === "openai"
-              ? "https://api.openai.com/v1/models"
-              : providerId === "openrouter"
-              ? "https://openrouter.ai/api/v1/models"
-              : providerId === "openai-compatible"
-              ? `${baseUrl}/models`
-              : null;
-          if (!targetUrl) {
-            sendJson(res, 200, {
-              ok: true,
-              data: {
-                reachable: true,
-                message: `${providerId} 凭据格式校验通过（实际出图时由服务端验证权限）。`,
-              },
-            });
-            return;
-          }
-          const headers: Record<string, string> = {};
-          if (providerId !== "gemini") {
-            headers.Authorization = `Bearer ${apiKey}`;
-          }
-          const controller = new AbortController();
-          const timer = setTimeout(() => controller.abort(), 8000);
-          try {
-            const probe = await fetch(targetUrl, {
-              method: "GET",
-              headers,
-              signal: controller.signal,
-            });
-            if (probe.ok) {
-              sendJson(res, 200, {
-                ok: true,
-                data: {
-                  reachable: true,
-                  status: probe.status,
-                  message: `连接成功 (HTTP ${probe.status})`,
-                },
-              });
-            } else {
-              const snippet = (await probe.text().catch(() => "")).slice(0, 160);
-              sendJson(res, 200, {
-                ok: true,
-                data: {
-                  reachable: false,
-                  status: probe.status,
-                  message: `连接失败 (HTTP ${probe.status})${snippet ? `: ${snippet}` : ""}`,
-                },
-              });
-            }
-          } catch (probeErr) {
-            sendJson(res, 200, {
-              ok: true,
-              data: {
-                reachable: false,
-                message: `网络请求失败：${probeErr instanceof Error ? probeErr.message : String(probeErr)}`,
-              },
-            });
-          } finally {
-            clearTimeout(timer);
-          }
+          const data = await probeProvider(providerId, body, resolved);
+          sendJson(res, 200, { ok: true, data });
           return;
         }
 

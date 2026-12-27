@@ -231,17 +231,16 @@ export function WorkspaceLibraryPanel({
         <div className="v2-materials-selection-bar">
           <span>{copy.assetLibrary.selectedCount(selected.length)}</span>
           <div className="v2-materials-selection-bar__actions">
-            <button
-              type="button"
-              className="v2-small-btn v2-btn-with-icon"
+            <DesktopButton
+              size="compact"
               disabled={selected.length !== 2}
               onClick={comparePair}
             >
               {selected.length === 1 ? copy.assetLibrary.compareAnother : <>{openAlongsideIcon}{copy.assetLibrary.compare}</>}
-            </button>
-            <button className="v2-link-btn" type="button" onClick={() => setSelected([])}>
+            </DesktopButton>
+            <DesktopButton size="compact" variant="link" onClick={() => setSelected([])}>
               {copy.linked.cancel}
-            </button>
+            </DesktopButton>
           </div>
         </div>
       )}
@@ -316,7 +315,7 @@ export function WorkspaceLibraryPanel({
                         alt={item.name}
                       />
                     ) : (
-                      <FileThumb kind={item.kind} />
+                      <FileThumb kind={item.kind} fileKey={item.id} />
                     )}
                     {!trash && (
                       <label className="cs-pick">

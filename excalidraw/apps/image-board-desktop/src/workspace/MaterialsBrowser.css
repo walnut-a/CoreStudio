@@ -40,7 +40,7 @@
   border-radius: var(--workspace-control-radius);
   border: 0;
   background: transparent;
-  font: 500 var(--ui-text-size-sm) / 1.3 var(--ui-font);
+  font: 500 var(--ui-text-size-sm) / 1.3 var(--desktop-font);
   color: var(--corestudio-secondary-text-color);
   cursor: pointer;
 }
@@ -71,7 +71,7 @@
   flex: none;
   margin-right: auto;
   color: var(--corestudio-secondary-text-color);
-  font: 400 var(--ui-text-size-sm) / 1.4 var(--ui-font);
+  font: 400 var(--ui-text-size-sm) / 1.4 var(--desktop-font);
 }
 .materials-directory > .image-board-button,
 .materials-directory__add {
@@ -233,7 +233,7 @@
   text-align: left;
   gap: 8px;
   padding: 0 8px;
-  font: 400 var(--ui-text-size-md) / 1.4 var(--ui-font);
+  font: 400 var(--ui-text-size-md) / 1.4 var(--desktop-font);
   color: var(--text-primary-color);
   height: 32px;
   border-radius: var(--workspace-control-radius);
@@ -509,7 +509,7 @@
   justify-content: space-between;
   padding: 0 3px 0 8px;
   min-height: 26px;
-  font: 500 var(--ui-text-size-sm) / 1.3 var(--ui-font);
+  font: 500 var(--ui-text-size-sm) / 1.3 var(--desktop-font);
   color: var(--corestudio-secondary-text-color);
 }
 .materials-directory .materials-favorites-heading button { width: 26px; }

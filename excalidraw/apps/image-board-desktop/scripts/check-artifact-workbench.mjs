@@ -137,7 +137,44 @@ try {
   await button("新建项目").first().click();
   const canvas = page.locator("canvas.interactive").first();
   await canvas.waitFor();
+  const checkText = async (selector, size, weight) => {
+    const elements = page.locator(selector);
+    await elements.first().waitFor();
+    const styles = await elements.evaluateAll((nodes) => nodes.map((el) => {
+      const { defaultView, body } = el.ownerDocument;
+      const { fontSize, fontWeight, fontFamily } = defaultView.getComputedStyle(el);
+      const systemFont = defaultView.getComputedStyle(body).fontFamily;
+      return [fontSize, fontWeight, fontFamily === systemFont];
+    }));
+    for (const style of styles) {
+      assert.deepEqual(style, [size, weight, true], selector);
+    }
+  };
+  await button("关联目录").click();
+  await checkText(".v2-materials-empty button", "13px", "400");
+  await checkText(".material-sources button", "12px", "500");
+  await button("项目素材").click();
   await page.locator(".project-nav__settings").click();
+  await page.getByRole("tab", { name: "AI 生图" }).click();
+  await checkText(".generation-settings h4", "13px", "600");
+  await button("添加服务").click();
+  await page.getByRole("menuitem", { name: "Gemini" }).click();
+  const key = page.getByPlaceholder("粘贴 API Key");
+  await key.fill("sk-ai-v1-local-fixture");
+  await button("测试连接").click();
+  await page.getByText("这是 ZenMux 密钥，请切换到 ZenMux。").waitFor();
+  await key.clear();
+  assert.equal(await button("测试连接").isDisabled(), true);
+  await button("取消").click();
+  await page.getByRole("tab", { name: "关联目录" }).click();
+  await button("管理常用目录…").click();
+  await checkText(".v2-linked-root__name", "13px", "500");
+  await page.getByRole("tab", { name: "Agent 接入" }).click();
+  await checkText(".app-settings-content .v2-settings-row strong", "13px", "600");
+  await checkText(".v2-inspector__section-head > span", "13px", "600");
+  const copies = page.getByRole("button", { name: /^(复制地址|复制链接|复制 JSON)$/ });
+  assert.equal(await copies.count(), 3);
+  await checkText(".app-settings-content .image-board-button", "13px", "400");
   await page.getByRole("tab",{name:"关于"}).click();
   await button("检查更新").click();
   await button("下载更新").waitFor();
@@ -277,12 +314,24 @@ try {
     .frameLocator("iframe.v2-html-card__frame[title*=布局]")
     .locator("h1")
     .waitFor();
+  const htmlMarks = async (scope) => {
+    const marks = page.locator(scope + " .v2-thumb--html");
+    await marks.nth(1).waitFor();
+    return marks.evaluateAll((nodes) => nodes.map((node) => {
+      const svg = node.querySelector('svg[aria-label="HTML"]');
+      return node.style.getPropertyValue("--mark-color") + svg.outerHTML;
+    }).sort());
+  };
+  const canvasMarks = await htmlMarks(".v2-materials-browser");
+  assert.equal(new Set(canvasMarks).size, 2);
   await button("全部素材").click();
+  assert.deepEqual(await htmlMarks(".cs-assets"), canvasMarks);
   for (const item of [first, second]) {
     await page
       .getByLabel("比较 " + path.basename(item))
       .evaluate((el) => el.click());
   }
+  await checkText(".v2-materials-selection-bar button", "12px", "400");
   await button("并排比较").click();
   await page
     .frameLocator("iframe.cs-frame[title*=交互]")

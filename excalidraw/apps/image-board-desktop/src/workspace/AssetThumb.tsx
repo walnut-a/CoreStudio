@@ -1,4 +1,5 @@
 import React, { useEffect, useRef, useState } from "react";
+import { HtmlFileMark } from "./HtmlFileMark";
 import { fileIcon, toolImageIcon } from "../ui/CoreStudioIcons";
 import type { KernelHttpClient } from "../client/kernelClient";
 
@@ -118,7 +119,12 @@ export const AssetThumb: React.FC<AssetThumbProps> = ({
   );
 };
 
-export function FileThumb({kind, title}: {kind: string; title?: string}) {
+export function FileThumb({ kind, fileKey, title }: {
+  kind: string;
+  fileKey: string;
+  title?: string;
+}) {
+  if (kind === "html") return <HtmlFileMark fileKey={fileKey} title={title} />;
   const isDocument = kind === "text" || kind === "markdown";
   return (
     <div className={`v2-thumb v2-thumb--kind v2-thumb--${kind}`}>

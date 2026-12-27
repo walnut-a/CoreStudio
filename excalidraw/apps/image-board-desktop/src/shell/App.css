@@ -1,4 +1,6 @@
 :root {
+  --desktop-font: -apple-system, BlinkMacSystemFont, "SF Pro Text", "PingFang SC",
+    "Segoe UI", Roboto, sans-serif;
   --bg-app: #f6f6f9;
   --bg-surface: #ffffff;
   --bg-subtle: #ececf4;
@@ -46,8 +48,7 @@ body,
   width: 100%;
   height: 100%;
   overflow: hidden;
-  font-family: -apple-system, BlinkMacSystemFont, "SF Pro Text", "PingFang SC",
-    "Segoe UI", Roboto, sans-serif;
+  font-family: var(--desktop-font);
   color: var(--text-primary);
   background: var(--bg-app);
 }
@@ -393,19 +394,6 @@ body,
   color: var(--text-primary);
 }
 
-.v2-btn-with-icon {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  gap: 6px;
-}
-
-.v2-btn-with-icon svg {
-  width: var(--ui-icon-size-md, 16px);
-  height: var(--ui-icon-size-md, 16px);
-  flex-shrink: 0;
-}
-
 .v2-tab {
   display: inline-flex;
   align-items: center;
@@ -647,22 +635,6 @@ body,
   font-size: 12px;
 }
 
-.v2-small-btn {
-  height: 28px;
-  padding: 0 9px;
-  border: 1px solid var(--border-strong);
-  border-radius: 6px;
-  background: var(--bg-surface);
-  color: var(--text-primary);
-  font-size: 12px;
-  cursor: pointer;
-  flex-shrink: 0;
-}
-
-.v2-small-btn:hover {
-  background: var(--bg-hover);
-}
-
 .v2-drawer__list {
   flex: 1;
   overflow-y: auto;
@@ -759,8 +731,20 @@ body,
 }
 
 .v2-thumb--html {
-  background: rgba(59, 91, 219, 0.1);
-  color: var(--accent);
+  color: var(--mark-color);
+  background: color-mix(in srgb, currentColor 10%, var(--island-bg-color));
+  border-color: color-mix(in srgb, currentColor 16%, transparent);
+}
+
+[data-theme="dark"] .v2-thumb--html {
+  color: color-mix(in srgb, var(--mark-color) 60%, white);
+}
+
+.v2-thumb--html > svg {
+  width: min(68%, 52px);
+  aspect-ratio: 1;
+  min-height: 0;
+  pointer-events: none;
 }
 
 .v2-mat-row__info {
@@ -1318,17 +1302,8 @@ body,
   display: flex;
   justify-content: space-between;
   font-size: 12px;
-  font-weight: 600;
   color: var(--text-secondary);
   margin-bottom: 6px;
-}
-
-.v2-link-btn {
-  border: none;
-  background: transparent;
-  color: var(--accent);
-  font-size: 12px;
-  cursor: pointer;
 }
 
 .v2-inspector__prompt {
@@ -1977,7 +1952,7 @@ body,
   color: var(--corestudio-secondary-text-color);
 }
 
-.v2-materials-empty svg {
+.v2-materials-empty > svg {
   width: 28px;
   height: 28px;
   opacity: 0.55;
@@ -2538,93 +2513,8 @@ body,
   font-size: 13px;
 }
 
-.v2-gen-settings-split {
-  display: grid;
-  grid-template-columns: 146px minmax(0, 1fr);
-  gap: 16px;
-  align-items: start;
-}
-
-.v2-gen-settings-list {
-  display: flex;
-  flex-direction: column;
-  gap: 3px;
-  padding: 5px;
-  border-radius: var(--workspace-pane-radius);
-  background: var(--workspace-desk);
-}
-
-.v2-gen-settings-list button {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  padding: 8px 10px;
-  border: none;
-  border-radius: 7px;
-  background: transparent;
-  color: var(--text-primary-color);
-  font-size: 13px;
-  text-align: left;
-  cursor: pointer;
-}
-
-.v2-gen-settings-list button small {
-  font-size: 11px;
-  color: var(--corestudio-secondary-text-color);
-}
-.v2-gen-settings-list button { flex-direction: column; align-items: flex-start; gap: 3px; }
 .settings-code summary { cursor: pointer; padding-block: 8px; color: var(--corestudio-secondary-text-color); }
-.v2-gen-settings-list button:hover {
-  background: var(--toolbar-hover);
-}
-
-.v2-gen-settings-list button.is-active {
-  background: var(--island-bg-color);
-  box-shadow: var(--workspace-tile-shadow);
-  color: var(--text-primary-color);
-  font-weight: 500;
-}
-
-.v2-gen-settings-form {
-  display: flex;
-  flex-direction: column;
-  gap: 14px;
-  min-width: 0;
-  padding: 6px 0 0 4px;
-}
-.v2-gen-settings-form :is(input, select) { min-width: 0; max-width: 100%; }
-.v2-gen-settings-form .v2-inline-add { flex-wrap: wrap; }
-.v2-gen-settings-form .v2-inline-add input { flex: 1 1 140px; }
 .v2-settings-modal__footer { flex-wrap: wrap; }
-
-.v2-gen-settings-title {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-}
-
-.v2-gen-settings-title h4 {
-  margin: 0;
-  font-size: 15px;
-}
-
-.v2-default-tag {
-  font-size: 11px;
-  font-weight: 600;
-  padding: 2px 7px;
-  border-radius: 999px;
-  background: var(--toolbar-selection);
-  color: var(--color-primary);
-}
-
-.v2-inline-add {
-  display: flex;
-  gap: 8px;
-}
-
-.v2-inline-add input {
-  flex: 1;
-}
 
 .v2-custom-model-chips {
   display: flex;
@@ -2726,6 +2616,10 @@ body,
   border-radius: 9px;
   box-shadow: var(--workspace-tile-shadow);
   background: var(--island-bg-color);
+  font-size: var(--ui-text-size-sm);
+}
+
+.v2-materials-selection-bar__actions .image-board-button {
   font-size: var(--ui-text-size-sm);
 }
 

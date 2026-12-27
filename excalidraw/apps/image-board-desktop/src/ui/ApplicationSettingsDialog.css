@@ -165,15 +165,11 @@
 .settings-folder-empty p { color: var(--corestudio-secondary-text-color); margin: 0 0 10px; }
 .settings-brand { display: flex; align-items: center; gap: 10px; }
 .settings-brand::before { content: ""; width: 38px; height: 38px; background: center / contain no-repeat var(--workspace-brand-icon); }
-.app-settings-content .v2-linked-root__name small { white-space: nowrap; font-weight: 400; color: var(--corestudio-secondary-text-color); }
 .app-settings-content .v2-settings-row > div:first-child { min-width: 0; overflow-wrap: anywhere; }
 .app-settings-content .v2-settings-row > :last-child { flex-shrink: 0; }
 .app-settings-content .v2-settings-row a { color: var(--color-primary); }
 @container settings-body (max-width: 500px) {
   .settings-page .v2-settings-row { flex-wrap: wrap; gap: 8px; }
-  .settings-page .v2-gen-settings-split { grid-template-columns: minmax(0, 1fr); }
-  .settings-page .v2-gen-settings-list { flex-direction: row; overflow-x: auto; scrollbar-width: thin; }
-  .settings-page .v2-gen-settings-list button { flex: none; }
 }
 
 .settings-update-indicator {
@@ -242,7 +238,10 @@
   text-wrap: balance;
 }
 
-.settings-list-header h4 {
+.settings-list-header h4,
+.v2-inspector__section-head > span,
+.settings-page .v2-settings-row > div > strong:not(.v2-linked-root__name),
+.settings-folder-empty > strong {
   font-size: var(--ui-text-size-md);
   font-weight: var(--font-weight-semibold);
 }
@@ -1376,14 +1375,23 @@
 .favorite-editor .settings-folder-actions { justify-content: flex-end; }
 .app-settings-content .favorite-star { width: var(--ui-control-size-md); padding: 0; }
 .app-settings-content .favorite-star[aria-pressed="true"] { color: var(--color-primary); }
-.app-settings-content .v2-linked-root__name { max-width: 100%; }
+.app-settings-content .v2-linked-root__name {
+  max-width: 100%;
+  font-weight: var(--font-weight-medium);
+}
 .app-settings-content .v2-linked-root__name span,
 .app-settings-content .v2-linked-settings-info p[title] {
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
 }
-.app-settings-content .v2-linked-root__name small { flex: none; }
+.app-settings-content .v2-linked-root__name small {
+  flex: none;
+  white-space: nowrap;
+  font-size: var(--ui-text-size-sm);
+  font-weight: var(--font-weight-regular);
+  color: var(--corestudio-secondary-text-color);
+}
 
 .settings-update ul {
   margin: 6px 0 0;

@@ -77,7 +77,8 @@ const toOpenRouterImageSize = (request: GenerationRequest) => {
   const longestEdge = Math.max(request.width, request.height);
 
   if (
-    request.model === "google/gemini-3.1-flash-image-preview" &&
+    (request.model === "google/gemini-3.1-flash-image-preview" ||
+      request.model === "google/gemini-3.1-flash-image") &&
     longestEdge < 768
   ) {
     return "0.5K";

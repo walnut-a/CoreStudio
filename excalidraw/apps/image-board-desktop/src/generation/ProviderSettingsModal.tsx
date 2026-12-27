@@ -2,6 +2,8 @@ import React, { useEffect, useState } from "react";
 import type { ProviderId } from "../../kernel/generation/providerTypes";
 import type { ProviderConfigSnapshot } from "../../kernel/generation/settingsStore";
 
+import { DesktopButton } from "../ui/DesktopButton";
+
 export interface ProviderSettingsModalProps {
   config: ProviderConfigSnapshot | null;
   onSave: (
@@ -162,13 +164,12 @@ export const ProviderSettingsModal: React.FC<ProviderSettingsModalProps> = ({
 
               <div className="v2-settings-modal__footer">
                 {current.hasApiKey && (
-                  <button
-                    type="button"
-                    className="v2-small-btn"
+                  <DesktopButton
+                    size="compact"
                     onClick={() => void onDelete(selected)}
                   >
                     清除配置
-                  </button>
+                  </DesktopButton>
                 )}
                 <button
                   type="submit"

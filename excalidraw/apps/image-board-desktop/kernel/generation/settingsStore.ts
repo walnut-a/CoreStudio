@@ -1,9 +1,12 @@
+import { compatibleError, probeMessages } from "./providerProbe";
+import { kernelError } from "../types";
 import fs from "node:fs/promises";
 import path from "node:path";
 import { writeBufferAtomic } from "../fsSafe";
 import {
   getAspectRatioOptions,
   generationControls,
+  resolvePreset,
   getDefaultModel,
   getProviderDefinition,
   getProviderModels,
@@ -137,7 +140,7 @@ export class ProviderSettingsStore {
         apiKeyPreview: maskApiKey(apiKey),
         displayName: stored.displayName,
         baseUrl: stored.baseUrl,
-        model: selectedModel,
+        model: resolvePreset(provider, selectedModel, customModels),
         customModels,
         lastStatus:
           stored.lastStatus === "success" || stored.lastStatus === "error"
@@ -162,12 +165,17 @@ export class ProviderSettingsStore {
   ): Promise<ProviderRuntimeCredentials> {
     const cfg = await this.readConfig();
     const stored = cfg.providers[provider] ?? {};
+    const customModels = Array.isArray(stored.customModels) ? stored.customModels : [];
     return {
       apiKey: normalizeStoredKey(stored.apiKey),
       displayName: stored.displayName,
       baseUrl: stored.baseUrl,
-      model: stored.defaultModel || stored.model || getDefaultModel(provider) || "",
-      customModels: Array.isArray(stored.customModels) ? stored.customModels : [],
+      model: resolvePreset(
+        provider,
+        stored.defaultModel || stored.model || getDefaultModel(provider) || "",
+        customModels,
+      ),
+      customModels,
     };
   }
 
@@ -184,6 +192,10 @@ export class ProviderSettingsStore {
   ): Promise<ProviderConfigSnapshot> {
     const cfg = await this.readConfig();
     const prev = cfg.providers[provider] ?? {};
+    if (provider === "openai-compatible") {
+      const error = compatibleError(input, prev);
+      if (error) throw kernelError("BAD_REQUEST", probeMessages[error]);
+    }
     const nextApiKey =
       typeof input.apiKey === "string" && input.apiKey.trim()
         ? `plain:${input.apiKey.trim()}`

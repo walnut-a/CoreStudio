@@ -1593,3 +1593,11 @@ sha256: c9f4565fee75fb87de2c5672ff6efb7c5fa22585b4ffaf59ac2f145f3e4fc673
 **首次升级** 请从下方下载 DMG，退出旧版后将 CoreStudio 拖入「应用程序」替换旧版。1.1.83 及更早的 V2 客户端需要手动安装这一次。应用内更新从 1.1.84 升级到后续版本时可用。
 
 适用于 Apple Silicon Mac，macOS 13 或更高版本。建议提前备份重要项目，并在后台任务结束后重启。
+
+### 1.1.84 发布验收
+
+- [v1.1.84](https://github.com/walnut-a/CoreStudio/releases/tag/v1.1.84) 对应 [#238](https://github.com/walnut-a/CoreStudio/pull/238) 的主线提交 `cd8d27129`。[主线检查](https://github.com/walnut-a/CoreStudio/actions/runs/52088107471)通过。17 个接入文件和中英文官网接入页核对一致。
+- Apple 公证 `e882aad7-79b7-4800-bfc0-98aed1fcdb06` 已批准，DMG 已附票，映像内的 App 未单独附票。DMG、应用和主程序签名哈希均匹配公证记录，DMG 和复制出的应用通过 Gatekeeper。
+- 从 DMG 复制出的应用通过正式与 QA 隔离启动、Skill 迁移、CLI 和 stdio MCP 验证。351 份构建输出、7 份接入资源逐字节核对通过。路径、密钥、体积检查通过。
+- 使用本版 DMG 验证更新模块的校验、转换和本机传输。解压出的 ZIP 应用签名、Gatekeeper 和 app.asar 比对通过。1.1.83 无更新入口，本次未做跨版本原生替换和重启实测。
+- [公开 DMG](https://github.com/walnut-a/CoreStudio/releases/download/v1.1.84/CoreStudio-1.1.84-arm64.dmg) 回下载后与本地公证包逐字节一致，共 136602874 字节，SHA-256 为 `28ac430f0e8f4e209ad2d060dbe0e940b987fdc0c0c5791a0285c7f0a0ec09ff`。

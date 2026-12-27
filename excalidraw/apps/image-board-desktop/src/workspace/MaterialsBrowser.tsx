@@ -689,10 +689,10 @@ export const MaterialsBrowser: React.FC<MaterialsBrowserProps> = ({
       <strong>{copy.linked.empty}</strong>
       {isDesktop && <>
         <p>{copy.linked.emptyBody}</p>
-        <button type="button" className="v2-small-btn v2-btn-with-icon" onClick={pickFolder}>
+        <DesktopButton size="compact" onClick={pickFolder}>
           {plusIcon}
           <span>{copy.linked.addDirectory}</span>
-        </button>
+        </DesktopButton>
       </>}
     </div>
   );
@@ -718,7 +718,7 @@ export const MaterialsBrowser: React.FC<MaterialsBrowserProps> = ({
         : search === "failed" ? copy.assetLibrary.failedSearch
         : q || linkedKindFilter !== "all" ? copy.assetLibrary.noLinked : copy.assetLibrary.emptyLinked)}</p>
       {unavailable && isDesktop && onManageLinked &&
-        <button type="button" className="v2-small-btn" onClick={() => onManageLinked()}>{copy.linked.controls}</button>}
+        <DesktopButton size="compact" onClick={() => onManageLinked()}>{copy.linked.controls}</DesktopButton>}
     </div>
   );
 
@@ -1091,16 +1091,15 @@ export const MaterialsBrowser: React.FC<MaterialsBrowserProps> = ({
                 {fileIcon}
                 <p>{emptyProjectText}</p>
                 {(q || filteredActive) && (
-                  <button
-                    type="button"
-                    className="v2-small-btn"
+                  <DesktopButton
+                    size="compact"
                     onClick={() => {
                       setQuery("");
                       clearFilters();
                     }}
                   >
                     {copy.browse.clearFilters}
-                  </button>
+                  </DesktopButton>
                 )}
               </div>
             ) : (
@@ -1308,9 +1307,8 @@ export const MaterialsBrowser: React.FC<MaterialsBrowserProps> = ({
             <span>{copy.assetLibrary.selectedCount(activeChosenCount)}</span>
             <div className="v2-materials-selection-bar__actions">
               {activeChosenCount === 2 && (
-                <button
-                  type="button"
-                  className="v2-small-btn v2-btn-with-icon"
+                <DesktopButton
+                  size="compact"
                   onClick={() => {
                     if (isLocal) onSplitCanvasItems(chosenCanvasItems);
                     else onSplitLinkedFiles(chosenLinkedFiles);
@@ -1319,12 +1317,11 @@ export const MaterialsBrowser: React.FC<MaterialsBrowserProps> = ({
                 >
                   {openAlongsideIcon}
                   <span>{copy.workspace.pair}</span>
-                </button>
+                </DesktopButton>
               )}
               {!isLocal && (
-                <button
-                  type="button"
-                  className="v2-small-btn v2-btn-with-icon"
+                <DesktopButton
+                  size="compact"
                   onClick={() => {
                     onPlaceLinkedFiles(chosenLinkedFiles);
                     setChosenIds([]);
@@ -1332,15 +1329,14 @@ export const MaterialsBrowser: React.FC<MaterialsBrowserProps> = ({
                 >
                   {addToCanvasIcon}
                   <span>{copy.assetLibrary.insert}</span>
-                </button>
+                </DesktopButton>
               )}
-              <button
-                type="button"
-                className="v2-link-btn"
+              <DesktopButton
+                size="compact" variant="link"
                 onClick={() => setChosenIds([])}
               >
                 {copy.linked.cancel}
-              </button>
+              </DesktopButton>
             </div>
           </div>
         )}

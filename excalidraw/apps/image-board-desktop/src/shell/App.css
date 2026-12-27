@@ -1,4 +1,6 @@
 :root {
+  --desktop-font: -apple-system, BlinkMacSystemFont, "SF Pro Text", "PingFang SC",
+    "Segoe UI", Roboto, sans-serif;
   --bg-app: #f6f6f9;
   --bg-surface: #ffffff;
   --bg-subtle: #ececf4;
@@ -46,8 +48,7 @@ body,
   width: 100%;
   height: 100%;
   overflow: hidden;
-  font-family: -apple-system, BlinkMacSystemFont, "SF Pro Text", "PingFang SC",
-    "Segoe UI", Roboto, sans-serif;
+  font-family: var(--desktop-font);
   color: var(--text-primary);
   background: var(--bg-app);
 }
@@ -393,19 +394,6 @@ body,
   color: var(--text-primary);
 }
 
-.v2-btn-with-icon {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  gap: 6px;
-}
-
-.v2-btn-with-icon svg {
-  width: var(--ui-icon-size-md, 16px);
-  height: var(--ui-icon-size-md, 16px);
-  flex-shrink: 0;
-}
-
 .v2-tab {
   display: inline-flex;
   align-items: center;
@@ -645,22 +633,6 @@ body,
   background: var(--bg-app);
   color: var(--text-primary);
   font-size: 12px;
-}
-
-.v2-small-btn {
-  height: 28px;
-  padding: 0 9px;
-  border: 1px solid var(--border-strong);
-  border-radius: 6px;
-  background: var(--bg-surface);
-  color: var(--text-primary);
-  font-size: 12px;
-  cursor: pointer;
-  flex-shrink: 0;
-}
-
-.v2-small-btn:hover {
-  background: var(--bg-hover);
 }
 
 .v2-drawer__list {
@@ -1318,17 +1290,8 @@ body,
   display: flex;
   justify-content: space-between;
   font-size: 12px;
-  font-weight: 600;
   color: var(--text-secondary);
   margin-bottom: 6px;
-}
-
-.v2-link-btn {
-  border: none;
-  background: transparent;
-  color: var(--accent);
-  font-size: 12px;
-  cursor: pointer;
 }
 
 .v2-inspector__prompt {
@@ -1977,7 +1940,7 @@ body,
   color: var(--corestudio-secondary-text-color);
 }
 
-.v2-materials-empty svg {
+.v2-materials-empty > svg {
   width: 28px;
   height: 28px;
   opacity: 0.55;
@@ -2605,7 +2568,6 @@ body,
 
 .v2-gen-settings-title h4 {
   margin: 0;
-  font-size: 15px;
 }
 
 .v2-default-tag {
@@ -2726,6 +2688,10 @@ body,
   border-radius: 9px;
   box-shadow: var(--workspace-tile-shadow);
   background: var(--island-bg-color);
+  font-size: var(--ui-text-size-sm);
+}
+
+.v2-materials-selection-bar__actions .image-board-button {
   font-size: var(--ui-text-size-sm);
 }
 

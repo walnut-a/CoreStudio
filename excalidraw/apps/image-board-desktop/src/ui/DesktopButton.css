@@ -5,7 +5,8 @@
   min-height: var(--ui-button-height-md);
   padding: 0 var(--ui-button-padding-inline-md);
   gap: 0.375rem;
-  font: inherit;
+  font-family: var(--desktop-font, inherit);
+  font-weight: var(--font-weight-regular, 400);
   font-size: var(--ui-text-size-lg);
   line-height: 1.2;
   white-space: nowrap;
@@ -33,6 +34,27 @@
   padding: 0 var(--ui-button-padding-inline-sm);
   border-radius: var(--border-radius-md);
   font-size: var(--ui-text-size-md);
+}
+
+.image-board-button--compact {
+  --button-height: var(--ui-control-size-sm);
+  height: var(--button-height);
+  min-height: var(--button-height);
+  padding: 0 9px;
+  border-radius: var(--border-radius-md);
+  font-size: var(--ui-text-size-md);
+  flex-shrink: 0;
+}
+
+.image-board-button--link,
+.image-board-button--link:hover {
+  height: auto;
+  min-height: 0;
+  padding: 1px 6px;
+  line-height: normal;
+  border: 0;
+  background: transparent;
+  color: var(--accent);
 }
 
 .image-board-button:focus-visible {

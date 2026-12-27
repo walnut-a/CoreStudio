@@ -1026,6 +1026,14 @@ export const enCopy: DesktopCopy = {
         description:
           "Quietly check the latest stable release. You decide when to download and install it.",
         check: "Check for Updates",
+        download: "Download update",
+        verifying: "Verifying update…",
+        restart: "Restart and update",
+        installing: "Saving and restarting…",
+        ready: "Ready to install. Canvases will be saved and projects reopened after restart.",
+        downloadFailed: "Download or verification failed. Retry or download from the website.",
+        saveFailed: "Check unsaved changes in all windows and try again.",
+        installFailed: "Update failed. Move CoreStudio to Applications or download from the website.",
         checking: "Checking…",
         availableTitle: (version: string) =>
           `CoreStudio ${version} is available`,

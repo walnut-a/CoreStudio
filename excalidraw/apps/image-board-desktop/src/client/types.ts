@@ -62,6 +62,8 @@ export interface HostContext {
   buildId: string;
   appVersion: string;
   platform: string;
+  updates?: CoreStudioNativeHost["updates"];
+  updateSession?: DesktopHostBootstrap["updateSession"];
   native: CoreStudioNativeHost | null;
 }
 
@@ -77,6 +79,8 @@ export async function resolveHostContext(): Promise<HostContext> {
       buildId: boot.buildId,
       appVersion: boot.appVersion,
       platform: boot.platform,
+      updates: boot.updatesEnabled ? window.corestudioHost.updates : undefined,
+      updateSession: boot.updateSession,
       native: window.corestudioHost,
     };
   }

@@ -136,3 +136,21 @@ it("设置内的操作和模型下拉沿用同一规格，英文面板没有残�
     await setActiveDesktopLocale(previous);
   }
 });
+
+it("仅支持更新的宿主显示更新入口，下载完成后才提供重启", () => {
+  const run = vi.fn();
+  const view = render(settings({ initialTab: "about" }));
+  expect(screen.queryByText("检查更新")).toBeNull();
+  view.rerender(settings({ initialTab: "about", update: { available: false, state: { phase: "idle" }, run } }));
+  fireEvent.click(screen.getByText("检查更新"));
+  expect(run).toHaveBeenCalledWith("check");
+  view.rerender(settings({ initialTab: "about", update: { available: true, state: { phase: "available", version: "1.2.0" }, run } }));
+  fireEvent.click(screen.getByText("下载更新"));
+  expect(run).toHaveBeenCalledWith("download");
+  view.rerender(settings({ initialTab: "about", update: { available: true, state: { phase: "downloading", progress: 35 }, run } }));
+  expect(screen.getByRole("progressbar").getAttribute("value")).toBe("35");
+  expect(screen.queryByText("重启并更新")).toBeNull();
+  view.rerender(settings({ initialTab: "about", update: { available: true, state: { phase: "ready" }, run } }));
+  fireEvent.click(screen.getByText("重启并更新"));
+  expect(run).toHaveBeenCalledWith("install");
+});

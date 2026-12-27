@@ -1,3 +1,4 @@
+import type { UpdateBridge, UpdateSession, UpdateState } from "../src/shared/appUpdate";
 import { contextBridge, ipcRenderer, webUtils } from "electron";
 
 import { captureCanvasTransfer } from "./canvasTransfer";
@@ -10,6 +11,8 @@ export type RenderRequest =
 export type RenderResult = SceneElement[] | Uint8Array;
 
 export interface DesktopHostBootstrap {
+  updatesEnabled?: boolean;
+  updateSession?: UpdateSession;
   kernelBaseUrl: string;
   kernelToken: string;
   runtimeMode: string;
@@ -20,6 +23,7 @@ export interface DesktopHostBootstrap {
 }
 
 export interface CoreStudioNativeHost {
+  updates?: UpdateBridge;
   getBootstrap: () => Promise<DesktopHostBootstrap>;
   takeCanvasFiles: (projectId: string, roomId: string, action?: "pick" | "paste") => Promise<CanvasFileResult> | null;
   getPathForFile: (file: File) => string;
@@ -56,6 +60,24 @@ const nativeHost: CoreStudioNativeHost = {
       return ipcRenderer.invoke("corestudio:prepare-canvas-files", projectId, roomId, action);
     }
     return null;
+  },
+  updates: {
+    run: action => ipcRenderer.invoke("corestudio:update",action),
+    subscribe(listener){
+      const handler=(_event:unknown,state:UpdateState)=>listener(state);
+      ipcRenderer.on("corestudio:update-state",handler);
+      return ()=>ipcRenderer.removeListener("corestudio:update-state",handler);
+    },
+    onPrepare(save){
+      const handler=async (event:Electron.IpcRendererEvent)=>{
+        const [port]=event.ports;
+        try { port.postMessage(await save()); }
+        catch { port.postMessage(null); }
+        finally { port.close(); }
+      };
+      ipcRenderer.on("corestudio:update-prepare",handler);
+      return ()=>ipcRenderer.removeListener("corestudio:update-prepare",handler);
+    }
   },
   getBootstrap: () => ipcRenderer.invoke("corestudio:get-bootstrap"),
   getPathForFile: (file) => webUtils.getPathForFile(file),

@@ -56,6 +56,12 @@ try {
   });
   page.setDefaultTimeout(8000);
   const errors = [];
+  let updateSession;
+  let update = {phase:"idle"};
+  const release = {
+    version:"1.2.0",size:136616097,
+    summary:{"zh-CN":["精简画布工具栏，点击缩放比例即可开关小地图。","更新应用图标和安装界面。"],en:["Updated toolbar."]},
+  };
   page.on("pageerror", (error) => errors.push(error.message));
   await page.exposeBinding(
     "nativeInvoke",
@@ -69,9 +75,27 @@ try {
             kernelToken: server.kernelToken,
             platform: "darwin",
             runtimeLabel: "",
-            appVersion: "test",
+            appVersion: "1.1.83",
+            updatesEnabled: true,
+            updateSession,
             buildId: "test",
           };
+        case "corestudio:update": {
+          const [action] = args;
+          if (action === "status") return update;
+          if (action === "install") {
+            assert.equal(update.phase, "ready");
+            updateSession = await page.evaluate(async () => {
+              const {port1,port2}=new MessageChannel();
+              const pending=new Promise(resolve=>{port1.onmessage=e=>resolve(e.data);});
+              window.dispatchIPC("corestudio:update-prepare",{ports:[port2]});
+              return pending;
+            });
+          }
+          update = {...release,phase:{check:"available",download:"ready",install:"installing"}[action]};
+          await page.evaluate(state=>window.dispatchIPC("corestudio:update-state",{},state),update);
+          return update;
+        }
         case "corestudio:pick-directory":
           return path.join(dir, "project");
         case "corestudio:prepare-canvas-files": {
@@ -91,8 +115,14 @@ try {
   );
   await page.addInitScript({
     content: `if(window===window.top){
+    window.ipc=new Map();
+    window.dispatchIPC=(name,...args)=>window.ipc.get(name)?.(...args);
     const module={}; const require=()=>({
-      ipcRenderer:{on(){},removeListener(){},send(){},invoke:window.nativeInvoke},
+      ipcRenderer:{
+        on(name,listener){window.ipc.set(name,listener)},
+        removeListener(name,listener){if(window.ipc.get(name)===listener)window.ipc.delete(name)},
+        send(){},invoke:window.nativeInvoke
+      },
       contextBridge:{exposeInMainWorld:(name,v)=>window[name]=v}
     });
     ${preload}
@@ -107,6 +137,24 @@ try {
   await button("新建项目").first().click();
   const canvas = page.locator("canvas.interactive").first();
   await canvas.waitFor();
+  await page.locator(".project-nav__settings").click();
+  await page.getByRole("tab",{name:"关于"}).click();
+  await button("检查更新").click();
+  await button("下载更新").waitFor();
+  if(process.env.CORESTUDIO_UPDATE_SCREENSHOT) await page.getByRole("dialog").screenshot({path:process.env.CORESTUDIO_UPDATE_SCREENSHOT});
+  await page.keyboard.press("Escape");
+  await page.locator(".project-nav__settings .project-nav__update-indicator").waitFor();
+  await page.locator(".project-nav__settings").click();
+  await button("下载更新").click();
+  await button("重启并更新").click();
+  await button("正在保存并重启…").waitFor();
+  assert.equal(updateSession.tabs.length,1);
+  assert.equal(updateSession.active,updateSession.tabs[0].path);
+  update={phase:"current"};
+  await page.reload();
+  await canvas.waitFor();
+  assert.equal(await page.locator(".project-nav__update-indicator").count(),0);
+  console.log("PASS update settings, badge, save and resume");
   const toolbar = page.locator(".desktop-canvas-toolbar");
   const zoom = toolbar.getByTestId("zoom-menu-trigger");
   const minimap = page.getByTestId("zoom-menu-minimap");

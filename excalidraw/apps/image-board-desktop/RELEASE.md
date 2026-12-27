@@ -1559,3 +1559,11 @@ sha256: c9f4565fee75fb87de2c5672ff6efb7c5fa22585b4ffaf59ac2f145f3e4fc673
 - Apple 公证 `d356c15c-0910-4388-9402-1b402cbcb910` 已批准。DMG 已附票，包内 App 未单独附票。DMG、App 和主程序签名哈希均匹配公证记录，磁盘映像和复制出的应用通过 Gatekeeper。
 - 从 DMG 复制出的应用通过正式与 QA 隔离启动、Skill 迁移、CLI 和 stdio MCP 验证。核对 351 份构建输出和 7 份接入资源，路径、密钥和体积检查通过。
 - [公开 DMG](https://github.com/walnut-a/CoreStudio/releases/download/v1.1.82/CoreStudio-1.1.82-arm64.dmg) 回下载后与本地公证包逐字节一致，共 137542424 字节，SHA-256 为 `e80673da75b7b82723998440cf0b087d9a69e29756ff62774d8434f3862284fd`。
+
+## 1.1.83 发布说明
+
+- 画布底部工具栏更紧凑。点击缩放百分比即可打开或关闭小地图。
+- 撤销和重做移出画布工具栏，可从编辑菜单操作，也可以使用 ⌘Z 和 ⇧⌘Z。
+- 应用和官网换用白底蓝紫色叠层图标，安装窗口改为浅色背景。
+
+适用于 Apple Silicon Mac，macOS 13 或更高版本。建议升级前备份重要项目。

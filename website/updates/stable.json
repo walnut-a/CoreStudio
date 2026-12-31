@@ -1,26 +1,26 @@
 {
   "schemaVersion": 1,
   "channel": "stable",
-  "version": "1.1.84",
-  "publishedAt": "2026-12-27T09:31:54Z",
+  "version": "1.1.85",
+  "publishedAt": "2026-12-31T05:51:45Z",
   "minimumSystemVersion": "13.0",
   "downloadPageURL": "https://getcorestudio.com/",
-  "releaseNotesURL": "https://github.com/walnut-a/CoreStudio/releases/tag/v1.1.84",
+  "releaseNotesURL": "https://github.com/walnut-a/CoreStudio/releases/tag/v1.1.85",
   "asset": {
-    "url": "https://github.com/walnut-a/CoreStudio/releases/download/v1.1.84/CoreStudio-1.1.84-arm64.dmg",
-    "size": 136602874,
-    "sha256": "28ac430f0e8f4e209ad2d060dbe0e940b987fdc0c0c5791a0285c7f0a0ec09ff"
+    "url": "https://github.com/walnut-a/CoreStudio/releases/download/v1.1.85/CoreStudio-1.1.85-arm64.dmg",
+    "size": 136632953,
+    "sha256": "b40d090b9e4521ae20f655681955a18af6e46c8e850b682fd6437d9c8fd79843"
   },
   "summary": {
     "zh-CN": [
-      "新增应用内更新。在「设置 → 关于」查看新版本并下载，设置入口的小圆点提示有更新。",
-      "重启并更新前会保存画布，重启后恢复项目、视口、分栏和生图草稿。",
-      "使用 1.1.83 或更早的 V2 版本时，请先从官网手动安装本版。"
+      "从项目名菜单打开画廊，浏览当前画布或整个项目的图片。",
+      "双指捏合调整图片墙大小，横滑切换大图，点击空白处返回。",
+      "更新生图模型预设和服务设置，改善缩略图加载与 HTML 素材图标显示。"
     ],
     "en": [
-      "Check for updates and download releases in Settings → About. A dot on Settings indicates an available update.",
-      "Canvases are saved before restarting. Projects, viewports, panes and image generation drafts reopen after the update.",
-      "If you use 1.1.83 or an earlier V2 build, install this version manually from the website."
+      "Open Gallery from the project menu to browse images on the current canvas or across the project.",
+      "Pinch to resize thumbnails, swipe between images, and click outside an image to return to the gallery.",
+      "Updated image generation presets and service settings, improved thumbnail loading, and made HTML asset icons consistent."
     ]
   }
 }

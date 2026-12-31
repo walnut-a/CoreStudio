@@ -25,6 +25,24 @@ export const formatFileSize = (bytes: number) => {
 };
 
 const zhCnCopy = {
+  gallery: {
+    title: "画廊",
+    canvas: "画布画廊",
+    project: "项目画廊",
+    all: "整个项目",
+    back: "返回工作台",
+    wall: "返回图片墙",
+    empty: "这张画布还没有图片",
+    none: "这个项目还没有图片",
+    prev: "上一张",
+    next: "下一张",
+    info: "图片信息",
+    locate: "在画布中查看",
+    missing: "图片不可用",
+    refresh: "刷新画廊",
+    newImages: "有新图片",
+    loading: "正在加载画廊…",
+  },
   projectMenu: {
     saveFirst: "请先保存当前画布。",
     importFolder: "选择要导入画布的项目文件夹",

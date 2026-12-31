@@ -38,8 +38,12 @@ function PreviewAsset({ ws, item, close, onSettled }: {
       if (url) URL.revokeObjectURL(url);
     };
   }, [client, projectId, item.id, item.kind]);
+  useLayoutEffect(() => {
+    if (error) onSettled?.();
+  }, [error, onSettled]);
   if (error) return <span>{error}</span>;
-  if (item.kind === "image") return src ? <img src={src} alt={item.name} draggable={false} /> : null;
+  if (item.kind === "image") return src ? <img src={src} alt={item.name} draggable={false}
+    decoding="sync" onLoad={onSettled} onError={() => setError(copy.browse.loadFailed)} /> : null;
   if (item.kind === "html")
     return (
       <PresentationFrame
@@ -130,7 +134,7 @@ export function LibraryComparison({ ws, left, right, items, page, more, query, f
         : await client.workspace<LibraryAsset>({ workspaceId, action: "asset", assetId: destination.id });
       setCursor({ ...next, item });
       setSettledId(undefined);
-      if (item.kind !== "html" || item.id === visible.item.id) setVisible({ item, page: next.page });
+      if ((item.kind !== "html" && item.kind !== "image") || item.id === visible.item.id) setVisible({ item, page: next.page });
     } catch (e) {
       setError(message(e));
     } finally {

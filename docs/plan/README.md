@@ -6,6 +6,8 @@
 
 ## 当前计划文档
 
+- [独立画廊方案](2026-12-30-immersive-gallery.md)，讨论画布画廊和项目画廊的观看范围、连续浏览与返回规则。
+
 - [工作台画布适配边界](2026-12-25-canvas-host.md)，记录正式画布与局部布局画布的读写契约、项目格式兼容和往返验收。
 - [独立 Canvas Engine Lab](2026-12-25-canvas-engine-lab.md)，记录脱离 Excalidraw 后的网页操作、选框和多页性能对照。
 - [Artifact Engine 架构与实施计划](2026-12-25-artifact-engine.md)，说明如何抽离 HTML 运行能力、接回画布与预览，并分阶段评估 Rust 和 Blood。

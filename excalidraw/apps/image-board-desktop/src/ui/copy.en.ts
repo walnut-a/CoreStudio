@@ -15,6 +15,24 @@ const formatFileSize = (bytes: number) => {
 };
 
 export const enCopy: DesktopCopy = {
+  gallery: {
+    title: "Gallery",
+    canvas: "Canvas gallery",
+    project: "Project gallery",
+    all: "Entire project",
+    back: "Return to workspace",
+    wall: "Back to gallery",
+    empty: "No images on this canvas",
+    none: "No images in this project",
+    prev: "Previous image",
+    next: "Next image",
+    info: "Image details",
+    locate: "Show on canvas",
+    missing: "Image unavailable",
+    refresh: "Refresh gallery",
+    newImages: "New images",
+    loading: "Loading gallery…",
+  },
   projectMenu: {
     saveFirst: "Save the current canvas first.",
     importFolder: "Choose a project folder to import",

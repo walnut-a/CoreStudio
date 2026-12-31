@@ -46,6 +46,7 @@ import { linkedMaterialInfo, linkedScanHint, linkedUnavailable, modifiedLabel, u
 import {
   adjacentTile,
   buildBrowseLayout,
+  browseOverscan,
   getBrowseWindow,
 } from "./browseLayout";
 import { AddMaterialsButton, MaterialInfo, MaterialConditions, MaterialsHeader, MaterialSources, type MaterialSource } from "./MaterialsHeader";
@@ -701,8 +702,9 @@ export const MaterialsBrowser: React.FC<MaterialsBrowserProps> = ({
     event.preventDefault();
     event.currentTarget.click();
   };
-  const visibleRows = Math.ceil(galleryViewport.height / rowPitch) + 8;
-  const first = Math.max(0, Math.min(Math.floor(galleryViewport.scrollTop / rowPitch) - 4, rowCount - visibleRows));
+  const bufferRows = Math.ceil(browseOverscan(galleryViewport.height) / rowPitch);
+  const visibleRows = Math.ceil(galleryViewport.height / rowPitch) + 2 * bufferRows;
+  const first = Math.max(0, Math.min(Math.floor(galleryViewport.scrollTop / rowPitch) - bufferRows, rowCount - visibleRows));
   const end = Math.min(rowCount, first + visibleRows);
   const startFile = Math.max(0, (isList ? first : galleryWindow.start) - folders.length);
   const endFile = Math.max(0, (isList ? end : galleryWindow.end) - folders.length);

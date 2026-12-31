@@ -360,3 +360,19 @@ it("通过复制操作临时打开的目标画布不会阻止最后一个标签�
   const reopened = await kernel.workspaces.open(ws.root);
   expect((await reopened.openBoard(b.boardId)).data.scene.elements).toHaveLength(1);
 });
+
+it("reads gallery sections in navigation order without opening inactive boards", async () => {
+  const a = await ws.openBoard(ws.defaultBoardId);
+  const b = await ws.createBoard("B");
+  const file = path.join(root, "gallery.png");
+  await fs.writeFile(file, png);
+  await kernel.delivery.deliverFiles(a, { files: [file, file], task: "gallery" });
+  const [asset] = ws.library.list();
+  await ws.place(b.boardId, asset.id);
+  await ws.move(b.boardId, null, 0);
+  await ws.closeBoard(b.boardId);
+  const sections = await ws.gallery();
+  expect(sections.map(s => s.id)).toEqual([b.boardId, a.boardId]);
+  expect(sections.map(s => s.images.map(i => i.fileId))).toEqual([[asset.id], [asset.id]]);
+  expect(ws.room(b.boardId)).toBeUndefined();
+});

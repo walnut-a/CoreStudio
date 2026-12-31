@@ -1,3 +1,4 @@
+import { gallerySection, type GallerySection } from "./gallery";
 import { copySelection } from "./sceneOperations";
 import { validBoardScene } from "./sceneCodec";
 import type { ImportedBoard, ObjectFile } from "./workspaceMigration";
@@ -448,23 +449,40 @@ export class Workspace {
     return this.rooms.get(item.id) ?? BoardRoom.load(this.library, item.name, this.id, item.id, this.checkRoot);
   }
 
+  private *orderedBoards() {
+    // The catalog orders siblings by position. Visit the groups in menu order,
+    // independent of the active board and which groups happen to be collapsed.
+    const children = new Map<string | null, WorkspaceItem[]>();
+    for (const item of this.list()) {
+      const group = children.get(item.parentId) ?? [];
+      group.push(item);
+      children.set(item.parentId, group);
+    }
+    const stack = (children.get(null) ?? []).reverse();
+    while (stack.length) {
+      const item = stack.pop()!;
+      if (item.kind === "folder") {
+        stack.push(...(children.get(item.id) ?? []).reverse());
+        continue;
+      }
+      yield item;
+    }
+  }
+
+  gallery() {
+    return this.run(async () => {
+      const sections: GallerySection[] = [];
+      for (const item of this.orderedBoards()) {
+        const { scene, imageRecords } = (await this.readBoard(item)).data;
+        sections.push(gallerySection(item.id, item.name, scene.elements, imageRecords));
+      }
+      return sections;
+    });
+  }
+
   coverBoard(token?: string) {
     return this.run(async () => {
-      // The catalog orders siblings by position. Visit the groups in menu order,
-      // independent of the active board and which groups happen to be collapsed.
-      const children = new Map<string | null, WorkspaceItem[]>();
-      for (const item of this.list()) {
-        const group = children.get(item.parentId) ?? [];
-        group.push(item);
-        children.set(item.parentId, group);
-      }
-      const stack = (children.get(null) ?? []).reverse();
-      while (stack.length) {
-        const item = stack.pop()!;
-        if (item.kind === "folder") {
-          stack.push(...(children.get(item.id) ?? []).reverse());
-          continue;
-        }
+      for (const item of this.orderedBoards()) {
         const cover = coverScene(await this.readBoard(item), token);
         if (cover) return cover;
       }

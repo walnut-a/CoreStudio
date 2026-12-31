@@ -3,6 +3,7 @@ import { useEffect, useRef, useState, type ReactNode } from "react";
 import { copy } from "./copy";
 import {
   chevronDownIcon,
+  imageAssetsIcon,
   projectFolderIcon,
   agentBridgeIcon,
   copyIcon,
@@ -17,6 +18,7 @@ import "./WorkbenchTopbar.css";
 
 interface WorkbenchTopbarProps {
   projectName: string;
+  onGallery?: (scope: "canvas" | "project") => void;
   navigationToggle?: ReactNode;
   onWorkspace?: (anchor: HTMLElement) => void;
   workspaceLabel?: string;
@@ -35,6 +37,7 @@ interface WorkbenchTopbarProps {
 
 export function WorkbenchTopbar({
   projectName,
+  onGallery,
   navigationToggle,
   onWorkspace,
   workspaceLabel,
@@ -136,6 +139,7 @@ export function WorkbenchTopbar({
           {open && (
             <div role="menu" aria-label={copy.workbench.menu}>
               {onWorkspace && item(projectFolderIcon, workspaceLabel ?? copy.projectMenu.switchProject, () => onWorkspace(trigger.current!))}
+              {onGallery && item(imageAssetsIcon, copy.gallery.title, () => onGallery("canvas"))}
               {item(fitImageIcon, copy.workbench.fitCanvas, onFit)}
               {item(gridViewIcon, copy.projectMenu.toggleGrid, onToggleGrid)}
               {item(exportImageIcon, exportLabel, onExport)}

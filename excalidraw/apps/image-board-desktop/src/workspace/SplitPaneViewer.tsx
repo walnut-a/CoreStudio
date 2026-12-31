@@ -115,6 +115,9 @@ function clampDetailTransform(
  * - Optional image info card anchored above the toolbar
  */
 export const ImageDetailStage: React.FC<{
+  gallery?: import("./useGalleryImage").GalleryFrame;
+  galleryNavigation?: React.ReactNode;
+  galleryAspect?: number;
   comparison?: Comparison;
   client: KernelHttpClient;
   projectId: string;
@@ -149,6 +152,9 @@ export const ImageDetailStage: React.FC<{
   isDesktop = true,
   controlsIdle = false,
   toolbarHidden = false,
+  gallery,
+  galleryNavigation,
+  galleryAspect,
   comparison,
   onHideToolbar,
   onQuickLook,
@@ -160,8 +166,10 @@ export const ImageDetailStage: React.FC<{
   onReuseGeneration,
 }) => {
   const stageRef = useRef<HTMLDivElement | null>(null);
+  const originalHost = useRef<HTMLSpanElement>(null);
   const [thumbUrl, setThumbUrl] = useState<string | null>(null);
-  const [fullUrl, setFullUrl] = useState<string | null>(null);
+  const [decoded, setDecoded] = useState<HTMLImageElement | null>(null);
+  const original = gallery ? gallery.original : decoded;
   const [naturalSize, setNaturalSize] = useState<{ w: number; h: number } | null>(
     imageRecord?.width && imageRecord?.height
       ? { w: imageRecord.width, h: imageRecord.height }
@@ -203,6 +211,7 @@ export const ImageDetailStage: React.FC<{
       doc.removeEventListener("pointerdown", dismiss, true);
     };
   }, [propertiesOpen]);
+  const imagePress = useRef<{ x: number; y: number } | null>(null);
   const dragRef = useRef<{
     pointerId: number;
     startX: number;
@@ -216,20 +225,27 @@ export const ImageDetailStage: React.FC<{
       ? naturalSize.w / naturalSize.h
       : imageRecord?.width && imageRecord?.height
       ? imageRecord.width / imageRecord.height
-      : 4 / 3;
+      : galleryAspect || 4 / 3;
 
-  // Load thumb immediately (if canvas) + decode full original offscreen → zero flash!
-  useEffect(() => {
-    let cancelled = false;
-    const controller = new AbortController();
-    const urlsToRevoke: string[] = [];
+  // Reset the previous transform before painting the incoming cached thumbnail.
+  useLayoutEffect(() => {
     setThumbUrl(null);
-    setFullUrl(null);
+    setDecoded(null);
     currentView.current = DEFAULT_TRANSFORM;
     applyTransform(DEFAULT_TRANSFORM);
     setPanning(false);
     dragRef.current = null;
 
+    if (gallery) {
+      if (!gallery.original) {
+        setNaturalSize(imageRecord ? { w: imageRecord.width, h: imageRecord.height } : null);
+      }
+      return;
+    }
+    let cancelled = false;
+    const controller = new AbortController();
+    const urlsToRevoke: string[] = [];
+    const owner = stageRef.current!.ownerDocument;
     const loadFull = async () => {
       try {
         const blob = source === "canvas"
@@ -238,20 +254,19 @@ export const ImageDetailStage: React.FC<{
         if (cancelled) return;
         const objUrl = URL.createObjectURL(blob);
         urlsToRevoke.push(objUrl);
-        const probe = new Image();
+        const probe = owner.createElement("img");
+        probe.className = "image-browse-original__image";
+        probe.draggable = false;
         probe.src = objUrl;
         try {
           await probe.decode();
         } catch {
-          // Some SVGs don't support decode(); proceed
+          if (!probe.naturalWidth) return;
         }
         if (cancelled) return;
-        if (probe.naturalWidth && probe.naturalHeight) {
-          setNaturalSize({ w: probe.naturalWidth, h: probe.naturalHeight });
-        }
-        setFullUrl(objUrl);
+        setDecoded(probe);
       } catch {
-        // Ignore load errors
+        // Ignore load errors in split previews.
       }
     };
 
@@ -274,7 +289,17 @@ export const ImageDetailStage: React.FC<{
       controller.abort();
       for (const u of urlsToRevoke) URL.revokeObjectURL(u);
     };
-  }, [client, fileId, projectId, source]);
+  }, [client, fileId, projectId, source, gallery?.key]);
+
+  useLayoutEffect(() => {
+    if (!original || !originalHost.current) return;
+    original.alt = title;
+    originalHost.current.replaceChildren(original);
+    if (original.naturalWidth && original.naturalHeight) {
+      setNaturalSize({ w: original.naturalWidth, h: original.naturalHeight });
+    }
+    return () => original.remove();
+  }, [original, title]);
 
   const publish = useCallback((view: DetailTransform) => {
     const box = stageRef.current?.getBoundingClientRect();
@@ -315,8 +340,9 @@ export const ImageDetailStage: React.FC<{
   }, [aspect, naturalSize?.h, naturalSize?.w, comparison]);
   useLayoutEffect(() => () => comparison?.publish(null), [comparison, fileId]);
 
-  const minZoom = Math.min(MIN_DETAIL_ZOOM, actual);
-  const maxZoom = Math.max(MAX_DETAIL_ZOOM, actual);
+  const step = gallery ? 1.25 : DETAIL_ZOOM_STEP;
+  const minZoom = Math.min(gallery ? 1 : MIN_DETAIL_ZOOM, actual);
+  const maxZoom = Math.max(gallery ? 8 : MAX_DETAIL_ZOOM, actual);
   const isActualSize = actual !== 1 && Math.abs(transform.scale - actual) < 0.01;
   const sizeLabel = isActualSize ? copy.browse.fit : copy.browse.actualSize;
 
@@ -348,6 +374,25 @@ export const ImageDetailStage: React.FC<{
     [aspect, maxZoom, minZoom, setTransform],
   );
 
+  // The dialog keeps focus while switching images, including from its header.
+  const inGallery = !!gallery;
+  useEffect(() => {
+    const dialog = stageRef.current?.closest("dialog");
+    if (!inGallery || !dialog) return;
+    const onKey = (event: KeyboardEvent) => {
+      if (event.defaultPrevented || event.isComposing || event.metaKey || event.ctrlKey || event.altKey ||
+          (event.target as Element).closest("input,textarea,select,[contenteditable=true]")) return;
+      if (event.key === "+" || event.key === "=") zoomBy(step);
+      else if (event.key === "-") zoomBy(1 / step);
+      else if (event.key === "0") setTransform(DEFAULT_TRANSFORM);
+      else return;
+      event.preventDefault();
+      event.stopPropagation();
+    };
+    dialog.addEventListener("keydown", onKey);
+    return () => dialog.removeEventListener("keydown", onKey);
+  }, [inGallery, setTransform, step, zoomBy]);
+
   // Cursor-anchored wheel zoom (passive: false)
   useEffect(() => {
     const stage = stageRef.current;
@@ -374,13 +419,24 @@ export const ImageDetailStage: React.FC<{
           className="image-browse-detail__stage"
           data-zoomed={transform.scale > 1.01 ? "true" : "false"}
           data-panning={panning ? "true" : "false"}
+          onClick={gallery ? (e) => {
+            const start = imagePress.current;
+            imagePress.current = null;
+            if (!start || e.detail > 1 || Math.hypot(e.clientX - start.x, e.clientY - start.y) > 4) return;
+            if (transform.scale !== 1) setTransform(DEFAULT_TRANSFORM);
+            else zoomBy(2, start);
+          } : undefined}
           onDoubleClick={() =>
             setTransform({
               ...DEFAULT_TRANSFORM,
-              scale: isActualSize ? 1 : actual > 1.05 ? actual : 2,
+              scale: gallery ? actual : isActualSize ? 1 : actual > 1.05 ? actual : 2,
             })
           }
           onPointerDown={(e) => {
+            if (gallery) {
+              imagePress.current = e.button === 0 && (e.target as Element).closest(".image-browse-original__frame")
+                ? { x: e.clientX, y: e.clientY } : null;
+            }
             if (e.button !== 0 || transform.scale <= 1.01) return;
             if ((e.target as HTMLElement).closest("button")) return;
             e.currentTarget.setPointerCapture(e.pointerId);
@@ -394,6 +450,8 @@ export const ImageDetailStage: React.FC<{
             };
           }}
           onPointerMove={(e) => {
+            const start = imagePress.current;
+            if (start && Math.hypot(e.clientX - start.x, e.clientY - start.y) > 4) imagePress.current = null;
             const g = dragRef.current;
             const stage = stageRef.current;
             if (!g || !stage || g.pointerId !== e.pointerId) return;
@@ -443,19 +501,13 @@ export const ImageDetailStage: React.FC<{
                     } as CSSProperties
                   }
                 >
-                  {!fullUrl && thumbUrl && (
+                  {original && <span ref={originalHost} style={{ display: "contents" }} />}
+                  {!original && (thumbUrl || gallery?.thumbnail) && (
                     <img
+                      key={gallery?.key}
                       className="image-browse-original__preview"
-                      src={thumbUrl}
+                      src={thumbUrl || gallery?.thumbnail}
                       alt=""
-                      draggable={false}
-                    />
-                  )}
-                  {fullUrl && (
-                    <img
-                      className="image-browse-original__image"
-                      src={fullUrl}
-                      alt={title}
                       draggable={false}
                     />
                   )}
@@ -475,59 +527,71 @@ export const ImageDetailStage: React.FC<{
             aria-label={copy.workspace.fileActions}
             onPointerDown={(e) => e.stopPropagation()}
           >
+            {galleryNavigation}
+            {!gallery && (
+              <div className="file-view-group">
+                <button
+                  type="button"
+                  className="image-browse-detail__pill-btn"
+                  title={copy.browse.zoomOut}
+                  aria-label={copy.browse.zoomOut}
+                  data-label={copy.browse.zoomOut}
+                  disabled={transform.scale <= minZoom + 0.01}
+                  onClick={() => zoomBy(1 / step)}
+                >
+                  {zoomOutIcon}
+                </button>
+                <button
+                  type="button"
+                  className="image-browse-detail__pill-btn"
+                  title={sizeLabel}
+                  aria-label={sizeLabel}
+                  data-label={sizeLabel}
+                  disabled={!naturalSize}
+                  onClick={() =>
+                    setTransform({
+                      ...DEFAULT_TRANSFORM,
+                      scale: isActualSize ? 1 : actual > 1.05 ? actual : 2,
+                    })
+                  }
+                >
+                  {isActualSize ? fitImageIcon : actualSizeIcon}
+                </button>
+                <button
+                  type="button"
+                  className="image-browse-detail__pill-btn"
+                  title={copy.browse.zoomIn}
+                  aria-label={copy.browse.zoomIn}
+                  data-label={copy.browse.zoomIn}
+                  disabled={transform.scale >= maxZoom - 0.01}
+                  onClick={() => zoomBy(step)}
+                >
+                  {zoomInIcon}
+                </button>
+                {comparison && <button type="button" className="image-browse-detail__pill-btn" aria-pressed={linked}
+                  title={copy.assetLibrary.sync} aria-label={copy.assetLibrary.sync} data-label={copy.assetLibrary.sync}
+                  onClick={() => linked ? comparison.publish(null) : publish(transform)}>{sourceLinkIcon}</button>}
+              </div>
+            )}
             <div className="file-view-group">
-              <button
-                type="button"
-                className="image-browse-detail__pill-btn"
-                title={copy.browse.zoomOut}
-                aria-label={copy.browse.zoomOut}
-                data-label={copy.browse.zoomOut}
-                disabled={transform.scale <= minZoom + 0.01}
-                onClick={() => zoomBy(1 / DETAIL_ZOOM_STEP)}
-              >
-                {zoomOutIcon}
-              </button>
-              <button
-                type="button"
-                className="image-browse-detail__pill-btn"
-                title={sizeLabel}
-                aria-label={sizeLabel}
-                data-label={sizeLabel}
-                disabled={!naturalSize}
-                onClick={() =>
-                  setTransform({
-                    ...DEFAULT_TRANSFORM,
-                    scale: isActualSize ? 1 : actual > 1.05 ? actual : 2,
-                  })
-                }
-              >
-                {isActualSize ? fitImageIcon : actualSizeIcon}
-              </button>
-              <button
-                type="button"
-                className="image-browse-detail__pill-btn"
-                title={copy.browse.zoomIn}
-                aria-label={copy.browse.zoomIn}
-                data-label={copy.browse.zoomIn}
-                disabled={transform.scale >= maxZoom - 0.01}
-                onClick={() => zoomBy(DETAIL_ZOOM_STEP)}
-              >
-                {zoomInIcon}
-              </button>
-              {comparison && <button type="button" className="image-browse-detail__pill-btn" aria-pressed={linked}
-                title={copy.assetLibrary.sync} aria-label={copy.assetLibrary.sync} data-label={copy.assetLibrary.sync}
-                onClick={() => linked ? comparison.publish(null) : publish(transform)}>{sourceLinkIcon}</button>}
-            </div>
-
-            <div className="file-view-group">
-              {source === "canvas" && elementId && onLocate && (
+              {gallery && (
+                <button type="button" className="image-browse-detail__pill-btn"
+                  title={transform.scale === 1 ? copy.browse.zoomIn : copy.browse.fit}
+                  aria-label={transform.scale === 1 ? copy.browse.zoomIn : copy.browse.fit}
+                  data-label={transform.scale === 1 ? copy.browse.zoomIn : copy.browse.fit}
+                  onClick={() => transform.scale === 1 ? zoomBy(2) : setTransform(DEFAULT_TRANSFORM)}>
+                  {transform.scale === 1 ? zoomInIcon : fitImageIcon}
+                </button>
+              )}
+              {source === "canvas" && elementId && (gallery || onLocate) && (
                 <button
                   type="button"
                   className="image-browse-detail__pill-btn"
                   title={copy.browse.locateOnCanvas}
                   aria-label={copy.browse.locateOnCanvas}
                   data-label={copy.assetLibrary.locate}
-                  onClick={() => onLocate(elementId)}
+                  disabled={!onLocate}
+                  onClick={() => onLocate?.(elementId)}
                 >
                   {locateImageIcon}
                 </button>
@@ -556,11 +620,12 @@ export const ImageDetailStage: React.FC<{
                   {quickLookIcon}
                 </button>
               )}
-              {canInspect && (
+              {(gallery || canInspect) && (
                 <button
                   type="button"
                   className="image-browse-detail__pill-btn"
                   ref={infoButton}
+                  disabled={!canInspect}
                   title={copy.inspector.title}
                   aria-label={copy.inspector.title}
                   data-label={copy.inspector.title}

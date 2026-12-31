@@ -1,4 +1,4 @@
-import React, { useEffect, useRef, useState } from "react";
+import React, { useLayoutEffect, useRef } from "react";
 import { HtmlFileMark } from "./HtmlFileMark";
 import { fileIcon, toolImageIcon } from "../ui/CoreStudioIcons";
 import type { KernelHttpClient } from "../client/kernelClient";
@@ -66,57 +66,52 @@ export const AssetThumb: React.FC<AssetThumbProps> = ({
   revision = "",
   alt,
 }) => {
-  const key = thumbnailKey({ client, source, projectId, fileId, revision });
-  const [url, setUrl] = useState<string | null>(() => thumbUrlCache.get(key) ?? null);
-  const hostRef = useRef<HTMLDivElement | null>(null);
-  const [visible, setVisible] = useState(() => thumbUrlCache.has(key));
-
-  useEffect(() => {
-    const cached = thumbUrlCache.get(key);
-    if (cached) {
-      setUrl(cached);
-      setVisible(true);
-      return;
-    }
-    const node = hostRef.current;
-    const Observer = node?.ownerDocument.defaultView?.IntersectionObserver;
-    if (!node || !Observer) {
-      setVisible(true);
-      return;
-    }
-    const observer = new Observer(
-      (entries) => {
-        if (entries.some((e) => e.isIntersecting)) {
-          setVisible(true);
-          observer.disconnect();
-        }
-      },
-      { rootMargin: "180px" },
-    );
-    observer.observe(node);
-    return () => observer.disconnect();
-  }, [key]);
-
-  useEffect(() => {
-    if (!visible) return;
+  const hostRef = useRef<HTMLDivElement>(null);
+  const identity = JSON.stringify([source, projectId, fileId]);
+  useLayoutEffect(() => {
+    const host = hostRef.current!;
+    const input = { client, source, projectId, fileId, revision };
+    const doc = host.ownerDocument;
     let cancelled = false;
-    void loadThumbnail({ client, source, projectId, fileId, revision }).then((resolved) => {
-      if (!cancelled && resolved) setUrl(resolved);
-    });
-    return () => {
-      cancelled = true;
-    };
-  }, [client, fileId, revision, projectId, source, visible]);
+    async function display() {
+      const url = await loadThumbnail(input);
+      if (cancelled) return;
+      if (url) {
+        // Insert the decoded node itself. A second lazy <img> could miss the next paint.
+        const image = doc.createElement("img");
+        image.src = url;
+        let decoded = true;
+        try {
+          await image.decode?.();
+        } catch {
+          decoded = image.naturalWidth > 0;
+        }
+        if (cancelled) return;
+        if (decoded) {
+          image.alt = host.dataset.alt ?? "";
+          host.replaceChildren(image);
+          return;
+        }
+      }
+      if (!host.firstChild) {
+        const failed = doc.createElement("span");
+        failed.className = "v2-thumb__placeholder";
+        host.replaceChildren(failed);
+      }
+    }
 
-  return (
-    <div ref={hostRef} className="v2-thumb">
-      {url ? (
-        <img src={url} alt={alt} loading="lazy" decoding="async" />
-      ) : (
-        <span className="v2-thumb__placeholder" />
-      )}
-    </div>
-  );
+    // Lists already virtualize or paginate. An observer clipped by their scroll
+    // container would wait until the preloaded rows were actually on screen.
+    void display();
+    return () => { cancelled = true; };
+  }, [client, fileId, revision, projectId, source]);
+
+  useLayoutEffect(() => {
+    const image = hostRef.current?.querySelector("img");
+    if (image) image.alt = alt;
+  }, [alt]);
+
+  return <div key={identity} ref={hostRef} className="v2-thumb" data-alt={alt} />;
 };
 
 export function FileThumb({ kind, fileKey, title }: {

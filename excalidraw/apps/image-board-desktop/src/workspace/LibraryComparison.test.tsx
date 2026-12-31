@@ -122,3 +122,33 @@ it("打开失败时显示对应的错误，仍能继续切换网页", async () =
   await waitFor(() => expect(heading()).toBe("D.html"));
   expect(screen.queryByRole("status")).toBeNull();
 });
+
+it("对比图片加载完成后才切换标题，并保留已加载的节点", async () => {
+  const photos = ["A", "B", "C"].map(id => ({ id, name: id + ".png", kind: "image" as const }));
+  const ws = {
+    client: {
+      workspace: async ({ assetId }: { assetId: string }) => photos.find(item => item.id === assetId),
+      fetchAssetBlob: async () => ({ blob: new Blob() }),
+    },
+    snapshot: { projectId: "project", meta: { workspaceId: "space" } },
+  } as unknown as ReturnType<typeof useWorkspace>;
+  vi.stubGlobal("URL", class extends URL {
+    static createObjectURL = () => "blob:photo";
+    static revokeObjectURL = vi.fn();
+  });
+  const view = render(<LibraryComparison ws={ws} items={photos} left={photos[0]} right={photos[1]}
+    page={0} more={false} query="" favorite={false} onClose={vi.fn()} />);
+  try {
+    const current = await screen.findByAltText("B.png");
+    next();
+    const incoming = await screen.findByAltText("C.png");
+    expect(current.isConnected).toBe(true);
+    expect(heading()).toBe("B.png");
+    fireEvent.load(incoming);
+    await waitFor(() => expect(heading()).toBe("C.png"));
+    expect(screen.getByAltText("C.png")).toBe(incoming);
+  } finally {
+    view.unmount();
+    vi.unstubAllGlobals();
+  }
+});

@@ -70,6 +70,8 @@ export async function workspaceRequest(
   const ws = manager.get(required(p.workspaceId));
   await ws.assertCurrent();
   switch (p.action) {
+    case "gallery":
+      return ws.gallery();
     case "list":
       return { items: ws.list(), name: ws.name, path: ws.root };
     case "board":

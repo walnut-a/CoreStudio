@@ -200,6 +200,7 @@ export const App: React.FC = () => {
   const ws = useKernelWorkspace();
   const [navCollapsed, setNavCollapsed] = useState(false);
   const [tabOrder, setTabOrder] = useState<string[]>([]);
+  const [galleryMemory] = useState(() => new Map<string, import("../workspace/ImmersiveGallery").GalleryPosition>());
   const states = useRef(new Map<string, TabState>());
   const key = ws.snapshot?.roomId ?? "";
   const resume = ws.host?.updateSession;
@@ -256,7 +257,7 @@ export const App: React.FC = () => {
   const active = ws.tabs.find(t => t.roomId === key);
   return (
     <ProjectCoverContext.Provider value={active && projectCoverKey(active)}>
-      <ProjectShell key={key} {...{ ws, tab, covers, navCollapsed, setNavCollapsed, tabOrder, setTabOrder }} />
+      <ProjectShell key={key} {...{ ws, tab, covers, galleryMemory, navCollapsed, setNavCollapsed, tabOrder, setTabOrder }} />
     </ProjectCoverContext.Provider>
   );
 };
@@ -303,15 +304,19 @@ function SaveActions({ ws }: { ws: ReturnType<typeof useKernelWorkspace> }) {
   </>;
 }
 
+const ImmersiveGallery = lazy(() => import("../workspace/ImmersiveGallery"));
+
 const ProjectShell: React.FC<{
   ws: ReturnType<typeof useKernelWorkspace>;
   tab: TabState;
+  galleryMemory: Map<string, import("../workspace/ImmersiveGallery").GalleryPosition>;
   covers: ReadonlyMap<string, React.ReactNode>;
   navCollapsed: boolean;
   setNavCollapsed: React.Dispatch<React.SetStateAction<boolean>>;
   tabOrder: string[];
   setTabOrder: (paths: string[]) => void;
-}> = ({ ws, tab, covers, navCollapsed, setNavCollapsed, tabOrder, setTabOrder }) => {
+}> = ({ ws, tab, covers, galleryMemory, navCollapsed, setNavCollapsed, tabOrder, setTabOrder }) => {
+  const [gallery, setGallery] = useState<"canvas" | "project" | null>(null);
   const [comparison] = useState(() => new Comparison());
   const locale = useDesktopLocale();
   const [composerOpen, setComposerOpen] = useState(tab.composerOpen);
@@ -876,6 +881,7 @@ const ProjectShell: React.FC<{
         <WorkspaceProvider workspace={workspaceController}>
           {workspaceState.solo !== materialsId && (
             <WorkbenchTopbar
+              onGallery={isDesktop ? setGallery : undefined}
               workspaceLabel={ws.snapshot.meta.workspaceId ? copy.projectMenu.switchCanvas : copy.projectMenu.switchProject}
               onWorkspace={isDesktop ? setManaging : undefined}
               projectName={orderedNavTabs.find(t => t.projectPath === activeProjectPath)?.name ?? ws.snapshot.meta.name}
@@ -908,6 +914,11 @@ const ProjectShell: React.FC<{
             </WorkbenchTopbar>
           )}
 
+          {gallery && <Suspense fallback={null}>
+            <ImmersiveGallery ws={ws} initial={gallery} memory={galleryMemory}
+              selected={selectedIds.length === 1 ? selectedIds[0] : undefined}
+              onCopyText={copyTextWithNotice} onClose={() => setGallery(null)} />
+          </Suspense>}
           <WorkspaceRail
             onCanvasMove={() => {
               window.dispatchEvent(new Event("resize"));

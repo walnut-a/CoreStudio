@@ -1,3 +1,4 @@
+import { ImageDetailStage } from "./SplitPaneViewer";
 import React from "react";
 import { act, fireEvent, render, screen } from "@testing-library/react";
 import { expect, it, vi } from "vitest";
@@ -90,5 +91,33 @@ it("预览静止后工具栏让开，移动到边缘时恢复", () => {
     view.unmount();
   } finally {
     vi.useRealTimers();
+  }
+});
+
+it("速览原图解码完后直接显示该节点，期间保留缩略图", async () => {
+  const proto = HTMLImageElement.prototype;
+  const descriptor = Object.getOwnPropertyDescriptor(proto, "decode");
+  let decoded!: HTMLImageElement;
+  let finish!: () => void;
+  Object.defineProperty(proto, "decode", { configurable: true, value(this: HTMLImageElement) {
+    decoded = this;
+    return new Promise<void>(resolve => { finish = resolve; });
+  } });
+  const photos = { fetchAssetBlob: async () => ({ blob: new Blob() }) } as unknown as KernelHttpClient;
+  vi.stubGlobal("URL", class extends URL {
+    static createObjectURL = () => "blob:preview";
+    static revokeObjectURL = vi.fn();
+  });
+  const view = render(<ImageDetailStage client={photos} source="canvas" projectId="p" fileId="a" title="图" />);
+  try {
+    await act(async () => {});
+    expect(view.container.querySelector(".image-browse-original__preview")).toBeTruthy();
+    await act(async () => finish());
+    expect(view.container.querySelector("img")).toBe(decoded);
+  } finally {
+    view.unmount();
+    if (descriptor) Object.defineProperty(proto, "decode", descriptor);
+    else Reflect.deleteProperty(proto, "decode");
+    vi.unstubAllGlobals();
   }
 });
